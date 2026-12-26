@@ -1670,7 +1670,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
 | Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; the profile's other accounts for the shared rooms and the devices' names; built 2026-12-22 ([Profile](#profile), D440 to D443) | `kyubi-ui` | yes; opens a shared room or space as any account in it, and the direct chat |
-| Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
+| Search | `MessageSearch` | (account, room), one account, or all accounts of the window | each account's own message index, looked up by its actor; built 2026-12-22, the index 2026-12-25, all accounts at once 2026-12-26 ([Search](#search), D360, D361, D890, D892) | `kyubi-ui` | yes; opens a message in its room |
 | Settings editor | `SettingsEditor` | The window, with a tab for all profiles, its profile and each of the profile's accounts (D660); or one room or space through an account | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
@@ -2036,7 +2036,9 @@ it there and puts it away again.
   when. Looking at it marks the line read, and so does "Mark read";
   neither sends anything. "Join again" (`room::JoinAgain`, `space i j`)
   is on the bar, in the row's right-click menu and in the palette. After
-  a ban it is offered only once the ban was lifted. A panel that already
+  a ban it is offered only once the ban was lifted. A room that takes
+  requests to join and does not let the account in opens the question
+  for one ([Asking to join](#asking-to-join)). A panel that already
   shows the room gets the bar at once, and keeps the messages it has.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
@@ -2750,6 +2752,58 @@ other people wrote, it says only that there is one and how long it is.
 Of what the device knows it gives the verification, the encryption, how
 many rooms and spaces are shared, and for each one listed its number, as
 the profile's snapshot gives it, and the accounts in it.
+
+#### Asking to join
+
+**Built on 2026-12-23**
+([D740 to D742](architecture.md#decision-records); the core's rules are
+[verification.md §144](verification.md#144-asking-to-join)).
+
+Where a room's join rule is `knock`, "Ask to join" stands in place of
+"Join": in a space's [browser](#spacebrowser), on a link or an address,
+for `/knock`, and after "Join again" was refused. A room with the rule
+`knock_restricted` is joined first, and asked when the homeserver
+refuses that. While a request waits the browser's row has no button, and
+opening it shows the request.
+
+**The question** opens in the panel the user is in. It names the account
+that asks, says that the room's members will see its name, its picture
+and the reason, and has a field for that reason, which may stay empty.
+While it is open the panel's key context is `KnockQuestion`, and in the
+field `KnockReason`. A request that failed leaves the question open with
+its reason. An answer of the homeserver that comes after the user has
+typed or opened something else opens nothing and says so in the status
+line.
+
+**The page of a request** is the invitation's page above, with "Withdraw
+request". Once it ends the page says how: turned down, with the reason
+that came with it, or banned. "Ask again…" opens the question anew,
+except after a ban. The panel keeps the room's name, which the room list
+has lost by then. A room that lets the account in shows its invitation,
+headed "You asked to join, and were let in".
+
+**Those who can answer** see a button with the number who ask in the
+room's header and in the Manage view, and "Who asks to join" in the
+room's menu. Each opens the members view at *Asking to join*, where a
+row has the reason under the name, on one line, and the whole of it in
+its tooltip, and the buttons "Let in" and "Turn down" where the account
+may do that. While people are marked the acts are for them all, by key
+or from the menu. The other acts there are those on any member. The
+inbox's tab of requests is planned
+([TODO.md](../TODO.md)).
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `y`, `secondary-enter` | the question | send the request (`knock::Confirm`); in the field `secondary-enter` alone | yes |
+| `n`, `escape` | the question | send nothing (`knock::Cancel`) | yes |
+| `r`, `tab` | the question | go to the reason (`knock::FocusReason`) | yes |
+| `enter`, `escape`, `tab` | the reason's field | back to the buttons (`knock::LeaveReason`) | |
+| `a`, `secondary-enter` | the page of a request that was turned down | ask again (`room::AskToJoin`) | yes |
+| `space o shift-m` | a timeline, the navigator, the Manage view | who asks to join (`timeline::OpenRequests`) | yes |
+
+`enter` alone never sends a request. A snapshot gives the question as
+`knock` and the lists as `requests`; of a reason it says only how long
+it is, and of a room's name only whether there is one.
 
 #### SpaceBrowser
 
@@ -3721,18 +3775,22 @@ is and what its question warns of. No server's name is in either.
 `kyubi-matrix`'s `account/search.rs`). `search::InRoom` opens it for the
 room in focus: the focused panel's, or the one selected in the
 navigator. `search::InAccount` opens it for every joined room of the
-account in focus. In an open search both only narrow or widen it.
+account in focus, and `search::InAllAccounts` for those of every account
+of the profile ([D892](architecture.md#decision-records), built
+2026-12-26). In an open search they only narrow or widen it.
 
 | Keys | Where | Action |
 |---|---|---|
 | `/` | a timeline, room info | search this room (`search::InRoom`) |
 | `space o /` | outside text | search every room of the account (`search::InAccount`) |
-| `secondary-f` / `secondary-shift-f` | the `kyubi` preset, text too | the two of them |
+| `space /` | outside text | search all accounts (`search::InAllAccounts`) |
+| `secondary-f` / `secondary-shift-f` / `alt-shift-f` | the `kyubi` preset, text too | the three of them |
 | `j` / `down`, `k` / `up` | the messages found | the next / previous one (`search::SelectNext`, `SelectPrev`) |
 | `g g` / `home`, `shift-g` / `end` | the messages found | the newest / the oldest shown (`search::SelectFirst`, `SelectLast`) |
 | `enter`, `o`, `l` | the messages found | go to the message (`search::Open`), as a click does |
 | `/` | the messages found | back to the field (`search::FocusField`) |
-| `a`; `alt-a` in the field | the search | every room, or the one room again (`search::ToggleScope`), as its button does |
+| `a`; `alt-a` in the field | the search | the next of this room, this account and all accounts (`search::ToggleScope`); the buttons over the field go to each (`search::SetScope`) |
+| `shift-a` | the messages found | have the selected one open as the next of the accounts that found it (`search::NextAccount`); a click on an account's badge opens it as that one at once |
 | `b` | the messages found | load older messages of the room and search them (`search::LoadOlder`), as its button does |
 | `enter`, `down` | the field | go to the messages found (`search::LeaveField`) |
 | `escape` | the field | clear the search and go to the list (`search::ClearField`) |
@@ -3741,11 +3799,19 @@ account in focus. In an open search both only narrow or widen it.
   first, with the words found marked, the sender, the time and, in a
   search of every room, the room. At most 200 are shown, with how many
   there are.
+- **It looks words up in the account's message index** (built
+  2026-12-25, [D890, D891](architecture.md#decision-records)), which
+  holds every message this computer has had since. Right after the
+  update that brought the index, the rooms are read into it once; a
+  search of every room shows what it finds as they are, and says that it
+  goes on. A search of one room has that room read first.
 - **A line under the field** says how many messages it looked through,
-  how far back they go, and how many could not be decrypted. A search
-  finds only what this computer holds, so a search of one room can load
-  older messages, and a search of every room that finds nothing says
-  where to do that.
+  how far back they go, and how many could not be decrypted. Where
+  several accounts answered it names how many accounts instead, since a
+  message that two of them have would count twice. A search finds only
+  what this computer holds, so a search of one room can load older
+  messages, and a search of every room that finds nothing says where to
+  do that.
 - **Every word has to be in the message**, anywhere in it and in any
   case. `from:hana` finds one person's messages, and `has:image` those
   with an image; `has:` also takes `video`, `audio`, `file`, `link`,
@@ -3755,16 +3821,34 @@ account in focus. In an open search both only narrow or widen it.
 - **Opening a message** selects it in its room's timeline, and opens it
   in an event panel (D68) where the timeline has not loaded it. The
   search stays open.
+- **In a search of all accounts** every account looks through its own
+  messages, and one list shows what they found. A message that several
+  have stands once, with the badge of each; the outlined one is the
+  account it opens as, the search's own where that one has it. Where two
+  accounts hold different text for one message, both are listed. The
+  count says "Up to" where accounts found more than they list and may
+  share some. An account that is paused or stopped is not searched, and
+  the line under the field says so, as it does where an account could
+  not read its messages. With one account the choice is not there.
+- **Where and when to look** can be typed: `in:garden` for the rooms
+  with that in their name or address, `account:work` for one's own
+  accounts by name, user ID or tag, `before:2025-03` and `after:2025`
+  for a time. The date is a year, a month or a day, which itself is left
+  out. These alone, without another word, list all there is. The line
+  under the field says so where a date cannot be read.
 - **Kept with the layout** are the panel and its room, never what was
-  typed.
+  typed. A search of all accounts comes back as one of its own account.
 
 Key contexts `Navigation MessageSearch` and, in the field,
 `SearchField > Input`. Accessibility IDs `kyubi.panel.search.<p>`, its
-`.field`, `.scope`, `.state` (a `Status`), `.list` (a `List`),
-`.result.<k>` (each a `ListItem`) and `.older`. The snapshot's `search`
-model (automation protocol 43) has the counts and, for each message
-found, a `found:<k>` reference and its room by number; the query and the
-messages are redacted unless values are asked for.
+`.field`, `.scope` (a `RadioGroup`, with `.scope.room`, `.scope.account`
+and `.scope.all`), `.state` (a `Status`), `.list` (a `List`),
+`.result.<k>` (each a `ListItem`), `.result.<k>.as.<n>` for account
+`n`'s badge, and `.older`. The snapshot's `search` model (automation
+protocol 43; the scope and the accounts, 74) has the counts and, for
+each message found, a `found:<k>` reference, its room by number and the
+accounts that found it; the query and the messages are redacted unless
+values are asked for.
 
 #### Room info
 
@@ -4074,7 +4158,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
 | `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`, [D860](architecture.md#decision-records)); from the navigator, of the group its rooms open in |
 | `alt-shift-1` … `alt-shift-9`; on macOS `ctrl-alt-1` … `ctrl-alt-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
-| `secondary-f` / `secondary-shift-f` | everywhere, text too | search the messages of the room in focus / of every room of its account (`search::InRoom`, `search::InAccount`; [Search](#search)) |
+| `secondary-f` / `secondary-shift-f` / `alt-shift-f` | everywhere, text too | search the messages of the room in focus / of every room of its account / of all accounts (`search::InRoom`, `search::InAccount`, `search::InAllAccounts`; [Search](#search)) |
 | `secondary-k` | everywhere, text too | go to a room of any account, a space, an open panel or a view by its name (`switcher::Open`, the [quick switcher](#quick-switcher), D370); until 2026-12-22 `navigator::FindRoom`, which the palette still has |
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
@@ -4541,6 +4625,7 @@ mouse must reach by itself, is in
 | The title bar's back and forward buttons, or the mouse's own (D205, D494) | `alt-left` and `alt-right`, on macOS `cmd-[` and `cmd-]`; `ctrl-o` and `ctrl-i` too with Vim keys |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
+| Click the number who ask to join, in a room's header | `space o shift-m` |
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
 | Click a message a search found | `enter`, `o` or `l` on it |
 | Scroll the timeline | `j`/`k`, `ctrl-down`/`ctrl-up`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -4581,6 +4666,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
+| A room where people ask to join, if the account may answer | who asks to join, besides |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; notifications; settings, reset settings; leave |
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
@@ -4653,24 +4739,6 @@ names the subject by its per-process key and `at` a place in the window.
   then a message is taken to be 44 pixels tall, so the bar spans the
   whole list, and its thumb settles as rows are drawn.
 
-### Smooth scrolling
-
-**Decided** ([D1040, D1041](architecture.md#decision-records)), built on
-2026-12-26 (`kyubi-ui` `workspace/wheel.rs`, `workspace/slide.rs`).
-
-- **The wheel.** A notch scrolls as far as before, over 150 ms, in
-  everything that scrolls. Notches add up, and turning back answers at
-  once. A key, a mouse button and leaving the panel end it. What a
-  touchpad and a wheel of high resolution send is smooth already and
-  passes as it comes.
-- **Jumps.** The keys and buttons that lead to a message of a room, a
-  thread or an event panel slide there: the last screenful of the way at
-  most. A key that repeats does not wait for the slide. Where messages
-  on the way were never drawn, their heights are not known and the list
-  jumps as before.
-- **Off** with `appearance.smooth_scrolling`, and by itself while the
-  system asks for less motion.
-
 ### Selecting text
 
 **Decided** ([D207](architecture.md#decision-records)), built on
@@ -4736,6 +4804,24 @@ has no drag of a whole group.
 
 Dragging out of the window and dragging a room onto the composer are not
 built.
+
+### Smooth scrolling
+
+**Decided** ([D1040, D1041](architecture.md#decision-records)), built on
+2026-12-26 (`kyubi-ui` `workspace/wheel.rs`, `workspace/slide.rs`).
+
+- **The wheel.** A notch scrolls as far as before, over 150 ms, in
+  everything that scrolls. Notches add up, and turning back answers at
+  once. A key, a mouse button and leaving the panel end it. What a
+  touchpad and a wheel of high resolution send is smooth already and
+  passes as it comes.
+- **Jumps.** The keys and buttons that lead to a message of a room, a
+  thread or an event panel slide there: the last screenful of the way at
+  most. A key that repeats does not wait for the slide. Where messages
+  on the way were never drawn, their heights are not known and the list
+  jumps as before.
+- **Off** with `appearance.smooth_scrolling`, and by itself while the
+  system asks for less motion.
 
 ## Quiet
 
@@ -6320,9 +6406,9 @@ question is the `AlertDialog` `kyubi.panel.<view>.<p>.send_confirm`.
 ### Sending to several rooms
 
 **Decided**
-([D132, D230, D231, D232](architecture.md#decision-records)), built on
-2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`, `broadcast_tree.rs` and
-`broadcast_view.rs`).
+([D132, D230, D231, D232, D236](architecture.md#decision-records)),
+built on 2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`,
+`broadcast_tree.rs` and `broadcast_view.rs`).
 
 One message can go to several rooms at once. `secondary-shift-enter` in
 a composer, *Send to several rooms…* in the composer's right-click menu
@@ -6352,6 +6438,13 @@ checkbox, and ticking it under a second account moves it there.
 A press on a row ticks it, and a press on its triangle folds it. The
 summary names each account that would send, with its number of rooms.
 
+**Mentions** stay mentions in every room
+([D236](architecture.md#decision-records)): a person is notified in the
+rooms they are in and is a link in the others. The picker and the
+question say how many people the message mentions and in how many rooms
+`@room` may notify everyone, and the row of a room where it will not
+says that.
+
 | Keys, in the filter field | Action |
 |---|---|
 | `up` / `down` | previous / next row (`broadcast::SelectPrev`, `SelectNext`) |
@@ -6367,12 +6460,15 @@ Plain `enter` does nothing, so the key that sends one message never
 sends many.
 
 **The question** comes when more than one account would send, when a
-flag picks a room of another account than the composer's, or when a
-room's `composer.confirm_send` asks. It shows the text, or the file with
-its name, type, size and small picture, names every account with its
-number of rooms and their names, and says what gives the accounts away
-as one person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape`
-goes back (`broadcast::Decline`), to the picker with its ticks or to the
+flag picks a room of another account than the composer's, when the
+message notifies somebody the picker did not say, or when a room's
+`composer.confirm_send` asks. The third is so after a flag and when
+trying again, which show no picker, and when `@room` notifies more rooms
+by now than was said. It shows the text, or the file with its name,
+type, size and small picture, names every account with its number of
+rooms and their names, and says what gives the accounts away as one
+person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape` goes
+back (`broadcast::Decline`), to the picker with its ticks or to the
 composer.
 
 **While it sends**, the [status bar](#the-status-bar) counts

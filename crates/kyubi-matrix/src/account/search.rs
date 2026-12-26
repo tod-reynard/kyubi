@@ -5,29 +5,36 @@
 //! ([D360, D361](../../../docs/architecture.md#decision-records);
 //! [ui-and-keyboard.md, Search](../../../../docs/ui-and-keyboard.md#search)).
 //!
-//! A search reads the messages the account's own event cache holds, which
-//! is encrypted at rest as the rest of the account's store is, and keeps no
-//! index: nothing new is written, and no query leaves the machine. The UI
+//! A search asks the account's message index (`super::message_index`, D890),
+//! which holds the text of every message the account's event cache has held,
+//! encrypted at rest as the rest of the account's store is. No query leaves
+//! the machine. The UI
 //! sends [`SearchCommand`]s inside `Command::Search` and drains
 //! [`SearchEvent`]s from `AccountEvent::Search`. It names a message found by
 //! a number made here, never by an event ID.
 //!
 //! Each open search has a task of its own, which takes the newest query and
-//! drops those before it. A search of one room keeps the room's messages
-//! while it is open, and reads and searches them again soon after the event
-//! cache reports a change, so that a message deleted or edited meanwhile does
-//! not stay as it was; a search of all the account's rooms reads them one room after
-//! the other, the most recently active first, and sends what it has found
-//! as it goes, so no more than one room's messages are held at once.
+//! drops those before it. A search of one room asks again soon after a
+//! message of the room was added, edited or deleted, so that none stays as it
+//! was. A room whose stored messages the index never read is read first; a
+//! search of all the account's rooms shows what it finds as they are read,
+//! and says that it goes on until they all are.
 //!
 //! This file is SDK glue and conversion (D18). Whether a query finds a
 //! message, which edit of it is searched, which results are kept, what is
-//! highlighted, which part of a long message is shown and whether one more
-//! page is asked for are the core's answers
-//! (`kyubi_core::message_search`, MS-1 to MS-11). What the core leaves to
-//! its caller is done here: folding case, turning every white space of
-//! Unicode into a space, joining the parts of a message with a space, and
-//! the marks `from:` and `has:` match.
+//! highlighted, which part of a long message is shown, whether the names of
+//! senders are needed and whether one more page is asked for are the core's
+//! answers (`kyubi_core::message_search`, MS-1 to MS-14), and so is what the
+//! words on where and when to look mean (MS-15 to MS-18, D892). What the core
+//! leaves to its caller is done here and in `message_index::content`: folding
+//! case, turning every white space of Unicode into a space, joining the parts
+//! of a message with a space, and the marks `from:`, `has:`, `account:` and
+//! `in:` match. The window reads the days of a query in this computer's time
+//! zone ([`Bounds::stretch`]).
+//!
+//! The window can ask several accounts at once. Each looks in its own index
+//! and answers alone; a [`MessageRef`] lets the window see that two found the
+//! same message.
 //!
 //! Only [`SearchCommand::Older`] asks a server for anything: the account's
 //! own homeserver for older messages of the room, through the event cache
@@ -36,27 +43,20 @@
 //! The query and the messages are content: neither is in a log, a snapshot
 //! or a `Debug` output.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ops::Range;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kyubi_core::message_search::{
-    EditSeen, Hit, excerpt, hit_put, loads_on, message_found, standing_edit, text_spans,
+    Narrowing, Place, Stretch, excerpt, loads_on, narrowing, place_wanted, reads_senders,
+    text_spans,
 };
-use matrix_sdk::deserialized_responses::{TimelineEvent, TimelineEventKind};
-use matrix_sdk::event_cache::RoomEventCacheGenericUpdate;
-use matrix_sdk::ruma::events::poll::unstable_start::{
-    UnstablePollStartContentBlock, UnstablePollStartEventContent,
-};
-use matrix_sdk::ruma::events::room::message::sanitize::remove_plain_reply_fallback;
-use matrix_sdk::ruma::events::room::message::{MessageType, Relation};
-use matrix_sdk::ruma::events::{
-    AnyMessageLikeEventContent, AnySyncMessageLikeEvent, AnySyncTimelineEvent,
-};
-use matrix_sdk::ruma::{OwnedEventId, OwnedUserId, RoomId};
-use matrix_sdk::{Client, Room};
-use matrix_sdk_base::check_validity_of_replacement_events;
+use matrix_sdk::ruma::events::ignored_user_list::IgnoredUserListEventContent;
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
+use matrix_sdk::{Client, Room, RoomDisplayName};
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
 use matrix_sdk_base::linked_chunk::{ChunkIdentifier, LinkedChunkId};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -65,10 +65,11 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::links::LinkedEvent;
-use super::notify::html_body;
-use super::rows::{Keys, Person, RoomKey, SPOILER_TEXT, may_hold_spoiler};
+use super::message_index::content::{fold, folded};
+use super::message_index::table::{FoundRow, Looked, Query};
+use super::message_index::{IndexError, MessageIndex, StopWhenGone};
+use super::rows::{Keys, Person, RoomKey};
 use crate::log_events;
-use crate::markdown::without_spoilers;
 
 /// How many results a search shows at most; it counts the rest.
 pub const RESULTS: usize = 200;
@@ -87,24 +88,16 @@ const OLDER_PAGES: u32 = 10;
 /// starts reading.
 const SETTLE: Duration = Duration::from_millis(150);
 
-/// How often a search of every room sends what it has found so far.
-const PROGRESS: Duration = Duration::from_millis(100);
+/// How long a search of every room waits after each look before it looks
+/// again, while rooms are still being read into the index.
+const PROGRESS: Duration = Duration::from_millis(500);
+
+/// How often a search under way looks whether a newer query waits.
+const NEWER: Duration = Duration::from_millis(20);
 
 /// How long after a change of its room an open search looks again, so that
-/// a busy room is not read again for every message.
+/// a busy room is not searched again for every message.
 const CHANGED: Duration = Duration::from_secs(1);
-
-/// The event types a search reads. The store holds a decrypted event under
-/// its own type, and one the account could not decrypt under
-/// [`UNREADABLE`].
-const SEARCHED: [&str; 3] = [
-    "m.room.message",
-    "m.sticker",
-    "org.matrix.msc3381.poll.start",
-];
-
-/// The type of an event the account could not decrypt.
-const UNREADABLE: &str = "m.room.encrypted";
 
 /// Where a search looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,6 +106,22 @@ pub enum SearchScope {
     Room(RoomKey),
     /// Every room the account has joined.
     Account,
+}
+
+/// What `text`, as somebody typed it, says of where and when to look (MS-15,
+/// MS-17).
+pub fn narrowed(text: &str) -> Narrowing {
+    narrowing(&fold(text))
+}
+
+/// What the window knows of a query and the account does not.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Bounds {
+    /// What the window calls the account, which `account:` finds it by
+    /// beside its user ID.
+    pub names: Vec<String>,
+    /// The moments of the days the query wants ([`narrowed`]); none for all.
+    pub stretch: Option<Stretch>,
 }
 
 /// A search command from the UI, which numbers its searches (`search`).
@@ -133,6 +142,8 @@ pub enum SearchCommand {
         asked: u64,
         /// What the user typed.
         text: String,
+        /// Where and when to look, as the window reads the query.
+        bounds: Bounds,
     },
     /// Load older messages of the search's room, until one comes that the
     /// search did not hold (MS-10), and search them too. Does nothing in a
@@ -224,11 +235,51 @@ impl Has {
 /// The word after `has:` that finds a message with a web link.
 pub const HAS_LINK: &str = "link";
 
+/// A message, as the UI may compare it with what another account of the
+/// profile found: an opaque handle with equality. Two are equal where the
+/// accounts hold the message alike: the same room, event, sender, time, text
+/// and attachment (D892). What is in it is private, and its `Debug` prints
+/// none.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct MessageRef {
+    room: OwnedRoomId,
+    event: OwnedEventId,
+    sender: OwnedUserId,
+    time: u64,
+    has: Option<Has>,
+    /// The whole text, not only the part shown.
+    text: String,
+}
+
+impl std::fmt::Debug for MessageRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MessageRef(..)")
+    }
+}
+
+impl MessageRef {
+    /// The handle of an event of a room, for a test's answers; none where
+    /// either ID is none.
+    #[must_use]
+    pub fn of(room: &str, event: &str, text: &str) -> Option<Self> {
+        Some(Self {
+            room: room.try_into().ok()?,
+            event: event.try_into().ok()?,
+            sender: "@sender:example.org".try_into().ok()?,
+            time: 0,
+            has: None,
+            text: text.to_owned(),
+        })
+    }
+}
+
 /// A message a search found.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Found {
     /// The message's number, the same in every result list of the account.
     pub hit: u64,
+    /// The message itself, to tell whether another account found it too.
+    pub message: MessageRef,
     /// The room it is in.
     pub room: RoomKey,
     /// Who sent it.
@@ -285,7 +336,8 @@ pub struct SearchResults {
     pub hits: Vec<Found>,
     /// How many messages were found in all.
     pub found: usize,
-    /// How many messages were looked through.
+    /// How many messages were looked through: those of the rooms and days
+    /// the query leaves in.
     pub looked: usize,
     /// When the oldest of those was sent, in milliseconds since the Unix
     /// epoch.
@@ -336,7 +388,11 @@ type Asked = (Ask, BusyGuard);
 
 /// What a search's task can be asked.
 enum Ask {
-    Query { asked: u64, text: String },
+    Query {
+        asked: u64,
+        text: String,
+        bounds: Bounds,
+    },
     Older,
 }
 
@@ -352,6 +408,7 @@ pub struct Searches {
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
+    index: MessageIndex,
     numbers: Arc<Mutex<Numbers>>,
     open: HashMap<u64, Open>,
     /// The tasks of the open searches, and of closed ones until they ended.
@@ -359,18 +416,21 @@ pub struct Searches {
 }
 
 impl Searches {
-    /// None open.
+    /// None open. They look in `index`, which follows the event cache of
+    /// `client`.
     pub fn new(
         client: Client,
         keys: Keys,
         events: mpsc::UnboundedSender<AccountEvent>,
         busy: Busy,
+        index: MessageIndex,
     ) -> Self {
         Self {
             client,
             keys,
             events,
             busy,
+            index,
             numbers: Arc::default(),
             open: HashMap::new(),
             tasks: JoinSet::new(),
@@ -398,25 +458,33 @@ impl Searches {
             numbers: Arc::clone(&self.numbers),
             search,
             asked: 0,
-            query: Arc::default(),
+            query: Vec::new(),
+            narrowing: narrowing(&[]),
+            bounds: Bounds::default(),
             older: match scope {
                 SearchScope::Room(_) => Older::Can,
                 SearchScope::Account => Older::Never,
             },
-            // Before the first read, so no change is missed between the two.
-            changes: self
-                .client
-                .event_cache()
-                .map(matrix_sdk::event_cache::EventCache::subscribe_to_room_generic_updates),
-            held: None,
+            // Before the first look, so no change is missed between the two.
+            changes: self.index.changes(),
+            index: self.index.clone(),
+            people: HashMap::new(),
+            unread: false,
         };
         let task = self.tasks.spawn(task.serve(scope, asked).in_current_span());
         self.open.insert(search, Open { asks, task });
     }
 
-    /// Searches for `text` in an open search.
-    pub fn query(&self, search: u64, asked: u64, text: String) {
-        self.ask(search, Ask::Query { asked, text });
+    /// Searches for `text` in an open search, within `bounds`.
+    pub fn query(&self, search: u64, asked: u64, text: String, bounds: Bounds) {
+        self.ask(
+            search,
+            Ask::Query {
+                asked,
+                text,
+                bounds,
+            },
+        );
     }
 
     /// Loads older messages of an open search's room.
@@ -450,104 +518,24 @@ impl Searches {
     }
 }
 
-/// One message to search.
-struct Message {
-    event: OwnedEventId,
-    time: u64,
-    has: Option<Has>,
-    /// Its text, the parts joined with a space and every white space a
-    /// space.
-    text: String,
-    /// The code points of the text with its case folded.
-    folded: Box<[u32]>,
-    /// The words its filters find it by; shared among the messages of one
-    /// sender that have the same.
-    marks: Arc<Vec<Vec<u32>>>,
-    /// Its sender's place in [`Corpus::senders`].
-    sender: usize,
-}
-
-/// The messages of one room, oldest first.
-struct Corpus {
-    room: RoomKey,
-    messages: Vec<Message>,
-    senders: Vec<Person>,
-    unreadable: usize,
-}
-
-/// Why a room's messages could not be read.
-struct Unread;
-
-/// The results of a run so far.
+/// The results of a run.
 #[derive(Default)]
 struct Run {
-    hits: Vec<Hit>,
-    /// What each kept hit shows, by the hit's number in this run.
-    shown: HashMap<u64, Found>,
-    next: u64,
-    found: usize,
-    looked: usize,
-    oldest: Option<u64>,
-    unreadable: usize,
+    hits: Vec<Found>,
+    looked: Looked,
     failed: bool,
 }
 
-impl Run {
-    /// Searches one room more.
-    fn room(&mut self, corpus: &Corpus, query: &[u32], numbers: &Mutex<Numbers>) {
-        let first = self.next;
-        for message in &corpus.messages {
-            if message_found(query, &message.folded, &message.marks) {
-                self.found += 1;
-                hit_put(
-                    &mut self.hits,
-                    Hit {
-                        time: message.time,
-                        message: self.next,
-                    },
-                    RESULTS,
-                );
-            }
-            self.next += 1;
-        }
-        self.looked += corpus.messages.len();
-        self.unreadable += corpus.unreadable;
-        // The messages of a corpus are in the order of their times.
-        self.oldest = match (self.oldest, corpus.messages.first().map(|m| m.time)) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        let kept: HashSet<u64> = self.hits.iter().map(|hit| hit.message).collect();
-        self.shown.retain(|message, _| kept.contains(message));
-        for hit in &self.hits {
-            let Some(message) = hit
-                .message
-                .checked_sub(first)
-                .and_then(|at| corpus.messages.get(usize::try_from(at).ok()?))
-            else {
-                continue;
-            };
-            let Some(sender) = corpus.senders.get(message.sender) else {
-                continue;
-            };
-            let number = numbers
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .number(corpus.room, &message.event);
-            self.shown.insert(
-                hit.message,
-                show(message, corpus.room, sender, number, query),
-            );
-        }
-    }
-}
+/// A sender of a room, and the words the `from:` filters find them by.
+type Sender = (Person, Vec<Vec<u32>>);
 
 /// What a message found shows: the part of its text the core picks, and
 /// where the query's words stand in it.
-fn show(message: &Message, room: RoomKey, sender: &Person, hit: u64, query: &[u32]) -> Found {
+fn show(message: &FoundRow, room: RoomKey, sender: Person, hit: u64, query: &[u32]) -> Found {
+    let folded_text = fold(&message.text);
     // Where in the text each code point of the folded text came from, and
     // where the character after it begins.
-    let mut from: Vec<Range<usize>> = Vec::with_capacity(message.folded.len());
+    let mut from: Vec<Range<usize>> = Vec::with_capacity(folded_text.len());
     for (at, c) in message.text.char_indices() {
         let place = at..at + c.len_utf8();
         from.extend(folded(c).map(|_| place.clone()));
@@ -557,8 +545,8 @@ fn show(message: &Message, room: RoomKey, sender: &Person, hit: u64, query: &[u3
         let last = from.get(end.checked_sub(1)?)?.end;
         (first < last).then_some(first..last)
     };
-    let spans = text_spans(query, &message.folded);
-    let part = excerpt(message.folded.len(), spans.first().copied(), EXCERPT);
+    let spans = text_spans(query, &folded_text);
+    let part = excerpt(folded_text.len(), spans.first().copied(), EXCERPT);
     let shown = bytes(part.start, part.end).unwrap_or(0..0);
     let mut marks: Vec<Range<usize>> = Vec::new();
     for span in &spans {
@@ -579,8 +567,16 @@ fn show(message: &Message, room: RoomKey, sender: &Person, hit: u64, query: &[u3
     }
     Found {
         hit,
+        message: MessageRef {
+            room: message.room.clone(),
+            event: message.event.clone(),
+            sender: message.sender.clone(),
+            time: message.time,
+            has: message.has,
+            text: message.text.clone(),
+        },
         room,
-        sender: sender.clone(),
+        sender,
         time: message.time,
         has: message.has,
         cut: (shown.start > 0, shown.end < message.text.len()),
@@ -592,291 +588,43 @@ fn show(message: &Message, room: RoomKey, sender: &Person, hit: u64, query: &[u3
     }
 }
 
-/// A character with its case folded: upper case first, so that `ß` and `ss`
-/// are alike and so are the two small sigmas. A space stands for every
-/// white space of Unicode.
-fn folded(c: char) -> impl Iterator<Item = char> {
-    let c = if c.is_whitespace() { ' ' } else { c };
-    c.to_uppercase().flat_map(char::to_lowercase)
-}
-
-/// The code points of `text` with its case folded.
-fn fold(text: &str) -> Vec<u32> {
-    text.chars().flat_map(folded).map(u32::from).collect()
-}
-
-/// The words the `from:` filters find a sender by: each word of their
-/// display name, the whole name without its spaces, and their user ID with
-/// and without its `@`.
-fn from_marks(name: Option<&str>, id: &str) -> Vec<Vec<u32>> {
+/// The words the filter `filter` finds somebody or something by: each word of
+/// its names, each whole name without its spaces, and its ID with and without
+/// the `@` or `#` in front.
+fn marks_of<'a>(
+    filter: &str,
+    names: impl IntoIterator<Item = &'a str>,
+    id: Option<&str>,
+) -> Vec<Vec<u32>> {
     let mut words: Vec<String> = Vec::new();
-    if let Some(name) = name {
+    for name in names {
         words.extend(name.split_whitespace().map(ToOwned::to_owned));
         words.push(name.split_whitespace().collect());
     }
-    words.push(id.to_owned());
-    words.push(id.trim_start_matches('@').to_owned());
+    if let Some(id) = id {
+        words.push(id.to_owned());
+        words.push(id.trim_start_matches(['@', '#']).to_owned());
+    }
     words
         .into_iter()
         .filter(|word| !word.is_empty())
-        .map(|word| fold(&format!("from:{word}")))
+        .map(|word| fold(&format!("{filter}:{word}")))
         .collect()
 }
 
-/// What a message says and has: the parts of its text, and its kind.
-struct Content {
-    parts: Vec<String>,
-    has: Option<Has>,
-}
-
-impl Content {
-    /// The parts joined with a space, on one line.
-    fn text(&self) -> String {
-        self.parts
-            .iter()
-            .map(|part| part.trim())
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .map(|c| if c.is_whitespace() { ' ' } else { c })
-            .collect()
-    }
-}
-
-/// The most `<` a formatted body is read with here: the parser takes time
-/// by the square of the nesting, and a room may hold many messages.
-const MARKUP: usize = 1_000;
-
-/// `body`, a message's text or its caption, with the spoilers of its
-/// formatted body masked: `body` holds their text in the clear, and a
-/// result has no way to reveal one. So what a spoiler hides is not found
-/// either.
-fn masked(message: &MessageType, body: &str) -> String {
-    let Some(html) = html_body(message).filter(|html| may_hold_spoiler(html)) else {
-        return body.to_owned();
-    };
-    if html.bytes().filter(|b| *b == b'<').count() > MARKUP {
-        return SPOILER_TEXT.to_owned();
-    }
-    without_spoilers(&html).unwrap_or_else(|| SPOILER_TEXT.to_owned())
-}
-
-/// What a message of this type says; `None` for one that is no message to
-/// read, such as a request to verify a device.
-fn of_message(message: &MessageType) -> Option<Content> {
-    let words = |text: &str| Content {
-        parts: vec![masked(message, text)],
-        has: None,
-    };
-    let file = |has: Has, name: &str, caption: Option<&str>| Content {
-        parts: std::iter::once(name.to_owned())
-            .chain(caption.map(|caption| masked(message, caption)))
-            .collect(),
-        has: Some(has),
-    };
-    Some(match message {
-        MessageType::Text(m) => words(&m.body),
-        MessageType::Notice(m) => words(&m.body),
-        MessageType::Emote(m) => words(&m.body),
-        MessageType::Location(m) => words(&m.body),
-        MessageType::ServerNotice(m) => words(&m.body),
-        MessageType::Image(m) => file(Has::Image, m.filename(), m.caption()),
-        MessageType::Video(m) => file(Has::Video, m.filename(), m.caption()),
-        MessageType::Audio(m) => file(Has::Audio, m.filename(), m.caption()),
-        MessageType::File(m) => file(Has::File, m.filename(), m.caption()),
-        MessageType::VerificationRequest(_) => return None,
-        // A type the SDK does not know still has a body.
-        other => words(other.body()),
-    })
-}
-
-/// What a poll says: its question and its answers.
-fn of_poll(poll: &UnstablePollStartContentBlock) -> Content {
-    Content {
-        parts: std::iter::once(&poll.question.text)
-            .chain(poll.answers.iter().map(|answer| &answer.text))
-            .cloned()
-            .collect(),
-        has: Some(Has::Poll),
-    }
-}
-
-/// An event of a room as the search reads it.
-enum Read {
-    /// A message.
-    Message(Content),
-    /// An edit of `target`, whose new content is this one, if it can be
-    /// read.
-    Edit {
-        target: OwnedEventId,
-        content: Option<Content>,
-    },
-}
-
-/// Reads an event; `None` for a deleted one and for one that is no message.
-fn read(event: &TimelineEvent) -> Option<Read> {
-    let AnySyncTimelineEvent::MessageLike(event) = event.raw().deserialize().ok()? else {
-        return None;
-    };
-    if let AnySyncMessageLikeEvent::Sticker(sticker) = &event {
-        return Some(Read::Message(Content {
-            parts: vec![sticker.as_original()?.content.body.clone()],
-            has: Some(Has::Sticker),
-        }));
-    }
-    match event.original_content()? {
-        AnyMessageLikeEventContent::RoomMessage(message) => Some(match &message.relates_to {
-            Some(Relation::Replacement(edit)) => Read::Edit {
-                target: edit.event_id.clone(),
-                content: of_message(&edit.new_content.msgtype),
-            },
-            // A reply from an older client begins with a quotation of the
-            // message it answers, which is not what its sender wrote.
-            Some(Relation::Reply(_)) => {
-                let mut content = of_message(&message.msgtype)?;
-                if let [body] = content.parts.as_mut_slice() {
-                    *body = remove_plain_reply_fallback(body).to_owned();
-                }
-                Read::Message(content)
-            }
-            _ => Read::Message(of_message(&message.msgtype)?),
-        }),
-        AnyMessageLikeEventContent::UnstablePollStart(poll) => match &poll {
-            UnstablePollStartEventContent::New(poll) => {
-                Some(Read::Message(of_poll(&poll.poll_start)))
-            }
-            UnstablePollStartEventContent::Replacement(edit) => Some(Read::Edit {
-                target: edit.relates_to.event_id.clone(),
-                content: Some(of_poll(&edit.relates_to.new_content.poll_start)),
-            }),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Whether the edit `edit` is a valid edit of `message` by the spec's
-/// rules.
-fn valid_edit(message: &TimelineEvent, edit: &TimelineEvent) -> bool {
-    check_validity_of_replacement_events(
-        message.raw(),
-        message.encryption_info().map(AsRef::as_ref),
-        edit.raw(),
-        edit.encryption_info().map(AsRef::as_ref),
+/// The words `in:` finds `room` by: those of its name, as the navigator has
+/// it, and its main address.
+fn room_marks(room: &Room) -> Vec<Vec<u32>> {
+    let name = room
+        .cached_display_name()
+        .filter(|name| !matches!(name, RoomDisplayName::Empty))
+        .map(|name| name.to_string());
+    let address = room.canonical_alias();
+    marks_of(
+        "in",
+        name.as_deref(),
+        address.as_ref().map(|address| address.as_str()),
     )
-    .is_ok()
-}
-
-fn time_of(event: &TimelineEvent) -> u64 {
-    event
-        .timestamp_raw()
-        .map_or(0, |time| u64::from(time.get()))
-}
-
-/// An edit: its event ID, the event, and its new content, if it can be read.
-type Edit<'a> = (OwnedEventId, &'a TimelineEvent, Option<Content>);
-
-/// What the marks of a message depend on: its sender's place, what it has,
-/// and whether it has a link.
-type MarkedBy = (usize, Option<Has>, bool);
-
-/// Makes a room's messages of its events: each with its standing edit's
-/// content (MS-9), what is deleted left out, in the order of their times.
-fn corpus(
-    room: RoomKey,
-    events: &[TimelineEvent],
-    unreadable: usize,
-    people: Vec<(OwnedUserId, Person)>,
-) -> Corpus {
-    let mut messages: Vec<(OwnedEventId, &TimelineEvent, Content)> = Vec::new();
-    let mut edits: HashMap<OwnedEventId, Vec<Edit<'_>>> = HashMap::new();
-    for event in events {
-        let Some(id) = event.event_id() else {
-            continue;
-        };
-        match read(event) {
-            Some(Read::Message(content)) => messages.push((id.to_owned(), event, content)),
-            Some(Read::Edit { target, content }) => {
-                edits
-                    .entry(target)
-                    .or_default()
-                    .push((id.to_owned(), event, content));
-            }
-            None => {}
-        }
-    }
-    let mut places: HashMap<OwnedUserId, usize> = HashMap::new();
-    let mut names: Vec<Vec<Vec<u32>>> = Vec::new();
-    let mut senders: Vec<Person> = Vec::new();
-    for (id, person) in people {
-        places.insert(id.clone(), senders.len());
-        names.push(from_marks(person.display_name(), id.as_str()));
-        senders.push(person);
-    }
-    let mut shared: HashMap<MarkedBy, Arc<Vec<Vec<u32>>>> = HashMap::new();
-    let mut read: Vec<Message> = Vec::with_capacity(messages.len());
-    for (id, event, mut content) in messages {
-        let Some(sender) = event.sender().and_then(|s| places.get(&s).copied()) else {
-            continue;
-        };
-        if let Some(mut edits) = edits.remove(&id) {
-            // Of edits with one time the greatest event ID stands, which
-            // is the spec's rule and the last listed here.
-            edits.sort_by(|a, b| a.0.cmp(&b.0));
-            let seen: Vec<EditSeen> = edits
-                .iter()
-                .map(|(_, edit, new)| EditSeen {
-                    valid: new.is_some() && valid_edit(event, edit),
-                    time: time_of(edit),
-                })
-                .collect();
-            if let Some(new) = standing_edit(&seen)
-                .and_then(|at| edits.get_mut(at))
-                .and_then(|(_, _, new)| new.take())
-            {
-                content = new;
-            }
-        }
-        let text = content.text();
-        let link = text.contains("https://") || text.contains("http://");
-        let marks = shared
-            .entry((sender, content.has, link))
-            .or_insert_with(|| {
-                let has = content
-                    .has
-                    .map(Has::name)
-                    .into_iter()
-                    .chain(link.then_some(HAS_LINK))
-                    .map(|has| fold(&format!("has:{has}")));
-                Arc::new(
-                    names
-                        .get(sender)
-                        .into_iter()
-                        .flatten()
-                        .cloned()
-                        .chain(has)
-                        .collect(),
-                )
-            });
-        read.push(Message {
-            event: id,
-            time: time_of(event),
-            has: content.has,
-            folded: fold(&text).into(),
-            text,
-            marks: Arc::clone(marks),
-            sender,
-        });
-    }
-    // The core keeps hits of one time in the order it is given them.
-    read.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.event.cmp(&b.event)));
-    Corpus {
-        room,
-        messages: read,
-        senders,
-        unreadable,
-    }
 }
 
 /// A chunk of a room's events in the event cache's store: its number and
@@ -894,19 +642,14 @@ fn read_from_store(before: Option<&[Chunk]>, after: Option<&[Chunk]>) -> bool {
     before.is_some() && before == after
 }
 
-/// Waits for the event cache to report a change of `room`, or that reports
-/// were missed; for ever without a cache.
-async fn change(
-    changes: &mut Option<broadcast::Receiver<RoomEventCacheGenericUpdate>>,
-    room: &RoomId,
-) {
-    if let Some(changes) = changes {
-        loop {
-            match changes.recv().await {
-                Ok(update) if update.room_id != room => {}
-                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => return,
-                Err(broadcast::error::RecvError::Closed) => break,
-            }
+/// Waits for a message of `room` to change, or for changes to be missed; for
+/// ever once the index is gone.
+async fn change(changes: &mut broadcast::Receiver<OwnedRoomId>, room: &RoomId) {
+    loop {
+        match changes.recv().await {
+            Ok(changed) if changed != room => {}
+            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => return,
+            Err(broadcast::error::RecvError::Closed) => break,
         }
     }
     std::future::pending::<()>().await;
@@ -918,15 +661,23 @@ struct Task {
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
+    index: MessageIndex,
     numbers: Arc<Mutex<Numbers>>,
     search: u64,
     asked: u64,
-    query: Arc<[u32]>,
+    /// The query, with its case folded.
+    query: Vec<u32>,
+    /// What it says of where and when to look, and what is left to look for.
+    narrowing: Narrowing,
+    /// What the window says of it.
+    bounds: Bounds,
     older: Older,
-    /// The event cache's reports; none for a client that keeps no cache.
-    changes: Option<broadcast::Receiver<RoomEventCacheGenericUpdate>>,
-    /// The messages of the room searched, once read.
-    held: Option<Arc<Corpus>>,
+    /// The rooms whose messages changed.
+    changes: broadcast::Receiver<OwnedRoomId>,
+    /// The senders looked up for the query so far.
+    people: HashMap<(OwnedRoomId, OwnedUserId), Sender>,
+    /// Whether the stored messages of the room searched could not be read.
+    unread: bool,
 }
 
 impl Task {
@@ -944,12 +695,13 @@ impl Task {
                         ..Run::default()
                     };
                     self.older = Older::Never;
-                    let _gone = self.send(&run, false);
+                    let _gone = self.send(run, false);
                     return;
                 };
                 {
                     let _busy = self.busy.raise();
-                    self.search_room(key, &room).await;
+                    self.unread = !self.index.read(room.room_id()).await;
+                    self.search_room(&room, &asks).await;
                 }
                 // When to look again after a change.
                 let mut again: Option<Instant> = None;
@@ -960,18 +712,18 @@ impl Task {
                         ask = asks.recv() => {
                             let Some((ask, _busy)) = ask else { return };
                             let older = self.take(ask, &mut asks);
-                            self.search_room(key, &room).await;
+                            self.search_room(&room, &asks).await;
                             if older {
-                                self.load_older(key, &room, &mut asks).await;
+                                self.load_older(&room, &mut asks).await;
                             }
                         }
                         () = tokio::time::sleep_until(due.into()), if again.is_some() => {
                             again = None;
                             let _busy = self.busy.raise();
-                            self.search_room(key, &room).await;
+                            self.people.clear();
+                            self.search_room(&room, &asks).await;
                         }
                         () = change(&mut self.changes, room.room_id()) => {
-                            self.held = None;
                             again.get_or_insert_with(|| Instant::now() + CHANGED);
                         }
                     }
@@ -991,12 +743,20 @@ impl Task {
     /// stands. Answers whether one of them asked for older messages.
     fn take(&mut self, ask: Ask, asks: &mut mpsc::UnboundedReceiver<Asked>) -> bool {
         let mut older = false;
+        // Names change; those of one query are looked up once.
+        self.people.clear();
         let mut next = Some(ask);
         while let Some(ask) = next {
             match ask {
-                Ask::Query { asked, text } => {
+                Ask::Query {
+                    asked,
+                    text,
+                    bounds,
+                } => {
                     self.asked = asked;
-                    self.query = fold(&text).into();
+                    self.query = fold(&text);
+                    self.narrowing = narrowing(&self.query);
+                    self.bounds = bounds;
                 }
                 Ask::Older => older = true,
             }
@@ -1005,75 +765,62 @@ impl Task {
         older
     }
 
-    /// Searches the room's messages, read again if they changed.
-    async fn search_room(&mut self, key: RoomKey, room: &Room) {
-        if self.changed(room.room_id()) {
-            self.held = None;
-        }
-        let held = match self.held.take() {
-            Some(held) => Ok(held),
-            None => self.read(key, room).await.map(Arc::new),
+    /// Searches the room, unless something newer is asked meanwhile.
+    async fn search_room(&mut self, room: &Room, asks: &mpsc::UnboundedReceiver<Asked>) {
+        let Some(mut run) = self.look(vec![room.room_id().to_owned()], asks).await else {
+            return;
         };
-        let mut run = Run::default();
-        match held {
-            Ok(held) => {
-                run = self.run(run, Arc::clone(&held)).await;
-                self.held = Some(held);
-            }
-            Err(Unread) => run.failed = true,
-        }
+        run.failed |= self.unread;
         if self.older != Older::Loading {
             log_run("room", &run);
         }
-        let _gone = self.send(&run, false);
+        let _gone = self.send(run, false);
     }
 
-    /// Searches every joined room of the account, the most recently active
-    /// first, until a newer query waits.
+    /// Searches every joined room of the account, and again while rooms are
+    /// read into the index, until something newer is asked.
     async fn search_account(&mut self, asks: &mpsc::UnboundedReceiver<Asked>) {
-        let mut run = Run::default();
-        // A query without a word finds nothing (MS-1), so no room is read
-        // for it.
-        if self.query.iter().all(|code| *code == u32::from(' ')) {
-            let _gone = self.send(&run, false);
+        // A query without a word that narrows nothing finds nothing (MS-18),
+        // and an account the query leaves out is not looked through.
+        let empty = self.narrowing.rest.iter().all(|c| *c == u32::from(' '));
+        if (empty && !self.narrowing.narrows) || !self.wants_account() {
+            let _gone = self.send(Run::default(), false);
             return;
         }
-        let mut rooms: Vec<Room> = self
-            .client
-            .joined_rooms()
-            .into_iter()
-            .filter(|room| !room.is_space())
-            .collect();
-        rooms.sort_by_key(|room| std::cmp::Reverse(room.latest_event_timestamp()));
-        let mut sent = Instant::now();
-        for room in &rooms {
-            if !asks.is_empty() {
+        let mut unread = self.index.read_all();
+        self.index.settle().await;
+        loop {
+            let running = *unread.borrow_and_update() > 0;
+            let rooms = self
+                .client
+                .joined_rooms()
+                .iter()
+                .filter(|room| !room.is_space())
+                .map(|room| room.room_id().to_owned())
+                .collect();
+            let Some(run) = self.look(rooms, asks).await else {
+                return;
+            };
+            if !running {
+                log_run("account", &run);
+            }
+            if !self.send(run, running) || !running {
                 return;
             }
-            match self.read(self.keys.room(room.room_id()), room).await {
-                Ok(corpus) => run = self.run(run, Arc::new(corpus)).await,
-                Err(Unread) => run.failed = true,
-            }
-            if sent.elapsed() >= PROGRESS {
-                sent = Instant::now();
-                if !self.send(&run, true) {
+            let next = Instant::now() + PROGRESS;
+            while Instant::now() < next || !unread.has_changed().unwrap_or(true) {
+                if !asks.is_empty() {
                     return;
                 }
+                tokio::time::sleep(NEWER).await;
             }
         }
-        log_run("account", &run);
-        let _gone = self.send(&run, false);
     }
 
     /// Loads older messages of the room until the core says to stop
     /// (MS-10), and searches them. A query typed meanwhile is answered
     /// while the page is on its way.
-    async fn load_older(
-        &mut self,
-        key: RoomKey,
-        room: &Room,
-        asks: &mut mpsc::UnboundedReceiver<Asked>,
-    ) {
+    async fn load_older(&mut self, room: &Room, asks: &mut mpsc::UnboundedReceiver<Asked>) {
         let opened = match self.client.event_cache() {
             Some(cache) => cache.room(room.room_id()).await.ok(),
             None => None,
@@ -1081,16 +828,13 @@ impl Task {
         let Some((cache, _drop_handles)) = opened else {
             self.older = Older::Failed;
             tracing::warn!(name: log_events::ACCOUNT_SEARCH_FAILED, stage = "older");
-            self.search_room(key, room).await;
+            self.search_room(room, asks).await;
             return;
         };
-        let before: HashSet<OwnedEventId> = self
-            .held
-            .iter()
-            .flat_map(|held| held.messages.iter().map(|m| m.event.clone()))
-            .collect();
+        self.index.settle().await;
+        let before = self.index.added(room.room_id());
         self.older = Older::Loading;
-        self.search_room(key, room).await;
+        self.search_room(room, asks).await;
         let pages = cache.pagination();
         let mut left = OLDER_PAGES;
         // The pages the event cache reads from its own store come first.
@@ -1107,7 +851,7 @@ impl Task {
                     ask = asks.recv() => {
                         let Some((ask, _busy)) = ask else { return };
                         let _already = self.take(ask, asks);
-                        self.search_room(key, room).await;
+                        self.search_room(room, asks).await;
                     }
                 }
             };
@@ -1122,10 +866,8 @@ impl Task {
             if outcome.events.is_empty() || !read_from_store(kept.as_deref(), now.as_deref()) {
                 kept = now;
                 left -= 1;
-                if let Ok(corpus) = self.read(key, room).await {
-                    brought = corpus.messages.iter().any(|m| !before.contains(&m.event));
-                    self.held = Some(Arc::new(corpus));
-                }
+                self.index.settle().await;
+                brought = self.index.added(room.room_id()) > before;
             }
         }
         log_events::ended!(
@@ -1142,25 +884,7 @@ impl Task {
         } else {
             Older::Can
         };
-        self.search_room(key, room).await;
-    }
-
-    /// Whether the event cache reported a change of `room` since it was
-    /// asked last, or may have.
-    fn changed(&mut self, room: &RoomId) -> bool {
-        let mut changed = false;
-        let Some(changes) = &mut self.changes else {
-            return true;
-        };
-        loop {
-            match changes.try_recv() {
-                Ok(update) => changed |= update.room_id == room,
-                Err(broadcast::error::TryRecvError::Lagged(_)) => changed = true,
-                Err(
-                    broadcast::error::TryRecvError::Empty | broadcast::error::TryRecvError::Closed,
-                ) => return changed,
-            }
-        }
+        self.search_room(room, asks).await;
     }
 
     /// The chunks the event cache's store keeps of `room`, sorted; `None` if
@@ -1180,92 +904,149 @@ impl Task {
         Some(chunks)
     }
 
-    /// The events of one type of `room` in the event cache's store.
-    async fn room_events(&self, room: &RoomId, kind: &str) -> Result<Vec<TimelineEvent>, Unread> {
-        let store = self
-            .client
-            .event_cache_store()
-            .lock()
-            .await
-            .map_err(|_locked| Unread)?;
-        let (EventCacheStoreLockState::Clean(store) | EventCacheStoreLockState::Dirty(store)) =
-            store;
-        store
-            .get_room_events(room, Some(kind), None)
-            .await
-            .map_err(|_store| Unread)
-    }
-
-    /// Reads the messages the event cache holds of a room.
-    async fn read(&self, key: RoomKey, room: &Room) -> Result<Corpus, Unread> {
-        let corpus = self.try_read(key, room).await;
-        if corpus.is_err() {
+    /// Looks for the query in `rooms`; `None` when something newer was asked
+    /// meanwhile.
+    async fn look(
+        &mut self,
+        rooms: Vec<OwnedRoomId>,
+        asks: &mpsc::UnboundedReceiver<Asked>,
+    ) -> Option<Run> {
+        let looked = self.try_look(rooms, asks).await;
+        if looked.is_err() {
             tracing::warn!(name: log_events::ACCOUNT_SEARCH_FAILED, stage = "read");
         }
-        corpus
-    }
-
-    async fn try_read(&self, key: RoomKey, room: &Room) -> Result<Corpus, Unread> {
-        let mut events = Vec::new();
-        for kind in SEARCHED {
-            events.extend(self.room_events(room.room_id(), kind).await?);
-        }
-        let unreadable = self
-            .room_events(room.room_id(), UNREADABLE)
-            .await?
-            .iter()
-            .filter(|event| matches!(event.kind, TimelineEventKind::UnableToDecrypt { .. }))
-            .count();
-        let ids: HashSet<OwnedUserId> = events.iter().filter_map(TimelineEvent::sender).collect();
-        let mut people = Vec::with_capacity(ids.len());
-        for id in ids {
-            // From the store alone; somebody it does not know goes by their
-            // user ID.
-            let member = room.get_member_no_sync(&id).await.ok().flatten();
-            let person = Person::new(
-                &self.keys,
-                &id,
-                member
-                    .as_ref()
-                    .and_then(|m| m.display_name().map(ToOwned::to_owned)),
-                member.as_ref().and_then(|m| m.avatar_url()),
-            );
-            people.push((id, person));
-        }
-        tokio::task::spawn_blocking(move || corpus(key, &events, unreadable, people))
-            .await
-            .map_err(|_ended| Unread)
-    }
-
-    /// Searches one room's messages, off the runtime's own threads.
-    async fn run(&self, mut run: Run, corpus: Arc<Corpus>) -> Run {
-        let query = Arc::clone(&self.query);
-        let numbers = Arc::clone(&self.numbers);
-        tokio::task::spawn_blocking(move || {
-            run.room(&corpus, &query, &numbers);
-            run
-        })
-        .await
-        .unwrap_or_else(|_ended| Run {
-            failed: true,
-            ..Run::default()
+        looked.unwrap_or_else(|IndexError| {
+            Some(Run {
+                failed: true,
+                ..Run::default()
+            })
         })
     }
 
-    /// Sends the results so far; `false` once nobody listens.
-    fn send(&self, run: &Run, running: bool) -> bool {
+    /// Whether the query leaves the account in (MS-16).
+    fn wants_account(&self) -> bool {
+        let id = self.client.user_id().map(UserId::as_str);
+        let names = self.bounds.names.iter().map(String::as_str);
+        place_wanted(&self.query, Place::Account, &marks_of("account", names, id))
+    }
+
+    /// Takes the rooms out of `rooms` that the query does not leave in
+    /// (MS-16).
+    fn keep_wanted(&self, rooms: &mut Vec<OwnedRoomId>) {
+        if !self.wants_account() {
+            rooms.clear();
+        }
+        // Without an `in:` even a room without a name is wanted.
+        if place_wanted(&self.query, Place::Room, &[]) {
+            return;
+        }
+        rooms.retain(|room| {
+            self.client
+                .get_room(room)
+                .is_some_and(|room| place_wanted(&self.query, Place::Room, &room_marks(&room)))
+        });
+    }
+
+    async fn try_look(
+        &mut self,
+        mut rooms: Vec<OwnedRoomId>,
+        asks: &mpsc::UnboundedReceiver<Asked>,
+    ) -> Result<Option<Run>, IndexError> {
+        self.keep_wanted(&mut rooms);
+        let mut senders = HashMap::new();
+        if reads_senders(&self.narrowing.rest) {
+            for (room, user) in self.index.senders(rooms.clone()).await? {
+                let (_, marks) = self.sender(&room, &user).await;
+                senders.insert((room, user), marks.clone());
+            }
+        }
+        // The index still holds what they said before the account ignored
+        // them, for when it no longer does.
+        let ignored = self.client.account().account_data().await;
+        let ignored: Option<IgnoredUserListEventContent> = ignored
+            .map_err(|_store| IndexError)?
+            .and_then(|list| list.deserialize().ok());
+        let query = Query {
+            rooms,
+            words: self.narrowing.rest.clone(),
+            narrows: self.narrowing.narrows,
+            stretch: self.bounds.stretch.unwrap_or(Stretch {
+                from: None,
+                until: None,
+            }),
+            senders,
+            ignored: ignored.map_or_else(Vec::new, |list| list.ignored_users.into_keys().collect()),
+        };
+        let stop = StopWhenGone::default();
+        let index = self.index.clone();
+        let mut looking = std::pin::pin!(index.look(query, Arc::clone(&stop.0)));
+        let looked = loop {
+            tokio::select! {
+                biased;
+                looked = &mut looking => break looked?,
+                () = tokio::time::sleep(NEWER) => {
+                    if !asks.is_empty() {
+                        stop.0.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+        };
+        let Some(mut looked) = looked else {
+            return Ok(None);
+        };
+        let mut hits = Vec::with_capacity(looked.rows.len());
+        for row in std::mem::take(&mut looked.rows) {
+            let (person, _) = self.sender(&row.room, &row.sender).await;
+            let person = person.clone();
+            let room = self.keys.room(&row.room);
+            let number = self
+                .numbers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .number(room, &row.event);
+            hits.push(show(&row, room, person, number, &self.narrowing.rest));
+        }
+        Ok(Some(Run {
+            hits,
+            looked,
+            // Nobody takes in what is written any more.
+            failed: self.index.is_over(),
+        }))
+    }
+
+    /// Who `user` is in `room`, from the store alone; somebody it does not
+    /// know goes by their user ID.
+    async fn sender(&mut self, room: &OwnedRoomId, user: &OwnedUserId) -> &Sender {
+        let place = match self.people.entry((room.clone(), user.clone())) {
+            Entry::Occupied(known) => return known.into_mut(),
+            Entry::Vacant(place) => place,
+        };
+        let member = match self.client.get_room(room) {
+            Some(room) => room.get_member_no_sync(user).await.ok().flatten(),
+            None => None,
+        };
+        let person = Person::new(
+            &self.keys,
+            user,
+            member
+                .as_ref()
+                .and_then(|m| m.display_name().map(ToOwned::to_owned)),
+            member.as_ref().and_then(|m| m.avatar_url()),
+        );
+        let marks = marks_of("from", person.display_name(), Some(user.as_str()));
+        place.insert((person, marks))
+    }
+
+    /// Sends the results of a run; `false` once nobody listens.
+    fn send(&self, run: Run, running: bool) -> bool {
         let results = SearchResults {
             search: self.search,
             asked: self.asked,
-            hits: run
-                .hits
-                .iter()
-                .filter_map(|hit| run.shown.get(&hit.message).cloned())
-                .collect(),
-            found: run.found,
-            looked: run.looked,
-            oldest: run.oldest,
-            unreadable: run.unreadable,
+            hits: run.hits,
+            found: run.looked.found,
+            looked: run.looked.looked,
+            oldest: run.looked.oldest,
+            unreadable: run.looked.unreadable,
             running,
             failed: run.failed,
             older: self.older,
@@ -1283,9 +1064,9 @@ fn log_run(scope: &'static str, run: &Run) {
     tracing::debug!(
         name: log_events::ACCOUNT_SEARCH_RUN,
         scope,
-        looked = run.looked,
-        found = run.found,
-        unreadable = run.unreadable
+        looked = run.looked.looked,
+        found = run.looked.found,
+        unreadable = run.looked.unreadable
     );
 }
 

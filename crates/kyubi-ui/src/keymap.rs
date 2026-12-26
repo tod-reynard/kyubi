@@ -1018,6 +1018,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         rows.extend([
             bare("/", search::InRoom, TL),
             vim("space o /", search::InAccount, WS),
+            vim("space /", search::InAllAccounts, WS),
             vim("space o i", info::Open, WS),
             bare("j", search::SelectNext, FOUND),
             all("down", search::SelectNext, FOUND),
@@ -1032,6 +1033,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("l", search::Open::default(), FOUND),
             bare("/", search::FocusField, FOUND),
             bare("a", search::ToggleScope, FOUND),
+            bare("shift-a", search::NextAccount, FOUND),
             all("alt-a", search::ToggleScope, FIELD),
             bare("b", search::LoadOlder, FOUND),
             all("enter", search::LeaveField, FIELD),
@@ -1382,6 +1384,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-u", members::Unban, MEMBERS),
             bare("shift-r", members::SetRole, MEMBERS),
             vim("space o m", members::OpenMembers, NAV),
+            vim("space o shift-m", members::OpenRequests, NAV),
+            vim("space o shift-m", members::OpenRequests, TL),
+            vim("space o shift-m", members::OpenRequests, "Manage && !Input"),
             bare("y", moderate::Confirm, ASKING),
             all("secondary-enter", moderate::Confirm, ASKING),
             all("secondary-enter", moderate::Confirm, FIELD),
@@ -1401,6 +1406,28 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+    }
+    // Asking to join a room (`knocking.rs`, D740). `enter` alone never
+    // sends.
+    {
+        use crate::workspace::knocking_actions::{self as room, question as knock};
+        const ENDED: &str = "Invitation && request_ended";
+        const ASKING: &str = "KnockQuestion && !Input";
+        const FIELD: &str = "KnockReason > Input";
+        rows.extend([
+            bare("a", room::AskToJoin, ENDED),
+            all("secondary-enter", room::AskToJoin, ENDED),
+            bare("y", knock::Confirm, ASKING),
+            all("secondary-enter", knock::Confirm, ASKING),
+            all("secondary-enter", knock::Confirm, FIELD),
+            bare("n", knock::Cancel, ASKING),
+            all("escape", knock::Cancel, ASKING),
+            bare("r", knock::FocusReason, ASKING),
+            all("tab", knock::FocusReason, ASKING),
+            all("enter", knock::LeaveReason, FIELD),
+            all("escape", knock::LeaveReason, FIELD),
+            all("tab", knock::LeaveReason, FIELD),
         ]);
     }
     // What a room or a space is set to (`manage.rs`, D471). In a field
@@ -2215,6 +2242,11 @@ fn app_rows() -> Vec<Row> {
         kyubi(
             "secondary-shift-f",
             crate::workspace::search_actions::InAccount,
+            WS,
+        ),
+        kyubi(
+            "alt-shift-f",
+            crate::workspace::search_actions::InAllAccounts,
             WS,
         ),
         kyubi("secondary-,", actions::OpenSettings, WS),

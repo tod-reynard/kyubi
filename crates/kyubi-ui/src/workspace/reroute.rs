@@ -489,6 +489,7 @@ impl Workspace {
         {
             model.state = AccountState::Stopped;
         }
+        self.searches_stopped(index);
         self.status = Some(StatusLine::failed(STAYED_STOPPED));
         self.data_revision += 1;
         cx.notify();
@@ -501,6 +502,7 @@ impl Workspace {
         if let Some(model) = self.accounts.get_mut(index) {
             model.state = AccountState::Stopped;
         }
+        self.searches_stopped(index);
         self.status = Some(StatusLine::failed(NOT_LISTED));
         self.data_revision += 1;
         cx.notify();
@@ -536,6 +538,7 @@ impl Workspace {
         // Nobody will say when these end.
         model.typing.clear();
         model.held.clear();
+        self.requests.forget_lists(index);
         let acct = model.acct;
         if changed && cx.has_global::<SettingsGlobal>() {
             let info = kyubi_settings::store::AccountInfo {
@@ -551,6 +554,8 @@ impl Workspace {
         let starts = next.state == AccountState::Starting;
         if starts {
             self.ask_again(index, cx);
+        } else {
+            self.searches_stopped(index);
         }
         let unsaved = next.why.words_unsaved().filter(|_| next.unsaved);
         self.notice = Some(if let Some(words) = unsaved {
