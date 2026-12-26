@@ -1009,8 +1009,9 @@ impl Workspace {
         let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
             return;
         };
+        let cut = self.end_slide(cx);
         if let Some(panel) = self.focused.contexts.get_mut(&focus)
-            && waits(step, panel.on_screen(), !panel.waiting.is_empty())
+            && waits(step, panel.on_screen(), cut || !panel.waiting.is_empty())
         {
             panel.waiting.push_back(step);
             // A frame is drawn, and the check after it takes the move.
@@ -1037,7 +1038,10 @@ impl Workspace {
         let screen = screen_of(panel.on_screen());
         if let Some(to) = step.to(&rows, panel.chosen().map(|k| k.0), screen) {
             panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
-            super::timeline_list::reveal_row(&panel.list, to.place);
+            let list = panel.list.clone();
+            let before = self.jump_begins(&list);
+            super::timeline_list::reveal_row(&list, to.place);
+            self.jump_ends(before, &list, false, cx);
         }
         let ask = self.step_focused_paging(focus);
         self.data_revision += 1;

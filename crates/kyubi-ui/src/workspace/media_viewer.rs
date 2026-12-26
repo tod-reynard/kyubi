@@ -1103,6 +1103,11 @@ impl MediaViewer {
         }
     }
 
+    /// Whether the wheel zooms here. Over a page of text it scrolls.
+    pub(super) fn zooms(&self) -> bool {
+        self.shown.page().is_none()
+    }
+
     /// Zooms round the pointer: a step for each notch of a wheel, and for
     /// each [`SCROLL`] a touchpad scrolls.
     fn wheel(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<'_, Self>) {

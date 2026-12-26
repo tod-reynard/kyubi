@@ -145,6 +145,13 @@ impl HintUi {
         found.map(|(_, bounds)| *bounds)
     }
 
+    /// The panel the last frame drew at `at`.
+    pub(super) fn panel_at(&self, at: gpui::Point<Pixels>) -> Option<PanelId> {
+        let seen = self.seen.borrow();
+        let found = seen.panels.iter().rev().find(|(_, b)| b.contains(&at));
+        found.map(|(panel, _)| *panel)
+    }
+
     /// The labels on screen, for the snapshot.
     pub(super) fn running(&self) -> bool {
         self.active.is_some()

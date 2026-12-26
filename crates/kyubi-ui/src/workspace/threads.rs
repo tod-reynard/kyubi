@@ -1360,14 +1360,14 @@ impl Workspace {
     /// newest row, and otherwise stops following and reveals the row, as a
     /// timeline panel's move does (TL-7).
     fn reveal_thread_row(
-        &self,
+        &mut self,
         panel: u64,
         account: usize,
         room: RoomKey,
         thread: ThreadKey,
         cx: &App,
     ) {
-        let Some(list) = self.threads.list_of(panel) else {
+        let Some(list) = self.threads.list_of(panel).cloned() else {
             return;
         };
         let rows = self.thread_list_rows(account, room, thread, cx);
@@ -1380,12 +1380,14 @@ impl Workspace {
         let Some(at) = selection_place(&rows, selected) else {
             return;
         };
+        let before = self.jump_begins(&list);
         if at.newest {
             list.set_follow_mode(FollowMode::Tail);
         } else {
             list.pause_following_tail();
-            super::timeline_list::reveal_row(list, at.place);
+            super::timeline_list::reveal_row(&list, at.place);
         }
+        self.jump_ends(before, &list, at.newest, cx);
     }
 
     /// Moves the selection of thread panel `panel`, whose composer the keys

@@ -277,6 +277,9 @@ mod shared_rooms;
 #[cfg(test)]
 mod sidebar_tests;
 mod slash;
+mod slide;
+#[cfg(test)]
+mod slide_tests;
 mod source;
 mod space_browser;
 mod space_edit;
@@ -698,8 +701,10 @@ pub struct Workspace {
     hints: hints::HintUi,
     /// Key badges (`badges.rs`).
     badges: badges::BadgeUi,
-    /// The wheel with a modifier (`wheel.rs`).
+    /// The wheel (`wheel.rs`).
     wheel: wheel::Wheel,
+    /// The jump to a message that is being shown (`slide.rs`).
+    slides: slide::Slides,
     /// The live-region announcer (`announcer.rs`).
     announcer: announcer::AnnouncerUi,
     /// The report dialogs of timeline panels (`reporting.rs`).
@@ -957,6 +962,7 @@ impl Workspace {
             hints: hints::HintUi::default(),
             badges: badges::BadgeUi::default(),
             wheel: wheel::Wheel::default(),
+            slides: slide::Slides::default(),
             announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
             invites: invites::InvitesUi::default(),

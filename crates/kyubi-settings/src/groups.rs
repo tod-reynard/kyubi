@@ -270,10 +270,17 @@ pub struct Appearance {
     /// draws them: 100 is Lucide's own thickness.
     #[setting(max_scope = "profile", keywords = ["icon", "stroke", "width", "weight", "thick", "thin", "bold", "lucide"])]
     pub icon_stroke: IconStroke,
+
+    /// # Smooth scrolling
+    /// The mouse wheel and jumps to a message glide instead of being there
+    /// at once. Off by itself while the system asks for less motion.
+    #[setting(max_scope = "profile", keywords = ["scroll", "wheel", "mouse", "animation", "motion", "glide", "jump"])]
+    pub smooth_scrolling: bool,
 }
 
 impl Default for Appearance {
-    /// D117 and D120: the palette grows where the theme allows it.
+    /// D117 and D120: the palette grows where the theme allows it. D1040:
+    /// scrolling is smooth.
     fn default() -> Self {
         Self {
             mode: AppearanceMode::default(),
@@ -283,6 +290,7 @@ impl Default for Appearance {
             expand_palette: true,
             emoji: EmojiStyle::default(),
             icon_stroke: IconStroke::default(),
+            smooth_scrolling: true,
         }
     }
 }

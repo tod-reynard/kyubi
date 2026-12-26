@@ -757,9 +757,11 @@ impl Workspace {
         self.status = None;
         if self.select_key(panel, RowKey(row.key), AskedBy::Press, cx) {
             self.readers.point_out(p, true);
-        } else if let Some(list) = self.lists.list(p) {
+        } else if let Some(list) = self.lists.list(p).cloned() {
+            let before = self.jump_begins(&list);
             list.pause_following_tail();
-            reveal_row(list, at);
+            reveal_row(&list, at);
+            self.jump_ends(before, &list, false, cx);
         }
         self.reader_changed(p, cx);
         true

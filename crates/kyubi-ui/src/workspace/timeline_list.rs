@@ -813,7 +813,7 @@ impl Workspace {
         }
         for panel in panels {
             let to = selection_after(&before, &rows, self.selected_key(panel));
-            self.settle_selection(panel, &rows, to, false);
+            self.settle_selection(panel, &rows, to, false, cx);
         }
         if changed {
             self.reader_batch(account, room, cx);
@@ -949,7 +949,7 @@ impl Workspace {
             let rows = self.list_rows(account, room, cx);
             let keys: Vec<u64> = rows.iter().map(|r| r.key).collect();
             let to = selection_after(&keys, &rows, self.selected_key(panel));
-            self.settle_selection(panel, &rows, to, false);
+            self.settle_selection(panel, &rows, to, false, cx);
             if let Some(shown) = self.lists.panels.get_mut(&panel) {
                 shown.revision = shown.revision.wrapping_add(1);
                 shown.list.remeasure();
@@ -970,15 +970,18 @@ impl Workspace {
         rows: &[ListRow],
         to: Option<Selected>,
         moved: bool,
+        cx: &gpui::App,
     ) {
         let key = to.and_then(|s| rows.get(s.place)).map(|r| RowKey(r.key));
         self.timeline_ui.entry(panel).or_default().selected = key;
-        let (Some(at), Some(list)) = (to, self.lists.list(panel)) else {
+        let (Some(at), Some(list)) = (to, self.lists.list(panel).cloned()) else {
             return;
         };
         if !moved {
             return;
         }
+        let list = &list;
+        let before = self.jump_begins(list);
         if at.newest {
             list.set_follow_mode(FollowMode::Tail);
         } else {
@@ -987,6 +990,7 @@ impl Workspace {
             list.pause_following_tail();
             reveal_row(list, at.place);
         }
+        self.jump_ends(before, list, at.newest, cx);
     }
 
     /// Moves the focused timeline's selection by `step`, where the core
@@ -1000,8 +1004,12 @@ impl Workspace {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
         };
+        // A key during a slide does not wait for it: the list is where the
+        // slide led, and the move takes the rows that its next layout draws
+        // there.
+        let cut = self.end_slide(cx);
         if let Some(shown) = self.lists.panels.get_mut(&panel.raw())
-            && waits(step, shown.on_screen(), !shown.waiting.is_empty())
+            && waits(step, shown.on_screen(), cut || !shown.waiting.is_empty())
         {
             shown.waiting.push_back(step);
             // A frame is drawn, and the check after it takes the move.
@@ -1032,7 +1040,7 @@ impl Workspace {
             .and_then(|shown| screen_of(shown.on_screen()));
         let to = step.to(&rows, self.selected_key(panel), screen);
         let before = self.selected_key(panel).map(RowKey);
-        self.settle_selection(panel, &rows, to, step != RowMove::FromComposer);
+        self.settle_selection(panel, &rows, to, step != RowMove::FromComposer, cx);
         if step.is_a_jump() {
             self.keep_earlier(panel, before);
         }
@@ -1094,7 +1102,7 @@ impl Workspace {
         let Some(at) = selection_place(&rows, Some(key.0)) else {
             return false;
         };
-        self.settle_selection(panel.raw(), &rows, Some(at), true);
+        self.settle_selection(panel.raw(), &rows, Some(at), true, cx);
         self.readers.point_out(panel.raw(), false);
         self.reader_acted(panel.raw(), cx);
         if let Some(ask) = self.step_paging(panel.raw(), account, room, &rows, Some(at.place)) {
