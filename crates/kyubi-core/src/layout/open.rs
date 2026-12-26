@@ -15,6 +15,8 @@ use super::background::lemma_edge_leaf_is_a_group;
 use super::edit::*;
 #[cfg(verus_only)]
 use super::frame::*;
+#[cfg(verus_only)]
+use super::keyboard::alone_in_region;
 use super::links::FilterPair;
 #[cfg(verus_only)]
 use super::links::{preview_ended, retargeted};
@@ -35,6 +37,8 @@ use super::props::{
 };
 #[cfg(verus_only)]
 use super::repair::*;
+#[cfg(verus_only)]
+use super::reshape::{anc_at, under};
 #[cfg(verus_only)]
 use super::tree::*;
 #[cfg(verus_only)]
@@ -238,22 +242,33 @@ pub open spec fn own_tab_plan(m: LayoutModel, from: PanelId, replaces: bool) -> 
     }
 }
 
+/// LT-30: the panels some timeline opened as its thread panel and that still
+/// carry its mark, whichever timeline that is.
+pub open spec fn thread_marked(m: LayoutModel) -> spec_fn(PanelId) -> bool {
+    |p: PanelId| m.info.contains_key(p) && m.info[p].opened_by matches Some((_, OpenedAs::Thread))
+}
+
+/// LT-30: the tab groups of the centre, other than `own`, that hold a
+/// timeline's thread panel.
+pub open spec fn holds_thread(m: LayoutModel, own: NodeId) -> spec_fn(NodeId) -> bool {
+    |g: NodeId|
+        m.is_group(g) && m.nodes[g].region is Centre && g != own && first_such(
+            m.tabs(g),
+            thread_marked(m),
+        ) is Some
+}
+
 /// LT-30: where a thread of timeline `from` goes when `from` is in the
-/// centre and has no thread place: a new group to the right of `from`'s own
-/// group ("Threads beside their timeline"), whatever other groups the
-/// centre has. That group becomes the thread place ([`opened_links`]).
-///
-/// A reading, for the owner to confirm (D330): where `split`'s rules do not
-/// allow the group ([`split_fits`]), the thread becomes a tab of `from`'s
-/// own group, as with `threads.open_in = "tab"` and `threads.tab_replaces`
-/// at its default. A target link never names its source's own group, so no
-/// thread place is made then.
+/// centre and has no thread place (D615). Where the centre is split already
+/// it is a tab of a group that is there: the most recent other one that
+/// holds a thread panel, so that threads gather in one group, and else
+/// `from`'s default target, the most recent other one. In a centre that is
+/// not split the default target is a new group to the right of `from`'s
+/// own. The group it lands in becomes the thread place ([`opened_links`]).
 pub open spec fn first_thread_plan(m: LayoutModel, from: PanelId) -> OpenPlan {
-    let g = m.info[from].group;
-    if split_fits(m, g, Axis::Horizontal) {
-        OpenPlan::Beside(g, Axis::Horizontal, Side::After)
-    } else {
-        own_tab_plan(m, from, true)
+    match first_such(m.mru, holds_thread(m, m.info[from].group)) {
+        Some(g) => land_in(m, g, OpenKind::Thread),
+        None => land_at(m, default_target(m, from), OpenKind::Thread),
     }
 }
 
@@ -486,11 +501,24 @@ pub open spec fn open_mark(from: PanelId, kind: OpenKind) -> Option<(PanelId, Op
     }
 }
 
-/// LT-30: an open of `kind` that carries out `plan` makes the opening
-/// timeline a thread place: it is a thread open that makes a new group. The
-/// one thread open that does is [`first_thread_plan`]'s.
-pub open spec fn makes_thread_place(kind: OpenKind, plan: OpenPlan) -> bool {
-    kind is Thread && plan is Beside
+/// LT-30: an open of `kind` from `from` that carries out `plan` makes the
+/// opening timeline a thread place: it is a thread open, the timeline is in
+/// the centre and has no target link, and the thread lands in another group
+/// than the timeline's own, which no target link names (WF-16). The one plan
+/// that does is [`first_thread_plan`]'s.
+pub open spec fn makes_thread_place(
+    m: LayoutModel,
+    from: PanelId,
+    kind: OpenKind,
+    plan: OpenPlan,
+) -> bool {
+    let own = m.info[from].group;
+    kind is Thread && m.nodes[own].region is Centre && link_target(m, from) is None && match plan {
+        OpenPlan::Replace(u) => m.info[u].group != own,
+        OpenPlan::Tab(g) => g != own,
+        OpenPlan::Beside(_, _, _) => true,
+        _ => false,
+    }
 }
 
 /// LT-18, LT-30: the links after an open from `from` that put its panel in
@@ -506,14 +534,80 @@ pub open spec fn opened_links(
     h: NodeId,
 ) -> ISet<Link> {
     let kept = repaired_links(m2, m.links, None, None, false);
-    if makes_thread_place(kind, plan) {
+    if makes_thread_place(m, from, kind, plan) {
         retargeted(kept, from, h)
     } else {
         kept
     }
 }
 
-/// LT-30: where an open made a thread place, the new group `h` is the next
+/// LT-20, LT-30, D615: the preview whose thread place the new panel of an open
+/// takes over. A room previewed in place of another stands where that stood, so
+/// its threads go where that room's threads went: it is the panel `plan`
+/// replaces, when that and the new panel, with `facts`, are both timelines. An
+/// open of another kind takes over nothing: it replaces a panel only as its own
+/// thread panel, or a start panel.
+pub open spec fn place_giver(
+    m: LayoutModel,
+    kind: OpenKind,
+    plan: OpenPlan,
+    facts: PanelFacts,
+) -> Option<PanelId> {
+    match plan {
+        OpenPlan::Replace(u) => if kind is Preview {
+            timeline_replaced(m, u, facts)
+        } else {
+            None
+        },
+        _ => None,
+    }
+}
+
+/// Panel `u`, if it is a timeline and `facts` are one's.
+pub open spec fn timeline_replaced(m: LayoutModel, u: PanelId, facts: PanelFacts) -> Option<
+    PanelId,
+> {
+    if m.info[u].facts.role is Timeline && facts.role is Timeline {
+        Some(u)
+    } else {
+        None
+    }
+}
+
+/// LT-20, LT-30: the mark `o` of a panel that stays, where the new panel `p`
+/// takes over the thread place of `giver`: `giver`'s thread panel is `p`'s from
+/// then on, and every other mark is as [`mark_left`] says.
+pub open spec fn mark_given(
+    o: Option<(PanelId, OpenedAs)>,
+    giver: Option<PanelId>,
+    p: PanelId,
+    m2: LayoutModel,
+) -> Option<(PanelId, OpenedAs)> {
+    if giver matches Some(u) && o == Some((u, OpenedAs::Thread)) {
+        Some((p, OpenedAs::Thread))
+    } else {
+        mark_left(o, m2)
+    }
+}
+
+/// LT-18, LT-30: `links`, and where the new panel `p` takes over the thread
+/// place of `giver`, the target link from `p` to the group that place was.
+pub open spec fn links_given(
+    links: ISet<Link>,
+    m: LayoutModel,
+    giver: Option<PanelId>,
+    p: PanelId,
+) -> ISet<Link> {
+    match giver {
+        Some(u) => match link_target(m, u) {
+            Some(t) => retargeted(links, p, t),
+            None => links,
+        },
+        None => links,
+    }
+}
+
+/// LT-30: where a thread open made a group, the new group `h` is the next
 /// one beside the plan's group on the plan's side. Of any other open it
 /// says nothing.
 pub open spec fn thread_place_beside(
@@ -541,12 +635,15 @@ pub open spec fn thread_place_beside(
 /// opener's preview one. The plan's replaced panel is the only panel that
 /// leaves.
 /// Every other panel keeps its facts and its group, nothing outside the
-/// landing region changes, and the links are repaired. A thread open that
-/// makes a new group makes it the opener's thread place, and no other open
-/// makes a link ([`opened_links`]). A preview open leaves focus and the
+/// landing region changes, and the links are repaired. The first thread open
+/// from a timeline of the centre makes the group it lands in the opener's
+/// thread place, and no other open makes a link ([`opened_links`]). A preview open leaves focus and the
 /// focus history as they were; any other open focuses the new panel's
 /// group. A zoom on another group is cleared, and a hidden dock that
 /// receives the panel is shown.
+///
+/// A timeline that takes a timeline's place as the preview takes over its
+/// thread place ([`place_giver`]).
 pub open spec fn open_create_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -554,6 +651,22 @@ pub open spec fn open_create_post(
     facts: PanelFacts,
     kind: OpenKind,
     plan: OpenPlan,
+    p: PanelId,
+    next: nat,
+) -> bool {
+    open_made_post(m, m2, from, facts, kind, plan, place_giver(m, kind, plan, facts), p, next)
+}
+
+/// [`open_create_post`], with the panel `giver` whose thread place `p` takes
+/// over.
+pub open spec fn open_made_post(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    plan: OpenPlan,
+    giver: Option<PanelId>,
     p: PanelId,
     next: nat,
 ) -> bool {
@@ -575,11 +688,11 @@ pub open spec fn open_create_post(
         ) is Some && m.info[q].opened_by == open_mark(from, kind) {
             None
         } else {
-            mark_left(m.info[q].opened_by, m2)
+            mark_given(m.info[q].opened_by, giver, p, m2)
         })
     &&& same_outside(m, m2, r)
     &&& m2.dock_size == m.dock_size
-    &&& m2.links == opened_links(m, m2, from, kind, plan, h)
+    &&& m2.links == links_given(opened_links(m, m2, from, kind, plan, h), m, giver, p)
     &&& thread_place_beside(m2, kind, plan, h)
     &&& if kind is Preview {
         m2.focus == m.focus && m2.mru == m.mru
@@ -929,7 +1042,9 @@ pub open spec fn jump_plan(m: LayoutModel, facts: PanelFacts) -> OpenPlan {
 /// the preview of. `u` is the only panel that leaves; every other panel
 /// keeps its facts, its group and, while the panel that opened it is there,
 /// its mark; nothing outside the centre changes, and the links are
-/// repaired. The group is focused, and a zoom on another group is cleared.
+/// repaired. As for a preview open, a timeline that takes a timeline's place
+/// takes over its thread place ([`timeline_replaced`]). The group is focused,
+/// and a zoom on another group is cleared.
 pub open spec fn preview_taken_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -939,6 +1054,7 @@ pub open spec fn preview_taken_post(
     next: nat,
 ) -> bool {
     let g = m.info[u].group;
+    let giver = timeline_replaced(m, u, facts);
     &&& p.spec_raw() == next
     &&& !m.info.contains_key(p)
     &&& m2.info.contains_key(p)
@@ -946,11 +1062,17 @@ pub open spec fn preview_taken_post(
     &&& m2.info[p].opened_by == m.info[u].opened_by
     &&& placed(m, m2, OpenPlan::Replace(u), p)
     &&& panels_stay(m, m2)
-    &&& marks_stay(m, m2)
+    &&& forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q].opened_by == mark_given(
+            m.info[q].opened_by,
+            giver,
+            p,
+            m2,
+        )
     &&& same_outside(m, m2, Region::Centre)
     &&& m2.dock_size == m.dock_size
     &&& m2.dock_visibility == m.dock_visibility
-    &&& m2.links == repaired_links(m2, m.links, None, None, false)
+    &&& m2.links == links_given(repaired_links(m2, m.links, None, None, false), m, giver, p)
     &&& m2.focus == g
     &&& m2.mru == mru_after(LayoutModel { nodes: m2.nodes, ..m }, g)
     &&& m2.zoomed == (if m.zoomed == Some(g) {
@@ -1370,6 +1492,130 @@ impl Arena {
         }
     }
 
+    /// Whether group `g` holds a timeline's thread panel (LT-30).
+    fn has_thread(&self, g: NodeId) -> (r: bool)
+        requires
+            self.repr_ok(),
+            self@.core(),
+            self@.is_group(g),
+        ensures
+            r == (first_such(self@.tabs(g), thread_marked(self@)) is Some),
+    {
+        let ghost pred = thread_marked(self@);
+        let tabs = self.tabs(g);
+        let mut k: usize = 0;
+        proof {
+            assert(tabs@.skip(0) =~= tabs@);
+        }
+        while k < tabs.len()
+            invariant
+                k <= tabs@.len(),
+                self.repr_ok(),
+                self@.core(),
+                self@.is_group(g),
+                tabs@ == self@.tabs(g),
+                pred == thread_marked(self@),
+                first_such(tabs@, pred) == first_such(tabs@.skip(k as int), pred),
+            decreases tabs@.len() - k,
+        {
+            let p = get(&tabs, k);
+            proof {
+                self@.lemma_tab(g, k as int);
+            }
+            if matches!(self.panel_mark(p), Some((_, OpenedAs::Thread))) {
+                proof {
+                    assert(tabs@.skip(k as int)[0] == p);
+                    assert(pred(p));
+                }
+                return true;
+            }
+            proof {
+                assert(!pred(p));
+                lemma_first_such_step(tabs@, pred, k as int);
+            }
+            k += 1;
+        }
+        proof {
+            assert(tabs@.skip(tabs@.len() as int).len() == 0);
+        }
+        false
+    }
+
+    /// The most recent tab group of the centre, other than `own`, that holds
+    /// a timeline's thread panel (LT-30).
+    fn thread_group_op(&self, own: NodeId) -> (r: Option<NodeId>)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+        ensures
+            r == first_such(self@.mru, holds_thread(self@, own)),
+            r matches Some(g) ==> holds_thread(self@, own)(g),
+    {
+        let ghost m = self@;
+        let ghost pred = holds_thread(m, own);
+        let mru = self.mru();
+        let mut k: usize = 0;
+        proof {
+            assert(mru@.skip(0) =~= mru@);
+        }
+        while k < mru.len()
+            invariant
+                k <= mru@.len(),
+                mru@ == m.mru,
+                self@ == m,
+                self.repr_ok(),
+                m.wf(),
+                pred == holds_thread(m, own),
+                first_such(mru@, pred) == first_such(mru@.skip(k as int), pred),
+            decreases mru@.len() - k,
+        {
+            let g = get(&mru, k);
+            proof {
+                assert(m.is_group(m.mru[k as int]));
+            }
+            if matches!(self.region(g), Region::Centre) && !g.same(own) && self.has_thread(g) {
+                proof {
+                    assert(mru@.skip(k as int)[0] == g);
+                    assert(pred(g));
+                }
+                return Some(g);
+            }
+            proof {
+                assert(!pred(g));
+                lemma_first_such_step(mru@, pred, k as int);
+            }
+            k += 1;
+        }
+        proof {
+            assert(mru@.skip(mru@.len() as int).len() == 0);
+        }
+        None
+    }
+
+    /// Whether a thread that `plan` puts somewhere gives timeline `from` its
+    /// thread place (LT-30).
+    fn makes_place_op(&self, from: PanelId, kind: OpenKind, plan: OpenPlan) -> (r: bool)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+            self@.info.contains_key(from),
+            plan_lands(self@, from, plan),
+        ensures
+            r == makes_thread_place(self@, from, kind, plan),
+    {
+        let own = self.panel_group(from);
+        proof {
+            self@.lemma_panel(from);
+        }
+        matches!(kind, OpenKind::Thread) && matches!(self.region(own), Region::Centre)
+            && self.link_target_op(from).is_none() && match plan {
+            OpenPlan::Replace(u) => !self.panel_group(u).same(own),
+            OpenPlan::Tab(g) => !g.same(own),
+            OpenPlan::Beside(_, _, _) => true,
+            _ => false,
+        }
+    }
+
     /// Rules 2 to 6: where an open of a context that is not open lands.
     fn create_plan_op(&self, from: PanelId, kind: OpenKind) -> (r: OpenPlan)
         requires
@@ -1427,17 +1673,19 @@ impl Arena {
             self.region(g),
             Region::Centre
         ) {
-            // A timeline of the centre without a thread place: a new group to
-            // the right of its own, whatever other groups the centre has.
-            if self.can_beside(g, Axis::Horizontal) {
-                return OpenPlan::Beside(g, Axis::Horizontal, Side::After);
-            }
-            proof {
-                if m.info[from].facts.role is Timeline {
-                    lemma_thread_tab_plan_lands(m, from, true);
+            // A timeline of the centre without a thread place: where threads
+            // are shown already. Without such a group the default target
+            // below is a group that is there, and in a centre that is not
+            // split a new one to the right of the timeline's own.
+            if let Some(t) = self.thread_group_op(g) {
+                let plan = self.land_in_op(t, kind);
+                proof {
+                    if let OpenPlan::Replace(u) = plan {
+                        m.lemma_panel(u);
+                    }
                 }
+                return plan;
             }
-            return self.own_tab_op(from, true);
         }
         match link {
             Some(t) => {
@@ -1738,19 +1986,19 @@ impl Arena {
     /// received the panel and marks the panel as the opener's preview; a
     /// thread open marks it as the timeline's thread panel, and links the
     /// timeline to `h` when `plan` made that group (LT-20, LT-30).
-    fn open_settle(&mut self, from: PanelId, kind: OpenKind, plan: OpenPlan, p: PanelId, h: NodeId)
+    fn open_settle(&mut self, from: PanelId, kind: OpenKind, place: bool, p: PanelId, h: NodeId)
         requires
             old(self).repr_ok(),
             old(self)@.wf(),
             old(self)@.info.contains_key(p),
             old(self)@.is_group(h),
             mark_fits(old(self)@, p, open_mark(from, kind)),
-            place_fits(old(self)@, from, kind, plan, h),
+            place_fits(old(self)@, from, place, h),
         ensures
             final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
-            final(self)@ == settled(old(self)@, from, kind, plan, p, h),
+            final(self)@ == settled(old(self)@, from, kind, place, p, h),
     {
         match kind {
             OpenKind::Preview => {
@@ -1766,7 +2014,7 @@ impl Arena {
             },
             OpenKind::Thread => {
                 self.set_mark(p, Some((from, OpenedAs::Thread)));
-                if matches!(plan, OpenPlan::Beside(..)) {
+                if place {
                     let ghost m1 = self@;
                     // The thread place, in the same edit (LT-30).
                     let _made = self.link_op(Link::Target { from, to: h }, FilterPair::Supported);
@@ -1777,6 +2025,33 @@ impl Arena {
                 }
             },
             _ => {},
+        }
+    }
+
+    /// Gives panel `p` a thread place that was another timeline's: `thread`,
+    /// its thread panel, is `p`'s from now on, and `place` the group `p`'s
+    /// threads go to (LT-20, LT-30).
+    fn take_place(&mut self, p: PanelId, thread: Option<PanelId>, place: Option<NodeId>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            place_free(old(self)@, p, thread, place),
+        ensures
+            final(self).aged(*old(self)),
+            final(self).repr_ok(),
+            final(self)@.wf(),
+            final(self)@ == place_taken(old(self)@, p, thread, place),
+    {
+        if let Some(t) = thread {
+            self.set_mark(t, Some((p, OpenedAs::Thread)));
+        }
+        if let Some(g) = place {
+            let ghost m1 = self@;
+            let _made = self.link_op(Link::Target { from: p, to: g }, FilterPair::Supported);
+            proof {
+                assert(_made is Ok);
+                lemma_no_preview_of_a_timeline(m1, p);
+            }
         }
     }
 
@@ -1829,6 +2104,28 @@ impl Arena {
         let ghost m = self@;
         let p = PanelId { raw: next_panel };
         let old_focus = self.focus();
+        let place = self.makes_place_op(from, kind, plan);
+        // The timeline a previewed one replaces, with its thread panel and its
+        // thread place, which the new one takes over.
+        let giver = match plan {
+            OpenPlan::Replace(u) if matches!(kind, OpenKind::Preview)
+                && matches!(
+                self.panel_facts(u).role,
+                PanelRole::Timeline
+            )
+                && matches!(facts.role, PanelRole::Timeline) => Some(u),
+            _ => None,
+        };
+        let (left, group) = match giver {
+            Some(u) => (
+                match self.marked_by_op(u, OpenedAs::Thread) {
+                    Some(t) if !t.same(u) => Some(t),
+                    _ => None,
+                },
+                self.link_target_op(u),
+            ),
+            None => (None, None),
+        };
         // The opener's earlier preview or thread panel loses the mark the new
         // panel takes: it is replaced below, or it is no longer the one to
         // replace.
@@ -1884,9 +2181,22 @@ impl Arena {
             assert(finished(m1, m2, q));
             lemma_settle_ready(m, m0, m1, m2, from, facts, kind, plan, p, h, q);
         }
-        self.open_settle(from, kind, plan, p, h);
+        self.open_settle(from, kind, place, p, h);
         proof {
             lemma_open_create(m, m0, m1, m2, self@, from, facts, kind, plan, p, h);
+        }
+        if giver.is_some() {
+            let ghost u = giver.unwrap();
+            let ghost m3 = self@;
+            proof {
+                lemma_place_free(m, m3, from, facts, kind, plan, u, p, left, group);
+            }
+            self.take_place(p, left, group);
+            proof {
+                lemma_open_gives_place(m, m3, self@, from, facts, kind, plan, u, p, left, group);
+            }
+        }
+        proof {
             lemma_open_below(m, self@, plan, p, next_panel as nat);
         }
         Ok((p, entry))
@@ -2586,6 +2896,187 @@ pub(crate) proof fn lemma_docked_thread_joins(m: LayoutModel, from: PanelId)
     lemma_edge_leaf_is_a_group(m, m.roots[Region::Centre], false);
 }
 
+/// The ancestor one level above `x`'s ancestor `c` is `c`'s parent.
+proof fn lemma_one_level_up(m: LayoutModel, x: NodeId, c: NodeId)
+    requires
+        m.core(),
+        m.nodes.contains_key(x),
+        m.nodes.contains_key(c),
+        m.nodes[c].parent is Some,
+        under(m, c, x),
+    ensures
+        under(m, m.nodes[c].parent.unwrap(), x),
+    decreases m.nodes[x].depth,
+{
+    let n = m.nodes[c].parent.unwrap();
+    m.lemma_node(x);
+    m.lemma_node(c);
+    m.lemma_node(n);
+    if x == c {
+        assert(anc_at(m, n, m.nodes[n].depth) == n);
+    } else {
+        assert(m.nodes[x].depth > m.nodes[c].depth);
+        let s = m.nodes[x].parent.unwrap();
+        m.lemma_node(s);
+        lemma_one_level_up(m, s, c);
+    }
+}
+
+/// The tab group at an edge of `n`'s subtree is under `n`.
+proof fn lemma_edge_leaf_is_under(m: LayoutModel, n: NodeId, last: bool)
+    requires
+        m.core(),
+        m.nodes.contains_key(n),
+    ensures
+        under(m, n, edge_leaf(m.nodes, n, last)),
+    decreases MAX_DEPTH - m.nodes[n].depth,
+{
+    m.lemma_node(n);
+    if m.is_split(n) {
+        let ch = m.children(n);
+        let i = if last {
+            ch.len() - 1
+        } else {
+            0
+        };
+        m.lemma_child(n, i);
+        lemma_edge_leaf_is_under(m, ch[i], last);
+        lemma_edge_leaf_is_a_group(m, ch[i], last);
+        lemma_one_level_up(m, edge_leaf(m.nodes, ch[i], last), ch[i]);
+    }
+}
+
+/// A subtree whose first and last tab groups are one is that group.
+proof fn lemma_one_edge_is_the_group(m: LayoutModel, n: NodeId)
+    requires
+        m.core(),
+        m.nodes.contains_key(n),
+        edge_leaf(m.nodes, n, false) == edge_leaf(m.nodes, n, true),
+    ensures
+        edge_leaf(m.nodes, n, false) == n,
+        m.is_group(n),
+{
+    m.lemma_node(n);
+    if m.is_split(n) {
+        let ch = m.children(n);
+        m.lemma_child(n, 0);
+        m.lemma_child(n, ch.len() - 1);
+        lemma_edge_leaf_is_under(m, ch[0], false);
+        lemma_edge_leaf_is_under(m, ch[ch.len() - 1], true);
+        assert(ch[0] != ch[ch.len() - 1]);
+    }
+}
+
+/// Every node under a region's root that is a tab group is that root.
+proof fn lemma_root_group_is_alone(m: LayoutModel, g: NodeId, x: NodeId)
+    requires
+        m.core(),
+        m.is_group(g),
+        m.nodes[g].parent is None,
+        m.nodes.contains_key(x),
+        m.nodes[x].region == m.nodes[g].region,
+    ensures
+        x == g,
+    decreases m.nodes[x].depth,
+{
+    m.lemma_node(g);
+    m.lemma_node(x);
+    if let Some(s) = m.nodes[x].parent {
+        lemma_root_group_is_alone(m, g, s);
+    }
+}
+
+/// D17's default target of a timeline of the centre is a new group exactly
+/// when the timeline's own is the centre's only one, and that group is the
+/// root of the centre. Otherwise it is another group of the centre.
+pub(crate) proof fn lemma_default_target_of_a_timeline(m: LayoutModel, from: PanelId)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        m.info[from].facts.role is Timeline,
+        m.panel_region(from) is Centre,
+    ensures
+        ({
+            let own = m.info[from].group;
+            match default_target(m, from) {
+                OpenTarget::RightOf(g) => g == own && m.nodes[own].parent is None
+                    && alone_in_region(m, own),
+                OpenTarget::Group(g) => m.is_group(g) && g != own && m.nodes[g].region is Centre
+                    && !alone_in_region(m, own),
+            }
+        }),
+{
+    let own = m.info[from].group;
+    let root = m.roots[Region::Centre];
+    let pred = pick_pred(m.nodes, Some(Region::Centre), Some(own), false);
+    m.lemma_panel(from);
+    m.lemma_node(own);
+    m.lemma_roots();
+    lemma_edge_leaf_is_a_group(m, root, false);
+    lemma_edge_leaf_is_a_group(m, root, true);
+    if let Some(g) = first_such(m.mru, pred) {
+        lemma_first_such(m.mru, pred);
+        assert(pred(g));
+        assert(m.is_group(g));
+    } else if edge_leaf(m.nodes, root, false) == own && edge_leaf(m.nodes, root, true) == own {
+        lemma_one_edge_is_the_group(m, root);
+        assert forall|x: NodeId| #[trigger]
+            m.is_group(x) && m.nodes[x].region == m.nodes[own].region implies x == own by {
+            lemma_root_group_is_alone(m, own, x);
+        }
+    }
+}
+
+/// LT-30: the first thread of a timeline of the centre asks for a new group
+/// only beside the centre's only one, where the split always fits. Else it
+/// lands in another group of the centre that is there, as a tab or in place
+/// of the start panel.
+pub(crate) proof fn lemma_first_thread_lands(m: LayoutModel, from: PanelId)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        m.info[from].facts.role is Timeline,
+        m.panel_region(from) is Centre,
+    ensures
+        ({
+            let own = m.info[from].group;
+            match first_thread_plan(m, from) {
+                OpenPlan::Beside(g, axis, side) => g == own && axis is Horizontal && side is After
+                    && alone_in_region(m, own) && split_fits(m, own, Axis::Horizontal),
+                OpenPlan::Tab(g) => m.is_group(g) && g != own && m.nodes[g].region is Centre
+                    && !alone_in_region(m, own),
+                OpenPlan::Replace(u) => m.info.contains_key(u) && m.info[u].facts.role is Start
+                    && m.info[u].group != own && m.panel_region(u) is Centre && !alone_in_region(
+                    m,
+                    own,
+                ),
+                _ => false,
+            }
+        }),
+{
+    let own = m.info[from].group;
+    let pred = holds_thread(m, own);
+    m.lemma_panel(from);
+    m.lemma_node(own);
+    lemma_default_target_of_a_timeline(m, from);
+    let target = match first_such(m.mru, pred) {
+        Some(g) => {
+            lemma_first_such(m.mru, pred);
+            Some(g)
+        },
+        None => match default_target(m, from) {
+            OpenTarget::Group(g) => Some(g),
+            OpenTarget::RightOf(_) => None,
+        },
+    };
+    if let Some(g) = target {
+        assert(m.is_group(g));
+        m.lemma_node(g);
+        m.lemma_tab(g, 0);
+        m.lemma_panel(m.tabs(g)[0]);
+    }
+}
+
 /// LT-43: a thread tab from a timeline in the centre lands in the
 /// timeline's own group; wherever it lands it carries the timeline's
 /// thread mark, and the open makes no link.
@@ -2693,13 +3184,13 @@ pub open spec fn finished(m1: LayoutModel, m2: LayoutModel, q: NodeId) -> bool {
 }
 
 /// The arrangement after the last step of an open that made panel `p` in
-/// group `h` (LT-20, LT-30): a preview or a thread is marked, and a thread
-/// for which `plan` made a new group makes that group the thread place.
+/// group `h` (LT-20, LT-30): a preview or a thread is marked, and with
+/// `place` the thread's group becomes the opener's thread place.
 pub open spec fn settled(
     m: LayoutModel,
     from: PanelId,
     kind: OpenKind,
-    plan: OpenPlan,
+    place: bool,
     p: PanelId,
     h: NodeId,
 ) -> LayoutModel {
@@ -2722,7 +3213,7 @@ pub open spec fn settled(
                 p,
                 PanelInfoModel { opened_by: Some((from, OpenedAs::Thread)), ..m.info[p] },
             ),
-            links: if makes_thread_place(kind, plan) {
+            links: if place {
                 retargeted(m.links, from, h)
             } else {
                 m.links
@@ -2735,15 +3226,9 @@ pub open spec fn settled(
 
 /// What a thread place must meet to be made (WF-11, WF-16): its timeline is
 /// live and in another group than `h`.
-pub open spec fn place_fits(
-    m: LayoutModel,
-    from: PanelId,
-    kind: OpenKind,
-    plan: OpenPlan,
-    h: NodeId,
-) -> bool {
-    makes_thread_place(kind, plan) ==> m.info.contains_key(from)
-        && m.info[from].facts.role is Timeline && m.is_group(h) && m.info[from].group != h
+pub open spec fn place_fits(m: LayoutModel, from: PanelId, place: bool, h: NodeId) -> bool {
+    place ==> m.info.contains_key(from) && m.info[from].facts.role is Timeline && m.is_group(h)
+        && m.info[from].group != h
 }
 
 /// Clearing the one mark an open of `kind` sets, if a panel carries it,
@@ -2824,13 +3309,14 @@ proof fn lemma_settle_ready(
         kind is Thread ==> m.info[from].facts.role is Timeline,
         kind is Preview || kind is Thread ==> plan != OpenPlan::Replace(from),
         marks_cleared(m, m0, open_mark(from, kind)),
+        plan_fits(m0, plan),
         placed_tree(m0, m1, plan, p, facts, h),
         finished(m1, m2, q),
     ensures
         m2.info.contains_key(p),
         m2.is_group(h),
         mark_fits(m2, p, open_mark(from, kind)),
-        place_fits(m2, from, kind, plan, h),
+        place_fits(m2, from, makes_thread_place(m, from, kind, plan), h),
 {
     assert(m2.info.dom().contains(p));
     if let Some((_, k)) = open_mark(from, kind) {
@@ -2847,12 +3333,25 @@ proof fn lemma_settle_ready(
         }
         lemma_mark_fits(m2, p, from, k);
     }
-    if makes_thread_place(kind, plan) {
-        // The new group is none of the old ones, and the timeline is in one.
+    if makes_thread_place(m, from, kind, plan) {
+        // The thread is in another group than the timeline: a new one, or the
+        // one the plan names.
         m.lemma_panel(from);
         assert(m0.info.contains_key(from));
         assert(m1.info[from] == m0.info[from]);
         assert(m0.nodes.contains_key(m.info[from].group));
+        match plan {
+            OpenPlan::Replace(u) => {
+                assert(m0.info.contains_key(u));
+                assert(h == m.info[u].group);
+            },
+            OpenPlan::Tab(g) => {
+                assert(h == g);
+            },
+            _ => {},
+        }
+        assert(m2.info[from].group == m.info[from].group);
+        assert(m2.info[from].facts == m.info[from].facts);
     }
 }
 
@@ -2906,9 +3405,9 @@ proof fn lemma_open_create(
                 h
             },
         ),
-        m3 == settled(m2, from, kind, plan, p, h),
+        m3 == settled(m2, from, kind, makes_thread_place(m, from, kind, plan), p, h),
     ensures
-        open_create_post(m, m3, from, facts, kind, plan, p, p.spec_raw() as nat),
+        open_made_post(m, m3, from, facts, kind, plan, None, p, p.spec_raw() as nat),
 {
     let mark = open_mark(from, kind);
     let q = if kind is Preview {
@@ -2956,6 +3455,160 @@ proof fn lemma_open_create(
     if !(kind is Preview) {
         assert(m3.mru == mru_after(LayoutModel { nodes: m3.nodes, ..m }, h));
     }
+}
+
+/// What a panel must meet to take over a thread place: it is a live timeline
+/// that has no thread panel, `thread` is another live panel, and `place` is a
+/// tab group other than the panel's own.
+pub open spec fn place_free(
+    m: LayoutModel,
+    p: PanelId,
+    thread: Option<PanelId>,
+    place: Option<NodeId>,
+) -> bool {
+    &&& m.info.contains_key(p)
+    &&& m.info[p].facts.role is Timeline
+    &&& thread matches Some(t) ==> m.info.contains_key(t) && t != p && forall|x: PanelId|
+     #[trigger]
+        m.info.contains_key(x) ==> m.info[x].opened_by != Some((p, OpenedAs::Thread))
+    &&& place matches Some(g) ==> m.is_group(g) && m.info[p].group != g
+}
+
+/// The arrangement after panel `p` took over a thread place.
+pub open spec fn place_taken(
+    m: LayoutModel,
+    p: PanelId,
+    thread: Option<PanelId>,
+    place: Option<NodeId>,
+) -> LayoutModel {
+    LayoutModel {
+        info: match thread {
+            Some(t) => m.info.insert(
+                t,
+                PanelInfoModel { opened_by: Some((p, OpenedAs::Thread)), ..m.info[t] },
+            ),
+            None => m.info,
+        },
+        links: match place {
+            Some(g) => retargeted(m.links, p, g),
+            None => m.links,
+        },
+        ..m
+    }
+}
+
+/// What `open_create` read of the timeline `u` before it was replaced: its
+/// thread panel, unless that is `u` itself, and its thread place.
+spec fn place_read(
+    m: LayoutModel,
+    u: PanelId,
+    thread: Option<PanelId>,
+    place: Option<NodeId>,
+) -> bool {
+    &&& match thread {
+        Some(t) => t != u && is_marked(m, t, u, OpenedAs::Thread) && forall|x: PanelId|
+            is_marked(m, x, u, OpenedAs::Thread) ==> x == t,
+        None => forall|x: PanelId| is_marked(m, x, u, OpenedAs::Thread) ==> x == u,
+    }
+    &&& place == link_target(m, u)
+    &&& place matches Some(g) ==> m.links.contains(Link::Target { from: u, to: g })
+}
+
+/// The new panel `p`, which took the place of timeline `u`, can take over
+/// `u`'s thread place.
+proof fn lemma_place_free(
+    m: LayoutModel,
+    m3: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    plan: OpenPlan,
+    u: PanelId,
+    p: PanelId,
+    thread: Option<PanelId>,
+    place: Option<NodeId>,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(u),
+        m.info.contains_key(from),
+        kind is Preview,
+        plan == OpenPlan::Replace(u),
+        facts.role is Timeline,
+        place_read(m, u, thread, place),
+        open_made_post(m, m3, from, facts, kind, plan, None, p, p.spec_raw() as nat),
+    ensures
+        place_free(m3, p, thread, place),
+{
+    if let Some(t) = thread {
+        assert(m3.info.dom().contains(t));
+        assert forall|x: PanelId| #[trigger] m3.info.contains_key(x) implies m3.info[x].opened_by
+            != Some((p, OpenedAs::Thread)) by {
+            if x != p {
+                assert(m3.info.dom().contains(x));
+                assert(m.info.contains_key(x));
+                assert(m.mark_ok(x)) by {
+                    reveal(LayoutModel::marks_wf);
+                }
+            }
+        }
+    }
+    if let Some(g) = place {
+        lemma_links_ok(m);
+        assert(m.link_ok(Link::Target { from: u, to: g }));
+        assert(m.is_group(g));
+    }
+}
+
+/// The account of a preview open that also takes over a thread place: `m3`
+/// before that last step, `m4` after it.
+proof fn lemma_open_gives_place(
+    m: LayoutModel,
+    m3: LayoutModel,
+    m4: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    plan: OpenPlan,
+    u: PanelId,
+    p: PanelId,
+    thread: Option<PanelId>,
+    place: Option<NodeId>,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(u),
+        kind is Preview,
+        plan == OpenPlan::Replace(u),
+        place_read(m, u, thread, place),
+        place_free(m3, p, thread, place),
+        m4 == place_taken(m3, p, thread, place),
+        open_made_post(m, m3, from, facts, kind, plan, None, p, p.spec_raw() as nat),
+    ensures
+        open_made_post(m, m4, from, facts, kind, plan, Some(u), p, p.spec_raw() as nat),
+{
+    assert(m4.info.dom() =~= m3.info.dom());
+    assert(m4.nodes == m3.nodes);
+    lemma_repair_marks(m3, m4, m.links, None, None, false);
+    lemma_open_placed(m, m, m3, m4, plan, p);
+    assert forall|q: PanelId| #[trigger]
+        m4.info.contains_key(q) && q != p implies m4.info[q].opened_by == (if open_mark(
+        from,
+        kind,
+    ) is Some && m.info[q].opened_by == open_mark(from, kind) {
+        None
+    } else {
+        mark_given(m.info[q].opened_by, Some(u), p, m4)
+    }) by {
+        assert(m3.info.dom().contains(q));
+        assert(m3.info.contains_key(q));
+        assert(m.info.contains_key(q));
+        assert(q != u);
+        assert(is_marked(m, q, u, OpenedAs::Thread) <==> m.info[q].opened_by == Some(
+            (u, OpenedAs::Thread),
+        ));
+    }
+    assert(panels_stay(m, m4));
 }
 
 /// The new panel is where the plan put it, read against the arrangement
@@ -3228,12 +3881,13 @@ impl Layout {
     /// target, which is in the centre (LT-16). A `Target` or a `Beside` open
     /// leaves the opener's preview where it is, and a preview (LT-20).
     ///
-    /// A `Thread` from a timeline of the centre without a target link gets a
-    /// new group to the right of the timeline's own, and the same edit links
-    /// the timeline to that group, its thread place (LT-30). So one undo
-    /// takes both back. Where `split`'s rules do not allow the group, the
-    /// thread is a tab of the timeline's own group and no link is made. No
-    /// other open makes a link.
+    /// A `Thread` from a timeline of the centre without a target link lands in
+    /// another group of the centre when there is one: the most recent that
+    /// holds a thread panel, and else the default target. In a centre that is
+    /// not split it gets a new group to the right of the timeline's own. The
+    /// same edit links the timeline to the group it landed in, its thread
+    /// place (LT-30), so one undo takes both back. No other open makes a
+    /// link.
     ///
     /// # Errors
     ///
@@ -3245,7 +3899,7 @@ impl Layout {
     /// `TooSmall` or `DepthLimit` exactly when `split`'s rules refuse it
     /// and `Full` only when they allow it (`beside_err`). A `Thread` open is
     /// refused with neither of the first two: it makes a new group only
-    /// where one fits. Nothing else refuses an open. The workspace is
+    /// beside the centre's only one. Nothing else refuses an open. The workspace is
     /// unchanged (LT-2).
     pub fn open(&mut self, from: PanelId, facts: PanelFacts, kind: OpenKind) -> (r: Result<
         PanelId,
@@ -3316,9 +3970,12 @@ impl Layout {
                             m.lemma_node(g);
                         }
                     }
-                    if m.info.contains_key(from) && m.info[from].facts.role is Timeline
-                        && m.nodes[m.info[from].group].region !is Centre {
-                        lemma_docked_thread_joins(m, from);
+                    if m.info.contains_key(from) && m.info[from].facts.role is Timeline {
+                        if m.nodes[m.info[from].group].region is Centre {
+                            lemma_first_thread_lands(m, from);
+                        } else {
+                            lemma_docked_thread_joins(m, from);
+                        }
                     }
                 }
                 Err(e)

@@ -67342,3 +67342,73 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   two numbers.
 
 - **Left unverified**: what section 103 names under "Not proved".
+
+### 2026-12-25, Workspace and layout tree (threads open in the split that is there), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-16, LT-20, LT-30 and LT-35 as amended for
+  [D615](architecture.md#decision-records). Proved: all four, and every
+  other property of the component again. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification, bodies and proof,
+  `claude-opus-5-6` at a reasoning-effort setting of 8, in the session
+  that wrote D615; the audit, `claude-fable-5-2`, as the verus-auditor.
+  Claude Code harness, in a cloud container. No verus-specifier and no
+  verus-prover took part, so one author wrote design, specification,
+  body and proof.
+- **Size**: 1,182 lines added and 272 taken out in `open.rs` and
+  `props.rs`, about half of them the proofs of the second statements.
+- **Effort**: about fifteen focused runs of `layout::open` or
+  `layout::props`, 1 to 3 min each. The first of `layout::open` failed
+  with one error in `lemma_settle_ready`, which lacked that the plan
+  fits the arrangement before the open, and the first of `layout::props`
+  with three. The thread place that the next room takes over:
+  `layout::open` verified at the first run, `layout::props` failed with
+  three errors, in the lemmas on jumps and on links, whose statements
+  still said that no preview makes a link. The two statements added
+  after the audit: one error, a clause on the start panel that spoke of
+  the active tab where the rule reads the first. The whole crate with
+  `--no-cheating` and `--check-toolchain`, with those two: 8,862
+  verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: in `layout::props`, listed in
+  [verification.md](verification.md#1-workspace-and-layout-tree), "The
+  split that is there". Three lemmas of D330's rule went with it: that
+  the first thread covers no other conversation, when it gets its own
+  group, and what happens without room.
+- **Mutants**: four, each a misreading put in the specification alone
+  and run against the second statements, all caught: a first thread goes
+  to the most recent other group whatever holds threads
+  (`..threads_gather_in_one_group`); a view that is no timeline takes a
+  thread place over
+  (`..a_thread_place_comes_from_the_timeline_replaced`); the next room
+  takes over the link and not the thread's mark, and the mark and not
+  the link (`..the_next_room_goes_on_with_the_thread_place`, each). The
+  independent mutation pass (D84) is not run.
+- **Second check**: the hand-drawn workspaces of
+  `crates/kyubi-ui/tests/layout/thread_places.rs`, with the expected
+  answers written from ui-and-keyboard.md, by the author of the
+  specification, so not an independent one (D77).
+- **Human help**: none; the owner asked for the rule.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's audit of the proved
+  specification. Wrong, once: the design said "room" where the
+  specification says "timeline", so a thread that back leads to in the
+  room's place takes the thread place over; kept, and the design now
+  says so. Weak, twice: the statement on who takes a thread place over
+  repeated the plan function, and is replaced by one that reads it back
+  from the arrangement; which group is taken without a thread in one was
+  not stated, and is. Weak, not changed: the statement on undo speaks of
+  the undo stack, and what `undo` makes of it is LT-36's. Two doubts,
+  kept as D615 has them and now in its text: two rooms side by side have
+  their threads in each other's group, and a kept thread does not mark
+  its group as the threads' one. Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell calls `open` with the panel the
+  thread was asked from, and that the split it finds keeps its widths;
+  tested in `view_tests/room_sidebar.rs`.
+- **Notes**: none.

@@ -34,7 +34,7 @@ use super::open::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
-use super::pick::shown_group;
+use super::pick::{pick_pred, shown_group};
 #[cfg(verus_only)]
 use super::profile::*;
 #[cfg(verus_only)]
@@ -519,19 +519,88 @@ pub open spec fn no_place(m: LayoutModel, from: PanelId) -> bool {
     forall|t: NodeId| !m.links.contains(Link::Target { from, to: t })
 }
 
-/// LT-30, L1-14: the first thread of a timeline of the centre covers no
-/// other conversation. `from` has no target link. Whatever groups the
-/// centre has and wherever focus was, every tab group but the timeline's
-/// own has the tabs and the active tab it had and is collapsed to a strip
-/// only if it was, the thread is in the centre and focused, and the timeline
-/// is where it was.
-pub proof fn lemma_lt30_the_first_thread_covers_no_other_conversation(
+/// LT-30, D615: where the centre is split already, the first thread of a
+/// timeline makes no group. `from` has no target link and `x` is a tab group
+/// of the centre other than the timeline's own. The thread is the active,
+/// focused tab of a group of the centre that was there and is not the
+/// timeline's own; every node of the trees is there still and no other is; the
+/// timeline's own group is as it was; and no panel left but a start panel.
+/// Said without the plan: "threads open in the split that is there".
+pub proof fn lemma_lt30_the_first_thread_opens_in_the_split_that_is_there(
     m: LayoutModel,
     m2: LayoutModel,
     from: PanelId,
     facts: PanelFacts,
     p: PanelId,
     next: nat,
+    x: NodeId,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        m.info[from].facts.role is Timeline,
+        m.panel_region(from) is Centre,
+        no_place(m, from),
+        found(m, facts.context) is None,
+        m.is_group(x),
+        m.nodes[x].region is Centre,
+        x != m.info[from].group,
+        open_post(m, m2, from, facts, OpenKind::Thread, p, next),
+    ensures
+        ({
+            let own = m.info[from].group;
+            let h = m2.info[p].group;
+            &&& m.is_group(h)
+            &&& h != own
+            &&& m.nodes[h].region is Centre
+            &&& m2.nodes.dom() == m.nodes.dom()
+            &&& m2.nodes[own] == m.nodes[own]
+            &&& m2.focused_panel() == p
+            &&& m2.info.contains_key(from)
+            &&& m2.info[from].group == own
+            &&& forall|q: PanelId| #[trigger]
+                m.info.contains_key(q) && m.info[q].facts.role !is Start ==> m2.info.contains_key(q)
+                    && m2.info[q].group == m.info[q].group
+        }),
+{
+    lemma_first_thread_plan(m, from, facts);
+    lemma_first_thread_lands(m, from);
+    m.lemma_panel(from);
+    match first_thread_plan(m, from) {
+        OpenPlan::Tab(g) => {
+            assert(m.nodes.dom().contains(g));
+        },
+        OpenPlan::Replace(u) => {
+            m.lemma_panel(u);
+            assert(m.nodes.dom().contains(m.info[u].group));
+        },
+        _ => {},
+    }
+    assert(m2.nodes.dom() =~= m.nodes.dom());
+    assert(m2.info.dom().contains(from));
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m.info[q].facts.role !is Start implies m2.info.contains_key(q)
+        && m2.info[q].group == m.info[q].group by {
+        assert(m2.info.dom().contains(q));
+    }
+}
+
+/// LT-30, D615: which group that is. `g` is a group of the centre other than
+/// the timeline's own, and holds a panel that some timeline's thread open made
+/// and that is still its thread panel. The thread lands in such a group too,
+/// and in `g` when no such group is more recent in the focus history. So where
+/// a third group holds the threads of one room, those of another join them. Two
+/// rooms side by side with nothing else are not that case: the thread of each
+/// opens in the other's group, since none opens over its own room (D615).
+pub proof fn lemma_lt30_threads_gather_in_one_group(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+    i: int,
+    t: PanelId,
 )
     requires
         m.wf(),
@@ -541,25 +610,132 @@ pub proof fn lemma_lt30_the_first_thread_covers_no_other_conversation(
         no_place(m, from),
         found(m, facts.context) is None,
         open_post(m, m2, from, facts, OpenKind::Thread, p, next),
+        0 <= i < m.mru.len(),
+        m.info.contains_key(t),
+        m.info[t].group == m.mru[i],
+        m.info[t].opened_by matches Some((_, OpenedAs::Thread)),
+        m.panel_region(t) is Centre,
+        m.mru[i] != m.info[from].group,
     ensures
-        forall|x: NodeId| #[trigger]
-            m.is_group(x) && x != m.info[from].group ==> m2.is_group(x) && m2.tabs(x) == m.tabs(x)
-                && m2.nodes[x].kind->active == m.nodes[x].kind->active
-                && m2.nodes[x].kind->collapsed == m.nodes[x].kind->collapsed,
-        m2.panel_region(p) is Centre,
-        m2.focused_panel() == p,
-        m2.info.contains_key(from),
-        m2.info[from].group == m.info[from].group,
+        exists|t2: PanelId|
+            m.info.contains_key(t2) && #[trigger] m.info[t2].group == m2.info[p].group && (
+            m.info[t2].opened_by matches Some((_, OpenedAs::Thread))),
+        (forall|j: int, t2: PanelId|
+            0 <= j < i && #[trigger] m.info.contains_key(t2) && m.info[t2].group
+                == #[trigger] m.mru[j] && m.panel_region(t2) is Centre && m.mru[j]
+                != m.info[from].group ==> !(m.info[t2].opened_by matches Some(
+                (_, OpenedAs::Thread),
+            ))) ==> m2.info[p].group == m.mru[i],
 {
+    let own = m.info[from].group;
+    let pred = holds_thread(m, own);
+    let marked = thread_marked(m);
     lemma_first_thread_plan(m, from, facts);
-    assert(m2.info.dom().contains(from));
+    lemma_first_thread_lands(m, from);
+    m.lemma_panel(t);
+    lemma_first_such(m.tabs(m.mru[i]), marked);
+    assert(marked(t));
+    assert(m.tabs(m.mru[i]).contains(t));
+    assert(pred(m.mru[i]));
+    lemma_first_such(m.mru, pred);
+    let g = first_such(m.mru, pred).unwrap();
+    m.lemma_node(g);
+    m.lemma_tab(g, 0);
+    m.lemma_panel(m.tabs(g)[0]);
+    lemma_first_such(m.tabs(g), marked);
+    let t2 = first_such(m.tabs(g), marked).unwrap();
+    m.lemma_tab(g, m.tabs(g).index_of(t2));
+    assert(m2.info[p].group == g);
+    assert(m.info[t2].group == g);
+    if forall|j: int, t2: PanelId|
+        0 <= j < i && #[trigger] m.info.contains_key(t2) && m.info[t2].group == #[trigger] m.mru[j]
+            && m.panel_region(t2) is Centre && m.mru[j] != m.info[from].group ==> !(
+        m.info[t2].opened_by matches Some((_, OpenedAs::Thread))) {
+        let k = choose|k: int|
+            0 <= k < m.mru.len() && m.mru[k] == g && pred(g) && forall|j: int|
+                0 <= j < k ==> !pred(#[trigger] m.mru[j]);
+        if k < i {
+            assert(m.info.contains_key(t2) && m.info[t2].group == m.mru[k]);
+        } else if k > i {
+            assert(!pred(m.mru[i]));
+        }
+    }
 }
 
-/// LT-30, L1-14, L1-15: where `split`'s rules allow a group beside the
-/// timeline's own, the first thread is alone in a new one, the next to the
-/// right in a horizontal split; the timeline's own group is as it was; and
-/// the same edit adds one link, the timeline's target link to that group,
-/// and takes none away.
+/// LT-30, D615: which group it is where none of the others holds a thread: the
+/// one used last, by position in the focus history. `m.mru[k]` is a group of
+/// the centre other than the timeline's own, and every group used since is the
+/// timeline's own or in a dock. The thread is the tab after the active one
+/// there, or the only one where the group held the start panel; the tabs
+/// before and after stay in order.
+pub proof fn lemma_lt30_the_first_thread_opens_where_was_used_last(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+    k: int,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        m.info[from].facts.role is Timeline,
+        m.panel_region(from) is Centre,
+        no_place(m, from),
+        found(m, facts.context) is None,
+        open_post(m, m2, from, facts, OpenKind::Thread, p, next),
+        forall|t: PanelId| #[trigger]
+            m.info.contains_key(t) && m.panel_region(t) is Centre && m.info[t].group
+                != m.info[from].group ==> !(m.info[t].opened_by matches Some(
+                (_, OpenedAs::Thread),
+            )),
+        0 <= k < m.mru.len(),
+        m.nodes[m.mru[k]].region is Centre,
+        m.mru[k] != m.info[from].group,
+        forall|j: int|
+            0 <= j < k ==> #[trigger] m.mru[j] == m.info[from].group || !(
+            m.nodes[m.mru[j]].region is Centre),
+    ensures
+        ({
+            let g = m.mru[k];
+            let a = m.nodes[g].kind->active as int;
+            &&& m2.info[p].group == g
+            &&& m2.tabs(g) == if m.info[m.tabs(g)[0]].facts.role is Start {
+                seq![p]
+            } else {
+                m.tabs(g).insert(a + 1, p)
+            }
+        }),
+{
+    let own = m.info[from].group;
+    let g = m.mru[k];
+    let threads = holds_thread(m, own);
+    m.lemma_panel(from);
+    m.lemma_node(g);
+    assert forall|j: int| 0 <= j < m.mru.len() implies !threads(#[trigger] m.mru[j]) by {
+        let h = m.mru[j];
+        if threads(h) {
+            lemma_first_such(m.tabs(h), thread_marked(m));
+            let t = first_such(m.tabs(h), thread_marked(m)).unwrap();
+            m.lemma_tab(h, m.tabs(h).index_of(t));
+            assert(m.info.contains_key(t));
+        }
+    }
+    lemma_first_such(m.mru, threads);
+    let pred = pick_pred(m.nodes, Some(Region::Centre), Some(own), false);
+    lemma_first_such_at(m.mru, pred, k);
+    lemma_first_thread_plan(m, from, facts);
+    m.lemma_tab(g, 0);
+    if m.info[m.tabs(g)[0]].facts.role is Start {
+        assert(m2.tabs(g) =~= seq![p]);
+    }
+}
+
+/// LT-30, L1-14, L1-15: in a centre that is not split, the first thread is
+/// alone in a new group, the next to the right in a horizontal split; the
+/// timeline's own group is as it was; and the same edit adds one link, the
+/// timeline's target link to that group, and takes none away.
 pub proof fn lemma_lt30_the_first_thread_opens_to_the_right(
     m: LayoutModel,
     m2: LayoutModel,
@@ -575,7 +751,8 @@ pub proof fn lemma_lt30_the_first_thread_opens_to_the_right(
         m.panel_region(from) is Centre,
         no_place(m, from),
         found(m, facts.context) is None,
-        split_fits(m, m.info[from].group, Axis::Horizontal),
+        forall|x: NodeId| #[trigger]
+            m.is_group(x) && m.nodes[x].region is Centre ==> x == m.info[from].group,
         open_post(m, m2, from, facts, OpenKind::Thread, p, next),
     ensures
         ({
@@ -596,92 +773,25 @@ pub proof fn lemma_lt30_the_first_thread_opens_to_the_right(
         }),
 {
     lemma_first_thread_plan(m, from, facts);
-    let h = m2.info[p].group;
-    let l0 = Link::Target { from, to: h };
+    lemma_first_thread_lands(m, from);
+    lemma_lt30_the_first_thread_adds_one_link(m, m2, from, facts, p, next);
     lemma_links_ok(m);
-    assert forall|l: Link| #[trigger] m.links.contains(l) implies repaired_link(
-        m2,
-        l,
-        None,
-        None,
-        false,
-    ) == Some(l) by {
-        assert(m.link_ok(l));
-        match l {
-            Link::Target { from: f, to } => {
-                assert(m2.info.dom().contains(f));
-                assert(m2.is_group(to));
-            },
-            Link::Filter { from: f, to } => {
-                assert(m2.info.dom().contains(f) && m2.info.dom().contains(to));
-            },
-        }
-    }
-    let kept = repaired_links(m2, m.links, None, None, false);
-    assert forall|l: Link| kept.contains(l) <==> m.links.contains(l) by {
-        if m.links.contains(l) {
-            assert(repaired_link(m2, l, None, None, false) == Some(l));
-        }
-        if kept.contains(l) {
-            let l1 = choose|l1: Link|
-                m.links.contains(l1) && #[trigger] repaired_link(m2, l1, None, None, false) == Some(
-                    l,
-                );
-            assert(l1 == l);
-        }
-    }
-    assert(m2.links =~= m.links.insert(l0)) by {
-        assert forall|l: Link| m.links.contains(l) implies !targets_from(l, from) by {
-            if targets_from(l, from) {
-                assert(m.links.contains(Link::Target { from, to: l->Target_to }));
+    assert(m2.links =~= m.links.insert(Link::Target { from, to: m2.info[p].group })) by {
+        assert forall|l: Link| m.links.contains(l) implies m2.links.contains(l) by {
+            assert(m.link_ok(l));
+            if l is Filter {
+                assert(m2.info.dom().contains(l->Filter_to));
             }
         }
     }
 }
 
-/// LT-30, in numbers: when the first thread gets a group of its own. It
-/// does beside the group that is all of the centre; beside a group in a
-/// horizontal split of fewer than 20 it does when that group's weight, of
-/// 10,000, is 1,000 or more; and beside any other group when fewer than 8
-/// splits hold it. In every other case it stays in the timeline's own
-/// group: a new tab, or in place of a panel there.
-pub proof fn lemma_lt30_when_the_first_thread_gets_its_own_group(
-    m: LayoutModel,
-    from: PanelId,
-    facts: PanelFacts,
-)
-    requires
-        m.wf(),
-        m.info.contains_key(from),
-        m.info[from].facts.role is Timeline,
-        m.panel_region(from) is Centre,
-        no_place(m, from),
-        found(m, facts.context) is None,
-    ensures
-        ({
-            let g = m.info[from].group;
-            let plan = open_plan(m, from, facts, OpenKind::Thread);
-            let own = plan == OpenPlan::Beside(g, Axis::Horizontal, Side::After);
-            &&& (m.nodes[g].parent is None ==> own)
-            &&& (m.nodes[g].parent matches Some(s) ==> if m.nodes[s].kind->axis is Horizontal
-                && m.children(s).len() < 20 {
-                own <==> m.weights(s)[m.children(s).index_of(g)] >= 1000
-            } else {
-                own <==> m.nodes[g].depth < 8
-            })
-            &&& (!own ==> plan == OpenPlan::Tab(g) || (plan matches OpenPlan::Replace(u)
-                && m.info.contains_key(u) && u != from && m.info[u].group == g))
-        }),
-{
-    m.lemma_panel(from);
-    m.lemma_node(m.info[from].group);
-    lemma_first_thread_plan(m, from, facts);
-}
-
-/// LT-30: where `split`'s rules do not allow the new group, the first
-/// thread stays with its timeline, in its own group, and no link is made:
-/// the timeline has no thread place afterwards either.
-pub proof fn lemma_lt30_without_room_the_thread_stays_with_its_timeline(
+/// LT-30, L1-15: the first thread of a timeline of the centre gives the
+/// timeline its thread place in the same edit: the links are the old ones and
+/// the timeline's target link to the group the thread is in, whether that was
+/// there or not. One old link can go: a filter link that drove the start panel
+/// whose place the thread took.
+pub proof fn lemma_lt30_the_first_thread_adds_one_link(
     m: LayoutModel,
     m2: LayoutModel,
     from: PanelId,
@@ -696,45 +806,52 @@ pub proof fn lemma_lt30_without_room_the_thread_stays_with_its_timeline(
         m.panel_region(from) is Centre,
         no_place(m, from),
         found(m, facts.context) is None,
-        !split_fits(m, m.info[from].group, Axis::Horizontal),
         open_post(m, m2, from, facts, OpenKind::Thread, p, next),
     ensures
-        m2.info[p].group == m.info[from].group,
-        forall|l: Link| #[trigger] m2.links.contains(l) ==> m.links.contains(l),
-        no_place(m2, from),
+        ({
+            let place = Link::Target { from, to: m2.info[p].group };
+            &&& m2.links.contains(place)
+            &&& forall|l: Link| #[trigger]
+                m2.links.contains(l) ==> l == place || m.links.contains(l)
+            &&& forall|l: Link| #[trigger]
+                m.links.contains(l) && (l is Filter ==> m2.info.contains_key(l->Filter_to))
+                    ==> m2.links.contains(l)
+        }),
+        m2.info[p].group != m2.info[from].group,
 {
     lemma_first_thread_plan(m, from, facts);
-}
-
-/// LT-30, the reading of D330: where the thread stays with its timeline, it
-/// takes the place of the timeline's earlier thread tab `u`, if that is in
-/// the group still, as `threads.tab_replaces` has it by default. So `t` on
-/// one message after another leaves one thread tab, not one for each.
-pub proof fn lemma_lt30_without_room_the_next_thread_replaces_the_earlier_tab(
-    m: LayoutModel,
-    from: PanelId,
-    facts: PanelFacts,
-    u: PanelId,
-)
-    requires
-        m.wf(),
-        m.info.contains_key(from),
-        m.panel_region(from) is Centre,
-        no_place(m, from),
-        found(m, facts.context) is None,
-        !split_fits(m, m.info[from].group, Axis::Horizontal),
-        is_marked(m, u, from, OpenedAs::Thread),
-        u != from,
-        m.info[u].group == m.info[from].group,
-    ensures
-        open_plan(m, from, facts, OpenKind::Thread) == OpenPlan::Replace(u),
-{
-    lemma_first_thread_plan(m, from, facts);
-    let c = choose|x: PanelId| is_marked(m, x, from, OpenedAs::Thread);
-    assert(is_marked(m, c, from, OpenedAs::Thread));
-    assert(c == u) by {
-        reveal(LayoutModel::marks_unique);
-        assert(m.info[c].opened_by == m.info[u].opened_by);
+    lemma_first_thread_lands(m, from);
+    m.lemma_panel(from);
+    let h = m2.info[p].group;
+    let l0 = Link::Target { from, to: h };
+    lemma_links_ok(m);
+    assert(m2.info.dom().contains(from));
+    let kept = repaired_links(m2, m.links, None, None, false);
+    assert(m2.links == retargeted(kept, from, h));
+    assert forall|l: Link| #[trigger] kept.contains(l) implies m.links.contains(l) by {
+        let l1 = choose|l1: Link|
+            m.links.contains(l1) && #[trigger] repaired_link(m2, l1, None, None, false) == Some(l);
+        assert(l1 == l);
+    }
+    assert forall|l: Link| #[trigger]
+        m.links.contains(l) && (l is Filter ==> m2.info.contains_key(
+            l->Filter_to,
+        )) implies m2.links.contains(l) by {
+        assert(m.link_ok(l));
+        match l {
+            Link::Target { from: f, to } => {
+                assert(m2.info.dom().contains(f));
+                assert(m2.is_group(to));
+            },
+            Link::Filter { from: f, to } => {
+                assert(m2.info.dom().contains(f));
+            },
+        }
+        assert(repaired_link(m2, l, None, None, false) == Some(l));
+        assert(kept.contains(l));
+        if targets_from(l, from) {
+            assert(m.links.contains(Link::Target { from, to: l->Target_to }));
+        }
     }
 }
 
@@ -767,9 +884,10 @@ pub proof fn lemma_lt30_a_docked_timeline_gets_no_thread_place(
     lemma_docked_thread_joins(m, from);
 }
 
-/// LT-30: a thread open makes a link only when it makes a group. With a
-/// thread place, or for any other kind of open, every link afterwards was a
-/// link before.
+/// LT-30: a thread open makes a link only when it is the timeline's first. With
+/// a thread place, or for any other kind of open, every link afterwards was a
+/// link before, but for the thread place that a previewed room takes over,
+/// which is the new panel's own.
 pub proof fn lemma_lt30_no_other_open_makes_a_link(
     m: LayoutModel,
     m2: LayoutModel,
@@ -783,12 +901,14 @@ pub proof fn lemma_lt30_no_other_open_makes_a_link(
         open_post(m, m2, from, facts, kind, p, next),
         !(kind is Thread) || link_target(m, from) is Some,
     ensures
-        forall|l: Link| #[trigger] m2.links.contains(l) ==> m.links.contains(l),
+        forall|l: Link| #[trigger]
+            m2.links.contains(l) ==> m.links.contains(l) || (kind is Preview && targets_from(l, p)),
 {
 }
 
-/// LT-30, "threads reuse that place": after a first thread `p` got its own
-/// group, the next thread of the same timeline takes `p`'s place.
+/// LT-30, "threads reuse that place": after a first thread `p`, in a new group
+/// or in one that was there, the next thread of the same timeline takes `p`'s
+/// place.
 pub proof fn lemma_lt30_the_next_thread_takes_the_first_ones_place(
     m: LayoutModel,
     m2: LayoutModel,
@@ -806,13 +926,12 @@ pub proof fn lemma_lt30_the_next_thread_takes_the_first_ones_place(
         m.panel_region(from) is Centre,
         no_place(m, from),
         found(m, facts.context) is None,
-        split_fits(m, m.info[from].group, Axis::Horizontal),
         open_post(m, m2, from, facts, OpenKind::Thread, p, next),
         found(m2, facts2.context) is None,
     ensures
         open_plan(m2, from, facts2, OpenKind::Thread) == OpenPlan::Replace(p),
 {
-    lemma_lt30_the_first_thread_opens_to_the_right(m, m2, from, facts, p, next);
+    lemma_lt30_the_first_thread_adds_one_link(m, m2, from, facts, p, next);
     let h = m2.info[p].group;
     assert(m2.links.contains(Link::Target { from, to: h }));
     let t = link_target(m2, from).unwrap();
@@ -824,6 +943,160 @@ pub proof fn lemma_lt30_the_next_thread_takes_the_first_ones_place(
     }
     assert(is_marked(m2, p, from, OpenedAs::Thread));
     lemma_lt30_thread_open_replaces_marked_panel(m2, from, facts2, p);
+}
+
+/// LT-20, LT-30, D615: a room looked at in place of another goes on with its
+/// thread place. `u`, a room, is `from`'s preview; `t` is `u`'s thread panel, in
+/// the tab group its thread place names. After a preview of another room, `p`,
+/// in `u`'s place, `t` is where it was and is `p`'s thread panel, the thread
+/// place is `p`'s, and the thread that `p` opens next takes `t`'s place. So
+/// reading the threads of one room after another leaves one thread tab, and
+/// never makes a group. Focus stays where it was, as with any preview.
+pub proof fn lemma_lt30_the_next_room_goes_on_with_the_thread_place(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    thread: PanelFacts,
+    u: PanelId,
+    t: PanelId,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        is_marked(m, u, from, OpenedAs::Preview),
+        u != from,
+        m.panel_region(u) is Centre,
+        m.info[u].facts.role is Timeline,
+        facts.role is Timeline,
+        is_marked(m, t, u, OpenedAs::Thread),
+        t != u,
+        m.links.contains(Link::Target { from: u, to: m.info[t].group }),
+        found(m, facts.context) is None,
+        open_post(m, m2, from, facts, OpenKind::Preview, p, next),
+        found(m2, thread.context) is None,
+    ensures
+        m2.info[p].group == m.info[u].group,
+        !m2.info.contains_key(u),
+        m2.info.contains_key(t),
+        m2.info[t].facts == m.info[t].facts,
+        m2.info[t].group == m.info[t].group,
+        m2.info[t].opened_by == Some((p, OpenedAs::Thread)),
+        m2.links.contains(Link::Target { from: p, to: m.info[t].group }),
+        open_plan(m2, p, thread, OpenKind::Thread) == OpenPlan::Replace(t),
+        m2.focus == m.focus,
+{
+    lemma_lt20_next_preview_replaces_preview(m, from, facts, u);
+    lemma_the_giver_has_one_place(m, u, m.info[t].group);
+    assert(m2.info.dom().contains(t));
+    assert(m2.info.contains_key(t));
+    lemma_the_giver_has_one_place(m2, p, m.info[t].group);
+    assert(is_marked(m2, t, p, OpenedAs::Thread));
+    lemma_lt30_thread_open_replaces_marked_panel(m2, p, thread, t);
+}
+
+/// A panel's target link is the one it has (WF-11).
+proof fn lemma_the_giver_has_one_place(m: LayoutModel, u: PanelId, g: NodeId)
+    requires
+        m.wf(),
+        m.links.contains(Link::Target { from: u, to: g }),
+    ensures
+        link_target(m, u) == Some(g),
+{
+    let c = choose|x: NodeId| m.links.contains(Link::Target { from: u, to: x });
+    assert(m.links.contains(Link::Target { from: u, to: c }));
+    assert(c == g) by {
+        reveal(target_unique);
+    }
+}
+
+/// LT-20, LT-30: whose thread place a new panel can have, read back from the
+/// arrangement after the open and without the plan. If the new panel `p`, of an
+/// open of another kind than `Thread`, has a target link to `g`, or `q` is its
+/// thread panel, then the open was a preview, `p` is a timeline, and a timeline
+/// `u` that stood in `p`'s group and is gone had that link, or had `q` as its
+/// thread panel. So a view that is no timeline, such as the settings, has
+/// neither, nor has a room opened as a tab of its own.
+pub proof fn lemma_lt30_a_thread_place_comes_from_the_timeline_replaced(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        !(kind is Thread),
+        found(m, facts.context) is None,
+        open_post(m, m2, from, facts, kind, p, next),
+    ensures
+        forall|g: NodeId| #[trigger]
+            m2.links.contains(Link::Target { from: p, to: g }) ==> kind is Preview
+                && facts.role is Timeline && exists|u: PanelId|
+                #![trigger m.info[u]]
+                gone_from(m, m2, u, m2.info[p].group) && m.links.contains(
+                    Link::Target { from: u, to: g },
+                ),
+        forall|q: PanelId| #[trigger]
+            m2.info.contains_key(q) && q != p && m2.info[q].opened_by == Some((p, OpenedAs::Thread))
+                ==> kind is Preview && facts.role is Timeline && exists|u: PanelId|
+                #![trigger m.info[u]]
+                gone_from(m, m2, u, m2.info[p].group) && is_marked(m, q, u, OpenedAs::Thread),
+{
+    lemma_links_ok(m);
+    let plan = open_plan(m, from, facts, kind);
+    let giver = place_giver(m, kind, plan, facts);
+    assert forall|g: NodeId| #[trigger]
+        m2.links.contains(Link::Target { from: p, to: g }) implies kind is Preview
+        && facts.role is Timeline && exists|u: PanelId|
+        #![trigger m.info[u]]
+        gone_from(m, m2, u, m2.info[p].group) && m.links.contains(
+            Link::Target { from: u, to: g },
+        ) by {
+        let l = Link::Target { from: p, to: g };
+        let kept = repaired_links(m2, m.links, None, None, false);
+        if kept.contains(l) {
+            let l1 = choose|l1: Link|
+                m.links.contains(l1) && #[trigger] repaired_link(m2, l1, None, None, false) == Some(
+                    l,
+                );
+            assert(l1 == l);
+            assert(m.link_ok(l));
+        }
+        assert(p != from);
+        let u = giver.unwrap();
+        assert(gone_from(m, m2, u, m2.info[p].group)) by {
+            assert(m.info[u].group == m2.info[p].group);
+        }
+        assert(m.links.contains(Link::Target { from: u, to: link_target(m, u).unwrap() }));
+    }
+    assert forall|q: PanelId| #[trigger]
+        m2.info.contains_key(q) && q != p && m2.info[q].opened_by == Some(
+            (p, OpenedAs::Thread),
+        ) implies kind is Preview && facts.role is Timeline && exists|u: PanelId|
+        #![trigger m.info[u]]
+        gone_from(m, m2, u, m2.info[p].group) && is_marked(m, q, u, OpenedAs::Thread) by {
+        assert(m.info.contains_key(q));
+        assert(m.mark_ok(q)) by {
+            reveal(LayoutModel::marks_wf);
+        }
+        let u = giver.unwrap();
+        assert(gone_from(m, m2, u, m2.info[p].group)) by {
+            assert(m.info[u].group == m2.info[p].group);
+        }
+        assert(is_marked(m, q, u, OpenedAs::Thread));
+    }
+}
+
+/// Timeline `u` stood in tab group `g` before an edit and is no panel after it.
+pub open spec fn gone_from(m: LayoutModel, m2: LayoutModel, u: PanelId, g: NodeId) -> bool {
+    m.info.contains_key(u) && !m2.info.contains_key(u) && m.info[u].facts.role is Timeline
+        && m.info[u].group == g
 }
 
 /// LT-30, LT-36, L1-15: one undo takes back a thread and its thread place.
@@ -857,13 +1130,7 @@ proof fn lemma_first_thread_plan(m: LayoutModel, from: PanelId, facts: PanelFact
     ensures
         link_target(m, from) is None,
         open_plan(m, from, facts, OpenKind::Thread) == first_thread_plan(m, from),
-        first_thread_plan(m, from) matches OpenPlan::Replace(u) ==> m.info.contains_key(u) && u
-            != from && m.info[u].group == m.info[from].group,
 {
-    if marked_by(m, from, OpenedAs::Thread) is Some {
-        let u = choose|u: PanelId| is_marked(m, u, from, OpenedAs::Thread);
-        assert(is_marked(m, u, from, OpenedAs::Thread));
-    }
 }
 
 /// LT-43, L1-16: with `threads.tab_replaces` off no panel leaves. The
@@ -1830,28 +2097,13 @@ pub proof fn lemma_lt35_a_jump_is_a_preview_open_and_a_focus(
     m.lemma_tab(g, x);
     lemma_lt20_next_preview_replaces_preview(m, n, facts, u);
     let m2 = refocus(m1, m1.info[p].group);
-    assert(marks_stay(m, m2)) by {
+    let giver = timeline_replaced(m, u, facts);
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m2.info.contains_key(q) implies m2.info[q].opened_by
+        == mark_given(m.info[q].opened_by, giver, p, m2) by {
         reveal(LayoutModel::marks_unique);
     }
-    assert(m2.links =~= repaired_links(m2, m.links, None, None, false)) by {
-        assert forall|y: Link|
-            m2.links.contains(y) <==> repaired_links(m2, m.links, None, None, false).contains(
-                y,
-            ) by {
-            if m2.links.contains(y) {
-                let l = choose|l: Link|
-                    m.links.contains(l) && #[trigger] repaired_link(m1, l, None, None, false)
-                        == Some(y);
-                assert(repaired_link(m2, l, None, None, false) == Some(y));
-            }
-            if repaired_links(m2, m.links, None, None, false).contains(y) {
-                let l = choose|l: Link|
-                    m.links.contains(l) && #[trigger] repaired_link(m2, l, None, None, false)
-                        == Some(y);
-                assert(repaired_link(m1, l, None, None, false) == Some(y));
-            }
-        }
-    }
+    lemma_repair_marks(m1, m2, m.links, None, None, false);
 }
 
 /// LT-35, D205's own example: back from the settings leads to the room they
