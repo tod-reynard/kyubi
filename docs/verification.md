@@ -30028,8 +30028,8 @@ pub struct PanelFacts { pub place: Place, pub apart: bool, pub in_front: bool,
 pub struct ScreenFacts { pub active: bool, pub profile_shown: bool,
                          pub idle_ms: Option<u64>, pub panels: Vec<PanelFacts> }
 pub fn on_screen(place: Place, screen: &ScreenFacts) -> (seen: bool);
-pub fn unless_seen<'a>(answer: QuietAnswer<'a>, seen: bool, anyway: bool)
-    -> (kept: QuietAnswer<'a>);
+pub fn unless_seen(answer: QuietAnswer<'_>, seen: bool, anyway: bool)
+    -> (kept: QuietAnswer<'_>);
 ```
 
 Each function's contract holds its specification function and, beside
