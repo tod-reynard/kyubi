@@ -53,7 +53,7 @@ use crate::accounts::{self, Reader, navigator as nav_actions};
 use crate::actions as workspace_actions;
 use crate::assets::{Icon, MONO, icon};
 use crate::settings::SettingsGlobal;
-use crate::theme::scaled;
+use crate::theme::{OUTLINE, RADIUS_SMALL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The bar's height.
@@ -513,7 +513,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(8.))
             .bg(t.background)
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.5))
             .text_color(t.text_muted)
@@ -548,7 +548,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(5.))
-            .rounded(scaled(3.))
+            .rounded(RADIUS_SMALL)
             .hover(|d| d.bg(t.hover).text_color(t.text))
     }
 
@@ -561,8 +561,8 @@ impl Workspace {
         let chip = |d: Stateful<gpui::Div>| {
             d.flex_none()
                 .px(scaled(7.))
-                .py(scaled(1.))
-                .rounded(scaled(3.))
+                .py(spaced(1.))
+                .rounded(RADIUS_SMALL)
                 .bg(t.accent)
                 .text_color(t.on_accent)
                 .font_family(MONO)

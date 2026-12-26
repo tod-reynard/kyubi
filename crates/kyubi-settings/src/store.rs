@@ -38,6 +38,7 @@ use crate::read::{
     Diagnostic, FileKind, ReadContext, ReadFile, Section, Severity, Table, Unread, read,
 };
 use crate::schema::{FileFormat, Refusal, SchemaFile, SlotPermit, scope_schema};
+use crate::theme::Given;
 use crate::tree::{LineCol, line_col};
 use crate::{Registry, RegistryError, Setting, SettingMeta, ValueError};
 
@@ -498,6 +499,8 @@ pub struct Inspection {
     pub locked: bool,
     /// The default the fold started from.
     pub default: Value,
+    /// Whether that default is the theme's (D886).
+    pub themed: bool,
     /// Every layer that defines the key, in application order.
     pub layers: Vec<LayerReport>,
 }
@@ -529,6 +532,8 @@ pub struct Settings {
     pub(crate) rooms: BTreeMap<String, ScopeFile>,
     session: BTreeMap<&'static str, Value>,
     command_line: BTreeMap<&'static str, Value>,
+    /// What each profile's theme gives in the place of a default (D886).
+    themed: BTreeMap<String, BTreeMap<&'static str, Value>>,
     validators: BTreeMap<SchemaKey, jsonschema::Validator>,
     /// The hash of each file's text as the store last wrote it, so a
     /// watcher can skip the change event of its own write.
@@ -723,6 +728,7 @@ impl Settings {
             rooms: BTreeMap::new(),
             session: BTreeMap::new(),
             command_line: BTreeMap::new(),
+            themed: BTreeMap::new(),
             validators,
             own_writes: BTreeMap::new(),
         };
@@ -1152,6 +1158,29 @@ impl Settings {
         Ok(())
     }
 
+    /// Takes what the theme of `profile` gives: each value stands in the
+    /// place of its setting's default there, so whatever a file, the session
+    /// or a policy says wins over it. Only what [`Given`] lists counts, and
+    /// only where the setting takes the value (D886).
+    pub fn set_theme_values(&mut self, profile: &str, mut values: BTreeMap<&'static str, Value>) {
+        values.retain(|key, value| {
+            Given::ALL.iter().any(|given| given.key == *key)
+                && self
+                    .registry
+                    .get(key)
+                    .is_some_and(|meta| (meta.check)(value.clone()).is_ok())
+        });
+        self.themed.insert(profile.to_owned(), values);
+    }
+
+    /// Whether `values` is what the theme of `profile` gives already.
+    #[must_use]
+    pub fn has_theme_values(&self, profile: &str, values: &BTreeMap<&'static str, Value>) -> bool {
+        self.themed
+            .get(profile)
+            .map_or(values.is_empty(), |now| now == values)
+    }
+
     /// The files that may hold `table` of `id`, in the order they apply. A
     /// room's or space's table may stand in the account's settings file, as
     /// before D146, and in its sealed room settings.
@@ -1566,7 +1595,9 @@ impl Settings {
                 lost: BTreeSet::new(),
             },
         ));
-        self.build(&layers, &chain, facts)
+        let mut stack = self.build(&layers, &chain, facts)?;
+        stack.themed = self.themed.get(&profile);
+        Ok(stack)
     }
 
     fn build(
@@ -1583,6 +1614,7 @@ impl Settings {
             stack,
             facts,
             built: layers.iter().map(|(_, b)| b.clone()).collect(),
+            themed: None,
         })
     }
 }
@@ -1750,6 +1782,8 @@ pub struct ContextStack<'s> {
     stack: core::LayerStack,
     facts: core::Facts,
     built: Vec<Built>,
+    /// What the profile's theme gives in the place of a default.
+    themed: Option<&'s BTreeMap<&'static str, Value>>,
 }
 
 impl Settings {
@@ -2016,6 +2050,17 @@ impl Settings {
 }
 
 impl ContextStack<'_> {
+    /// A setting as the core folds it, from the theme's value where the
+    /// theme gives one and else from its default (D886).
+    fn folded(&self, meta: &SettingMeta) -> Result<(core::SettingMeta, bool), SettingsError> {
+        let mut core_meta = convert::meta(meta)?;
+        let themed = self.themed.and_then(|t| t.get(meta.key));
+        if let Some(value) = themed {
+            core_meta.default = convert::to_core(meta, value)?;
+        }
+        Ok((core_meta, themed.is_some()))
+    }
+
     /// The effective value of a setting in this context (SR-1 to SR-22).
     ///
     /// # Errors
@@ -2023,7 +2068,7 @@ impl ContextStack<'_> {
     /// No setting has the key, or its metadata does not convert.
     pub fn get(&self, key: &str) -> Result<Resolved, SettingsError> {
         let meta = self.settings.meta_of(key)?;
-        let core_meta = convert::meta(meta)?;
+        let (core_meta, _) = self.folded(meta)?;
         let r = core::resolve(&self.stack, meta.key, &core_meta, self.facts);
         Ok(Resolved {
             value: convert::from_core(meta, &r.value)?,
@@ -2039,7 +2084,7 @@ impl ContextStack<'_> {
     /// As [`ContextStack::get`].
     pub fn inspect(&self, key: &str) -> Result<Inspection, SettingsError> {
         let meta = self.settings.meta_of(key)?;
-        let core_meta = convert::meta(meta)?;
+        let (core_meta, themed) = self.folded(meta)?;
         let i = core::inspect(&self.stack, meta.key, &core_meta, self.facts);
         let mut layers = Vec::new();
         for report in &i.layers {
@@ -2060,6 +2105,7 @@ impl ContextStack<'_> {
             value: convert::from_core(meta, &i.value)?,
             locked: i.locked,
             default: convert::from_core(meta, &core_meta.default)?,
+            themed,
             layers,
         })
     }

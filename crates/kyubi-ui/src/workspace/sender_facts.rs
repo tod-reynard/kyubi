@@ -23,7 +23,7 @@ use super::Workspace;
 use super::identity::Element;
 use super::people::{label_of, plain_name};
 use crate::assets::{Icon, icon};
-use crate::theme::{Mark, RADIUS_CONTROL, mark_icon, scaled};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced};
 
 /// What is said beside those it knows of.
 const MAY_BE_MORE: &str = "Those this device knows of. There may be more.";
@@ -120,12 +120,12 @@ impl Workspace {
             .debug_selector(|| format!("invitation-{p}-facts"))
             .w_full()
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .flex()
             .flex_col()
             .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(12.5))
             .children(facts(read).into_iter().map(|fact| self.fact(p, fact)))

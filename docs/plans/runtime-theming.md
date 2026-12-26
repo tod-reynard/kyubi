@@ -49,8 +49,8 @@ accent = "persimmon"
 link = "oklch(0.79 0.10 268)"
 
 [shape]
-corner = 10
-gap = 8
+corners = 10
+gaps = 8
 
 [fonts]
 interface = { file = "fonts/ZenKakuGothicNew.ttf" }
@@ -79,8 +79,9 @@ grain = 0.09
 
 ## Which value wins
 
-1. The user's own value, `appearance.custom.<part>.<name>`, with the
-   names of a theme file.
+1. The user's own value: a colour in `appearance.custom`, with the names
+   of a theme file, and for the rest the setting itself, such as
+   `appearance.shape.corners` (D886).
 2. The theme that part is taken from, `appearance.from.<part>`, with
    what it extends.
 3. The chosen theme, `appearance.theme`, with what it extends.
@@ -105,7 +106,7 @@ A theme may come from a stranger, so it is treated like received media
   colours always come from Kyubi, so that no theme can make an
   unencrypted room look encrypted. They are no values of a theme file.
 - **No disguised addresses.** User IDs, room addresses and server names
-  keep Kyubi's code face unless the user chooses another.
+  keep Kyubi's code face, whatever font is chosen (D888).
 - **No unreadable window.** Sizes, gaps and opacity have bounds.
 - **Images and fonts are checked** in the locked-down process that
   decodes received pictures. For fonts that is new work.
@@ -201,8 +202,10 @@ removed after either. The system still parses the cleaned font in
 Kyubi's process, so the risk gets smaller and does not go away, which is
 why a downloaded theme's fonts are asked about once.
 
-Not confirmed yet: whether fontsan can drop those tables itself, and
-which version of the sanitizer it carries.
+Read in fontsan's source on 2026-12-26: it can drop whole tables
+(`TableAction::Drop`), and with them the shared hinting programs. The
+sanitizer keeps the instructions of each glyph, so those need another
+step, for which `write-fonts` 0.56.0 looks fit. Not run yet.
 
 ## Themes to bundle
 
@@ -225,10 +228,11 @@ notice kept, before it goes in.
    own values, the picker, and the first four ports. *Built 2026-12-25*,
    but for reading a theme again when its file is saved, which waits for
    the same for settings files (D530); "Read your themes again" does it.
-2. **Shape, fonts and icons.** The corners, spacing and shadows that are
-   constants in `kyubi-ui` today come from the theme. A theme's font is
-   cleaned in the locked-down process before the system reads it
-   ([below](#fonts-from-a-theme)).
+2. **Shape, fonts and icons.** *Built 2026-12-26* (D886 to D888):
+   corners, spacing, gaps, lines, shadows, raised edges, icons, and
+   fonts by the name of an installed one. Left: font files that a theme
+   brings, which are cleaned in the locked-down process before the
+   system reads them ([above](#fonts-from-a-theme)).
 3. **The editor.**
 4. **See-through windows, accent colour, grain and images.**
 5. **The other themes**, and high-contrast schemes made from the others.

@@ -60,7 +60,8 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
-use crate::theme::{Tokens, Wanted, scaled};
+use crate::theme::shape::{self, Depth as _};
+use crate::theme::{OUTLINE, RADIUS_OVERLAY, Tokens, Wanted, scaled, spaced};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 use chrome::TAB_BAR;
@@ -581,6 +582,9 @@ pub struct Workspace {
     window_units: (u32, u32),
     /// How thick a collapsed group's strip is in this frame, in pixels.
     strip: f32,
+    /// How many pixels lie between two panels as of the last frame: the
+    /// theme's gap, or a line.
+    seam: f32,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
     /// What each composer's Markdown colours were made from
@@ -902,6 +906,7 @@ impl Workspace {
             viewer: None,
             window_units: window_units(window),
             strip: 0.,
+            seam: 1.,
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
@@ -1175,7 +1180,7 @@ impl Workspace {
         if !self.shown {
             return;
         }
-        let wanted = Wanted::of(self.window_profile(), cx);
+        let (wanted, mut shape_faults) = Wanted::with_theme(self.window_profile(), cx);
         let (identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
@@ -1207,13 +1212,18 @@ impl Workspace {
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
         let zoom = setting.zoom;
-        let (look, tokens, faults) = wanted.colours(window, cx);
+        let (refaced, mut missing) = crate::theme::fonts::set(&wanted.fonts, cx);
+        let reshaped = shape::set(&wanted.shape) || refaced;
+        let (look, tokens, mut faults) = wanted.colours(window, cx);
+        faults.append(&mut shape_faults);
+        faults.append(&mut missing);
+        faults.dedup();
         self.mode = look.mode;
         self.tokens = tokens;
         self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
-        if self.zoom != zoom {
+        if self.zoom != zoom || reshaped {
             self.zoom = zoom;
             // The lists keep each row's height, and every height changed.
             self.lists.remeasure();
@@ -3178,7 +3188,29 @@ impl Workspace {
         }
     }
 
+    /// A tab group, as a card of its own where panels have gaps between them.
     fn render_group(
+        &mut self,
+        id: NodeId,
+        shown: (&[PanelId], usize),
+        within: Option<Axis>,
+        win: (u32, u32),
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let group = self.render_group_itself(id, shown, within, win, cx);
+        if shape::gap().is_none() {
+            return group;
+        }
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(group)
+            .child(shape::card(self.tokens.background))
+            .into_any_element()
+    }
+
+    fn render_group_itself(
         &mut self,
         id: NodeId,
         (panels, active): (&[PanelId], usize),
@@ -3207,8 +3239,9 @@ impl Workspace {
             // quiet colour (D141): on the group's own edge, where the
             // navigator's target beacon of the mockup stands inside it,
             // dashed, wider and in another colour.
-            .border_1()
+            .border(OUTLINE)
             .border_color(self.group_frame(id, panels.get(active).copied()))
+            .when(shape::gap().is_some(), |d| d.rounded(RADIUS_OVERLAY))
             .debug_selector(|| format!("group-{}", node_name(id)))
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
@@ -3604,7 +3637,7 @@ impl Workspace {
             .items_center()
             .gap_1()
             .px_1()
-            .border_1()
+            .border(OUTLINE)
             .rounded_sm()
             .border_color(if strong { colour } else { t.divider })
             .text_color(if strong { t.text } else { t.text_muted })
@@ -3704,7 +3737,7 @@ impl Workspace {
                         .items_center()
                         .gap(scaled(10.))
                         .px(scaled(8.))
-                        .py(scaled(6.))
+                        .py(spaced(6.))
                         .rounded(crate::theme::RADIUS_CONTROL)
                         .when(chosen, |d| d.bg(t.selection))
                         .selectable(
@@ -3808,7 +3841,11 @@ impl Workspace {
             .accessibility_id(format!("kyubi.dock.{}", region_name(r)))
             .flex()
             .flex_shrink_0()
-            .bg(self.tokens.surface);
+            .bg(if shape::gap().is_some() && !extent.overlay {
+                self.tokens.background
+            } else {
+                self.tokens.surface
+            });
         // EX-1: text units become rems.
         #[expect(
             clippy::cast_precision_loss,
@@ -3825,15 +3862,15 @@ impl Workspace {
             let over = dock
                 .absolute()
                 .occlude()
-                .shadow_lg()
+                .floats()
                 .max_w_full()
                 .max_h_full()
                 .border_color(self.tokens.divider)
                 .child(crate::paint::overlay_mark());
             match r {
-                Region::Left => over.top_0().left_0().border_r_1(),
-                Region::Right => over.top_0().right_0().border_l_1(),
-                _ => over.bottom_0().left_0().border_t_1(),
+                Region::Left => over.top_0().left_0().border_r(OUTLINE),
+                Region::Right => over.top_0().right_0().border_l(OUTLINE),
+                _ => over.bottom_0().left_0().border_t(OUTLINE),
             }
         } else {
             dock.relative()
@@ -3920,6 +3957,7 @@ impl Render for Workspace {
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
+        self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(window.rem_size()).into());
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_navigator(window, cx);
@@ -4005,7 +4043,7 @@ impl Render for Workspace {
             .flex_col()
             .bg(t.background)
             .text_color(t.text)
-            .font_family(crate::assets::SANS)
+            .font_family(crate::theme::fonts::interface())
             .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, w, cx| {
@@ -5805,6 +5843,15 @@ impl Render for Workspace {
                     .flex_row()
                     .flex_grow(1.)
                     .min_h_0()
+                    .when_some(shape::gap(), |d, gap| {
+                        // In a maximized window what is at the screen's edge
+                        // stays there, where the pointer finds it without
+                        // aiming (D812).
+                        let filled = window.is_maximized() || window.is_fullscreen();
+                        d.gap(scaled(gap))
+                            .pt(scaled(gap))
+                            .when(!filled, |d| d.px(scaled(gap)).pb(scaled(gap)))
+                    })
                     .children(left.beside)
                     .child(
                         div()
@@ -5813,6 +5860,7 @@ impl Render for Workspace {
                             .flex_col()
                             .flex_grow(1.)
                             .min_w_0()
+                            .when_some(shape::gap(), |d, gap| d.gap(scaled(gap)))
                             .child(
                                 div()
                                     .id("region-centre")

@@ -54,7 +54,7 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::read::Section as FileSection;
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
-use kyubi_settings::shape::{Shape, one_line};
+use kyubi_settings::shape::{Choice, Shape, one_line};
 use kyubi_settings::store::{
     Context, ContextStack, FileId, Inspection, LayerReport, Origin, Place, Role as LayerRole,
     Settings, SettingsError,
@@ -67,6 +67,7 @@ use serde_json::Value;
 
 use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
+use crate::matching::best;
 use crate::palette::fold;
 use crate::settings::SettingsGlobal;
 use crate::workspace::move_in;
@@ -330,6 +331,10 @@ pub fn target_name(target: &Target) -> String {
     }
 }
 
+/// The origin of a value that the theme gives in the place of the default
+/// (D886).
+const THEME: &str = "theme";
+
 /// The layer origin a target's file section is read as.
 fn target_origin(target: &Target) -> Option<Origin> {
     match target {
@@ -453,6 +458,19 @@ pub struct Facts {
 /// folded as the palette folds.
 fn searched(text: &str) -> Vec<u32> {
     fold(&one_line(text))
+}
+
+/// The most values a list shows without a field to find one by typing.
+const SHORT: usize = 12;
+
+/// The places in `choices` of those that fit `sought`, the best first (D551).
+fn fitting(choices: &[Choice], sought: &str) -> Vec<usize> {
+    let sought = searched(sought);
+    if sought.is_empty() {
+        return (0..choices.len()).collect();
+    }
+    let names: Vec<Vec<u32>> = choices.iter().map(|c| searched(&c.label)).collect();
+    best(&sought, &names)
 }
 
 /// The scopes a file section can stand for, for the `@scope:` tags.
@@ -618,10 +636,13 @@ impl RowView {
             .map(|code| format!("No file of this editor may hold it ({code})"))
     }
 
-    /// The value at place `at` of the row's list of values.
-    pub fn choice(&self, at: usize) -> Option<String> {
+    /// The value at place `at` of those in the row's list that fit `sought`.
+    pub fn choice(&self, sought: &str, at: usize) -> Option<String> {
         match &self.facts.shape {
-            Shape::Choice(choices) => choices.get(at).map(|c| c.value.clone()),
+            Shape::Choice(choices) => {
+                let at = *fitting(choices, sought).get(at)?;
+                choices.get(at).map(|c| c.value.clone())
+            }
             _ => None,
         }
     }
@@ -647,6 +668,7 @@ impl RowView {
         });
         if let Some(origin) = from {
             notes.push(match origin.strip_prefix(UNREAD) {
+                None if origin == THEME => "From the theme".to_owned(),
                 Some(lost) => format!(
                     "The settings for {} could not be read, so the safest value is used",
                     layer_label(lost)
@@ -1201,7 +1223,10 @@ fn row(
         managed_by: inspection
             .locked
             .then(|| winner.clone().unwrap_or_else(|| "policy".to_owned())),
-        origin: winner.unwrap_or_else(|| "default".to_owned()),
+        origin: winner.unwrap_or_else(|| {
+            let own = if inspection.themed { THEME } else { "default" };
+            own.to_owned()
+        }),
         set_in: found.set_in,
         reset_in: found.reset_in,
         here: found.here.as_ref().map(shown),
@@ -1244,7 +1269,7 @@ pub enum Mode {
     /// The selected setting's value field.
     Field,
     /// The list of the selected setting's values, with the place of the one
-    /// selected in it.
+    /// selected among those that fit what is typed.
     Choices(usize),
 }
 
@@ -1260,8 +1285,12 @@ pub struct EditorState {
     pub mode: Mode,
     /// What the editor last said.
     pub message: Option<Message>,
-    /// The value field.
+    /// The value field, and the one that finds a value in a long list.
     pub input: Entity<InputState>,
+    /// What is typed to find a value in the open list.
+    sought: String,
+    /// Whether the open list is long enough to have that field.
+    finding: bool,
     /// The search field.
     pub search: Entity<InputState>,
     /// The drawn list: one item for each heading and each row.
@@ -1288,7 +1317,7 @@ pub struct EditorState {
     /// Whether it asks before a room loses its own settings
     /// (`room::ResetSettings`).
     pub resetting: bool,
-    _searching: Subscription,
+    _typing: [Subscription; 2],
 }
 
 /// How a frame scrolls the list to the selected row.
@@ -1310,12 +1339,13 @@ const OVERDRAW: f32 = 400.;
 impl EditorState {
     /// A fresh editor that shows `tab`: `input` is its value field and
     /// `search` its search field, whose edits `searching` reports to
-    /// [`EditorState::searched`].
+    /// [`EditorState::searched`], as it does those of `input` to
+    /// [`EditorState::seek`].
     pub fn new(
         tab: Tab,
         input: Entity<InputState>,
         search: Entity<InputState>,
-        searching: Subscription,
+        typing: [Subscription; 2],
     ) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         let scrolled = Rc::new(Cell::new(false));
@@ -1327,6 +1357,8 @@ impl EditorState {
             mode: Mode::Rows,
             message: None,
             input,
+            sought: String::new(),
+            finding: false,
             search,
             list,
             items: RefCell::default(),
@@ -1337,7 +1369,7 @@ impl EditorState {
             saving: None,
             opened: 0,
             resetting: false,
-            _searching: searching,
+            _typing: typing,
         }
     }
 
@@ -1405,7 +1437,27 @@ impl EditorState {
 
     /// The field that has the keys, when the rows do not.
     pub fn field_handle(&self, cx: &App) -> Option<FocusHandle> {
-        self.editing().then(|| self.input.read(cx).focus_handle(cx))
+        let typed_in = self.editing() || self.finding();
+        typed_in.then(|| self.input.read(cx).focus_handle(cx))
+    }
+
+    /// Whether a list of values is open with a field that finds one.
+    pub fn finding(&self) -> bool {
+        self.choosing() && self.finding
+    }
+
+    /// What is typed to find a value in the open list.
+    pub fn sought(&self) -> &str {
+        if self.finding() { &self.sought } else { "" }
+    }
+
+    /// After an edit of the value field: a list of values shows those that
+    /// fit `text`, with the best one selected.
+    pub fn seek(&mut self, text: &str) {
+        if self.finding() && self.sought != text {
+            text.clone_into(&mut self.sought);
+            self.mode = Mode::Choices(0);
+        }
     }
 
     /// After an edit of the search field: what was open on a row is closed,
@@ -1596,7 +1648,11 @@ pub fn act(
     match action {
         EditorAction::Step(step) => match (state.mode, row.map(|r| &r.facts.shape)) {
             (Mode::Choices(at), Some(Shape::Choice(choices))) => {
-                state.mode = Mode::Choices(move_in(Some(at), choices.len(), step).unwrap_or(0));
+                let count = fitting(choices, state.sought()).len();
+                state.mode = Mode::Choices(move_in(Some(at), count, step).unwrap_or(0));
+                if state.finding() {
+                    return in_field;
+                }
             }
             _ => state.select(key_at(move_in(place, view.rows.len(), step))),
         },
@@ -1644,12 +1700,23 @@ pub fn act(
                         .iter()
                         .position(|c| Some(c.value.as_str()) == row.current.as_str());
                     state.mode = Mode::Choices(now.unwrap_or(0));
+                    state.finding = choices.len() > SHORT;
+                    state.sought.clear();
+                    if state.finding {
+                        state.input.update(cx, |input, cx| {
+                            input.set_placeholder("Type to find one", window, cx);
+                            input.set_value("", window, cx);
+                            input.focus(window, cx);
+                        });
+                        return in_field;
+                    }
                 }
                 shape => {
                     let text = shape.edit_text(&row.current);
                     state.mode = Mode::Field;
                     state.opened += 1;
                     state.input.update(cx, |input, cx| {
+                        input.set_placeholder("", window, cx);
                         input.set_value(text, window, cx);
                         input.select_all(window, cx);
                         input.focus(window, cx);
@@ -1664,9 +1731,10 @@ pub fn act(
             };
             let text = match (state.mode, &row.facts.shape) {
                 (Mode::Field, _) => state.input.read(cx).value().to_string(),
-                (Mode::Choices(at), Shape::Choice(choices)) => match choices.get(at) {
-                    Some(choice) => choice.value.clone(),
-                    None => return Outcome::default(),
+                (Mode::Choices(at), Shape::Choice(_)) => match row.choice(state.sought(), at) {
+                    Some(value) => value,
+                    // Nothing fits what is typed, so the list stays open.
+                    None => return in_field,
                 },
                 _ => return Outcome::default(),
             };

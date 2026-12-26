@@ -6,14 +6,16 @@
 
 use std::path::PathBuf;
 
+use gpui::AssetSource as _;
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::theme::{Need, meets};
-use kyubi_settings::groups::AppearanceCustom;
+use kyubi_settings::groups::{AppearanceCustom, AppearanceFrom, PartFrom};
 use kyubi_settings::theme::{SchemeKind, Token};
 
 use super::library::{KYUBI, Library, Wish, bundled};
 use super::{Look, Mark, Tokens, drawn, to_rgb};
+use crate::assets::{Assets, Icon};
 
 const LIGHT: Look = Look {
     mode: ThemeMode::Light,
@@ -42,6 +44,16 @@ impl Config {
         let dir = self.0.join("themes").join(id);
         std::fs::create_dir_all(&dir).expect("created");
         std::fs::write(dir.join("theme.toml"), text).expect("written");
+    }
+
+    /// Puts a drawing of one line, `length` long, among the icons of `id`.
+    fn draw(&self, id: &str, icon: &str, length: u8) {
+        let dir = self.0.join("themes").join(id).join("icons");
+        std::fs::create_dir_all(&dir).expect("created");
+        let svg = format!(
+            "<svg viewBox=\"0 0 24 24\" stroke=\"red\" stroke-width=\"2\"><path d=\"M4 4h{length}\"/></svg>"
+        );
+        std::fs::write(dir.join(format!("{icon}.svg")), svg).expect("written");
     }
 }
 
@@ -289,4 +301,79 @@ fn colours_that_are_hard_to_read_are_named() {
         troubles.contains(&"light: text has less than 4.5:1 on surface".to_owned()),
         "{troubles:?}"
     );
+}
+
+/// An icon comes from the first theme that brings it, as a colour does, and
+/// can be taken from another theme than the colours. A file no icon of
+/// Kyubi's is named like is told, and so is one that would take the place of
+/// what says whether something is safe (D885, D887).
+#[test]
+fn a_theme_brings_icons() {
+    let config = Config::with(
+        "icons",
+        &[
+            ("mine", "name = \"Mine\"\nextends = \"base\"\n"),
+            ("base", "name = \"Base\"\n"),
+            ("other", "name = \"Other\"\n"),
+        ],
+    );
+    config.draw("mine", "search", 1);
+    config.draw("base", "search", 2);
+    config.draw("base", "settings", 3);
+    config.draw("other", "search", 4);
+    config.draw("other", "lock", 5);
+    config.draw("other", "no-such-icon", 6);
+    let library = Library::read(&config.0, None);
+    let lengths = |theme: &str, from: &AppearanceFrom| -> Vec<(Icon, String)> {
+        let found = library.icons(theme, from);
+        let length = |svg: String| svg.split("4h ").nth(1)?.chars().next().map(String::from);
+        let found = found.into_iter();
+        found
+            .map(|(icon, svg)| (icon, length(svg.svg(100)).expect("a line")))
+            .collect()
+    };
+    let own = AppearanceFrom::default();
+    let mine = lengths("mine", &own);
+    assert_eq!(
+        mine,
+        [
+            (Icon::Search, "1".to_owned()),
+            (Icon::Settings, "3".to_owned())
+        ]
+    );
+    let from = AppearanceFrom {
+        icons: PartFrom::try_from("other".to_owned()).expect("a theme"),
+        ..AppearanceFrom::default()
+    };
+    // What that theme lacks still comes from the chosen one, as a colour does.
+    assert_eq!(
+        lengths("mine", &from),
+        [
+            (Icon::Search, "4".to_owned()),
+            (Icon::Settings, "3".to_owned())
+        ]
+    );
+    assert_eq!(lengths(KYUBI, &own), []);
+    let troubles = library.troubles("other");
+    assert_eq!(troubles.len(), 2, "{troubles:?}");
+    assert!(troubles.iter().any(|t| t.contains("Kyubi keeps its own")));
+    assert!(troubles.iter().any(|t| t.contains("no-such-icon")));
+
+    // Drawn in its place at once, in the thickness of the setting, and gone
+    // with the theme.
+    let load = |icon: Icon| {
+        let path = crate::assets::icon_path(icon);
+        let svg = Assets.load(&path).expect("no error").expect("an icon");
+        (path, String::from_utf8(svg.into_owned()).expect("a text"))
+    };
+    let (bundled, _) = load(Icon::Search);
+    crate::assets::set_theme_icons(&library.icons("mine", &own));
+    let (path, svg) = load(Icon::Search);
+    assert_ne!(path, bundled);
+    assert!(
+        svg.contains("M 4 4h 1") && svg.contains("stroke-width=\"2\""),
+        "{svg}"
+    );
+    crate::assets::set_theme_icons(&[]);
+    assert_eq!(load(Icon::Search).0, bundled);
 }

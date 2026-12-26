@@ -29,7 +29,7 @@ use super::{AccountCrypto, CryptoMark, FLOW_ACTIONS, FlowRow, VERIFICATION_VIEW,
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::scrolled;
-use crate::theme::{Mark, RADIUS_CONTROL, mark_icon, scaled, tinted};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced, tinted};
 use crate::workspace::Workspace;
 use crate::workspace::identity::Element;
 use crate::workspace::navigator_view::tip;
@@ -386,9 +386,9 @@ impl Workspace {
                     .flex_col()
                     .gap(scaled(10.))
                     .px(scaled(12.))
-                    .py(scaled(10.))
+                    .py(spaced(10.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(if selected { t.link } else { t.divider })
                     .when(row.live(), |d| d.bg(t.surface_raised))
                     .when(!row.live(), |d| d.text_color(t.text_muted))
@@ -523,9 +523,9 @@ impl Workspace {
             .flex_col()
             .gap(scaled(10.))
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.surface_raised)
             .child(
@@ -599,14 +599,14 @@ impl Workspace {
                 .mx(scaled(8.))
                 .mt(scaled(8.))
                 .px(scaled(9.))
-                .py(scaled(8.))
+                .py(spaced(8.))
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
                 .gap(scaled(8.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.faint(careful, 0.45))
                 .bg(ground)
                 .text_size(scaled(12.5))

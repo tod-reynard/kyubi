@@ -41,7 +41,7 @@ use kyubi_matrix::account::removal::{KeyLossFacts, key_loss_reply};
 use super::{AccountCrypto, PanelKind, VERIFICATION_VIEW, actions};
 use crate::assets::MONO;
 use crate::clipboard;
-use crate::theme::{Mark, RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use crate::workspace::Workspace;
 use crate::workspace::link_opener;
 use crate::workspace::status::StatusLine;
@@ -618,9 +618,9 @@ impl Workspace {
             .flex_col()
             .gap(scaled(10.))
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.surface_raised)
     }

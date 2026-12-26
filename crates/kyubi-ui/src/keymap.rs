@@ -421,6 +421,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_ROWS: &str = "SettingsEditor && !Input && !choosing && !resetting";
     const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
     const SET_VALUE: &str = "SettingsValue > Input";
+    const SET_FIND: &str = "SettingsFind > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
@@ -1699,6 +1700,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),
         all("escape", settings_editor::Cancel, SET_VALUE),
+        all("down", settings_editor::SelectNext, SET_FIND),
+        all("up", settings_editor::SelectPrev, SET_FIND),
+        all("enter", settings_editor::Apply, SET_FIND),
+        all("escape", settings_editor::Cancel, SET_FIND),
         all("enter", settings_editor::LeaveSearch, SET_SEARCH),
         all("down", settings_editor::LeaveSearch, SET_SEARCH),
         all("escape", settings_editor::ClearSearch, SET_SEARCH),

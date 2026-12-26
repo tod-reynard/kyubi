@@ -546,7 +546,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
       `appearance.emoji` switches the emoji face; icons have one set,
       whose thickness `appearance.icon_stroke` sets
-      ([D600](docs/architecture.md#decision-records)).
+      ([D600](docs/architecture.md#decision-records)). Since 2026-12-26
+      a theme can bring icons of its own (D887), so a second set could
+      be a bundled theme.
       [The research](docs/research/2026-12-21-emoji-and-icon-sets.md)
       names the sets with a free licence, Phosphor (six weights) and
       Tabler among them. Done when the owner has said whether kyubi gets
@@ -5297,7 +5299,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and a11y tests pin `en`.
 
 - [ ] Themes ([plan](docs/plans/runtime-theming.md),
-      [D880 to D885](docs/architecture.md#decision-records)). *Problem:*
+      [D880 to D888](docs/architecture.md#decision-records)). *Problem:*
       Kyubi has one look, its four colour schemes are constants, and
       corners, spacing and fonts are too. *Intended outcome:* theme
       directories with colours, shape, fonts, icons and a window
@@ -5314,6 +5316,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `appearance::ReloadThemes`); `kyubi config check` reads the user's
       themes too; and names in a user's high-contrast scheme fall back
       to `text` where its identity colours have less than 7:1.
+      *Built 2026-12-26:* shape, icons and fonts by name (D886 to D888).
+      Left of the second step: font files that a theme brings, once the
+      locked-down process (D850) is there to clean them.
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),

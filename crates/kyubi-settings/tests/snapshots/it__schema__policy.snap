@@ -797,6 +797,30 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.fonts.code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "title": "Code font",
+      "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+      "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+      "default": "Source Code Pro",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.fonts.interface": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "title": "Interface font",
+      "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+      "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+      "default": "Source Sans 3",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.from.dark_colours": {
       "type": "string",
       "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
@@ -808,12 +832,45 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.from.fonts": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Fonts from",
+      "description": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+      "markdownDescription": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.icons": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Icons from",
+      "description": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.from.light_colours": {
       "type": "string",
       "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
       "title": "Light colours from",
       "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
       "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.shape": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Shape from",
+      "description": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
       "default": "",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1192,6 +1249,76 @@ expression: s
       "title": "Colour mode",
       "markdownDescription": "Whether Kyubi is light, dark, or follows the system.",
       "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.corners": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16,
+      "title": "Rounded corners",
+      "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+      "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+      "default": 5,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.gaps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 14,
+      "title": "Gaps between panels",
+      "description": "The space between panels, from 0, where a line divides them, to 14.",
+      "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+      "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.lines": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "title": "Thickness of lines",
+      "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+      "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+      "default": 1,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.raised": {
+      "type": "boolean",
+      "title": "Raised edges",
+      "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+      "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.shadows": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 32,
+      "title": "Shadows",
+      "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+      "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+      "default": 15,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.spacing": {
+      "type": "integer",
+      "minimum": 70,
+      "maximum": 150,
+      "title": "Spacing",
+      "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
+      "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+      "default": 100,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -3685,6 +3812,30 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "fonts.code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "title": "Code font",
+          "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+          "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+          "default": "Source Code Pro",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "fonts.interface": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "title": "Interface font",
+          "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+          "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+          "default": "Source Sans 3",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "from.dark_colours": {
           "type": "string",
           "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
@@ -3696,12 +3847,45 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "from.fonts": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Fonts from",
+          "description": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+          "markdownDescription": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.icons": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Icons from",
+          "description": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "from.light_colours": {
           "type": "string",
           "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
           "title": "Light colours from",
           "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
           "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.shape": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Shape from",
+          "description": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
           "default": "",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4080,6 +4264,76 @@ expression: s
           "title": "Colour mode",
           "markdownDescription": "Whether Kyubi is light, dark, or follows the system.",
           "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.corners": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "title": "Rounded corners",
+          "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+          "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+          "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.gaps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 14,
+          "title": "Gaps between panels",
+          "description": "The space between panels, from 0, where a line divides them, to 14.",
+          "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+          "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "title": "Thickness of lines",
+          "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+          "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+          "default": 1,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.raised": {
+          "type": "boolean",
+          "title": "Raised edges",
+          "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+          "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.shadows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32,
+          "title": "Shadows",
+          "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+          "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+          "default": 15,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.spacing": {
+          "type": "integer",
+          "minimum": 70,
+          "maximum": 150,
+          "title": "Spacing",
+          "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
+          "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+          "default": 100,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -4775,6 +5029,36 @@ expression: s
           },
           "additionalProperties": false
         },
+        "fonts": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Code font",
+              "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+              "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+              "default": "Source Code Pro",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "interface": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Interface font",
+              "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+              "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+              "default": "Source Sans 3",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
         "from": {
           "type": "object",
           "properties": {
@@ -4789,12 +5073,45 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "fonts": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Fonts from",
+              "description": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+              "markdownDescription": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "icons": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Icons from",
+              "description": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "light_colours": {
               "type": "string",
               "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
               "title": "Light colours from",
               "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
               "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "shape": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Shape from",
+              "description": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
               "default": "",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5142,6 +5459,82 @@ expression: s
               "description": "An account's fallback avatar in the verification panel.",
               "markdownDescription": "An account's fallback avatar in the verification panel.",
               "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "shape": {
+          "type": "object",
+          "properties": {
+            "corners": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16,
+              "title": "Rounded corners",
+              "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+              "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+              "default": 5,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "gaps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 14,
+              "title": "Gaps between panels",
+              "description": "The space between panels, from 0, where a line divides them, to 14.",
+              "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+              "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3,
+              "title": "Thickness of lines",
+              "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+              "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+              "default": 1,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "raised": {
+              "type": "boolean",
+              "title": "Raised edges",
+              "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+              "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "shadows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32,
+              "title": "Shadows",
+              "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+              "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+              "default": 15,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "spacing": {
+              "type": "integer",
+              "minimum": 70,
+              "maximum": 150,
+              "title": "Spacing",
+              "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
+              "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+              "default": 100,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"

@@ -22,20 +22,18 @@ use kyubi_core::theme_lookup::{Contrast, mark_colour, readable};
 use kyubi_settings::groups::{self, Zoom};
 use kyubi_settings::theme::Token;
 
-use crate::assets::{Icon, MONO, SANS, icon};
+use crate::assets::{Icon, MONO, icon};
 use crate::os_contrast;
 use crate::settings::SettingsGlobal;
 
+pub(crate) mod fonts;
 pub mod library;
+pub mod shape;
 
 use library::{Colours, Fault, KYUBI, Wish};
-
-/// The corner radius of a control: a button, an input, a list row.
-pub const RADIUS_CONTROL: Rems = scaled(5.);
-/// The corner radius of an account's avatar in the account strip.
-pub const RADIUS_ACCOUNT: Rems = scaled(7.);
-/// The corner radius of a floating sheet: the palette, a popover.
-pub const RADIUS_OVERLAY: Rems = scaled(8.);
+pub(crate) use shape::{
+    OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, row_height, spaced,
+};
 
 /// The size of the workspace's text, a message's body among it, in design
 /// pixels.
@@ -105,6 +103,10 @@ pub(crate) struct Wanted {
     from: groups::AppearanceFrom,
     /// `appearance.custom.*`.
     custom: groups::AppearanceCustom,
+    /// `appearance.shape.*`.
+    pub(crate) shape: groups::AppearanceShape,
+    /// `appearance.fonts.*`.
+    pub(crate) fonts: groups::AppearanceFonts,
 }
 
 impl Wanted {
@@ -120,7 +122,35 @@ impl Wanted {
             appearance: stack.group().unwrap_or_default(),
             from: stack.group().unwrap_or_default(),
             custom: stack.group().unwrap_or_default(),
+            shape: stack.group().unwrap_or_default(),
+            fonts: stack.group().unwrap_or_default(),
         }
+    }
+
+    /// As [`Wanted::of`], after the settings the profile's themes give took
+    /// the place of the defaults (D886), and what is wrong with those
+    /// themes.
+    pub(crate) fn with_theme(profile: &str, cx: &mut App) -> (Self, Vec<Fault>) {
+        let wanted = Self::of(profile, cx);
+        if !cx.has_global::<SettingsGlobal>() {
+            return (wanted, Vec::new());
+        }
+        let library = library::of_config(cx.global::<SettingsGlobal>().0.config_dir());
+        let (values, faults) = library.settings(wanted.appearance.theme.as_str(), &wanted.from);
+        let icons = library.icons(wanted.appearance.theme.as_str(), &wanted.from);
+        crate::assets::set_theme_icons(&icons);
+        // Observers of the settings hear of a change, and only of one.
+        if !cx
+            .global::<SettingsGlobal>()
+            .0
+            .has_theme_values(profile, &values)
+        {
+            cx.global_mut::<SettingsGlobal>()
+                .0
+                .set_theme_values(profile, values);
+            return (Self::of(profile, cx), faults);
+        }
+        (wanted, faults)
     }
 
     /// The look they ask for in `window`, its colours, and what is wrong with
@@ -541,9 +571,10 @@ pub fn apply_to_components(
         ThemeMode::Light => gpui_component::ThemeMode::Light,
         ThemeMode::Dark => gpui_component::ThemeMode::Dark,
     };
+    shape::set_dark(mode == ThemeMode::Dark);
     gpui_component::Theme::change(component_mode, Some(window), cx);
     gpui_component::Theme::update(cx, |theme| {
-        theme.font_family = SANS.into();
+        theme.font_family = fonts::interface();
         theme.mono_font_family = MONO.into();
         let text = text_size(zoom);
         theme.font_size = text;

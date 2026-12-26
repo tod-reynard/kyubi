@@ -6612,8 +6612,8 @@ pixel. The display's own scale factor applies on top.
 
 ### Theme files and tokens
 
-*Built 2026-12-25 for colours*
-([D880 to D885](architecture.md#decision-records)); shape, fonts, icons,
+*Built 2026-12-25 for colours, and 2026-12-26 for shape, icons and fonts
+by name* ([D880 to D888](architecture.md#decision-records)); font files,
 window backgrounds and the editor are planned in
 [plans/runtime-theming.md](plans/runtime-theming.md).
 
@@ -6630,6 +6630,10 @@ bundled theme is used in its place. The file has:
 | `[palette]` | Colours by name, which the schemes may use |
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
+| `[shape]` | `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised`, `focus_border`, as the settings `appearance.shape.*` and `appearance.focus_border` have them |
+| `[fonts]` | `interface` and `code`, each the name of a font on the system |
+| `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
+| `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
 
 A colour is `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from the
 palette. An OKLCH colour a screen cannot show loses chroma until it can.
@@ -6647,7 +6651,10 @@ palette. An OKLCH colour a screen cannot show loses chroma until it can.
 from (`appearance.from.light_colours` or `.dark_colours`, where set)
 with what that extends, then the chosen theme (`appearance.theme`) with
 what that extends, then Kyubi's own. So the light colours of one theme
-go with the dark ones of another.
+go with the dark ones of another. What a theme gives of shape, fonts and
+icons takes the place of a setting's default, so the user's own setting
+wins over it, and `appearance.from.shape`, `.fonts` and `.icons` take
+each from another theme (D886).
 
 **A mistake costs one value.** A colour that cannot be read, a token
 that does not exist or a cycle of `extends` is told in the status bar
@@ -6663,8 +6670,17 @@ verification are in Kyubi's own colours whatever the theme. The core
 [verification.md](verification.md))
 moves each lighter or darker until it has 4.5:1 on what it is drawn on,
 7:1 in high contrast. Where a mark is drawn on several surfaces and no
-colour serves all of them, it gets a small ground of its own. Matrix IDs
-keep Kyubi's code face.
+colour serves all of them, it gets a small ground of its own. The lock,
+the shield and the key are Kyubi's own drawings too, and Matrix IDs keep
+Kyubi's code face, whatever font is chosen (D887, D888).
+
+**Shape for new views.** Take corners from `RADIUS_CONTROL`,
+`RADIUS_OVERLAY`, `RADIUS_SMALL`, `PILL` or `Corner::Small(n)`, outlines
+from `OUTLINE`, the padding above and below a row's text from
+`spaced(n)`, the shadow of what lies over the window from `.floats()`,
+and a button's raised edge from `.stands_out(false)`, all in
+`kyubi_ui::theme`. A number of pixels in a view stays as it is in every
+theme.
 
 **Contrast.** The bundled themes are held to it by tests: text has 4.5:1
 on every surface it is drawn on, `accent`, `focus_ring` and `border` 3:1

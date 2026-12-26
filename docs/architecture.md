@@ -13340,3 +13340,78 @@ fills in D881 to D883.
 Reason: which values a theme may not touch is safest as values it has no
 name for, and a lock that a badly chosen surface can hide is the attack
 that D882 rules out.
+
+### D886. What a theme says of shape is a value for a setting (accepted; the choices listed as proposed are proposed)
+
+Fills in D880 for everything in a theme that is not a colour.
+
+- **A theme gives settings, from a fixed list.** `[shape]` holds
+  `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised` and
+  `focus_border`, `[fonts]` holds `interface` and `code`, and `[icons]`
+  holds `lines` and `emoji`. Each stands for one setting under
+  `appearance` (`kyubi_settings::theme::Given`). No other setting can be
+  named, so a theme never touches the network, privacy, notifications or
+  keys.
+- **The theme's value takes the place of the default.** Every layer of
+  settings lies above it: the user's files, the session and a policy.
+  The settings editor says "From the theme" beside such a value, and
+  resetting the setting goes back to it.
+- **The bounds are the setting's own.** One check serves both, so a
+  theme can set nothing that the user could not.
+- **Per part, from another theme**: `appearance.from.shape`, `.fonts`
+  and `.icons`, beside the colours'.
+- **Spacing changes heights alone** (**proposed**), from 70% to 150%.
+  Widths stay, so that a name isn't cut because of a theme.
+- **Gaps turn panels into cards** (**proposed**): each group of tabs and
+  each dock has its own corners, and the gap is the divider that is
+  dragged. A maximized window has no gap at the screen's edges, where a
+  pointer finds things without aiming (D812).
+- **Pictures keep telling people from rooms** (**proposed**). People are
+  round in every theme. A room's corners follow the theme up to 30% of
+  its size, so that it never looks like a person.
+
+Reason: a user who wants less rounding shouldn't have to know whether
+the default or the theme rounds, and a second kind of value would need
+its own files, editor and rules for who wins.
+
+### D887. The icons a theme brings are read by Kyubi and written anew (accepted)
+
+- **`icons/<name>.svg`** in the theme's directory takes the place of the
+  bundled icon of that name. The names are those of the files in
+  `crates/kyubi-ui/assets/icons`, such as `search`.
+- **Kyubi reads the file itself** and hands on an SVG that it wrote from
+  what it read: lines, circles, rectangles, paths and groups, their
+  widths and opacities. Anything else refuses the icon, among it styles,
+  text, links to files or addresses, transforms, entities and exponents.
+  A file has at most 16 KiB, 64 shapes and 4,000 numbers, none above
+  4,096. The library that draws SVG therefore never sees a stranger's
+  text, which is what D930 found it unfit for.
+- **One colour.** An icon takes the colour of the text it stands with,
+  as Lucide's do, and its lines follow `appearance.icon_stroke`.
+- **The marks stay Kyubi's** (D885): the lock, the shield, the key and
+  Kyubi's own mark can't be replaced. A theme that tries is told so.
+
+Reason: an icon needs a small, plain part of SVG, small enough to read
+strictly in the main process. Received pictures still go to the
+locked-down one (D841).
+
+### D888. Fonts are chosen by name, and identifiers keep Kyubi's face (accepted; the choices listed as proposed are proposed)
+
+- **`appearance.fonts.interface` and `.code`** name a family that Kyubi
+  brings or the system has, however it is cased. Code is that in
+  messages and in text files.
+- **A font that isn't there is named** in the status bar, and Kyubi's
+  own stands in for it. A name that is on one system and not on another
+  is ordinary for a theme that is shared.
+- **Matrix identifiers, keys and times keep Kyubi's own face** (D123),
+  whatever either setting says. This narrows D882, which let the user
+  change it: one that draws two IDs alike is a trap for the user too.
+- **Font files that a theme brings wait** for the locked-down process
+  (D850), which has to clean them first.
+- **A list of more than 12 values has a field to find one** in the
+  settings editor (**proposed**). A system has hundreds of fonts. The
+  matches are ordered as every search orders them (D551).
+
+Reason: a font by name is one the user installed, so it needs no new
+trust, and it covers most of what is asked of a theme or a reader with
+dyslexia.

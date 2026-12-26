@@ -39,9 +39,11 @@ const MODE_KEY: &str = "appearance.mode";
 /// The setting [`Workspace::select_theme`] writes.
 const THEME_KEY: &str = "appearance.theme";
 /// The settings that take a part of the look from another theme.
-const FROM_KEYS: [&str; 2] = [
+const FROM_KEYS: [&str; 4] = [
     "appearance.from.light_colours",
     "appearance.from.dark_colours",
+    "appearance.from.shape",
+    "appearance.from.icons",
 ];
 /// The settings that hold the user's own colours.
 const CUSTOM_KEYS: [&str; 4] = [
@@ -693,7 +695,7 @@ impl Workspace {
         };
         let theme = library.named(id);
         let name = theme.map_or(id, |t| t.name.as_str());
-        let what = if theme.is_some_and(|t| t.mistakes.is_empty()) {
+        let what = if theme.is_some_and(library::Kept::is_sound) {
             "is hard to read"
         } else {
             "has a mistake"

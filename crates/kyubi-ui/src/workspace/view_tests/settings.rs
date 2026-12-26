@@ -499,6 +499,51 @@ fn a_drop_down_list_chooses_a_value(cx: &mut TestAppContext) {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
+/// A list of more values than fit a glance, such as the system's fonts, has
+/// a field: what is typed leaves those that fit, the arrows still choose, and
+/// the press of one still sets it (D888).
+#[gpui::test]
+fn a_long_list_is_searched_by_typing(cx: &mut TestAppContext) {
+    let names: Vec<String> = (10..40).map(|n| format!("Example {n}")).collect();
+    let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
+    names.push("Other Serif");
+    crate::theme::fonts::pretend_installed(&names);
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
+    let key = "appearance.fonts.interface";
+    select(cx, key);
+    keys(cx, "enter");
+    let choosing = |cx: &mut VisualTestContext| shown(&workspace, cx).choosing;
+    assert_eq!(choosing(cx).as_deref(), Some("Source Sans 3"));
+    // Letters that are keys of the rows are typed here.
+    keys(cx, "e x a m p l e space 2");
+    assert_eq!(choosing(cx).as_deref(), Some("Example 20"));
+    keys(cx, "down");
+    assert_eq!(choosing(cx).as_deref(), Some("Example 21"));
+    assert!(drawn(cx, ".choice.Other Serif").is_none());
+    crate::paint::paint_order(cx).expect("the list is over the rows");
+    keys(cx, "enter");
+    let chosen = shown(&workspace, cx);
+    assert_eq!(chosen.choosing, None);
+    assert_eq!(chosen.row(key).here.as_deref(), Some("\"Example 21\""));
+    assert_eq!(&*crate::theme::fonts::interface(), "Example 21");
+    // The keys are the rows' again.
+    keys(cx, "j");
+    assert_ne!(shown(&workspace, cx).selected(), key);
+
+    click(cx, &format!(".setting.{key}.value"));
+    keys(cx, "n o n e");
+    assert_eq!(choosing(cx), None);
+    keys(cx, "enter");
+    assert_eq!(shown(&workspace, cx).row(key).here, chosen.row(key).here);
+    keys(cx, "escape");
+    click(cx, &format!(".setting.{key}.value"));
+    keys(cx, "s e r i f");
+    click(cx, ".choice.Other Serif");
+    let chosen = shown(&workspace, cx);
+    assert_eq!(chosen.row(key).here.as_deref(), Some("\"Other Serif\""));
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// A set has a button for each of its values, which a press puts in or
 /// takes out; `enter` types the set as words.
 #[gpui::test]

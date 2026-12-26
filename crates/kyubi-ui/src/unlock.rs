@@ -41,7 +41,7 @@ use zeroize::Zeroizing;
 
 use crate::a11y::Pressable as _;
 use crate::os_contrast::SystemContrast;
-use crate::theme::{RADIUS_CONTROL, Tokens, Wanted, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, scaled, shape::Depth as _, spaced};
 
 /// The window's actions.
 pub mod actions {
@@ -685,9 +685,10 @@ impl Unlock {
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(if strong { t.accent } else { t.border })
             .bg(t.surface_raised)
             .when(strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
@@ -722,7 +723,7 @@ impl Unlock {
                     .flex()
                     .items_center()
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(if focused { t.accent } else { t.border })
                     .bg(t.background)
                     .child(
@@ -875,7 +876,9 @@ fn masked_field(
 
 /// The colours the settings ask for, applied to the window with its zoom.
 fn look(window: &mut Window, cx: &mut App) -> Tokens {
-    let wanted = Wanted::of(kyubi_core::settings::DEFAULT_PROFILE, cx);
+    let (wanted, _) = Wanted::with_theme(kyubi_core::settings::DEFAULT_PROFILE, cx);
+    crate::theme::shape::set(&wanted.shape);
+    crate::theme::fonts::set(&wanted.fonts, cx);
     let (look, tokens, _) = wanted.colours(window, cx);
     crate::theme::apply_to_components(&tokens, look.mode, wanted.appearance.zoom, window, cx);
     tokens

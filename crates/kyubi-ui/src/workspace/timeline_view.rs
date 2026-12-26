@@ -64,7 +64,10 @@ use crate::assets::{Icon, MONO, icon};
 use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT};
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{Mark, RADIUS_CONTROL, TEXT, scaled, tinted};
+use crate::theme::{
+    Mark, OUTLINE, PILL, RADIUS_CONTROL, RADIUS_SMALL, TEXT, scaled, shape::Depth as _, spaced,
+    tinted,
+};
 use row_notes::MARK_GAP;
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
@@ -843,7 +846,7 @@ impl Workspace {
                     .gap(scaled(9.))
                     .pl(scaled(12.))
                     .pr(scaled(8.))
-                    .border_b_1()
+                    .border_b(OUTLINE)
                     .border_color(divider)
                     .child(accent)
                     .child(grip)
@@ -1098,7 +1101,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.faint(colour, 0.45))
             .bg(ground)
             .text_size(scaled(11.5))
@@ -1265,21 +1268,21 @@ impl Workspace {
             .key_context(self.composer_context(p, state, cx))
             .flex_none()
             .px(scaled(14.))
-            .pt(scaled(6.))
-            .pb(scaled(10.))
+            .pt(spaced(6.))
+            .pb(spaced(10.))
             .child(
                 div()
                     .relative()
                     .min_h(scaled(40.))
                     .pl(scaled(13.))
                     .pr(scaled(7.))
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .flex()
                     .flex_col()
                     .justify_center()
                     .gap(scaled(6.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(t.divider)
                     .bg(t.surface_raised)
                     .child(
@@ -1914,8 +1917,8 @@ impl Workspace {
             .w_full()
             .px(scaled(10.))
             // The rows of one run stand closer together than two people's.
-            .when(run.head, |d| d.pt(scaled(1.)))
-            .when(!run.goes_on, |d| d.pb(scaled(1.)))
+            .when(run.head, |d| d.pt(spaced(1.)))
+            .when(!run.goes_on, |d| d.pb(spaced(1.)))
             .child(
                 // The element with the hover style has an ID: GPUI keeps
                 // hover state, and repaints when the pointer reaches or
@@ -1929,8 +1932,8 @@ impl Workspace {
                     .relative()
                     .w_full()
                     .px(scaled(10.))
-                    .pt(scaled(if run.head { ROW_PAD } else { RUN_PAD }))
-                    .pb(scaled(if run.goes_on { RUN_PAD } else { ROW_PAD }))
+                    .pt(spaced(if run.head { ROW_PAD } else { RUN_PAD }))
+                    .pb(spaced(if run.goes_on { RUN_PAD } else { ROW_PAD }))
                     .flex()
                     .flex_row()
                     .gap(scaled(10.))
@@ -2012,7 +2015,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .px(scaled(8.))
-            .py(scaled(2.))
+            .py(spaced(2.))
             .border_l_2()
             .border_color(t.border)
             .rounded_r(scaled(3.))
@@ -2051,7 +2054,7 @@ impl Workspace {
                 .flex_row()
                 .flex_wrap()
                 .gap(scaled(5.))
-                .pt(scaled(2.))
+                .pt(spaced(2.))
                 .children(r.reactions.iter().enumerate().map(pill))
                 .into_any_element(),
         )
@@ -2085,8 +2088,9 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(5. - REACTION_PAD))
-            .rounded_full()
-            .border_1()
+            .rounded(PILL)
+            .border(OUTLINE)
+            .stands_out(false)
             .text_size(scaled(REACTION_TEXT))
             .line_height(relative(REACTION_LINE))
             .map(|d| {
@@ -2161,7 +2165,7 @@ impl Workspace {
                         .flex_row()
                         .p(scaled(1.))
                         .rounded(RADIUS_CONTROL)
-                        .border_1()
+                        .border(OUTLINE)
                         .border_color(edge)
                         .bg(back)
                         .relative()
@@ -2222,14 +2226,14 @@ impl Workspace {
                         .on_mouse_down(MouseButton::Left, |_, window, _| {
                             window.prevent_default();
                         })
-                        .rounded_full()
-                        .border_1()
+                        .rounded(PILL)
+                        .border(OUTLINE)
                         .border_color(t.divider)
                         .bg(t.overlay)
                         .p(scaled(2.))
                         .shadow_sm()
                         .child(crate::paint::overlay_mark())
-                        .child(button.rounded_full()),
+                        .child(button.rounded(PILL)),
                 )
                 .into_any_element(),
         )
@@ -2268,12 +2272,12 @@ impl Workspace {
                 )
                 .cursor_pointer()
                 .px(scaled(6.))
-                .py(scaled(2.))
+                .py(spaced(2.))
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(scaled(5.))
-                .rounded(scaled(3.))
+                .rounded(RADIUS_SMALL)
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
                 .hover(|d| d.bg(t.hover).text_color(t.text))
@@ -2334,7 +2338,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(10.))
             .px(scaled(14.))
-            .py(scaled(7.))
+            .py(spaced(7.))
             .font_family(MONO)
             .text_size(scaled(11.))
             .text_color(t.text_muted)

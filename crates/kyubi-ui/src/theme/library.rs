@@ -10,6 +10,7 @@
 //! other parts of the look that are one per process (Q424).
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -22,9 +23,13 @@ use kyubi_settings::groups::{Appearance, AppearanceCustom, AppearanceFrom};
 use kyubi_settings::read::{Diagnostic, Severity};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::shape::Choice;
-use kyubi_settings::theme::{self, Colour, ReadTheme, Scheme, SchemeKind, Theme, Token};
+use kyubi_settings::theme::{
+    self, Colour, Given, Part, ReadTheme, Scheme, SchemeKind, Theme, ThemeIcon, ThemeIcons, Token,
+};
+use serde_json::Value;
 
 use super::{Look, Tokens};
+use crate::assets::Icon;
 
 /// The id of Kyubi's own theme, which has every value (D885).
 pub const KYUBI: &str = "kyubi";
@@ -74,8 +79,12 @@ pub struct Kept {
     /// Its values. A file that could not be read whole leaves the values it
     /// had when it last could.
     theme: Theme,
+    /// The icons it brings.
+    icons: Vec<(Icon, ThemeIcon)>,
     /// What is wrong with its file.
     pub mistakes: Vec<Diagnostic>,
+    /// What is wrong with its icons.
+    icon_mistakes: Vec<String>,
 }
 
 /// The themes there are, the user's own first.
@@ -212,6 +221,7 @@ impl Library {
                         theme.unwrap_or_default(),
                         read.read.diagnostics,
                     )
+                    .with_icons(read.icons)
                 })
                 .collect(),
         )
@@ -263,8 +273,69 @@ impl Library {
             .collect();
         let rows: Vec<&[Option<Paint<'_>>]> = rows.iter().map(Vec::as_slice).collect();
         let values = merge_layers(&rows, KEYS);
-        let faults = self.faults(wish, from, &order);
+        let faults = self.faults(wish.theme, from, &order);
         (self.whole(&values, kind), faults)
+    }
+
+    /// The settings the themes give (D886), by their keys, each part from
+    /// the theme it is taken from, and what is wrong with the themes named.
+    pub fn settings(
+        &self,
+        theme: &str,
+        from: &AppearanceFrom,
+    ) -> (BTreeMap<&'static str, Value>, Vec<Fault>) {
+        let mut settings = BTreeMap::new();
+        let mut faults = Vec::new();
+        for part in Part::ALL {
+            let from = match part {
+                Part::Shape => from.shape.theme(),
+                Part::Fonts => from.fonts.theme(),
+                Part::Icons => from.icons.theme(),
+            };
+            let order = part_order(&self.entries, from, theme, KYUBI);
+            let given: Vec<&Given> = Given::of(part).collect();
+            let rows: Vec<Vec<Option<&Value>>> = order
+                .places
+                .iter()
+                .filter_map(|at| self.themes.get(*at))
+                .map(|kept| {
+                    let of = |given: &&Given| kept.theme.settings.get(given.key);
+                    given.iter().map(of).collect()
+                })
+                .collect();
+            let rows: Vec<&[Option<&Value>]> = rows.iter().map(Vec::as_slice).collect();
+            let values = merge_layers(&rows, given.len());
+            settings.extend(
+                given
+                    .iter()
+                    .zip(values)
+                    .filter_map(|(given, value)| Some((given.key, value?.clone()))),
+            );
+            faults.extend(self.faults(theme, from, &order));
+        }
+        (settings, faults)
+    }
+
+    /// The icons the themes bring, in the place of the bundled ones.
+    pub fn icons(&self, theme: &str, from: &AppearanceFrom) -> Vec<(Icon, &ThemeIcon)> {
+        let order = part_order(&self.entries, from.icons.theme(), theme, KYUBI);
+        let icons: Vec<Icon> = Icon::themed().map(|(_, icon)| icon).collect();
+        let rows: Vec<Vec<Option<&ThemeIcon>>> = order
+            .places
+            .iter()
+            .filter_map(|at| self.themes.get(*at))
+            .map(|kept| {
+                let of = |icon: &Icon| kept.icons.iter().find(|(theirs, _)| theirs == icon);
+                icons.iter().map(|i| of(i).map(|(_, svg)| svg)).collect()
+            })
+            .collect();
+        let rows: Vec<&[Option<&ThemeIcon>]> = rows.iter().map(Vec::as_slice).collect();
+        let found = merge_layers(&rows, icons.len());
+        icons
+            .into_iter()
+            .zip(found)
+            .filter_map(|(icon, svg)| Some((icon, svg?)))
+            .collect()
     }
 
     /// The merged values as colours. Kyubi's own theme has every one, which
@@ -299,8 +370,8 @@ impl Library {
     }
 
     /// What is wrong with the chains of an order, in words for the user.
-    fn faults(&self, wish: &Wish<'_>, from: Option<&str>, order: &PartOrder) -> Vec<Fault> {
-        let chosen = self.fault(wish.theme, &order.chosen);
+    fn faults(&self, chosen: &str, from: Option<&str>, order: &PartOrder) -> Vec<Fault> {
+        let chosen = self.fault(chosen, &order.chosen);
         let from = from
             .zip(order.from.as_ref())
             .and_then(|(id, chain)| self.fault(id, chain));
@@ -344,7 +415,10 @@ impl Library {
                 _ => d.message.clone(),
             }
         });
-        mistakes.chain(self.faint(theme)).collect()
+        mistakes
+            .chain(theme.icon_mistakes.iter().cloned())
+            .chain(self.faint(theme))
+            .collect()
     }
 
     /// The pairs of colours a theme gives too little contrast, scheme by
@@ -400,14 +474,39 @@ impl Kept {
             id,
             own,
             theme,
+            icons: Vec::new(),
             mistakes,
+            icon_mistakes: Vec::new(),
         }
+    }
+
+    /// The theme with the icons beside its file, those Kyubi has a use for.
+    fn with_icons(mut self, read: ThemeIcons) -> Self {
+        self.icon_mistakes = read.mistakes;
+        for (name, theirs) in read.icons {
+            if let Some((_, icon)) = Icon::themed().find(|(ours, _)| *ours == name) {
+                self.icons.push((icon, theirs));
+            } else if Icon::keeps(&name) {
+                self.icon_mistakes.push(format!(
+                    "icons/{name}.svg: Kyubi keeps its own, since it says whether something is safe"
+                ));
+            } else {
+                self.icon_mistakes
+                    .push(format!("icons/{name}.svg: Kyubi has no icon of that name"));
+            }
+        }
+        self
     }
 
     /// Its values.
     #[cfg(test)]
     pub(super) const fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// Whether nothing is wrong with its files.
+    pub const fn is_sound(&self) -> bool {
+        self.mistakes.is_empty() && self.icon_mistakes.is_empty()
     }
 
     /// One sentence about it, or who made it.
@@ -477,7 +576,7 @@ pub fn load(config: &Path) -> Rc<Library> {
 }
 
 /// The themes as the choices of the settings `appearance.theme` and
-/// `appearance.from.*`, with the chosen theme as the first of the latter.
+/// `appearance.from.*`, and the fonts as those of `appearance.fonts.*`, with the chosen theme as the first of the latter.
 pub(crate) fn choices(key: &str) -> Option<Vec<Choice>> {
     let chosen = match key {
         "appearance.theme" => None,
@@ -486,7 +585,14 @@ pub(crate) fn choices(key: &str) -> Option<Vec<Choice>> {
             label: "The chosen theme".to_owned(),
             description: "Use the theme's own colours.".to_owned(),
         }),
-        _ => return None,
+        "appearance.from.shape" | "appearance.from.icons" | "appearance.from.fonts" => {
+            Some(Choice {
+                value: String::new(),
+                label: "The chosen theme".to_owned(),
+                description: "Use the theme's own.".to_owned(),
+            })
+        }
+        _ => return super::fonts::choices(key),
     };
     let library = library();
     let themes = library.listed().into_iter().map(|t| Choice {

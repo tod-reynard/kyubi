@@ -34,11 +34,13 @@ use crate::notify::actions::{
     SplitSelected, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, row_height, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
-const ROW: f32 = 28.;
+fn high() -> f32 {
+    row_height(28., 18.)
+}
 /// The height of the head.
 const HEAD: f32 = 34.;
 /// How far a message stands in from its room.
@@ -120,7 +122,7 @@ impl Workspace {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .py(scaled(3.))
+                    .py(spaced(3.))
                     .map(|d| {
                         if count == 0 {
                             d.child(empty)
@@ -179,7 +181,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
                 div()
@@ -253,9 +255,9 @@ impl Workspace {
                 .flex_none()
                 .m(scaled(8.))
                 .px(scaled(12.))
-                .py(scaled(10.))
+                .py(spaced(10.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()
@@ -373,7 +375,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {
@@ -388,7 +390,7 @@ impl Workspace {
         Some(
             div()
                 .w_full()
-                .h(scaled(ROW))
+                .h(scaled(high()))
                 .px(scaled(5.))
                 .flex()
                 .flex_row()
@@ -544,7 +546,7 @@ impl Workspace {
             .px(scaled(4.))
             .flex()
             .items_center()
-            .rounded(scaled(4.))
+            .rounded(crate::theme::shape::Corner::Small(4.))
             .bg(t.highlight_badge)
             .text_color(t.on_accent)
             .font_family(MONO)
@@ -589,7 +591,7 @@ impl Workspace {
             .top(scaled(4.))
             .bottom(scaled(4.))
             .w(scaled(2.5))
-            .rounded(scaled(2.))
+            .rounded(crate::theme::shape::Corner::Small(2.))
             .bg(t.highlight_badge)
             .debug_selector(|| format!("inbox-{p}-mention-{event}"));
         let mut body = Vec::new();

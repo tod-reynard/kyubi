@@ -46,7 +46,7 @@ use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The height of the strip under a thread view's header, the member
 /// list's.
@@ -99,7 +99,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(self.tokens.divider)
             .text_size(scaled(12.5))
             .children(account.map(|a| self.account_avatar(a, 16., Element::TabAccountAvatar)))
@@ -142,7 +142,7 @@ impl Workspace {
             .cursor_pointer()
             .flex_none()
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.))
             .text_color(if on { t.text } else { t.text_muted })
@@ -527,7 +527,7 @@ impl Workspace {
                 div()
                     .flex()
                     .justify_center()
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .child(self.strip_button(
                         format!("{}.more", self.threads_id(p)),
                         "Show older threads",
@@ -546,7 +546,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .px(scaled(12.))
-                    .py(scaled(8.))
+                    .py(spaced(8.))
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(text)
@@ -561,7 +561,7 @@ impl Workspace {
                         .aria_label(format!("Threads of {room_name}"))
                         .flex()
                         .flex_col()
-                        .pt(scaled(4.))
+                        .pt(spaced(4.))
                         .children(rows)
                         .children(more),
                 )
@@ -675,7 +675,7 @@ impl Workspace {
                 .aria_toggled(true.into())
                 .pressable(id, |_, _, _| {})
                 .px(scaled(8.))
-                .py(scaled(3.))
+                .py(spaced(3.))
                 .rounded(RADIUS_CONTROL)
                 .text_size(scaled(12.))
                 .text_color(t.text)
@@ -797,7 +797,7 @@ impl Workspace {
             .flex_none()
             .mx(scaled(6.))
             .px(scaled(6.))
-            .py(scaled(6.))
+            .py(spaced(6.))
             .flex()
             .flex_row()
             .gap(scaled(9.))

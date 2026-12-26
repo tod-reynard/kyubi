@@ -73,6 +73,8 @@ same on every system. Emoji are drawn in an emoji face, the system's or
 one of the four bundled ones, as `appearance.emoji` says
 ([D133](architecture.md#decision-records)). Panels are square with 1 px
 dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
+These are the values of Kyubi's own theme, and others change them
+([D886](architecture.md#decision-records)).
 
 Icons are Lucide's outlines, as thick as Lucide draws them unless
 `appearance.icon_stroke` says otherwise, and in the colour of the text

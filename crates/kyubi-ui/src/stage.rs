@@ -53,7 +53,7 @@ use crate::at_rest::actions as passphrase;
 use crate::at_rest::{Again, IdleWatch};
 use crate::capture;
 use crate::settings::SettingsGlobal;
-use crate::theme::scaled;
+use crate::theme::{scaled, spaced};
 use crate::workspace::{LastShown, Seat, Windows, Workspace};
 
 mod apart;
@@ -1643,7 +1643,7 @@ impl Render for Stage {
                         .flex_row()
                         .items_start()
                         .justify_center()
-                        .pt(scaled(48.))
+                        .pt(spaced(48.))
                         .child(switcher)
                 } else {
                     over.left(scaled(SWITCHER_LEFT)).child(switcher)

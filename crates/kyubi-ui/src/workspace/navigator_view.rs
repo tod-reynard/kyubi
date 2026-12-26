@@ -45,13 +45,17 @@ use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
 use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
-use crate::theme::{Mark, RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, row_height, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The height of a row of the tree, in design pixels.
-const ROW: f32 = 27.;
+fn high() -> f32 {
+    row_height(27., 20.)
+}
 /// The height of a row that shows the room's latest message (D175).
-const PREVIEW_ROW: f32 = 46.;
+fn preview_row() -> f32 {
+    row_height(46., 36.)
+}
 /// The size of a row's avatar, and of one beside two lines.
 const AVATAR: f32 = 19.;
 const PREVIEW_AVATAR: f32 = 32.;
@@ -270,10 +274,10 @@ impl Workspace {
             .items_center()
             .gap(scaled(5.))
             .px(scaled(7.))
-            .pt(scaled(6.))
-            .pb(scaled(7.))
+            .pt(spaced(6.))
+            .pb(spaced(7.))
             .bg(t.background)
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
                 div()
@@ -368,7 +372,7 @@ impl Workspace {
             .left(scaled(6.5))
             .right(scaled(6.5))
             .h(scaled(2.5))
-            .rounded(scaled(2.))
+            .rounded(crate::theme::shape::Corner::Small(2.))
             .bg(indicator)
             .debug_selector(|| format!("rail-{p}-{}-indicator", i + 1));
         let shield = div()
@@ -500,7 +504,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(scaled(4.))
+            .rounded(crate::theme::shape::Corner::Small(4.))
             .bg(back)
             .text_color(ink)
             .font_family(MONO)
@@ -518,7 +522,7 @@ impl Workspace {
             .px(scaled(5.))
             .flex()
             .items_center()
-            .rounded(scaled(4.))
+            .rounded(crate::theme::shape::Corner::Small(4.))
             .bg(t.unread_badge)
             .text_color(t.text)
             .font_weight(FontWeight::SEMIBOLD)
@@ -587,7 +591,7 @@ impl Workspace {
             .w(scaled(RAIL))
             .h_full()
             .bg(t.background)
-            .border_r_1()
+            .border_r(OUTLINE)
             .border_color(t.divider);
         let tabs = div()
             .id(SharedString::from(format!("navtabs-{p}")))
@@ -595,7 +599,7 @@ impl Workspace {
             .aria_label(format!("Spaces of {label}"))
             .flex()
             .flex_col()
-            .py(scaled(6.))
+            .py(spaced(6.))
             .gap(scaled(2.))
             .children(pinned)
             .when(divided, |d| {
@@ -613,7 +617,7 @@ impl Workspace {
                 d.child(
                     div()
                         .flex_none()
-                        .pt(scaled(4.))
+                        .pt(spaced(4.))
                         .flex()
                         .justify_center()
                         .child(self.icon_button(
@@ -819,7 +823,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .children(avatar)
             .child(
@@ -1015,7 +1019,7 @@ impl Workspace {
         };
         let empty = div()
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .flex()
             .flex_col()
             .items_start()
@@ -1082,7 +1086,7 @@ impl Workspace {
             .min_h_0()
             // What an empty list says is cut where the window is too low.
             .overflow_hidden()
-            .py(scaled(3.))
+            .py(spaced(3.))
             .map(|d| {
                 if count == 0 {
                     d.child(empty)
@@ -1141,9 +1145,9 @@ impl Workspace {
         let named = room.and(self.identity(as_name, face.seed));
         let preview = self.nav_style().rows == RoomRows::Preview;
         let (height, size) = if preview {
-            (PREVIEW_ROW, PREVIEW_AVATAR)
+            (preview_row(), PREVIEW_AVATAR)
         } else {
-            (ROW, AVATAR)
+            (high(), AVATAR)
         };
         let latest = self.nav_latest(row.room);
         let avatar = self
@@ -1234,7 +1238,7 @@ impl Workspace {
             .top(scaled(4.))
             .bottom(scaled(4.))
             .w(scaled(2.5))
-            .rounded(scaled(2.))
+            .rounded(crate::theme::shape::Corner::Small(2.))
             .bg(room
                 .and(self.identity(Element::RoomListIndicator, face.seed))
                 .unwrap_or(t.link))
@@ -1309,7 +1313,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {
@@ -1402,14 +1406,14 @@ impl Workspace {
             .role(Role::Group)
             .aria_label("On screen")
             .px(scaled(5.))
-            .pt(scaled(6.))
-            .pb(scaled(8.))
+            .pt(spaced(6.))
+            .pb(spaced(8.))
             .flex()
             .flex_col()
             .child(
                 div()
                     .px(scaled(7.))
-                    .pb(scaled(3.))
+                    .pb(spaced(3.))
                     .text_size(scaled(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text_muted)
@@ -1419,7 +1423,7 @@ impl Workspace {
         let frame = div()
             .flex_none()
             .max_h(scaled(190.))
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.divider);
         Some(scrolled(format!("onscreen-{p}-scroll"), frame, list).into_any_element())
     }

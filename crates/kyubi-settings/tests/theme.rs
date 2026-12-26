@@ -4,11 +4,14 @@
 //! Reading theme files (D880, D882): the colours a file may write, what is
 //! said of a mistake and where, and that one mistake costs one value.
 
+use kyubi_core::network::EnvFindings;
 use kyubi_settings::groups::{AppearanceCustom, PartFrom, ThemeId};
 use kyubi_settings::read::Severity;
 use kyubi_settings::schema::FileFormat;
+use kyubi_settings::store::{Context, Options, Settings};
 use kyubi_settings::theme::{
-    Colour, ColourError, ReadTheme, Scheme, SchemeKind, Token, own_themes, read_theme, theme_schema,
+    Colour, ColourError, Given, Part, ReadTheme, Scheme, SchemeKind, Token, own_themes, read_icon,
+    read_theme, theme_schema,
 };
 use serde_json::{Value, json};
 
@@ -309,4 +312,228 @@ chroma_band = 0.05
 gap = 0.04
 "##;
     assert_eq!(mistakes(&toml(every_key)), []);
+    for part in Part::ALL {
+        let mut expected: Vec<&str> = Given::of(part).map(|g| g.name).collect();
+        expected.sort_unstable();
+        let mut found = keys(&format!("/properties/{}/properties", part.name()));
+        found.sort_unstable();
+        assert_eq!(found, expected);
+    }
+}
+
+/// Every setting a theme can give is one that there is (D886).
+#[test]
+fn what_a_theme_gives_is_a_setting() {
+    for given in Given::ALL {
+        assert!(given.setting().is_some(), "{}", given.key);
+    }
+}
+
+/// `[shape]` and `[icons]` take what their settings take, and a bad value
+/// costs itself alone.
+#[test]
+fn a_theme_gives_settings_within_their_bounds() {
+    let read = toml(
+        r#"
+name = "Test"
+[shape]
+corners = 0
+spacing = 60
+lines = 1.5
+raised = true
+focus_border = "dim"
+zoom = 200
+[icons]
+lines = 130
+emoji = "smoke-signals"
+"#,
+    );
+    let expected = [
+        (5, Severity::Error, "type"),
+        (6, Severity::Error, "type"),
+        (9, Severity::Warning, "unknown"),
+        (12, Severity::Error, "type"),
+    ];
+    assert_eq!(mistakes(&read), expected);
+    let settings = read.theme.expect("a theme").settings;
+    let expected = [
+        ("appearance.focus_border", json!("dim")),
+        ("appearance.icon_stroke", json!(130)),
+        ("appearance.shape.corners", json!(0)),
+        ("appearance.shape.raised", json!(true)),
+    ];
+    assert_eq!(settings, expected.into_iter().collect());
+}
+
+/// What a theme gives stands below everything the user, the session and a
+/// policy say, in its own profile alone, and reaches no other setting.
+#[test]
+fn a_themes_value_takes_the_place_of_the_default() {
+    let config = std::env::temp_dir().join(format!("kyubi-themed-{}", std::process::id()));
+    std::fs::create_dir_all(&config).expect("created");
+    std::fs::write(
+        config.join("settings.toml"),
+        "[appearance.shape]\nspacing = 90\n",
+    )
+    .expect("written");
+    let mut settings = Settings::load(Options {
+        config,
+        machine_policy: None,
+        env: EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Toml,
+    })
+    .expect("loaded");
+    let values = [
+        ("appearance.shape.corners", json!(12)),
+        ("appearance.shape.spacing", json!(140)),
+        ("appearance.shape.lines", json!(9)),
+        ("appearance.zoom", json!(300)),
+    ];
+    settings.set_theme_values("default", values.into_iter().collect());
+    let get = |settings: &Settings, profile: &str, key: &str| {
+        let stack = settings.stack(&Context::Window { profile });
+        stack.expect("a stack").inspect(key).expect("a setting")
+    };
+    let corners = get(&settings, "default", "appearance.shape.corners");
+    assert_eq!((corners.value, corners.themed), (json!(12), true));
+    let spacing = get(&settings, "default", "appearance.shape.spacing");
+    assert_eq!((spacing.value, spacing.default), (json!(90), json!(140)));
+    // Out of bounds, and not a theme's to give.
+    let lines = get(&settings, "default", "appearance.shape.lines");
+    assert_eq!((lines.value, lines.themed), (json!(1), false));
+    let zoom = get(&settings, "default", "appearance.zoom");
+    assert_eq!((zoom.value, zoom.themed), (json!(100), false));
+    // Another profile has another theme.
+    let other = get(&settings, "other", "appearance.shape.corners");
+    assert_eq!((other.value, other.themed), (json!(5), false));
+}
+
+/// An icon as editors write it is read, painted in the text's colour alone,
+/// and its lines take the thickness asked for.
+#[test]
+fn an_icon_is_written_anew() {
+    let icon = read_icon(
+        r##"<?xml version="1.0"?>
+        <!-- made by hand -->
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+             fill="none" stroke="#ff0000" stroke-width="2" stroke-linecap="round" class="icon">
+          <title>Look</title>
+          <g opacity=".5"><circle cx="11" cy="11" r="8"/></g>
+          <path d="m21 21-4.34-.5A2 2 0 013 4Z" stroke-width="1.5"/>
+        </svg>"##,
+    )
+    .expect("an icon");
+    assert_eq!(
+        icon.svg(50),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" \
+         stroke=\"currentColor\" stroke-width=\"1\" stroke-linecap=\"round\">\
+         <g opacity=\"0.5\"><circle cx=\"11\" cy=\"11\" r=\"8\"></circle></g>\
+         <path d=\"m 21 21 -4.34 -0.5A 2 2 0 0 1 3 4Z\" stroke-width=\"0.75\"></path></svg>",
+    );
+}
+
+/// What could reach a file, grow without bound or stop the library that
+/// draws it is refused, and so is whatever an icon has no use for (D887).
+#[test]
+fn an_icon_with_anything_else_is_refused() {
+    let refused = |inside: &str| {
+        let text = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" \
+             xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 24 24\">{inside}</svg>"
+        );
+        assert!(
+            read_icon(&text).is_err(),
+            "{}",
+            inside.chars().take(80).collect::<String>()
+        );
+    };
+    refused("<image href=\"/etc/hostname\"/>");
+    refused("<use xlink:href=\"#a\"/>");
+    refused("<style>* { fill: url(#a) }</style>");
+    refused("<script>1</script>");
+    refused("<text>a</text>");
+    refused("<filter id=\"a\"/>");
+    refused("<path d=\"M0 0h1\" style=\"stroke:red\"/>");
+    refused("<path d=\"M0 0h1\" onload=\"a()\"/>");
+    refused("<path d=\"M0 0h1\" transform=\"scale(9)\"/>");
+    refused("<path d=\"M0 0h1\" stroke-width=\"-1\"/>");
+    refused("<path d=\"M0 0h1\" stroke-width=\"@\"/>");
+    refused("<path d=\"M0 0h1\" stroke-linecap=\"&quot;&gt;\"/>");
+    for path in [
+        "",
+        "h1",
+        "M0",
+        "M0 0h",
+        "M0 0z1",
+        "M1e9 0",
+        "M9999 0",
+        "M0 0a1 1 0 2 0 1 1",
+        "MNaN 0",
+    ] {
+        refused(&format!("<path d=\"{path}\"/>"));
+    }
+    refused(&"<circle r=\"1\"/>".repeat(65));
+    refused(&format!("<path d=\"M0 0{}\"/>", "h1".repeat(4000)));
+    refused(&format!("{}{}", "<g>".repeat(6), "</g>".repeat(6)));
+    refused(&format!("{}{}", "<g>".repeat(2000), "</g>".repeat(2000)));
+
+    for text in [
+        "",
+        "not an icon",
+        "<html viewBox=\"0 0 1 1\"/>",
+        "<svg/>",
+        "<svg viewBox=\"0 0 24\"/>",
+        "<svg viewBox=\"0 0 0 0\"/>",
+        "<!DOCTYPE svg [<!ENTITY a \"aaaa\"><!ENTITY b \"&a;&a;&a;\">]><svg viewBox=\"0 0 1 1\">&b;</svg>",
+    ] {
+        assert!(read_icon(text).is_err(), "{text}");
+    }
+}
+
+/// The icons lie beside the theme's file. A file that is no icon is named,
+/// and one whose name could be no icon's is passed over.
+#[test]
+fn a_themes_icons_lie_beside_its_file() {
+    let config = std::env::temp_dir().join(format!("kyubi-icons-{}", std::process::id()));
+    let icons = config.join("themes/mine/icons");
+    std::fs::create_dir_all(&icons).expect("created");
+    std::fs::write(config.join("themes/mine/theme.toml"), "name = \"Mine\"\n").expect("written");
+    let good = "<svg viewBox=\"0 0 24 24\"><path d=\"M4 4h16\"/></svg>";
+    for (name, text) in [
+        ("search.svg", good),
+        ("bell.svg", "<svg/>"),
+        ("Bad Name.svg", good),
+        ("search.png", good),
+        ("x.svg", &" ".repeat(17 * 1024)),
+    ] {
+        std::fs::write(icons.join(name), text).expect("written");
+    }
+    let themes = own_themes(&config).expect("read");
+    std::fs::remove_dir_all(&config).expect("removed");
+    let read = &themes.first().expect("a theme").icons;
+    let names: Vec<&str> = read.icons.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["search"]);
+    assert_eq!(
+        read.mistakes,
+        [
+            "icons/bell.svg: it has no viewBox",
+            "icons/x.svg: the file is larger than 16 KiB"
+        ]
+    );
+}
+
+/// A theme names its fonts, one visible line each.
+#[test]
+fn a_theme_names_its_fonts() {
+    let read =
+        toml("name = \"Mine\"\n[fonts]\ninterface = \"Atkinson Hyperlegible\"\ncode = \"\"\n");
+    assert_eq!(mistakes(&read).len(), 1);
+    let settings = read.theme.expect("a theme").settings;
+    let interface = ("appearance.fonts.interface", json!("Atkinson Hyperlegible"));
+    assert_eq!(settings, [interface].into_iter().collect());
 }

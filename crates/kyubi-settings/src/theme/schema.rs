@@ -6,11 +6,14 @@
 
 use std::borrow::Cow;
 
+use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde_json::{Map, Value, json};
 
-use super::{IDENTITY, MAX_DESCRIPTION, MAX_IDENTITY, MAX_NAME, Scheme, SchemeKind, Token};
-use crate::schema::plain_text;
+use super::{
+    Given, IDENTITY, MAX_DESCRIPTION, MAX_IDENTITY, MAX_NAME, Part, Scheme, SchemeKind, Token,
+};
+use crate::schema::{enum_descriptions, plain_text};
 
 /// What is a colour by itself.
 const COLOUR: &str = r"^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\([^()]*\))$";
@@ -44,6 +47,34 @@ fn scheme(colour: &Value, markdown: bool) -> Value {
         }),
     );
     json!({ "type": "object", "properties": properties, "additionalProperties": false })
+}
+
+/// The table of a theme file that gives a part's settings, each with the
+/// schema of the setting it is.
+fn part(part: Part) -> Value {
+    let mut generator = SchemaSettings::draft2020_12()
+        .with(|s| s.inline_subschemas = true)
+        .into_generator();
+    let settings: Map<String, Value> = Given::of(part)
+        .filter_map(|given| {
+            let meta = given.setting()?;
+            let mut schema = (meta.schema)(&mut generator).to_value();
+            enum_descriptions(&mut schema);
+            if let Some(schema) = schema.as_object_mut() {
+                schema.insert("title".to_owned(), json!(meta.title));
+                let about = plain_text(meta.description);
+                schema.insert("description".to_owned(), json!(about));
+                schema.insert("markdownDescription".to_owned(), json!(meta.description));
+            }
+            Some((given.name.to_owned(), schema))
+        })
+        .collect();
+    json!({
+        "type": "object",
+        "description": part.about(),
+        "properties": settings,
+        "additionalProperties": false,
+    })
 }
 
 /// The schema of a theme file.
@@ -100,6 +131,9 @@ pub fn theme_schema() -> Value {
                 schema.insert("description".to_owned(), json!(about));
             }
             properties.insert(kind.name().to_owned(), schema);
+        }
+        for each in Part::ALL {
+            properties.insert(each.name().to_owned(), part(each));
         }
     }
     json!({

@@ -37,7 +37,7 @@ use super::{Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
 use crate::assets::Icon;
-use crate::theme::{Mark, mark_icon, scaled};
+use crate::theme::{Mark, mark_icon, scaled, spaced};
 
 /// The list's actions.
 pub mod actions {
@@ -567,7 +567,7 @@ impl Workspace {
             .aria_position_in_set(at + 1)
             .aria_size_of_set(total)
             .px(scaled(8.))
-            .py(scaled(6.))
+            .py(spaced(6.))
             .rounded(crate::theme::RADIUS_CONTROL)
             .when(chosen, |d| d.bg(t.selection))
             .flex()

@@ -75,7 +75,7 @@ use crate::scroll::{scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The setting the session filter writes (D34, D108).
@@ -1701,7 +1701,7 @@ impl Workspace {
                     div()
                         .flex_none()
                         .px(scaled(6.))
-                        .py(scaled(6.))
+                        .py(spaced(6.))
                         .flex()
                         .flex_row()
                         .items_center()
@@ -1806,11 +1806,11 @@ impl Workspace {
             .flex_none()
             .w_full()
             .px(scaled(6.))
-            .py(scaled(2.))
+            .py(spaced(2.))
             .flex()
             .flex_row()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(12.))
             .text_color(t.text_muted)
@@ -1989,7 +1989,7 @@ impl Workspace {
         let frame = div()
             .flex_none()
             .max_h(scaled(160.))
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.divider);
         scrolled(format!("log-{p}-detail-scroll"), frame, list)
             .track(&state.detail_scroll)

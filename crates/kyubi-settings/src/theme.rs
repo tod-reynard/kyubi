@@ -13,6 +13,8 @@
 //! reported, and comes from the next theme then.
 
 mod colour;
+mod icon;
+mod parts;
 mod schema;
 
 use std::collections::BTreeMap;
@@ -22,6 +24,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use serde_json::Value;
 
 pub use colour::{Colour, ColourError};
+pub use icon::{ThemeIcon, ThemeIcons, read_icon};
+pub use parts::{Given, Part};
 pub(crate) use schema::THEME_ID;
 pub use schema::theme_schema;
 
@@ -232,6 +236,8 @@ pub struct Theme {
     pub schemes: BTreeMap<SchemeKind, Scheme>,
     /// How its identity palette grows.
     pub growth: Growth,
+    /// The settings it gives, by their keys (D886).
+    pub settings: BTreeMap<&'static str, Value>,
 }
 
 /// What reading a theme file gave.
@@ -368,6 +374,10 @@ impl Reader<'_> {
                 theme.schemes.insert(kind, read);
                 continue;
             }
+            if let Some(part) = Part::ALL.into_iter().find(|p| p.name() == entry.key) {
+                self.part(value, part, &mut theme.settings);
+                continue;
+            }
             match entry.key.as_str() {
                 "$schema" | "palette" => {}
                 "name" => theme.name = self.words(entry, MAX_NAME),
@@ -488,6 +498,25 @@ impl Reader<'_> {
         read.into_iter().collect()
     }
 
+    /// The settings of a `[shape]`, `[fonts]` or `[icons]` table, each checked as the
+    /// setting it is.
+    fn part(&mut self, node: &Node, part: Part, settings: &mut BTreeMap<&'static str, Value>) {
+        for entry in self.table(node, part.name()) {
+            let given = Given::of(part).find(|g| g.name == entry.key);
+            let Some((given, meta)) = given.and_then(|g| Some((g, g.setting()?))) else {
+                self.unknown(entry, part.name());
+                continue;
+            };
+            let value = entry.value.to_json();
+            if let Err(e) = (meta.check)(value.clone()) {
+                let message = format!("{}: {}", entry.key, e.message);
+                self.error(entry.value.span.clone(), "type", &message);
+            } else {
+                settings.insert(given.key, value);
+            }
+        }
+    }
+
     fn growth(&mut self, node: &Node) -> Growth {
         let mut growth = Growth::default();
         for entry in self.table(node, IDENTITY) {
@@ -527,7 +556,7 @@ impl Reader<'_> {
 /// Whether a character would hide itself or change how its neighbours are
 /// read: controls, the marks that turn the writing direction, and those
 /// without a width.
-fn hides(c: char) -> bool {
+pub(crate) fn hides(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
@@ -554,6 +583,8 @@ pub struct OwnTheme {
     pub path: PathBuf,
     /// What reading it gave.
     pub read: ReadTheme,
+    /// The icons beside it.
+    pub icons: ThemeIcons,
 }
 
 /// The file of the theme in `dir`: the first of `theme.toml`, `theme.jsonc`
@@ -597,9 +628,16 @@ pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
     Ok(ids
         .into_iter()
         .filter_map(|id| {
-            let (path, format) = theme_file(&config.join(THEMES_DIR).join(&id))?;
+            let dir = config.join(THEMES_DIR).join(&id);
+            let (path, format) = theme_file(&dir)?;
             let read = read_file(&path, format);
-            Some(OwnTheme { id, path, read })
+            let icons = icon::read_icons(&dir);
+            Some(OwnTheme {
+                id,
+                path,
+                read,
+                icons,
+            })
         })
         .collect())
 }

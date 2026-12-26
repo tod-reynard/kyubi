@@ -36,7 +36,7 @@ use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, icon};
 use crate::scroll::strip;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, shape, spaced};
 use crate::views::ViewKind;
 
 /// The height of the window bar.
@@ -322,7 +322,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.surface)
             .text_size(scaled(12.))
@@ -475,7 +475,7 @@ impl Workspace {
             // it was.
             .mx(scaled(-4.))
             .px(scaled(4.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
             .hover(|d| d.bg(t.hover))
             .when(named, |d| {
@@ -801,7 +801,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(3.))
             .bg(t.surface)
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .debug_selector(|| format!("header-{p}"))
             .child(grip)
@@ -922,7 +922,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(7.))
-                .border_r_1()
+                .border_r(OUTLINE)
                 .border_color(t.divider)
                 .text_size(scaled(12.5))
                 .map(|d| {
@@ -996,7 +996,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(scaled(3.))
+                        .rounded(RADIUS_SMALL)
                         .hover(|d| d.bg(t.surface_raised))
                         .child(icon(Icon::Close, 10.).text_color(t.text_muted))
                 }))
@@ -1025,7 +1025,7 @@ impl Workspace {
             .flex_row()
             .h(scaled(TAB_BAR))
             .bg(t.background)
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(strip(
                 format!("tabs-{}-strip", node_name(id)),
@@ -1074,7 +1074,7 @@ impl Workspace {
             .mx(scaled(6.))
             .px(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.5))
             .text_color(t.text_muted)
@@ -1131,7 +1131,7 @@ impl Workspace {
                 if flat {
                     d.flex_row().px(scaled(10.))
                 } else {
-                    d.flex_col().py(scaled(8.))
+                    d.flex_col().py(spaced(8.))
                 }
             })
             .children(self.tab_avatars(panel, false, t.background))
@@ -1172,6 +1172,8 @@ impl Workspace {
             .and_then(|(account, room)| self.room_seed(account, room));
         let t = &self.tokens;
         match self.group_look(id, room) {
+            // A card needs an edge.
+            Frame::Clear | Frame::Dimmed if shape::gap().is_some() => t.divider,
             Frame::Clear | Frame::Dimmed => transparent_black(),
             Frame::Accent => quiet_frame(t, t.accent),
             Frame::Neutral => quiet_frame(t, t.text),

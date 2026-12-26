@@ -225,6 +225,57 @@ impl JsonSchema for IconStroke {
     }
 }
 
+/// A whole number from `MIN` to `MAX`, which is `USUAL` where nobody sets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct Within<const MIN: u32, const MAX: u32, const USUAL: u32>(u32);
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> Within<MIN, MAX, USUAL> {
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> Default for Within<MIN, MAX, USUAL> {
+    fn default() -> Self {
+        Self(USUAL)
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> TryFrom<u32> for Within<MIN, MAX, USUAL> {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (MIN..=MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds { min: MIN, max: MAX })
+        }
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> From<Within<MIN, MAX, USUAL>> for u32 {
+    fn from(value: Within<MIN, MAX, USUAL>) -> Self {
+        value.0
+    }
+}
+
+impl<const MIN: u32, const MAX: u32, const USUAL: u32> JsonSchema for Within<MIN, MAX, USUAL> {
+    fn schema_name() -> Cow<'static, str> {
+        format!("Within{MIN}To{MAX}").into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": MIN, "maximum": MAX })
+    }
+}
+
 /// The name of a theme's folder, or of one that comes with Kyubi (D880).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -344,6 +395,143 @@ pub struct AppearanceFrom {
     /// them. Empty for the chosen theme's.
     #[setting(max_scope = "profile", keywords = ["theme", "mix", "colours", "dark"])]
     pub dark_colours: PartFrom,
+
+    /// # Shape from
+    /// The theme whose corners, spacing, lines, shadows and focus border are
+    /// used where you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "corners", "spacing", "shadow"])]
+    pub shape: PartFrom,
+
+    /// # Icons from
+    /// The theme whose icons, line thickness and emoji style are used where
+    /// you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "icons", "emoji"])]
+    pub icons: PartFrom,
+
+    /// # Fonts from
+    /// The theme whose fonts are used where you set none. Empty for the
+    /// chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "font", "typeface"])]
+    pub fonts: PartFrom,
+}
+
+/// The name of a font family: one visible line of up to 64 characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct FontName(String);
+
+impl FontName {
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// What is wrong with a font's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a font's name is one line of 1 to 64 visible characters")]
+pub struct NoFontName;
+
+impl TryFrom<String> for FontName {
+    type Error = NoFontName;
+
+    fn try_from(name: String) -> Result<Self, NoFontName> {
+        if (1..=64).contains(&name.chars().count()) && !name.chars().any(crate::theme::hides) {
+            Ok(Self(name))
+        } else {
+            Err(NoFontName)
+        }
+    }
+}
+
+impl From<FontName> for String {
+    fn from(name: FontName) -> Self {
+        name.0
+    }
+}
+
+impl JsonSchema for FontName {
+    fn schema_name() -> Cow<'static, str> {
+        "FontName".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "minLength": 1, "maxLength": 64 })
+    }
+}
+
+/// # Fonts
+/// The fonts Kyubi is drawn in, by the names your system lists them under.
+/// What you don't set comes from the theme (D888).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.fonts", order = 101)]
+pub struct AppearanceFonts {
+    /// # Interface font
+    /// The font of everything but code and Matrix IDs. IDs keep a font of
+    /// Kyubi's own, which tells look-alike characters apart.
+    #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "text", "dyslexia"])]
+    pub interface: FontName,
+
+    /// # Code font
+    /// The font of code in messages and of text files. One whose characters
+    /// all have the same width lines up best.
+    #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "monospace", "programming"])]
+    pub code: FontName,
+}
+
+impl Default for AppearanceFonts {
+    fn default() -> Self {
+        Self {
+            interface: FontName("Source Sans 3".to_owned()),
+            code: FontName("Source Code Pro".to_owned()),
+        }
+    }
+}
+
+/// # Shape
+/// The corners, spacing, lines and shadows of everything Kyubi draws. What
+/// you don't set comes from the theme (D886).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance.shape", order = 101)]
+pub struct AppearanceShape {
+    /// # Rounded corners
+    /// How round the corners of buttons and fields are, from 0 for square
+    /// ones to 16. Menus, panels and small marks follow in proportion.
+    #[setting(max_scope = "profile", keywords = ["theme", "corners", "radius", "round", "sharp", "square"])]
+    pub corners: Within<0, 16, 5>,
+
+    /// # Spacing
+    /// How much room rows and messages have above and below, in percent of
+    /// the usual.
+    #[setting(max_scope = "profile", keywords = ["theme", "density", "compact", "padding", "dense", "roomy"])]
+    pub spacing: Within<70, 150, 100>,
+
+    /// # Gaps between panels
+    /// The space between panels, from 0, where a line divides them, to 14.
+    #[setting(max_scope = "profile", keywords = ["theme", "gap", "cards", "floating"])]
+    pub gaps: Within<0, 14, 0>,
+
+    /// # Thickness of lines
+    /// How thick the outlines of buttons, fields and panels are, from 1 to 3.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line"])]
+    pub lines: Within<1, 3, 1>,
+
+    /// # Shadows
+    /// How far the shadow of a menu or a dialog reaches, from 0 for none to
+    /// 32.
+    #[setting(max_scope = "profile", keywords = ["theme", "shadow", "depth", "flat"])]
+    pub shadows: Within<0, 32, 15>,
+
+    /// # Raised edges
+    /// Whether buttons and panels have a light and a dark edge, as if they
+    /// stood out.
+    #[setting(max_scope = "profile", keywords = ["theme", "bevel", "3d", "retro", "classic"])]
+    pub raised: bool,
 }
 
 /// # Your own colours
