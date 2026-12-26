@@ -5437,21 +5437,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Built 2026-12-25:* the first step, colours: theme folders, the
       schema, the user's own colours, `appearance.theme`, the palette's
       entries, and Catppuccin, Gruvbox, Nord and Solarized. Left of it:
-      a theme is read again when its file is saved, by the watcher of
-      D530 (until then `appearance::ReloadThemes`); `kyubi config check`
-      reads the user's themes too; and names in a user's high-contrast
-      scheme fall back to `text` where its identity colours have less
-      than 7:1. *Built 2026-12-26:* shape, icons and fonts by name (D886
-      to D888). Left of the second step: font files that a theme brings,
-      once the locked-down process (D850) is there to clean them.
-      *Built 2026-12-26:* the theme editor (D889). Left of the third
-      step: `.shows(..)` on more of what is drawn, so that pointing
-      finds every colour (links in messages, names of buttons, the focus
-      ring). *Built 2026-12-26:* see-through bars and navigator, the
-      system's accent colour and grain (D1000 to D1002). Left of the
-      fourth step: background images. *Built 2026-12-26:* the other
-      thirteen themes, and high-contrast schemes made from ordinary ones
-      (D1003).
+      `kyubi config check` reads the user's themes too; and names in a
+      user's high-contrast scheme fall back to `text` where its identity
+      colours have less than 7:1. *Built 2026-12-26:* shape, icons and
+      fonts by name (D886 to D888). Left of the second step: font files
+      that a theme brings, once the locked-down process (D850) is there
+      to clean them. *Built 2026-12-26:* the theme editor (D889). Left
+      of the third step: `.shows(..)` on more of what is drawn, so that
+      pointing finds every colour (links in messages, names of buttons,
+      the focus ring). *Built 2026-12-26:* see-through bars and
+      navigator, the system's accent colour and grain (D1000 to D1002).
+      Left of the fourth step: background images. *Built 2026-12-26:*
+      the other thirteen themes, and high-contrast schemes made from
+      ordinary ones (D1003).
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),

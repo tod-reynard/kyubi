@@ -230,9 +230,8 @@ A port's licence is checked, and its notice kept, before it goes in.
 ## Steps
 
 1. **Colours.** Theme directories, the schema, four schemes, the user's
-   own values, the picker, and the first four ports. *Built 2026-12-25*,
-   but for reading a theme again when its file is saved, which waits for
-   the same for settings files (D530); "Read your themes again" does it.
+   own values, the picker, and the first four ports. *Built 2026-12-25.*
+   A theme is read again when its file is saved (2026-12-26).
 2. **Shape, fonts and icons.** *Built 2026-12-26* (D886 to D888):
    corners, spacing, gaps, lines, shadows, raised edges, icons, and
    fonts by the name of an installed one. Left: font files that a theme

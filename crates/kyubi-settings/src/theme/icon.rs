@@ -16,7 +16,7 @@ use std::path::Path;
 use roxmltree::{Document, Node};
 
 /// The directory of a theme's icons.
-const ICONS_DIR: &str = "icons";
+pub(super) const ICONS_DIR: &str = "icons";
 /// The most icons of a theme that are read.
 const MAX_ICONS: usize = 256;
 /// The most bytes of an icon's file.

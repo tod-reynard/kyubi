@@ -7098,8 +7098,9 @@ that does not exist or a cycle of `extends` is told in the status bar
 when the theme is chosen or read again, the first one with its line and
 the number of the others, and the next value in the line above is used.
 A file that cannot be parsed after an edit leaves its last good version
-in use until Kyubi closes. A file has at most 256 KiB, and at most 256
-of the user's themes are read.
+in use until Kyubi closes. A saved file is read at once
+([Watching files](configuration.md#watching-files)). A file has at most
+256 KiB, and at most 256 of the user's themes are read.
 
 **No theme can hide a warning (D885).** The marks for encryption and
 verification are in Kyubi's own colours whatever the theme. The core
@@ -7166,7 +7167,7 @@ most of their text below 4.5:1.
 | Drop own colours | "Remove your own colours" |
 | Change one and see it at once | "Edit the theme" ([The theme editor](#the-theme-editor)) |
 | Make or change one by hand | "Open the folder of your themes", which also writes `schemas/theme.schema.json` for completion in an editor |
-| See an edit | "Read your themes again" (reading a theme when its file is saved is open in `TODO.md`) |
+| See an edit | Save the file; "Read your themes again" where the system cannot tell of saved files |
 
 At load the tokens are mapped onto gpui-component's `Theme`, so its
 widgets and Kyubi's own elements share one palette. gpui-component's

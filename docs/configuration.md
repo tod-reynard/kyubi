@@ -1895,6 +1895,12 @@ While kyubi runs, a saved settings or keymap file is in force at once
   feature modules name).
 - **The keymap file** is looked at with them. Its shortcuts are bound
   again if its text changed.
+- **The user's themes** have a watch of their own
+  (`kyubi_ui::theme::live`), over `themes/`, each theme's directory and
+  its `icons/`. All of them are read again after a report, and drawn if
+  one says something else than before. A theme whose file is gone or
+  empty stays for a second look too. The status line says "Read your
+  themes again", and names a mistake in the theme in use.
 
 ## Validation and diagnostics
 

@@ -31,6 +31,7 @@ use crate::{os_contrast, os_window};
 pub mod draft;
 pub(crate) mod fonts;
 pub mod library;
+pub mod live;
 pub mod shape;
 mod stronger;
 pub mod verdict;

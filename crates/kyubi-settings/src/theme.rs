@@ -604,15 +604,9 @@ pub fn theme_file(dir: &Path) -> Option<(PathBuf, FileFormat)> {
     .find(|(path, _)| path.is_file())
 }
 
-/// The user's own themes under `<config>/themes/`, by id. A directory
-/// without a theme file, or whose name cannot be an id, is passed over. None
-/// when there is no such directory.
-///
-/// # Errors
-///
-/// The directory is there and cannot be listed.
-pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
-    let entries = match std::fs::read_dir(config.join(THEMES_DIR)) {
+/// The ids that the directories in `themes` have as names, in order.
+fn theme_ids(themes: &Path) -> std::io::Result<Vec<String>> {
+    let entries = match std::fs::read_dir(themes) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
@@ -627,6 +621,18 @@ pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
     }
     ids.sort_unstable();
     ids.truncate(MAX_THEMES);
+    Ok(ids)
+}
+
+/// The user's own themes under `<config>/themes/`, by id. A directory
+/// without a theme file, or whose name cannot be an id, is passed over. None
+/// when there is no such directory.
+///
+/// # Errors
+///
+/// The directory is there and cannot be listed.
+pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
+    let ids = theme_ids(&config.join(THEMES_DIR))?;
     Ok(ids
         .into_iter()
         .filter_map(|id| {
@@ -642,6 +648,23 @@ pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
             })
         })
         .collect())
+}
+
+/// The directories under `config` in which a change can change what
+/// [`own_themes`] finds: `themes/`, each theme's, and the one of its icons.
+/// Only those that are there.
+#[must_use]
+pub fn theme_dirs(config: &Path) -> Vec<PathBuf> {
+    let themes = config.join(THEMES_DIR);
+    let own = theme_ids(&themes).unwrap_or_default().into_iter();
+    let own = own.map(|id| themes.join(id));
+    let mut dirs: Vec<PathBuf> = own
+        .flat_map(|dir| [dir.join(icon::ICONS_DIR), dir])
+        .chain([themes.clone()])
+        .filter(|dir| dir.is_dir())
+        .collect();
+    dirs.sort_unstable();
+    dirs
 }
 
 /// Reads one theme file. One that cannot be read, is too large or is not

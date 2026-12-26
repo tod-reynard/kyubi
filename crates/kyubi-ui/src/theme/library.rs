@@ -83,6 +83,7 @@ enum Paint<'a> {
 }
 
 /// A theme of the library.
+#[derive(Clone, PartialEq)]
 pub struct Kept {
     /// The name of its directory.
     pub id: String,
@@ -285,6 +286,11 @@ impl Library {
                 })
                 .collect(),
         )
+    }
+
+    /// The user's own themes.
+    fn own(&self) -> impl Iterator<Item = &Kept> {
+        self.themes.iter().filter(|theme| theme.own)
     }
 
     /// The themes to choose from, by name: one entry for each id, the
@@ -664,6 +670,45 @@ pub fn load(config: &Path) -> Rc<Library> {
         *loaded = Some((config.to_path_buf(), Rc::clone(&read)));
         read
     })
+}
+
+/// What a read of the user's themes found beside those the library had.
+pub(crate) struct Looked {
+    /// Whether they say something else now.
+    pub changed: bool,
+    /// The themes whose files are gone or empty, and which stay as they were
+    /// until the next read.
+    pub held: Vec<String>,
+}
+
+/// Reads the user's own themes under `config` again. One whose file is gone
+/// or empty stays as it was, unless it is one of `gone`: those were already
+/// when they were read before.
+pub(crate) fn look(config: &Path, gone: &[String]) -> Looked {
+    let before = of_config(config);
+    let mut read = Library::read(config, Some(&before));
+    let nothing = Theme::default();
+    let is_gone = |theme: &&Kept| {
+        let now = read.own().find(|now| now.id == theme.id);
+        now.is_none_or(|now| now.theme == nothing && theme.theme != nothing)
+    };
+    let (kept, held): (Vec<Kept>, Vec<String>) = before
+        .own()
+        .filter(is_gone)
+        .filter(|theme| !gone.contains(&theme.id))
+        .map(|theme| (theme.clone(), theme.id.clone()))
+        .unzip();
+    if !held.is_empty() {
+        let others = read.own().filter(|t| !held.contains(&t.id)).cloned();
+        let mut own: Vec<Kept> = kept.into_iter().chain(others).collect();
+        own.sort_by(|a, b| a.id.cmp(&b.id));
+        read = Library::of(own);
+    }
+    let changed = !before.own().eq(read.own());
+    if changed {
+        LOADED.set(Some((config.to_path_buf(), Rc::new(read))));
+    }
+    Looked { changed, held }
 }
 
 /// The themes as the choices of the settings `appearance.theme` and

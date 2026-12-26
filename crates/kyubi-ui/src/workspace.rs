@@ -66,6 +66,7 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
+use crate::theme::live::ThemesRead;
 use crate::theme::shape::{self, Depth as _};
 use crate::theme::{OUTLINE, RADIUS_OVERLAY, Tokens, Wanted, scaled, spaced};
 use crate::views::ViewKind;
@@ -319,6 +320,8 @@ mod theme_editor;
 #[cfg(test)]
 mod theme_editor_tests;
 mod theme_editor_view;
+#[cfg(test)]
+mod theme_files_tests;
 mod thread_paging;
 mod thread_reactions;
 mod thread_rows;
@@ -916,6 +919,7 @@ impl Workspace {
         });
         let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
         let files = cx.observe_global_in::<crate::live_files::FilesRead>(window, Self::files_read);
+        let themes = cx.observe_global_in::<ThemesRead>(window, Self::themes_read);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -1052,7 +1056,7 @@ impl Workspace {
             covered: false,
             _subscriptions: vec![
                 appearance, activation, contrast, looks, dnd_end, tor, keystrokes, counted, quit,
-                moved, settings, keymap, files,
+                moved, settings, keymap, files, themes,
             ],
         };
         this.listen_for_badges(window, cx);

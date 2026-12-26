@@ -722,7 +722,14 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let library = library::load(settings.0.config_dir());
+        library::load(settings.0.config_dir());
+        self.themes_read(window, cx);
+    }
+
+    /// Draws in the user's own themes as they were just read, by the command
+    /// or since a file of theirs was saved, and says so.
+    pub(super) fn themes_read(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let library = library::library();
         self.status = Some("Read your themes again".into());
         self.apply_appearance(window, cx);
         let chosen = Wanted::of(self.window_profile(), cx).appearance.theme;

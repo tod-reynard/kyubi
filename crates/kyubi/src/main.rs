@@ -1468,6 +1468,7 @@ impl Opened {
         // Every built-in binding is made; the user's come after them (D531).
         kyubi_ui::keymap::user::install(Some(config.clone()), cx);
         kyubi_ui::live_files::install(cx);
+        kyubi_ui::theme::live::install(cx);
         write_schemas(config, cx);
         // GPUI opens the window on the executor's next turn; the rest of
         // the start follows once it is open.
