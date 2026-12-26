@@ -2452,15 +2452,16 @@ The properties:
 - LT-64. Back and forward to a view. `jump_target(back)` is the
   jump-list entry that `jump(back)` would go to (`jump_to`, LT-35), and
   none exactly when `can_jump(back)` is false (LT-60). It changes
-  nothing. `jump_beside(back, nav)` goes to the same entry `e`, and
+  nothing. `jump_beside(back, place)` goes to the same entry `e`, and
   answers `None`, with nothing changed, when there is none. Let `T` be
-  `side_opener` of the focused panel and `nav`.
+  `side_opener` of the focused panel, asked without a navigator: back is
+  no open, so from the navigator it belongs to the timeline used last.
   - Without a `T` it does what `jump(back)` does (LT-35).
   - An `e` that is open is focused as `jump` focuses it, and every mark
     stays.
   - Otherwise the arrangement is what `open_side` leaves for `T`, `e`'s
-    facts and `Beside` (LT-62): the same place, mark and link. No
-    preview gives way.
+    facts and `place` (LT-62): the same place, mark and link. No preview
+    gives way.
   - The histories are as `jump` leaves them: the list is as it was,
     `jump_at` is at the entry, a panel that is made is one undo step,
     and the one it replaced goes to `closed`.
@@ -4293,6 +4294,10 @@ chosen where D961 is silent or says less than the code needs:
     is.
 17. **`jump_beside` can be refused with `Full`**, which `jump` cannot: a
     view beside the centre's only group needs a new one.
+18. **Back from the navigator is no open from it.** D961 sends what is
+    opened from the navigator to its preview place, and says that only a
+    room that back leads to takes that place. So `jump_beside` takes no
+    navigator, and brings the view beside the room used last.
 
 Each property is stated a second time
 ([D77](architecture.md#decision-records)), apart from the functions its
@@ -4341,7 +4346,9 @@ contract names. The names that begin with `..` begin with `lemma_lt62_`,
   `jump_beside` (when it goes nowhere, what it shows, each refusal);
   `..back_from_a_person_brings_the_members`, D961's example over three
   edits; `..an_open_entry_is_focused_as_by_a_jump`, against LT-35;
-  `..no_preview_gives_way`; `..the_target_is_where_a_jump_leads`.
+  `..no_preview_gives_way`; `..the_target_is_where_a_jump_leads`;
+  `..back_from_the_navigator_belongs_to_the_room`, by position in the
+  focus history.
 - For the profile and the sidebar, `open_side` and `jump_beside` are one
   more open and `settle_side` one more close:
   `lemma_lt48_a_view_beside_a_room_keeps_the_profile`,
@@ -4362,14 +4369,19 @@ room away. None is written yet.
   `place` is `OwnGroup` for a thread with `threads.open_in = "tab"`, and
   `Beside` for everything else. A thread with `threads.tab_replaces` off
   as well is `open_thread_tab`'s, from the timeline `side_opener` names.
-- Before an edit that may take a room away it asks `side_of` for the
-  room, and right after the edit, with no other between them, it calls
-  `settle_side` with that answer. Such edits are a close, a preview, a
-  jump and an account's end. For an edit that takes several rooms it
-  asks for each before, and settles each after; the first that can be
-  held is, and the others close.
-- For back and forward it reads `jump_target`. A room's timeline it goes
-  to with `jump`, and anything else, a thread too, with `jump_beside`.
+- Before an edit that may take a panel away it asks `side_of` for every
+  timeline there is, and right after the edit, with no other between
+  them, it calls `settle_side` for each that had a view, in the order of
+  their panel IDs; for a timeline that is still there that changes
+  nothing. So the shell need not know which rooms an edit takes. Such
+  edits are a close, a preview, a jump, a layout that is applied and an
+  account's end, but no `undo` or `redo`, which give a whole arrangement
+  back. The first view that can be held is, and the others close.
+- A restored session is not settled: a view whose room did not come back
+  is an ordinary tab, as a thread is.
+- For back and forward it reads `jump_target`. One of the views D961
+  names, a thread too, it goes to with `jump_beside`, with the `place`
+  an open of it would have; a room's timeline and a space with `jump`.
 
 **What an edit leaves alone** (added 2026-12-22; ledger entry "Workspace
 and layout tree (what an edit leaves alone)"; pass B of the layout item
@@ -4584,8 +4596,8 @@ edits with `tabs.keep_previews` `when-asked` only, and for the views
 D961 names, not for one asked for "to the right" or as a tab, or for the
 log; that `nav` is the navigator's panel; that `settle_side` follows
 right after every edit that takes a room away, with what `side_of`
-answered before it; and that the entry it hands to `jump` rather than
-`jump_beside` is a room's timeline.
+answered before it; and that the entry it hands to `jump_beside` rather
+than `jump` is one of the views D961 names.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7

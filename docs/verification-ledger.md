@@ -62159,10 +62159,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (`workspace/history.rs`) and threads (`workspace/threads.rs`); its
   calls of the new functions are not written. A stub that always refuses
   fails the clauses on each refusal, and one that changes nothing fails
-  the panel made. Seventeen readings are listed in verification.md, of
-  which 13 to 17 are for the author of the record to confirm. The
-  amended specification was not audited again. Not reviewed by a person;
-  the component is not on the high-stakes list.
+  the panel made. Eighteen readings are listed in verification.md; the
+  author of the record confirmed them. The amended specification was
+  audited again on 2026-12-26, beside its proof, by the `verus-auditor`
+  as before. It found the six settled but for two cases of back, both
+  *changed* after the proof and proved again: (1) with the focus in the
+  navigator, `jump_beside` took the navigator and so did what `jump`
+  does, which put the view in the room's place; it takes no navigator
+  now, and `lemma_lt64_back_from_the_navigator_belongs_to_the_room` says
+  whose the view is. (2) It always used `Beside`, a split nobody asked
+  for with `threads.open_in = "tab"`; it takes the place now. The
+  session that wrote D961 made this change, to the specification, the
+  body and the proofs alike: a parameter for another, in which every
+  proof held as it stood; `layout::side` 81 verified, 0 errors, and the
+  whole crate as the landing says. Two doubts became words on what the
+  shell does: a space goes with `jump`, and every timeline is asked for
+  its view before an edit. Not reviewed by a person; the component is
+  not on the high-stakes list.
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what verification.md lists under "Not proved" for
   LT-61 to LT-64.

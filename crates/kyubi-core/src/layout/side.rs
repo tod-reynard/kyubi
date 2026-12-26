@@ -414,39 +414,40 @@ pub open spec fn jump_entry(w: WorkspaceModel, back: bool) -> Option<PanelFacts>
 }
 
 /// LT-64: the timeline beside which [`Layout::jump_beside`] brings a view: the
-/// one an open from the focused panel is for (LT-61).
-pub open spec fn jump_opener(m: LayoutModel, nav: Option<PanelId>) -> Option<PanelId> {
-    side_opener(m, m.focused_panel(), nav)
+/// one an open from the focused panel is for (LT-61). Back is no open, so with
+/// the navigator focused it is the timeline used last too, and the room stays.
+pub open spec fn jump_opener(m: LayoutModel) -> Option<PanelId> {
+    side_opener(m, m.focused_panel(), None)
 }
 
-/// LT-64: what `jump_beside(back, nav)` leaves when it returns panel `p`. With
+/// LT-64: what `jump_beside(back, place)` leaves when it returns panel `p`. With
 /// no timeline to bring the entry beside it is what `jump` leaves. Otherwise the
-/// arrangement is what `open_side` leaves for the entry's facts, with the place
-/// `Beside`, and the histories are as `jump` leaves them: the list is as it was,
-/// the position is at the entry, a panel that was made is one undo step, and one
-/// it replaced goes to the closed list.
+/// arrangement is what `open_side` leaves for the entry's facts and `place`, and
+/// the histories are as `jump` leaves them: the list is as it was, the position
+/// is at the entry, a panel that was made is one undo step, and one it replaced
+/// goes to the closed list.
 pub open spec fn jump_beside_contract(
     w: WorkspaceModel,
     w2: WorkspaceModel,
     back: bool,
-    nav: Option<PanelId>,
+    place: SidePlace,
     p: PanelId,
 ) -> bool {
     let m = w.now;
-    match jump_opener(m, nav) {
+    match jump_opener(m) {
         None => jump_contract(w, w2, back, p),
         Some(t) => {
             let at = jump_to(w, back).unwrap();
             let e = w.jumps[at - 1];
             &&& jump_to(w, back) is Some
             &&& is_timeline(m, t)
-            &&& open_side_post(m, w2.now, t, e, SidePlace::Beside, p, w.next_panel)
+            &&& open_side_post(m, w2.now, t, e, place, p, w.next_panel)
             &&& w2 == jumped(
                 w,
                 w2.now,
                 at,
                 found(m, e.context) is None,
-                side_closes(m, t, e, SidePlace::Beside),
+                side_closes(m, t, e, place),
             )
             &&& w2.jumps == w.jumps
             &&& w2.jump_at == at
@@ -454,21 +455,21 @@ pub open spec fn jump_beside_contract(
     }
 }
 
-/// LT-64: why `jump_beside(back, nav)` was refused: the entry is not open, and
+/// LT-64: why `jump_beside(back, place)` was refused: the entry is not open, and
 /// the panel counter is spent, as for `jump`, or a view beside a timeline needs
 /// a group there is no room for, as for `open_side`.
 pub open spec fn jump_beside_err(
     w: WorkspaceModel,
     back: bool,
-    nav: Option<PanelId>,
+    place: SidePlace,
     e: EditError,
 ) -> bool {
     match jump_entry(w, back) {
         None => false,
-        Some(facts) => match jump_opener(w.now, nav) {
+        Some(facts) => match jump_opener(w.now) {
             None => found(w.now, facts.context) is None && e is Exhausted && w.next_panel
                 == u64::MAX,
-            Some(t) => side_err(w.now, t, facts, SidePlace::Beside, w.next_panel, e),
+            Some(t) => side_err(w.now, t, facts, place, w.next_panel, e),
         },
     }
 }
@@ -1181,9 +1182,10 @@ impl Layout {
     /// that belongs beside a room (LT-64, D961). It goes to the same entry
     /// ([`Self::jump_target`]), and an entry that is open is focused in the same
     /// way. One that is not open is made where [`Self::open_side`] from the
-    /// focused panel would put it, with `SidePlace::Beside`: in the place of the
-    /// room's view, as the room's view. Where there is no room to bring it
-    /// beside, as from the navigator's panel `nav`, it does what `jump` does.
+    /// focused panel would put it, with `place` for the first view of a room: in
+    /// the place of the room's view, as the room's view. From the navigator's
+    /// panel it is brought beside the timeline used last. Where there is none to
+    /// bring it beside, it does what `jump` does.
     ///
     /// The shell asks it with `when-asked`, when the entry is no room's
     /// timeline; the core has one role for rooms and threads. The answer is
@@ -1195,15 +1197,15 @@ impl Layout {
     /// `Exhausted` when a panel is needed and the panel counter is spent, and
     /// `Full` when the arena cannot hold the group that has to be made. The
     /// workspace is unchanged (LT-2).
-    pub fn jump_beside(&mut self, back: bool, nav: Option<PanelId>) -> (r: Result<
+    pub fn jump_beside(&mut self, back: bool, place: SidePlace) -> (r: Result<
         Option<PanelId>,
         EditError,
     >)
         ensures
             match r {
                 Ok(None) => final(self)@ == old(self)@ && jump_entry(old(self)@, back) is None,
-                Ok(Some(p)) => jump_beside_contract(old(self)@, final(self)@, back, nav, p),
-                Err(e) => final(self)@ == old(self)@ && jump_beside_err(old(self)@, back, nav, e),
+                Ok(Some(p)) => jump_beside_contract(old(self)@, final(self)@, back, place, p),
+                Err(e) => final(self)@ == old(self)@ && jump_beside_err(old(self)@, back, place, e),
             },
             // It goes nowhere exactly when `jump` does (LT-35, LT-60).
             r == Ok::<Option<PanelId>, EditError>(None) <==> jump_to(old(self)@, back) is None,
@@ -1220,7 +1222,6 @@ impl Layout {
                     != e.context),
             r == Err::<Option<PanelId>, EditError>(EditError::Full) ==> (jump_opener(
                 old(self)@.now,
-                nav,
             ) matches Some(t) && needs_a_group(old(self)@.now, t)),
     {
         proof {
@@ -1238,23 +1239,23 @@ impl Layout {
             w0.now.lemma_node(w0.now.focus);
         }
         let from = get(&self.arena.tabs(self.arena.focus()), self.arena.active(self.arena.focus()));
-        let Some(t) = self.arena.side_opener_op(from, nav) else {
+        let Some(t) = self.arena.side_opener_op(from, None) else {
             let r = self.jump(back);
             proof {
                 match r {
-                    Ok(Some(p)) => lemma_jump_beside_shows(w0, self@, back, nav, p),
+                    Ok(Some(p)) => lemma_jump_beside_shows(w0, self@, back, place, p),
                     Ok(None) => {},
-                    Err(err) => lemma_jump_beside_refused(w0, back, nav, err),
+                    Err(err) => lemma_jump_beside_refused(w0, back, place, err),
                 }
             }
             return r;
         };
         let mut a = self.arena.dup();
         let np = self.next_panel;
-        match a.bring_beside_op(t, e, SidePlace::Beside, np) {
+        match a.bring_beside_op(t, e, place, np) {
             Err(err) => {
                 proof {
-                    lemma_jump_beside_refused(w0, back, nav, err);
+                    lemma_jump_beside_refused(w0, back, place, err);
                 }
                 Err(err)
             },
@@ -1264,8 +1265,8 @@ impl Layout {
                     closed.push(c);
                 }
                 proof {
-                    assert(closed@ =~= side_closes(w0.now, t, e, SidePlace::Beside));
-                    lemma_jump_beside_keeps_the_list(w0, a@, back, t, out.panel);
+                    assert(closed@ =~= side_closes(w0.now, t, e, place));
+                    lemma_jump_beside_keeps_the_list(w0, a@, back, t, place, out.panel);
                 }
                 if out.created {
                     self.commit_at(a, np + 1, true, true, None, &closed, at);
@@ -1275,7 +1276,7 @@ impl Layout {
                 proof {
                     let w1 = WorkspaceModel { jump_at: at as nat, ..w0 };
                     assert(retired_after(w1, self@.now) =~= retired_after(w0, self@.now));
-                    lemma_jump_beside_shows(w0, self@, back, nav, out.panel);
+                    lemma_jump_beside_shows(w0, self@, back, place, out.panel);
                 }
                 Ok(Some(out.panel))
             },
@@ -2705,6 +2706,8 @@ pub proof fn lemma_lt64_back_from_a_person_brings_the_members(
     nav: Option<PanelId>,
     person: PanelFacts,
     place: SidePlace,
+    place2: SidePlace,
+    place3: SidePlace,
     b: PanelId,
     c: PanelId,
     d: PanelId,
@@ -2727,8 +2730,8 @@ pub proof fn lemma_lt64_back_from_a_person_brings_the_members(
         person.per_room,
         found(w.now, person.context) is None,
         open_side_contract(w, w1, v, nav, person, place, b),
-        jump_beside_contract(w1, w2, true, nav, c),
-        jump_beside_contract(w2, w3, false, nav, d),
+        jump_beside_contract(w1, w2, true, place2, c),
+        jump_beside_contract(w2, w3, false, place3, d),
     ensures
         ({
             let m = w.now;
@@ -2776,8 +2779,8 @@ pub proof fn lemma_lt64_back_from_a_person_brings_the_members(
         }
     }
     lemma_none_found(m1, members.context);
-    assert(side_opener(m1, b, nav) == Some(t));
-    lemma_view_after_view(m1, m2, t, members, SidePlace::Beside, b, c, w1.next_panel);
+    assert(side_opener(m1, b, None) == Some(t));
+    lemma_view_after_view(m1, m2, t, members, place2, b, c, w1.next_panel);
     assert forall|q: PanelId| #[trigger] m2.info.contains_key(q) implies m2.info[q].facts.context
         != person.context by {
         assert(m2.info.dom().contains(q));
@@ -2791,12 +2794,42 @@ pub proof fn lemma_lt64_back_from_a_person_brings_the_members(
     }
     lemma_none_found(m2, person.context);
     assert(jump_to(w2, false) == Some(w1.jump_at));
-    assert(side_opener(m2, c, nav) == Some(t));
-    lemma_view_after_view(m2, m3, t, person, SidePlace::Beside, c, d, w2.next_panel);
+    assert(side_opener(m2, c, None) == Some(t));
+    lemma_view_after_view(m2, m3, t, person, place3, c, d, w2.next_panel);
     assert(m2.info.dom() =~= m.info.dom().remove(v).insert(c));
     assert(m3.info.dom() =~= m.info.dom().remove(v).insert(d));
     assert(m2.tabs(g) =~= m.tabs(g).update(i, c));
     assert(m3.tabs(g) =~= m.tabs(g).update(i, d));
+}
+
+/// LT-64, D961: back with the focus in a panel that is no timeline and no
+/// timeline's view, the navigator's among them, belongs to the timeline in front
+/// in the group used last that has one in front, so that room stays where it is.
+pub proof fn lemma_lt64_back_from_the_navigator_belongs_to_the_room(
+    m: LayoutModel,
+    t: PanelId,
+    k: int,
+)
+    requires
+        m.wf(),
+        side_timeline(m, m.focused_panel()) is None,
+        0 <= k < m.mru.len(),
+        m.nodes[m.mru[k]].region is Centre,
+        front(m, m.mru[k]) == t,
+        m.info[t].facts.role is Timeline,
+        !(m.info[t].opened_by matches Some((_, OpenedAs::Thread))),
+        forall|i: int|
+            0 <= i < k && m.nodes[#[trigger] m.mru[i]].region is Centre ==> side_timeline(
+                m,
+                front(m, m.mru[i]),
+            ) is None,
+    ensures
+        jump_opener(m) == Some(t),
+{
+    m.lemma_node(m.focus);
+    lemma_focused_in_front(m);
+    assert(m.is_group(m.mru[k]));
+    lemma_lt61_the_timeline_used_last(m, m.focused_panel(), None, k);
 }
 
 /// LT-35, LT-64: an entry that is open is focused as `jump` focuses it. A
@@ -2806,18 +2839,18 @@ pub proof fn lemma_lt64_an_open_entry_is_focused_as_by_a_jump(
     w: WorkspaceModel,
     w2: WorkspaceModel,
     back: bool,
-    nav: Option<PanelId>,
+    place: SidePlace,
     p: PanelId,
 )
     requires
         w.wf(),
         jump_entry(w, back) matches Some(e) && found(w.now, e.context) is Some,
     ensures
-        jump_beside_contract(w, w2, back, nav, p) <==> jump_contract(w, w2, back, p),
+        jump_beside_contract(w, w2, back, place, p) <==> jump_contract(w, w2, back, p),
 {
     let e = jump_entry(w, back).unwrap();
     let q = found(w.now, e.context).unwrap();
-    lemma_opener_lives(w.now, w.now.focused_panel(), nav);
+    lemma_opener_lives(w.now, w.now.focused_panel(), None);
     if jump_focus_post(w.now, w2.now, q) && w.now.info.contains_key(q) {
         lemma_jumped_to_is(w.now, w2.now, q);
     }
@@ -2831,15 +2864,15 @@ pub proof fn lemma_lt64_no_preview_gives_way(
     w: WorkspaceModel,
     w2: WorkspaceModel,
     back: bool,
-    nav: Option<PanelId>,
+    place: SidePlace,
     t: PanelId,
     p: PanelId,
 )
     requires
         w.wf(),
-        jump_opener(w.now, nav) == Some(t),
+        jump_opener(w.now) == Some(t),
         jump_entry(w, back) matches Some(e) && found(w.now, e.context) is None,
-        jump_beside_contract(w, w2, back, nav, p),
+        jump_beside_contract(w, w2, back, place, p),
     ensures
         w2.now.info.contains_key(t) && w2.now.info[t].group == w.now.info[t].group,
         is_marked(w2.now, p, t, OpenedAs::Thread),
@@ -2853,15 +2886,7 @@ pub proof fn lemma_lt64_no_preview_gives_way(
                 ==> w2.now.info.contains_key(q) && w2.now.info[q].group == w.now.info[q].group,
 {
     let e = jump_entry(w, back).unwrap();
-    lemma_lt62_only_a_view_that_was_not_kept_leaves(
-        w.now,
-        w2.now,
-        t,
-        e,
-        SidePlace::Beside,
-        p,
-        w.next_panel,
-    );
+    lemma_lt62_only_a_view_that_was_not_kept_leaves(w.now, w2.now, t, e, place, p, w.next_panel);
 }
 
 /// LT-60, LT-64: the entry named is the one gone to, whichever of the two jumps
@@ -2870,19 +2895,19 @@ pub proof fn lemma_lt64_the_target_is_where_a_jump_leads(
     w: WorkspaceModel,
     w2: WorkspaceModel,
     back: bool,
-    nav: Option<PanelId>,
+    place: SidePlace,
     p: PanelId,
 )
     requires
         w.wf(),
-        jump_contract(w, w2, back, p) || jump_beside_contract(w, w2, back, nav, p),
+        jump_contract(w, w2, back, p) || jump_beside_contract(w, w2, back, place, p),
     ensures
         jump_entry(w, back) matches Some(e) && w2.now.focused_panel() == p
             && w2.now.info[p].facts.context == e.context && w2.jumps[w2.jump_at - 1] == e,
 {
     let e = jump_entry(w, back).unwrap();
-    if let Some(t) = jump_opener(w.now, nav) {
-        if jump_beside_contract(w, w2, back, nav, p) {
+    if let Some(t) = jump_opener(w.now) {
+        if jump_beside_contract(w, w2, back, place, p) {
             if let Some(q) = found(w.now, e.context) {
                 lemma_jumped_to_is(w.now, w2.now, q);
             }
@@ -3501,20 +3526,20 @@ proof fn lemma_jump_beside_shows(
     w: WorkspaceModel,
     w2: WorkspaceModel,
     back: bool,
-    nav: Option<PanelId>,
+    place: SidePlace,
     p: PanelId,
 )
     requires
         w.wf(),
-        jump_beside_contract(w, w2, back, nav, p),
+        jump_beside_contract(w, w2, back, place, p),
     ensures
         jump_entry(w, back) matches Some(e) && w2.now.info.contains_key(p)
             && w2.now.info[p].facts.context == e.context && w2.now.focused_panel() == p,
 {
     let m = w.now;
     let e = jump_entry(w, back).unwrap();
-    if let Some(t) = jump_opener(m, nav) {
-        lemma_side_lands(m, t, SidePlace::Beside);
+    if let Some(t) = jump_opener(m) {
+        lemma_side_lands(m, t, place);
         if let Some(q) = found(m, e.context) {
             lemma_jumped_to_is(m, w2.now, q);
         }
@@ -3524,26 +3549,21 @@ proof fn lemma_jump_beside_shows(
 }
 
 /// The refusals of `jump_beside`, in literal terms.
-proof fn lemma_jump_beside_refused(
-    w: WorkspaceModel,
-    back: bool,
-    nav: Option<PanelId>,
-    e: EditError,
-)
+proof fn lemma_jump_beside_refused(w: WorkspaceModel, back: bool, place: SidePlace, e: EditError)
     requires
         w.wf(),
-        jump_beside_err(w, back, nav, e),
+        jump_beside_err(w, back, place, e),
         w.next_panel <= u64::MAX,
     ensures
         e is Exhausted || e is Full,
         e is Exhausted <==> w.next_panel == u64::MAX,
         jump_entry(w, back) matches Some(f) && found(w.now, f.context) is None,
-        e is Full ==> (jump_opener(w.now, nav) matches Some(t) && needs_a_group(w.now, t)),
+        e is Full ==> (jump_opener(w.now) matches Some(t) && needs_a_group(w.now, t)),
 {
     let f = jump_entry(w, back).unwrap();
-    lemma_opener_lives(w.now, w.now.focused_panel(), nav);
-    if let Some(t) = jump_opener(w.now, nav) {
-        lemma_side_err(w.now, t, f, SidePlace::Beside, w.next_panel, e);
+    lemma_opener_lives(w.now, w.now.focused_panel(), None);
+    if let Some(t) = jump_opener(w.now) {
+        lemma_side_err(w.now, t, f, place, w.next_panel, e);
     }
 }
 
@@ -3553,20 +3573,13 @@ proof fn lemma_jump_beside_keeps_the_list(
     m2: LayoutModel,
     back: bool,
     t: PanelId,
+    place: SidePlace,
     p: PanelId,
 )
     requires
         w.wf(),
         jump_entry(w, back) is Some,
-        open_side_post(
-            w.now,
-            m2,
-            t,
-            jump_entry(w, back).unwrap(),
-            SidePlace::Beside,
-            p,
-            w.next_panel,
-        ),
+        open_side_post(w.now, m2, t, jump_entry(w, back).unwrap(), place, p, w.next_panel),
         is_timeline(w.now, t),
     ensures
         ({
@@ -3577,13 +3590,13 @@ proof fn lemma_jump_beside_keeps_the_list(
                 m2,
                 at,
                 found(w.now, e.context) is None,
-                side_closes(w.now, t, e, SidePlace::Beside),
+                side_closes(w.now, t, e, place),
             );
             w2.jumps == w.jumps && w2.jump_at == at && w2.now == m2
         }),
 {
     let e = jump_entry(w, back).unwrap();
-    lemma_side_lands(w.now, t, SidePlace::Beside);
+    lemma_side_lands(w.now, t, place);
     if let Some(q) = found(w.now, e.context) {
         lemma_jumped_to_is(w.now, m2, q);
     }

@@ -2595,7 +2595,7 @@ pub proof fn lemma_lt48_a_view_beside_a_room_keeps_the_profile(
 )
     ensures
         open_side_contract(w, w2, from, nav, facts, place, p) ==> w2.profile == w.profile,
-        jump_beside_contract(w, w2, back, nav, p) ==> w2.profile == w.profile,
+        jump_beside_contract(w, w2, back, place, p) ==> w2.profile == w.profile,
         settle_side_contract(w, w2, room, view, nav, s) ==> w2.profile == w.profile,
 {
 }
