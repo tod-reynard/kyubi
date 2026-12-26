@@ -65578,6 +65578,101 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `exists`: what the walks give with nothing hidden for `offered`, the
   new count and the place it is put at for `counted`.
 
+### 2026-12-25, Quick reactions, verified
+
+- **Component and properties**:
+  [165. Quick reactions](verification.md#165-quick-reactions), QR-1 to
+  QR-10, all proved, in `kyubi-core::quick_reactions`. It follows the
+  entry "Quick reactions, not verified" of the same day, which froze the
+  specification (`52abc0b14`, `677c73db0`). No specification function,
+  `requires` or `ensures` of it changed. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6` at a
+  reasoning-effort setting of 8, as the earlier entry says. The proof:
+  the same model and setting, as the verus-prover, a subagent of the
+  session that builds D515 and D516 (Claude Code harness, cloud
+  container). No escalation to the specifier, no switch of model.
+
+- **Size**: `quick_reactions.rs` 2,190 lines, 1,840 without blank and
+  comment lines, against 595 of the frozen specification. Seven public
+  exec functions and ten private ones, 243 lines without their
+  contracts, invariants and hints; nine private specification functions
+  and 37 private lemmas. A script counted them.
+
+- **Effort**: one session of a good hour. The bodies and the first proof
+  were written in one go and run with the release's `verus` binary on
+  the module and a stub of `GridStep`, 7 to 20 s a run: 58 verified and
+  5 errors. About twelve more such runs until it verified. Their causes:
+  the clause on the order in `spec_left` and in `spec_counts`, whose
+  triggers stand only under the inner `exists` (six runs); four lemmas
+  over the solver's budget, split (the walk over the list, the clauses
+  on the choice, the places after a count, the examples); a bound on the
+  list's length missing in a loop; lists written with `seq!` that the
+  solver did not take for the same list built by `push`; a `hide` that
+  did not stand first. Clippy then asked for four changes in the bodies,
+  and two of the new forms made Verus panic (below). A trim took out 70
+  hints one by one, and left two lemmas that ran out of their budget as
+  soon as other code changed, which the first round of mutants showed;
+  their hints went back in, and the module then verified with eight
+  seeds of the solver. The dearest function takes 3.8 million rlimit
+  units, the module 27 million.
+
+  The gate, in the container and not on CI, as the launching session
+  asked: `cargo verus verify -p kyubi-core` with
+  `--fwd-verus-args-to roots --check-toolchain -- --no-cheating`, 8,933
+  verified, 0 errors, in 8 minutes beside the mutants.
+  `scripts/verus-api-check.py`: 0 findings.
+  `cargo clippy -p kyubi-core --all-targets` with warnings denied, and
+  verusfmt 0.7.4: passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the earlier entry lists them, all proved.
+
+- **Mutants**: the 31 planned ones, run by the prover because the
+  launching session asked for it, where D84 leaves them to the
+  independent mutation pass; that pass is still owed, and this run is no
+  part of it. Each was applied to a copy outside the tree and the whole
+  module verified. Verus rejected all 31 (8 and 10 in two forms each).
+  Numbers 8 to 10, 13, 16 to 18 and 27 to 29 fail at a frozen literal
+  clause or a worked example, 6 at the example of seven, 4 and 7 at the
+  examples and the relation of QR-3, 5 at the relation of QR-3 and that
+  of QR-4, and the slips, 19 to 26, 30 and 31, at the walk they no
+  longer follow or at a check of the arithmetic. For a misreading of a
+  walk a failure can also mean only that the private lemmas no longer
+  fit, as for 1 to 3, 11, 12, 14 and 15. So a script outside the tree,
+  not committed, ran the misreadings 1 to 7 and 11 to 15 against
+  transcriptions of the literal clauses, with small limits, and of the
+  examples: each breaks a literal clause, and each but 3 an example too,
+  as the plan says. None survived.
+
+- **Second check**: missing, as the earlier entry says: an item of
+  `TODO.md` ("The property test of quick reactions"), for neither Verus
+  role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: a guard on a `match`, or in a
+  `matches!`, over an indexed place makes Verus panic. The entry of the
+  list is taken out with `?` in a function of its own (`offered_at`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the earlier entry's. The prover found no
+  gap in the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 165 lists under *Not proved*.
+
+- **Notes**: what the run found about Verus is in
+  [implementation/verus.md](implementation/verus.md#findings-of-2026-12-25-quick-reactions).
+
 ### 2026-12-23, When an account is connected, not verified
 
 - **Component and properties**:

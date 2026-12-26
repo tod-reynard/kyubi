@@ -756,5 +756,10 @@ fn free_text_says_whether_it_identifies_someone() {
             identifying.push(meta.key);
         }
     }
-    assert_eq!(identifying, ["accounts.marker_tag", "privacy.device_name"]);
+    let pinned = [
+        "accounts.marker_tag",
+        "privacy.device_name",
+        "timeline.quick_reactions",
+    ];
+    assert_eq!(identifying, pinned);
 }

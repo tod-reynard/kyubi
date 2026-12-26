@@ -4118,7 +4118,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `alt-left` / `alt-right`; on macOS `cmd-[` / `cmd-]` | everywhere, text too, in every preset ([D494](architecture.md#decision-records)); on macOS the `alt` keys too, outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
 | `enter` | a selected message | reply |
 | `r`, `+` | a selected message | pick a reaction (`timeline::PickReaction`) |
-| `l`, `h`, `d` | a selected message | react with 👍, ❤️, 👎 at once; a pooled message asks first (D46, D80) |
+| `l`, `h`, `d` | a selected message | react at once with the first, second and third of the [quick reactions](#quick-reactions), 👍, ❤️ and 👎 unless you set others (`timeline::QuickReact`, D515); a pooled message asks first (D46, D80) |
 
 *Built 2026-12-20* (`keymap.rs`, `kyubi_rows`;
 [D119](architecture.md#decision-records)). `secondary-f` and
@@ -4239,6 +4239,7 @@ Context `ContextMenu`, in every preset
 | `shift-f10`, `menu` | the workspace, outside text | open the menu of what is selected (`context_menu::Open`) |
 | `.` | a selected message, the navigator and a member list, outside text; not in `standard` | the same |
 | `up` / `down`, `ctrl-p` / `ctrl-n`, `k` / `j` (not in `standard`) | the menu | previous / next entry |
+| `left` / `right`, `h` / `l` (not in `standard`) | a message's menu, on its quick reactions, which `up` from the first entry leads to | the one before / after (`context_menu::SelectLeft`, `SelectRight`) |
 | `enter` | the menu | run the entry |
 | `escape` | the menu | close it |
 
@@ -4626,6 +4627,9 @@ names the subject by its per-process key and `at` a place in the window.
   may do is decided where it always is. A feature module's entry
   (threads, pins, reporting, spaces) is listed only where the palette
   would list its action.
+- **A message's menu starts with the
+  [quick reactions](#quick-reactions)** in one line, where the message
+  takes any.
 - **Its subject is chosen again** before an entry runs, by its key,
   since a sync may move or remove a row while the menu is open. When it
   is gone, the status line says "Refused" and nothing is done to what
@@ -5489,7 +5493,7 @@ panel it came from.
 | `left` / `right`, and `h` / `l` with Vim keys | the image or text file before / after it among those the panel has loaded; at either end it stays |
 | `enter` (`kyubi`), `shift-r` with Vim keys | reply to its message (`timeline::Reply`) |
 | `r` | pick a reaction to it (`timeline::PickReaction`) |
-| `l` / `h` / `d` (`kyubi`, not with Vim keys) | react with a thumb up / a heart / a thumb down, or take that back (`timeline::React`) |
+| `l` / `h` / `d` (`kyubi`, not with Vim keys) | react with the first / second / third of the [quick reactions](#quick-reactions), or take that back (`timeline::QuickReact`) |
 | `+`, `=`, `up`, `k` / `-`, `down`, `j` | closer / farther, by fixed steps |
 | `0`, `home` / `1`, `end` | the whole image / one pixel of the image for one of the screen |
 | `z`, and `enter` but for the `kyubi` preset | between those two |
@@ -5519,11 +5523,12 @@ closes the viewer.
   its first frame.
 - **What it fetches** is the image it shows and never its neighbours.
 - **Answering it** ([D303](architecture.md#decision-records)). Under the
-  image stand *Reply*, the message's reactions, the quick ones it does
-  not have, and *React* for the emoji picker, which opens over the
-  viewer. They act on the message shown, whichever is selected under the
-  viewer. A reply closes the viewer and goes to the composer; a reaction
-  leaves it open, unless it has to be confirmed.
+  image stand *Reply*, the message's reactions, the
+  [quick ones](#quick-reactions) it does not have, and *React* for the
+  emoji picker, which opens over the viewer. They act on the message
+  shown, whichever is selected under the viewer. A reply closes the
+  viewer and goes to the composer; a reaction leaves it open, unless it
+  has to be confirmed.
 - **Who sent it,** when, the file's name, and which of how many images
   it is stand at the top, a caption at the bottom.
 - **When it closes by itself:** its message is deleted, its account is
@@ -5540,13 +5545,13 @@ closes the viewer.
 - **Without pixels.** The viewer is a `Dialog` (`kyubi.media_viewer`)
   with the image (`.image`) and its buttons (`.previous`, `.next`,
   `.zoom_out`, `.toggle_size`, `.zoom_in`, `.save`, `.retry`, `.close`,
-  `.reply`, `.react`, `.reaction.<n>`, `.thumbs_up`, `.heart`,
-  `.thumbs_down`). The snapshot's `viewer` names the panel, the row, the
-  image's state, the scale and which of how many it is (automation
-  protocol 40). For a text file `text` says whether it is shown as
-  `text`, `document` or `source`, and `line` is the first line in sight;
-  a row's `rich.text` is the state of its card (automation protocol 62).
-  None holds a word of the file.
+  `.reply`, `.react`, `.reaction.<n>`, `.quick.<n>`, `.most_used.<n>`).
+  The snapshot's `viewer` names the panel, the row, the image's state,
+  the scale and which of how many it is (automation protocol 40). For a
+  text file `text` says whether it is shown as `text`, `document` or
+  `source`, and `line` is the first line in sight; a row's `rich.text`
+  is the state of its card (automation protocol 62). None holds a word
+  of the file.
 
 #### Text files in the viewer
 
@@ -5789,6 +5794,43 @@ that no emoji of Unicode's has.
 The account's actor joins them (`kyubi-matrix`'s `account/reactions.rs`,
 over the core's `reactions`), so the rows, the card, the media viewer
 and the snapshot have them joined.
+
+### Quick reactions
+
+*Built (2026-12-25, [D515, D516](architecture.md#decision-records)).*
+`timeline.quick_reactions` lists the reactions that are one press away,
+each an emoji or its name: `["👍", ":heart:", ":fox:"]`. Behind them
+stand as many of the account's most used ones as
+`timeline.most_used_reactions` says, from 0 to 6.
+
+- **Where.** At the top of a message's menu, in a room and in a thread:
+  a click sends one, and one the account has sent is marked and taken
+  back. Under an image in the media viewer: those the message does not
+  have.
+- **Keys.** `timeline::QuickReact {nth}` sends the nth of the list. The
+  `kyubi` preset has the first three on `l`, `h` and `d`; a
+  [keymap file](#user-keymap-files) can bind the others, and the palette
+  lists each. In the menu, `up` from the first entry goes to them,
+  `left` and `right` move along them and `enter` sends. The most used
+  ones have no key of their own, since they change.
+- **A custom emoji** goes by its name and is the one the first of the
+  room's packs that has the name calls so. In a room without it there is
+  no button, and its key says so; the others keep their places. With
+  such a name in the list, a room's packs are asked for when it is
+  opened, as when a message shows a custom emoji.
+- **What is used most** is counted for each account apart, from what is
+  sent on this computer
+  ([where it is kept](privacy-and-security.md#at-rest)). With 0 nothing
+  is counted. In the emoji picker the most used stand behind what was
+  picked last.
+- **Accessibility IDs.** `kyubi.menu.quick.<n>` and
+  `kyubi.menu.most_used.<n>`, and the same under `kyubi.media_viewer`.
+
+Which are offered, what a key sends, how uses are counted and the steps
+in the menu are the core's
+([verification.md §165](verification.md#165-quick-reactions)); the rest
+is `workspace/quick_reactions.rs` and `kyubi-matrix`'s
+`account/reaction_uses.rs`.
 
 ### Who is typing
 
@@ -6266,10 +6308,11 @@ and with its name and short codes (D514), the categories are buttons,
 the hand beside the filter goes to the next skin tone, and a press
 outside closes. Every emoji that has skin tones is shown and taken in
 the one in use, and so are those a short code completes. What was picked
-last since the window opened stands first, and common emoji fill the two
-rows behind it. A reaction goes to the message the picker was opened
-for, though another is selected since, with the questions a reaction
-asks; when the focus goes to another panel the picker closes.
+last since the window opened stands first, then what the account sends
+most as a reaction (D515), and common emoji fill the two rows behind it.
+A reaction goes to the message the picker was opened for, though another
+is selected since, with the questions a reaction asks; when the focus
+goes to another panel the picker closes.
 
 **Image packs** (built 2026-12-23,
 [D511, D512](architecture.md#decision-records)). Behind the common emoji

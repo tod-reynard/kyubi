@@ -1674,6 +1674,35 @@ Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
 to one `-L dependency=`.
 ```
 
+### Findings of 2026-12-25, quick reactions
+
+Found by the verus-prover's run on QR-1 to QR-10, at the pinned release;
+the ledger entry is "Quick reactions, verified".
+
+- **A guard on a `match` over an indexed place panics Verus.**
+  `match list[i] { Some(key) if key > 3 => .. }` stops it with
+  "assertion failed: stms0.len() == 0" (`vir/src/ast_to_sst.rs`, line
+  3928), and so does `matches!(list[i], Some(key) if ..)`, whatever the
+  guard is. In a crate's focused run only "could not compile" shows. A
+  `match` on a local that holds the item verifies.
+- **A clause whose own triggers stand only inside a nested `exists` is
+  not found from an equal `forall`.** `spec_left` and `spec_counts` say
+  "for all `a < b` there are `x < y` with `all[x] == r[a]` and
+  `all[y] == r[b]`". In the negated goal `r[a]` and `r[b]` occur only
+  under the inner quantifier, so no ground term matches the triggers of
+  an `assert forall` in the same words, and it fails although proved.
+  What worked: a specification function from a place in `r` to its place
+  in `all`, one fact for each place, one fact that the function keeps
+  the order, and two ground terms of `all` to begin with, those of the
+  first and the last place of `r` (`lemma_filter_is_left`,
+  `lemma_places_are_counts`).
+- **A trim can leave a proof that holds by luck.** After a trim that
+  kept only what a function's own run needed, the module verified three
+  times, and a lemma ran out of its budget as soon as an unrelated
+  function changed. Runs with `--smt-option smt.random_seed=<n>` and a
+  look at the rlimit units before and after a removal are cheap; put a
+  hint back whose removal multiplies the cost.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

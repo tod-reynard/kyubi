@@ -166,6 +166,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         tab_rooms_for: None,
         space_children: Vec::new(),
         own_profile: None,
+        most_used: Vec::new(),
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {

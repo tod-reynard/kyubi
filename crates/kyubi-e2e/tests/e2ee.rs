@@ -317,6 +317,7 @@ impl Account {
             | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
             | AccountEvent::ImagePacks { .. }
+            | AccountEvent::ReactionUses(_)
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Quotes { .. }
