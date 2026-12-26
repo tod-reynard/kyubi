@@ -1820,6 +1820,7 @@ impl Workspace {
         let marking = !state.marked.is_empty();
         let name = member_name(member);
         let power = member_power(member);
+        let bot = self.is_bot(account, room, member.user);
         let holds_keys = !self.members_shown(panel) || self.active_sidebar(panel).is_some();
         let label = name.as_deref().unwrap_or(UNNAMED);
         let tooltip = name.as_ref().map_or_else(
@@ -1827,7 +1828,6 @@ impl Workspace {
             |name| format!("{name} \u{b7} {}", member.user_id),
         );
         let named = name.is_some();
-        let bot = self.is_bot(account, room, member.user);
         let names = div()
             .flex_1()
             .min_w_0()
@@ -1860,10 +1860,12 @@ impl Workspace {
             .role(Role::ListItem)
             .aria_label({
                 let mut said = format!("{label}, {}", member.role.name());
+                if bot {
+                    said.push_str(", bot");
+                }
                 for more in power
                     .iter()
                     .map(String::as_str)
-                    .chain(bot.then_some("bot"))
                     .chain(marked.then_some("marked"))
                 {
                     said.push_str(", ");

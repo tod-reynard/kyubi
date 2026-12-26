@@ -261,6 +261,8 @@ From
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`BO-`** is the prefix of bot commands (component 160).
+- **`BB-`** is the prefix of bot buttons (component 170).
 - **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
@@ -274,8 +276,6 @@ From
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
-- **`BO-`** is the prefix of bot commands (component 160).
-- **`BB-`** is the prefix of bot buttons (component 170).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
