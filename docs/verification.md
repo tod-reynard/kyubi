@@ -6607,7 +6607,8 @@ changed by [D773](architecture.md#decision-records) on 2026-12-26, and
     designed.
 11. **A row the pool shows still fetches**, at a later sight as at its
     first, and by hand. The fetch is the account's own, and the pool's
-    result is not asked for.
+    result is not asked for. The interface offers the request by hand
+    only where the row shows no message.
 12. **The first fetch does not wait.** The SDK's task waits before it
     asks, in case the key arrives; a wait is a timed delay, which the
     core would schedule, and none is specified. A live message whose key

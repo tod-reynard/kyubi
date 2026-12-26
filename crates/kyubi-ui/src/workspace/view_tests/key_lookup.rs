@@ -183,6 +183,10 @@ fn the_status_line_says_how_the_request_ended(cx: &mut TestAppContext) {
     assert!(w.offered(KEYLESS));
     for (answer, words) in [
         (KeyLookup::KeyCame, "The backup had a key."),
+        (
+            KeyLookup::ReadableAlready,
+            "This account can read the message already",
+        ),
         (KeyLookup::NotInBackup, "The backup has no key"),
         (KeyLookup::NoBackup, "This device can't use a key backup"),
         (KeyLookup::Failed, "The key backup could not be asked"),

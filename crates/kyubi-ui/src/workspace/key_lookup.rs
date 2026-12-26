@@ -32,8 +32,8 @@ pub mod actions {
     use schemars::JsonSchema;
     use serde::Deserialize;
 
-    /// Look in the account's key backup for the key of a message that
-    /// cannot be decrypted. With no arguments, of the selected message.
+    /// Look in the key backup for the key of an undecryptable message.
+    /// With no arguments, of the selected message.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = timeline)]
     pub struct LookForKey {
@@ -61,9 +61,10 @@ pub(super) fn lacks_key(row: &TimelineRow) -> bool {
 fn told(answer: KeyLookup) -> StatusLine {
     match answer {
         KeyLookup::KeyCame => {
-            "The backup had a key. If the message still can't be read, the key is for later messages"
+            "The backup had a key. If the message still can't be read, that key does not open it"
                 .into()
         }
+        KeyLookup::ReadableAlready => "This account can read the message already".into(),
         KeyLookup::NotInBackup => {
             StatusLine::failed("The backup has no key for this message; another device may add it")
         }

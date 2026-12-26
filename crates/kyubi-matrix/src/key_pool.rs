@@ -76,7 +76,7 @@
 //! attempt comes here, and what a fetch brings reaches the row through the
 //! account's own store, like any other key.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -1348,7 +1348,8 @@ impl Seat {
     /// answers how that ended.
     pub(crate) async fn look_for_key(&self, room: &RoomId, item: &EventTimelineItem) -> KeyLookup {
         let Some(encrypted) = item.content().as_unable_to_decrypt() else {
-            return KeyLookup::NoSuchRow;
+            // It was undecryptable when the user asked.
+            return KeyLookup::ReadableAlready;
         };
         let Some(event) = item.event_id() else {
             return KeyLookup::NoSuchRow;
@@ -1512,7 +1513,7 @@ pub(crate) async fn asker(
                 match reason_by_hand(reason, held) {
                     Some(reason) => fetches.asked_by_hand(&room, &session, reason, done),
                     None => {
-                        let _heard = done.send(KeyLookup::KeyCame);
+                        let _heard = done.send(KeyLookup::ReadableAlready);
                     }
                 }
             }
@@ -1556,9 +1557,12 @@ const FETCH_WAIT: Duration = Duration::from_secs(60);
 /// What came of the user's request for a message's key (D773).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyLookup {
-    /// The backup gave a key, or the account has one already. Whether it
-    /// decrypts the message is not known: it may start at a later one.
+    /// The backup gave a key. Whether it decrypts the message is not known:
+    /// it may start at a later one, and the SDK passes over a key it cannot
+    /// read (matrix-sdk 0.20.1, `encryption/backups/mod.rs`).
     KeyCame,
+    /// The account can read the message by now, and nothing was sent.
+    ReadableAlready,
     /// The backup holds no key for the message.
     NotInBackup,
     /// This device has no key backup to ask, and nothing was sent.
@@ -1567,7 +1571,7 @@ pub enum KeyLookup {
     Failed,
     /// No key would decrypt the message, and nothing was sent.
     NoKeyHelps,
-    /// The row is no undecryptable message of an open timeline.
+    /// No open timeline has the row.
     NoSuchRow,
 }
 
@@ -1610,16 +1614,40 @@ pub(crate) struct Fetches {
     records: HashMap<SessionOf, policy::SessionFetch>,
     /// Who waits for the end of a session's fetch: the user's requests.
     waiting: HashMap<SessionOf, Vec<oneshot::Sender<KeyLookup>>>,
-    /// The user's requests, which go before the rows'.
-    by_hand: mpsc::UnboundedSender<SessionOf>,
-    wanted: mpsc::UnboundedSender<SessionOf>,
+    wanted: mpsc::UnboundedSender<Wanted>,
     ended: mpsc::UnboundedReceiver<(SessionOf, policy::FetchOutcome)>,
+}
+
+/// What [`Fetches`] tells the [`fetcher`] of a session. The core's record
+/// says that a fetch is in flight from the first two on, though few are out
+/// at once and the others wait their turn.
+enum Wanted {
+    /// Fetch its key, for a row: after what waits.
+    ForRow(SessionOf),
+    /// Fetch its key, for the user: before what waits.
+    ByHand(SessionOf),
+    /// The user asks for a session whose fetch is in flight: if it still
+    /// waits, it is the next.
+    Sooner(SessionOf),
+}
+
+/// Takes a word of [`Fetches`] into the sessions that wait, the next first.
+fn take_wanted(waits: &mut VecDeque<SessionOf>, wanted: Wanted) {
+    match wanted {
+        Wanted::ForRow(of) => waits.push_back(of),
+        Wanted::ByHand(of) => waits.push_front(of),
+        Wanted::Sooner(of) => {
+            if let Some(at) = waits.iter().position(|waiting| *waiting == of) {
+                waits.remove(at);
+                waits.push_front(of);
+            }
+        }
+    }
 }
 
 /// The [`fetcher`]'s ends of the ways to and from [`Fetches`].
 pub(crate) struct FetcherEnds {
-    by_hand: mpsc::UnboundedReceiver<SessionOf>,
-    wanted: mpsc::UnboundedReceiver<SessionOf>,
+    wanted: mpsc::UnboundedReceiver<Wanted>,
     ended: mpsc::UnboundedSender<(SessionOf, policy::FetchOutcome)>,
 }
 
@@ -1635,7 +1663,6 @@ impl Fetches {
         plan: policy::DownloadPlan,
         now_ms: impl Fn() -> u64 + Send + 'static,
     ) -> (Self, FetcherEnds) {
-        let (by_hand, by_hand_rx) = mpsc::unbounded_channel();
         let (wanted, wanted_rx) = mpsc::unbounded_channel();
         let (ended_tx, ended) = mpsc::unbounded_channel();
         let fetches = Self {
@@ -1643,12 +1670,10 @@ impl Fetches {
             now_ms: Box::new(now_ms),
             records: HashMap::new(),
             waiting: HashMap::new(),
-            by_hand,
             wanted,
             ended,
         };
         let ends = FetcherEnds {
-            by_hand: by_hand_rx,
             wanted: wanted_rx,
             ended: ended_tx,
         };
@@ -1683,7 +1708,7 @@ impl Fetches {
         let cause = policy::FetchCause::OwnRow;
         if let Some((of, step)) = self.step(room, session, cause, reason, first)
             && step.fetch
-            && self.wanted.send(of.clone()).is_ok()
+            && self.wanted.send(Wanted::ForRow(of.clone())).is_ok()
         {
             self.records.insert(of, step.record);
         }
@@ -1701,7 +1726,7 @@ impl Fetches {
     }
 
     /// The user asks for the key of a row (D773). `done` hears how the
-    /// fetch ends, the one that is out already where there is one.
+    /// fetch ends, the one that is in flight already where there is one.
     fn asked_by_hand(
         &mut self,
         room: &RoomId,
@@ -1715,11 +1740,16 @@ impl Fetches {
             let _heard = done.send(KeyLookup::NoKeyHelps);
             return;
         };
+        let wanted = if step.fetch {
+            Wanted::ByHand
+        } else {
+            Wanted::Sooner
+        };
+        if self.wanted.send(wanted(of.clone())).is_err() {
+            let _heard = done.send(KeyLookup::Failed);
+            return;
+        }
         if step.fetch {
-            if self.by_hand.send(of.clone()).is_err() {
-                let _heard = done.send(KeyLookup::Failed);
-                return;
-            }
             self.records.insert(of.clone(), step.record);
         }
         self.waiting.entry(of).or_default().push(done);
@@ -1765,28 +1795,30 @@ async fn fetcher_by<F>(ends: FetcherEnds, wait: Duration, fetch: impl Fn(Session
 where
     F: Future<Output = policy::FetchOutcome>,
 {
-    let FetcherEnds {
-        by_hand,
-        wanted,
-        ended,
-    } = ends;
+    let FetcherEnds { wanted, ended } = ends;
     let fetch = &fetch;
-    let fetched = futures_util::stream::unfold((by_hand, wanted), async |mut asked| {
-        // Both end together, with the asker.
-        let of = tokio::select! {
-            biased;
-            of = asked.0.recv() => of,
-            of = asked.1.recv() => of,
-        }?;
-        Some((of, asked))
-    })
-    .map(async |of| {
-        let outcome = tokio::time::timeout(wait, fetch(of.clone()))
-            .await
-            .unwrap_or(policy::FetchOutcome::Failed);
-        (of, outcome)
-    })
-    .buffer_unordered(FETCHES_AT_A_TIME);
+    // Asked for a session only when a place is free, so that until then the
+    // user's requests still change which is the next.
+    let next = async |(mut wanted, mut waits): (mpsc::UnboundedReceiver<Wanted>, VecDeque<_>)| {
+        loop {
+            while let Ok(told) = wanted.try_recv() {
+                take_wanted(&mut waits, told);
+            }
+            if let Some(of) = waits.pop_front() {
+                return Some((of, (wanted, waits)));
+            }
+            // Ends with the asker.
+            take_wanted(&mut waits, wanted.recv().await?);
+        }
+    };
+    let fetched = futures_util::stream::unfold((wanted, VecDeque::new()), next)
+        .map(async |of| {
+            let outcome = tokio::time::timeout(wait, fetch(of.clone()))
+                .await
+                .unwrap_or(policy::FetchOutcome::Failed);
+            (of, outcome)
+        })
+        .buffer_unordered(FETCHES_AT_A_TIME);
     let mut fetched = std::pin::pin!(fetched);
     while let Some(end) = fetched.next().await {
         if ended.send(end).is_err() {

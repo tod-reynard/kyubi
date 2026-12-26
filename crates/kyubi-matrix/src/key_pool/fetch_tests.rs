@@ -239,28 +239,56 @@ async fn the_user_may_ask_at_any_time_and_hears_the_outcome() {
     }
 }
 
-/// The user's request goes before those of a page of rows.
+/// The user's request is the next to go out while a page of rows waits its
+/// turn, both for a session of its own and for one whose fetch waits among
+/// them; for one that is out nothing changes. No session is fetched twice.
 #[tokio::test]
-async fn the_user_s_request_goes_before_the_rows() {
-    let (mut fetches, ends) = Fetches::new(BackupDownload::OnceAndPerMessage.plan());
+async fn the_user_s_request_is_the_next_to_go_out() {
     let missing = policy::UtdReason::MissingSession;
-    for n in 0..FETCHES_AT_A_TIME * 2 {
-        let room = RoomId::parse(format!("!own{n}:hs.test")).expect("a synthetic room ID");
-        fetches.row_seen(&room, SESSIONS[2], missing, true);
+    let pages = FETCHES_AT_A_TIME * 2;
+    let room = |n: usize| RoomId::parse(format!("!own{n}:hs.test")).expect("a synthetic room ID");
+    for (by_hand, next) in [
+        (pages, pages),
+        (pages - 1, pages - 1),
+        (0, FETCHES_AT_A_TIME),
+    ] {
+        let (mut fetches, ends) = Fetches::new(BackupDownload::OnceAndPerMessage.plan());
+        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&order);
+        let places = Arc::new(tokio::sync::Semaphore::new(0));
+        let free = Arc::clone(&places);
+        let task = tokio::spawn(fetcher_by(ends, Duration::from_secs(60), move |of| {
+            seen.lock().expect("the order").push(of.0);
+            let free = Arc::clone(&free);
+            async move {
+                free.acquire().await.expect("a place").forget();
+                policy::FetchOutcome::KeyReturned
+            }
+        }));
+        for n in 0..pages {
+            fetches.row_seen(&room(n), SESSIONS[0], missing, true);
+        }
+        while order.lock().expect("the order").len() < FETCHES_AT_A_TIME {
+            tokio::task::yield_now().await;
+        }
+        let (done, heard) = oneshot::channel();
+        fetches.asked_by_hand(&room(by_hand), SESSIONS[0], missing, done);
+        places.add_permits(pages + 1);
+        let fetched = pages.max(by_hand + 1);
+        for _fetch in 0..fetched {
+            fetches.ended().await;
+        }
+        assert_eq!(heard.await, Ok(KeyLookup::KeyCame));
+        {
+            let mut order = order.lock().expect("the order");
+            assert_eq!(order[FETCHES_AT_A_TIME], room(next));
+            assert_eq!(order.len(), fetched);
+            order.sort();
+            order.dedup();
+            assert_eq!(order.len(), fetched, "each once");
+        }
+        task.abort();
     }
-    let (done, heard) = oneshot::channel();
-    fetches.asked_by_hand(room_id!("!own:hs.test"), SESSIONS[0], missing, done);
-    // Nothing runs before this line.
-    let order = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let seen = Arc::clone(&order);
-    let task = tokio::spawn(fetcher_by(ends, Duration::from_secs(60), move |of| {
-        seen.lock().expect("the order").push(of.1);
-        std::future::ready(policy::FetchOutcome::KeyReturned)
-    }));
-    fetches.ended().await;
-    assert_eq!(heard.await, Ok(KeyLookup::KeyCame));
-    assert_eq!(order.lock().expect("the order")[0], SESSIONS[0]);
-    task.abort();
 }
 
 /// What the user's request is told the core of a row: a trust refusal stands

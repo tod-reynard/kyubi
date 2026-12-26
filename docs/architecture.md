@@ -8383,10 +8383,12 @@ changes from one message to the next.
   keeps kyubi from telling the homeserver by itself when a message is
   read; here the user asks for that one request. It does not send a
   second request while one for the session is out: that one's answer is
-  the answer. A message that no key would cure (its sender's device is
-  not trusted) sends nothing and says so.
+  the answer. One that still waits behind those of other messages goes
+  next. A message that no key would cure (its sender's device is not
+  trusted) sends nothing and says so.
 - **The answer is told**: a key came, the backup has none, this device
-  has no key backup to ask, or the request failed.
+  has no key backup to ask, the request failed, or the message can be
+  read by now.
 - **Never for a pooled attempt** (D46), by hand or otherwise: the
   request is always the account's whose message it is.
 - **The hour runs on the computer's steady clock and is kept in memory
