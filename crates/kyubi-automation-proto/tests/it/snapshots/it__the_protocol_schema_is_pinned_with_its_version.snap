@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 78,
+  "protocol_version": 79,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2220,6 +2220,24 @@ expression: schema
                   "null"
                 ]
               },
+              "device": {
+                "description": "`device:<k>`: the selected device (protocol 65).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "block": {
+                "description": "The question about a device, while it waits (protocol 65).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/BlockAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "chat": {
                 "description": "The question before a new direct chat, while it waits.",
                 "anyOf": [
@@ -2747,6 +2765,50 @@ expression: schema
               "invites",
               "to_look",
               "rows"
+            ]
+          },
+          {
+            "description": "The background tasks (D680): nobody and no room by name\n(protocol 74).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "tasks"
+              },
+              "tasks": {
+                "description": "The tasks that are listed, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TaskSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected row's position among the tasks and the steps that\nare listed.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              },
+              "active": {
+                "description": "How many tasks go on.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "missed": {
+                "description": "How many ended with a part not done and were not looked at since.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "tasks",
+              "active",
+              "missed"
             ]
           },
           {
@@ -4870,6 +4932,10 @@ expression: schema
         "description": "A device in a person view (protocol 51).",
         "type": "object",
         "properties": {
+          "ref": {
+            "description": "`device:<k>`: `k` is what `person::BlockDevice` takes (protocol 65).",
+            "type": "string"
+          },
           "name": {
             "description": "The name its owner gave it, or a length marker.",
             "type": [
@@ -4884,11 +4950,61 @@ expression: schema
           "this": {
             "description": "Whether it is the device kyubi runs as.",
             "type": "boolean"
+          },
+          "button": {
+            "description": "What its button does, `block` or `unblock`; none for a device of the\nuser's own (protocol 65).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blocked_by": {
+            "description": "`acct:<n>`: the accounts of the profile that block it (protocol 65).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocking": {
+            "description": "Those that are blocking it or lifting its block (protocol 65).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "block_failed": {
+            "description": "Those that could not (protocol 65).",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BlockFailedSnapshot"
+            }
           }
         },
         "required": [
+          "ref",
           "reads",
-          "this"
+          "this",
+          "blocked_by",
+          "blocking",
+          "block_failed"
+        ]
+      },
+      "BlockFailedSnapshot": {
+        "description": "An account that could not block a device, or not lift its block (protocol\n65).",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "why": {
+            "description": "`offline`, `request_failed`, `not_listed`, `store`, `stopped` or\n`no_turn`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "why"
         ]
       },
       "PersonRoomSnapshot": {
@@ -4942,6 +5058,45 @@ expression: schema
           "name",
           "account",
           "accounts"
+        ]
+      },
+      "BlockAskSnapshot": {
+        "description": "A person view's question about a device (protocol 65).",
+        "type": "object",
+        "properties": {
+          "device": {
+            "description": "`device:<k>`.",
+            "type": "string"
+          },
+          "act": {
+            "description": "`block` or `unblock`.",
+            "type": "string"
+          },
+          "all": {
+            "description": "`acct:<n>`: the accounts it could be done for, the view's own among\nthem; `person::BlockForAll` covers them where there are several.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "others": {
+            "description": "The others for which the reverse could be done, which\n`person::BlockForOthers` does.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "description": "The question's text, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "act",
+          "all",
+          "others",
+          "text"
         ]
       },
       "ThreadEntrySnapshot": {
@@ -5629,6 +5784,91 @@ expression: schema
           "mention",
           "thread",
           "read"
+        ]
+      },
+      "TaskSnapshot": {
+        "description": "One background task.",
+        "type": "object",
+        "properties": {
+          "task": {
+            "description": "Its number: what `tasks::Select` and the other actions take.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "account": {
+            "description": "`acct:<n>`; none for a message that goes out through several.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,\n`cancelled` or `cut_off`.",
+            "type": "string"
+          },
+          "put_off": {
+            "description": "Whether it waits because the homeserver asked for a pause.",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "How many steps it has.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "done": {
+            "description": "How many were done.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "not_done": {
+            "description": "How many were refused or failed.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "unclear": {
+            "description": "How many may be done, since no answer came.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "not_sent": {
+            "description": "How many were never sent.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "open": {
+            "description": "Whether its steps are listed.",
+            "type": "boolean"
+          },
+          "offers": {
+            "description": "What it offers now: `pause`, `go_on`, `cancel` and `try_again`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task",
+          "kind",
+          "state",
+          "put_off",
+          "steps",
+          "done",
+          "not_done",
+          "unclear",
+          "not_sent",
+          "open",
+          "offers"
         ]
       },
       "PrivacyAccountSnapshot": {

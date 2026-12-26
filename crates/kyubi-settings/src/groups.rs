@@ -305,6 +305,11 @@ pub struct StatusBar {
     /// A button that shows the log and hides it again.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
     pub log: bool,
+    /// # Show the background tasks button
+    /// A button that shows the background tasks and hides them again, with
+    /// how many go on.
+    #[setting(max_scope = "profile", keywords = ["status", "bar", "tasks", "background", "progress", "button"])]
+    pub tasks: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -323,6 +328,7 @@ impl Default for StatusBar {
             shown: true,
             keys: true,
             log: true,
+            tasks: true,
             accounts: true,
             keep_messages: false,
         }
@@ -1271,6 +1277,83 @@ pub struct Timeline {
     /// is never shown.
     #[setting(keywords = ["unknown", "custom", "fallback"])]
     pub unsupported_events: UnsupportedEvents,
+
+    /// # Quick reactions
+    /// The reactions offered in a message's menu and under an image, in
+    /// order; keys send the first three too. Each is an emoji or its name,
+    /// such as `:tada:`. A custom emoji goes by its name, and is offered in
+    /// the rooms that have it. The first eight count.
+    // A custom emoji may be named after a person or a room.
+    #[setting(identifies = true, keywords = ["emoji", "react", "default", "favourite"])]
+    pub quick_reactions: Vec<String>,
+
+    /// # Most used reactions
+    /// How many of the reactions you send most are offered behind the quick
+    /// ones, up to six. Kyubi counts what you send from this computer, for
+    /// each account apart, and keeps the counts encrypted on it. With 0
+    /// nothing is counted, and an account set to 0 has its counts deleted.
+    #[setting(tags = ["privacy"], keywords = ["emoji", "react", "frequent", "recent"])]
+    pub most_used_reactions: MostUsed,
+}
+
+/// How many of the most used reactions are offered: from none to six.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct MostUsed(u8);
+
+impl MostUsed {
+    /// The least value: nothing is offered or counted.
+    pub const MIN: u8 = 0;
+    /// The greatest value.
+    pub const MAX: u8 = 6;
+
+    /// How many.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for MostUsed {
+    /// Three (D515).
+    fn default() -> Self {
+        Self(3)
+    }
+}
+
+impl TryFrom<u32> for MostUsed {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        u8::try_from(value)
+            .ok()
+            .filter(|most| (Self::MIN..=Self::MAX).contains(most))
+            .map(Self)
+            .ok_or(OutOfBounds {
+                min: u32::from(Self::MIN),
+                max: u32::from(Self::MAX),
+            })
+    }
+}
+
+impl From<MostUsed> for u32 {
+    fn from(value: MostUsed) -> Self {
+        Self::from(value.0)
+    }
+}
+
+impl JsonSchema for MostUsed {
+    fn schema_name() -> Cow<'static, str> {
+        "MostUsed".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
 }
 
 impl Default for Timeline {
@@ -1279,6 +1362,10 @@ impl Default for Timeline {
             show_membership_events: true,
             event_visibility: BTreeMap::new(),
             unsupported_events: UnsupportedEvents::Show,
+            quick_reactions: ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f44e}"]
+                .map(str::to_owned)
+                .to_vec(),
+            most_used_reactions: MostUsed::default(),
         }
     }
 }

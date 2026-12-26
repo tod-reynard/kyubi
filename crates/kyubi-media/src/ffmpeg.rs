@@ -250,7 +250,11 @@ fn run(program: &Path, args: &[OsString], input: Vec<u8>) -> Result<Vec<u8>, Med
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = command.spawn().map_err(|_spawn| MediaError::Ffmpeg)?;
+    let started = {
+        let _alone = kyubi_platform::starting();
+        command.spawn()
+    };
+    let mut child = started.map_err(|_spawn| MediaError::Ffmpeg)?;
 
     let writer = child.stdin.take().map(|mut stdin| {
         std::thread::spawn(move || {

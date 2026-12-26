@@ -115,6 +115,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.status_bar.shown", json!(true)),
         ("appearance.status_bar.keys", json!(true)),
         ("appearance.status_bar.log", json!(true)),
+        ("appearance.status_bar.tasks", json!(true)),
         ("appearance.status_bar.accounts", json!(true)),
         ("appearance.status_bar.keep_messages", json!(false)),
         (
@@ -756,5 +757,10 @@ fn free_text_says_whether_it_identifies_someone() {
             identifying.push(meta.key);
         }
     }
-    assert_eq!(identifying, ["accounts.marker_tag", "privacy.device_name"]);
+    let pinned = [
+        "accounts.marker_tag",
+        "privacy.device_name",
+        "timeline.quick_reactions",
+    ];
+    assert_eq!(identifying, pinned);
 }

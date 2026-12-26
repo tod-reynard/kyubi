@@ -225,6 +225,8 @@ impl KnockError {
             MembershipError::NotInvited
             | MembershipError::NotJoined
             | MembershipError::NotKnocked
+            // Only one of a list is cancelled, and asking is none.
+            | MembershipError::Stopped
             | MembershipError::Refused => Self::Refused,
         }
     }

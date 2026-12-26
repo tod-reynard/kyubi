@@ -170,6 +170,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         space_children: Vec::new(),
         told: crate::accounts::Told::default(),
         own_profile: None,
+        most_used: Vec::new(),
         gone: Vec::new(),
         user_id: None,
     };
@@ -2054,6 +2055,7 @@ mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
+mod tasks;
 
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
@@ -2078,6 +2080,9 @@ pub(super) mod person;
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).
 mod shared_rooms;
+
+/// Blocking one device of a person.
+mod device_blocks;
 
 /// The search view and the room info view.
 mod search;

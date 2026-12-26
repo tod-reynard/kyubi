@@ -282,6 +282,10 @@ pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
 /// One of the person panel's requests ended; `what` is `profile`,
 /// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
 pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
+/// The account blocked a device of a person, or lifted its block (D444), or
+/// could not; `act` is `block` or `unblock`, `outcome` is `done`,
+/// `needs_turn` or why not.
+pub const ACCOUNT_PERSON_BLOCKED: &str = "account.person_blocked";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
 /// messages looked through, `found` those found and `unreadable` those the
 /// account could not decrypt. The query is never logged.
@@ -418,6 +422,14 @@ pub const ACCOUNT_ROOM_MARK_FAILED: &str = "account.room_mark_failed";
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
 /// image kyubi decodes).
 pub const ACCOUNT_AVATAR: &str = "account.avatar";
+/// `kyubi-decoder`'s events, which its client emits by its own constants of
+/// these names (D850). They stand here too, so that one list has every event
+/// of an account's pictures: a decoding process started.
+pub const DECODER_STARTED: &str = "decoder.started";
+/// One did not start, or may be handed nothing.
+pub const DECODER_START_FAILED: &str = "decoder.start_failed";
+/// One ended, or was ended, without an answer to its file.
+pub const DECODER_ENDED: &str = "decoder.ended";
 /// The preview of an image the UI asked for was loaded, held back or not
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
@@ -426,6 +438,11 @@ pub const ACCOUNT_PREVIEW: &str = "account.preview";
 /// `outcome` is `loaded`, `not_loaded` (only when it is opened), `held`,
 /// `too_large`, `not_text` or `failed`.
 pub const ACCOUNT_TEXT_PREVIEW: &str = "account.text_preview";
+/// The store took the counts of the reactions the account sent, or deleted
+/// them (D516).
+pub const ACCOUNT_REACTION_USES_WRITTEN: &str = "account.reaction_uses_written";
+/// The store did not take those counts, or did not delete them.
+pub const ACCOUNT_REACTION_USES_FAILED: &str = "account.reaction_uses_failed";
 /// A room's image packs were read from the account's store; `packs` counts
 /// them.
 pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
@@ -757,6 +774,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_DEVICE_CHANGED,
         level: "info",
         fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_BLOCKED,
+        level: "info|warn",
+        fields: &[("act", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_IDENTITY_RESET,
@@ -1251,6 +1273,21 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("outcome", "string")],
     },
     EventDecl {
+        name: DECODER_STARTED,
+        level: "debug",
+        fields: &[("took_ms", "number")],
+    },
+    EventDecl {
+        name: DECODER_START_FAILED,
+        level: "error",
+        fields: &[("failures", "number"), ("reason", "string")],
+    },
+    EventDecl {
+        name: DECODER_ENDED,
+        level: "warn",
+        fields: &[("again", "boolean"), ("reason", "string")],
+    },
+    EventDecl {
         name: ACCOUNT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
@@ -1264,6 +1301,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_TEXT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_REACTION_USES_WRITTEN,
+        level: "debug",
+        fields: &[],
+    },
+    EventDecl {
+        name: ACCOUNT_REACTION_USES_FAILED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_IMAGE_PACKS,
