@@ -2209,6 +2209,7 @@ fn app_rows() -> Vec<Row> {
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
+        kyubi("secondary-shift-l", actions::OpenLog, WS),
         kyubi("secondary-shift-o", actions::OpenLayout::default(), WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
         kyubi("secondary-shift-d", navigator::ShowDirect, WS),

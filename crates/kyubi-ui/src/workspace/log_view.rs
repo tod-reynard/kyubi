@@ -71,7 +71,7 @@ use crate::logs::{
     FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, Record, details_text, level_of,
     to_json, to_json_clear,
 };
-use crate::scroll::{scroll_bar, scrolled};
+use crate::scroll::{past_inset, scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
@@ -1635,7 +1635,7 @@ impl Workspace {
         .flex_grow(1.)
         .min_h(px(0.))
         .track_scroll(&state.scroll);
-        div()
+        past_inset(div())
             .flex()
             .flex_col()
             .flex_1()
@@ -1724,7 +1724,7 @@ impl Workspace {
                 )
             })
             .child(
-                div()
+                past_inset(div())
                     .id(SharedString::from(format!("log-{p}-list")))
                     .role(Role::List)
                     .aria_label("Log records")
@@ -1992,6 +1992,7 @@ impl Workspace {
             .border_t_1()
             .border_color(t.divider);
         scrolled(format!("log-{p}-detail-scroll"), frame, list)
+            .past_inset()
             .track(&state.detail_scroll)
             .into_any_element()
     }
