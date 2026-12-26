@@ -420,7 +420,7 @@ fn an_invited_room_shows_its_invitation_until_it_is_joined(cx: &mut TestAppConte
 /// names. Where it knows nothing it says that, and not that there is nothing.
 #[gpui::test]
 fn an_invitation_shows_what_the_device_knows_of_its_sender(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     page_of(&workspace, &inbox, cx, invitation("Join us"));
     let page = focused(&workspace, cx).0.expect("the page");
     assert_eq!((page.verified, page.encrypted), (Some("no"), false));
@@ -554,7 +554,7 @@ fn a_long_invitation_scrolls_by_key(cx: &mut TestAppContext) {
 /// identity is one of them.
 #[gpui::test]
 fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let first = read_out(&inbox).expect("the invitation is read");
     let rooms = vec![
@@ -595,7 +595,7 @@ fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
 /// names, so it is read whole once the account has joined.
 #[gpui::test]
 fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let event = AccountEvent::Members(MembersEvent::List {
         room: INVITED,
@@ -627,7 +627,7 @@ fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
 /// page opened since.
 #[gpui::test]
 fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let older = read_out(&inbox).expect("the invitation is read");
     cx.dispatch_action(crate::actions::Close);
@@ -652,7 +652,7 @@ fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_profile_of_who_invited_is_one_press_away(cx: &mut TestAppContext) {
     for by_key in [true, false] {
-        let (workspace, inbox, other, cx) = window(cx, KeymapPreset::VimLike);
+        let (workspace, inbox, other, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
         open(&workspace, cx, INVITED);
         // Nobody is named before the invitation was read.
         press(cx, "u");

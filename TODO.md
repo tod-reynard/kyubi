@@ -302,14 +302,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The chord-only `standard` keymap preset
       ([D28, D50](docs/architecture.md#decision-records)). Built, with a
       test that each listed chord runs its action and that the palette
-      reaches the rest. Left: module fragments are bound whatever the
-      preset, `space` and bare keys included
-      ([Q202](docs/open-questions.md#for-the-user)); the `ctrl-w`
-      sequences stay in both presets
-      ([Q203](docs/open-questions.md#for-the-user)); and a preset
-      changed in a running session takes effect at the next start. Done
-      when both questions are answered and followed, and a changed
-      preset is bound at once or the editor says that it waits.
+      reaches the rest. The modules' `space` sequences left it on
+      2026-12-25, and their other bare keys stay
+      ([D564](docs/architecture.md#decision-records)), as do the
+      `ctrl-w` sequences ([Q203](docs/open-questions.md#for-the-user)).
+      Left: a preset changed in a running session takes effect at the
+      next start. Done when a changed preset is bound at once or the
+      editor says that it waits.
 
 - [ ] Saved layouts, what D480 leaves
       ([Layout presets and saved layouts](docs/ui-and-keyboard.md#layout-presets-and-saved-layouts)).
@@ -3097,8 +3096,11 @@ What M6 built is under Done. What is left of the rules in
       gone (2026-12-23), but features that waited to land beside it had
       tests with `KeymapPreset::VimLike`, so `kyubi-settings` keeps a
       hidden constant of that name for them, which no setting reaches.
-      Done when the tests say `Keymap::vim(KeymapPreset::Standard)` and
-      the constant is removed.
+      On master none does since then; one of the settings' links (D710)
+      may still bring one. Done when the tests say
+      `Keymap::vim(KeymapPreset::Standard)`, the constant is removed,
+      and so is the sentence under the media viewer's keys in
+      ui-and-keyboard.md that says the preset is gone.
 
 - [ ] The property test of Vim keys, component 123
       ([verification.md](docs/verification.md#123-vim-keys), D560 to

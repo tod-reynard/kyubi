@@ -8778,6 +8778,24 @@ found is answered under I or V, which would have come before it.
   `view_tests::vim::a_draft_given_while_composing_is_new`.
 - **Fixed by**: this entry's commit.
 
+### B564. 2026-12-25, two refusals name a key that the default keymap has not
+
+- **Found by**: reading, while the modules' `space` sequences were moved
+  to the Vim keys (D564).
+- **Where**: `kyubi-ui`, `workspace/pins.rs` and
+  `workspace/space_edit.rs`, unverified shell.
+- **What goes wrong**: going to a pinned message with the list closed
+  says "show the pinned messages first (space o p)", and removing a
+  suggested child of another space names `space o b`. Without Vim keys
+  the first sequence does nothing.
+- **Since**: D119 (2026-12-20), which took the `space` sequences out of
+  the default preset.
+- **Would have caught it first**: a test over every text the interface
+  shows that names a key: the key is bound in the keymap in force, or
+  the text takes it from there, as the tooltips do. It does not exist.
+- **Regression test**: none; neither text names a key any more.
+- **Fixed by**: this entry's commit.
+
 ### B570. 2026-12-23, one HTML tag in a Markdown file holds a thread up for 44 seconds
 
 - **Found by**: a hostile file among the change's own tests, before it

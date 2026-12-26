@@ -1657,6 +1657,12 @@ document in brackets at the end of an entry is the one that raised it.
   bindings in every preset, as built. A module that wants chords for
   `standard` can add them.
 
+  *Answered by the user, 2026-12-25*
+  ([D564](architecture.md#decision-records)), which replaces that: the
+  modules' `space` sequences belong to the Vim keys alone, and the
+  actions that need a key without them get one. The modules' other bare
+  keys stay in both presets.
+
 - **Q203. Do the `ctrl-w` window commands stay in the `standard`
   preset?** D50 gives `standard` no `space`-led sequences, because a
   leader chord would bring back multi-stroke sequences in a preset meant
