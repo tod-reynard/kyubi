@@ -4134,6 +4134,62 @@ pub proof fn lemma_ol3_what_is_left_out(tokens: Seq<RichTokenModel>, k: int)
     }
 }
 
+/// The tokens of the example of OL-3 and OL-6.
+spec fn spec_mixed() -> Seq<RichTokenModel> {
+    seq![
+        RichTokenModel::Open { kind: KindModel::Paragraph, source: 9 },
+        RichTokenModel::Text { source: 0, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Open { kind: KindModel::Quote, source: 9 },
+        RichTokenModel::Text { source: 1, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Open { kind: KindModel::Details, source: 9 },
+        RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+        RichTokenModel::Text { source: 2, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Text { source: 3, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Text { source: 4, len: 1 },
+        RichTokenModel::Open { kind: KindModel::Table, source: 9 },
+        RichTokenModel::Text { source: 5, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Text { source: 6, len: 1 },
+    ]
+}
+
+/// The walk over the first 6 of them.
+proof fn lemma_mixed_begins(input: Seq<HtmlToken>, plain: LineStyle)
+    requires
+        forall|i: int| 0 <= i < 7 ==> (#[trigger] spec_bytes_at(input, i)).len() == 1,
+        plain == spec_plain(),
+    ensures
+        ({
+            let w0 = spec_start();
+            let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
+            let w3 = Walk { gap: true, row: row_1, ..w0 };
+            spec_same(spec_walk(input, spec_mixed(), 6), w3)
+        }),
+{
+    lemma_letters(input, 7);
+    let t = spec_mixed();
+    assert(t.len() == 17);
+    let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
+    let f_1 = spec_mark(KindModel::Paragraph, plain, false, false, false);
+    let w1 = Walk { frames: seq![f_1], gap: true, ..w0 };
+    assert(spec_same(spec_walk(input, t, 1), w1));
+    let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
+    let w2 = Walk { gap: false, row: row_1, ..w1 };
+    assert(spec_same(spec_walk(input, t, 2), w2));
+    let w3 = Walk { gap: true, row: row_1, ..w0 };
+    assert(spec_same(spec_walk(input, t, 3), w3));
+    let f_2 = spec_mark(KindModel::Quote, plain, false, false, false);
+    let w4 = Walk { frames: seq![f_2], out: true, ..w3 };
+    assert(spec_same(spec_walk(input, t, 4), w4));
+    assert(spec_same(spec_walk(input, t, 5), w4));
+    assert(spec_same(spec_walk(input, t, 6), w3));
+}
+
 /// OL-3 and OL-6 by example, with one-byte texts: of
 /// `<p>a</p><blockquote>b</blockquote><details><summary>c</summary>d</details>e<table>f</table>g`
 /// the line is `a c e [table] g`, with a space at each of the four places and
@@ -4179,41 +4235,14 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
 {
     lemma_letters(input, 7);
     assert(plain == spec_plain());
-    let t = seq![
-        RichTokenModel::Open { kind: KindModel::Paragraph, source: 9 },
-        RichTokenModel::Text { source: 0, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Open { kind: KindModel::Quote, source: 9 },
-        RichTokenModel::Text { source: 1, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Open { kind: KindModel::Details, source: 9 },
-        RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
-        RichTokenModel::Text { source: 2, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Text { source: 3, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Text { source: 4, len: 1 },
-        RichTokenModel::Open { kind: KindModel::Table, source: 9 },
-        RichTokenModel::Text { source: 5, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Text { source: 6, len: 1 },
-    ];
+    let t = spec_mixed();
     assert(t.len() == 17);
+    lemma_mixed_begins(input, plain);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
-    let f_1 = spec_mark(KindModel::Paragraph, plain, false, false, false);
-    let w1 = Walk { frames: seq![f_1], gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
     let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
-    let w2 = Walk { gap: false, row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
     let w3 = Walk { gap: true, row: row_1, ..w0 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
     let f_2 = spec_mark(KindModel::Quote, plain, false, false, false);
     let w4 = Walk { frames: seq![f_2], out: true, ..w3 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
-    assert(spec_same(spec_walk(input, t, 5), w4));
-    assert(spec_same(spec_walk(input, t, 6), w3));
     let f_3 = spec_mark(KindModel::Details, plain, false, false, false);
     let w7 = Walk { frames: seq![f_3], ..w4 };
     assert(spec_same(spec_walk(input, t, 7), w7));
@@ -4271,6 +4300,79 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     let w17 = Walk { row: row_5, ..w13 };
     assert(spec_same(spec_walk(input, t, 17), w17));
     lemma_short_line(input, t, row_5);
+}
+
+/// The tokens of the example of a `details` in a `summary`.
+spec fn spec_nested() -> Seq<RichTokenModel> {
+    seq![
+        RichTokenModel::Open { kind: KindModel::Details, source: 9 },
+        RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+        RichTokenModel::Text { source: 0, len: 1 },
+        RichTokenModel::Open { kind: KindModel::Details, source: 9 },
+        RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+        RichTokenModel::Text { source: 1, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Text { source: 2, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Text { source: 3, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Text { source: 4, len: 1 },
+        RichTokenModel::Close,
+        RichTokenModel::Text { source: 5, len: 1 },
+    ]
+}
+
+/// The walk over the first 9 of them.
+proof fn lemma_nested_begins(input: Seq<HtmlToken>, plain: LineStyle)
+    requires
+        forall|i: int| 0 <= i < 6 ==> (#[trigger] spec_bytes_at(input, i)).len() == 1,
+        plain == spec_plain(),
+    ensures
+        ({
+            let w0 = spec_start();
+            let f_2 = spec_mark(KindModel::Details, plain, false, true, false);
+            let f_3 = spec_mark(KindModel::Summary, plain, true, false, false);
+            let w2 = Walk { frames: seq![f_2, f_3], gap: true, ..w0 };
+            let row_2 = seq![
+                LinePartModel::Text { source: 0, len: 1, style: plain },
+                LinePartModel::Space { spoiler: false },
+                LinePartModel::Text { source: 1, len: 1, style: plain },
+            ];
+            let w9 = Walk { row: row_2, ..w2 };
+            spec_same(spec_walk(input, spec_nested(), 9), w9)
+        }),
+{
+    lemma_letters(input, 6);
+    let t = spec_nested();
+    assert(t.len() == 14);
+    let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
+    let f_1 = spec_mark(KindModel::Details, plain, false, false, false);
+    let w1 = Walk { frames: seq![f_1], out: true, gap: true, ..w0 };
+    assert(spec_same(spec_walk(input, t, 1), w1));
+    let f_2 = spec_mark(KindModel::Details, plain, false, true, false);
+    let f_3 = spec_mark(KindModel::Summary, plain, true, false, false);
+    let w2 = Walk { frames: seq![f_2, f_3], gap: true, ..w0 };
+    assert(spec_same(spec_walk(input, t, 2), w2));
+    let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
+    let w3 = Walk { gap: false, row: row_1, ..w2 };
+    assert(spec_same(spec_walk(input, t, 3), w3));
+    let w4 = Walk { frames: seq![f_2, f_3, f_1], row: row_1, ..w1 };
+    assert(spec_same(spec_walk(input, t, 4), w4));
+    let w5 = Walk { frames: seq![f_2, f_3, f_2, f_3], gap: true, ..w3 };
+    assert(spec_same(spec_walk(input, t, 5), w5));
+    let row_2 = seq![
+        LinePartModel::Text { source: 0, len: 1, style: plain },
+        LinePartModel::Space { spoiler: false },
+        LinePartModel::Text { source: 1, len: 1, style: plain },
+    ];
+    let w6 = Walk { gap: false, row: row_2, ..w5 };
+    assert(spec_same(spec_walk(input, t, 6), w6));
+    let w7 = Walk { frames: seq![f_2, f_3, f_2], row: row_2, ..w4 };
+    assert(spec_same(spec_walk(input, t, 7), w7));
+    assert(spec_same(spec_walk(input, t, 8), w7));
+    let w9 = Walk { row: row_2, ..w2 };
+    assert(spec_same(spec_walk(input, t, 9), w9));
 }
 
 /// OL-3. The example of `<details><summary>a</summary>b<summary>c</summary></details>d`.
@@ -4379,51 +4481,24 @@ proof fn lemma_own_summary_nested(input: Seq<HtmlToken>, plain: LineStyle)
         ],
 {
     lemma_letters(input, 6);
-    let t = seq![
-        RichTokenModel::Open { kind: KindModel::Details, source: 9 },
-        RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
-        RichTokenModel::Text { source: 0, len: 1 },
-        RichTokenModel::Open { kind: KindModel::Details, source: 9 },
-        RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
-        RichTokenModel::Text { source: 1, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Text { source: 2, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Text { source: 3, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Text { source: 4, len: 1 },
-        RichTokenModel::Close,
-        RichTokenModel::Text { source: 5, len: 1 },
-    ];
+    let t = spec_nested();
     assert(t.len() == 14);
+    lemma_nested_begins(input, plain);
     let w0 = spec_start();
-    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::Details, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], out: true, gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 1), w1));
     let f_2 = spec_mark(KindModel::Details, plain, false, true, false);
     let f_3 = spec_mark(KindModel::Summary, plain, true, false, false);
     let w2 = Walk { frames: seq![f_2, f_3], gap: true, ..w0 };
-    assert(spec_same(spec_walk(input, t, 2), w2));
     let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
     let w3 = Walk { gap: false, row: row_1, ..w2 };
-    assert(spec_same(spec_walk(input, t, 3), w3));
     let w4 = Walk { frames: seq![f_2, f_3, f_1], row: row_1, ..w1 };
-    assert(spec_same(spec_walk(input, t, 4), w4));
-    let w5 = Walk { frames: seq![f_2, f_3, f_2, f_3], gap: true, ..w3 };
-    assert(spec_same(spec_walk(input, t, 5), w5));
     let row_2 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
         LinePartModel::Text { source: 1, len: 1, style: plain },
     ];
-    let w6 = Walk { gap: false, row: row_2, ..w5 };
-    assert(spec_same(spec_walk(input, t, 6), w6));
     let w7 = Walk { frames: seq![f_2, f_3, f_2], row: row_2, ..w4 };
-    assert(spec_same(spec_walk(input, t, 7), w7));
-    assert(spec_same(spec_walk(input, t, 8), w7));
-    let w9 = Walk { row: row_2, ..w2 };
-    assert(spec_same(spec_walk(input, t, 9), w9));
     let row_3 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
