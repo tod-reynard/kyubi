@@ -481,9 +481,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     would give how many messages a search found with the words redacted,
     so guesses typed one letter after another would tell what they say.
     The same holds for the member list's filter;
-  - the place where reading stopped in a thread panel, and the line
-    above the first unread message
-    ([Q470](docs/open-questions.md#for-the-user));
+  - the line "New messages" and the buttons to the newest message, the
+    next mention and back in a thread panel and in an event panel, which
+    a room's timeline has
+    ([D520, D521](docs/architecture.md#decision-records)). A thread has
+    a receipt of its own to open at. Done when both panels have what
+    `view_tests/reading.rs` asks of a room;
+  - what a feature module sends (a poll, for one) does not bring the
+    view to the end, as a message, a picture and a sticker do (D521).
+    Done when it does, asked through one function of the workspace;
+  - a line above what came in while the computer slept with the room at
+    its end. The rows come in as if they had just been written, and the
+    room follows them (D520 waits for the first sync answers only at the
+    start). Done when a room that was at its end before a resume stands
+    at its first new message after it;
   - changing a room's avatar, where the account may. Its name and topic
     are in the Manage view (D471), which room info has a button to.
 
@@ -798,32 +809,41 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `declining_twice_does_not_break_the_sync` still passes.
 
 - [ ] The inbox: what is left
-  ([D430, D431](docs/architecture.md#decision-records), built
-  2026-12-22). Each of these is missing, not broken; done when each is
-  built or refused with its reason in the design documents.
-  - The counts of a room's threads. matrix-sdk 0.20.1 lists a room's
-    threads only after a request, so a room unread only in a thread is
-    not listed after a restart.
-  - A message edited after it arrived keeps its first text in the inbox,
-    and one whose key comes later goes on saying that it is encrypted,
-    unless another account of the window could read it.
-  - A mention from before the start counts in its room's line, but the
-    message itself is not listed
-    ([Q730](docs/open-questions.md#for-the-user)).
-  - A reply in a thread opens the thread, but not at the reply.
-  - A desktop notification opens the room, not the message in it, though
-    the inbox can now do that.
+  ([D430 to D438](docs/architecture.md#decision-records), built
+  2026-12-22 and 2026-12-23). Each of these is missing, not broken; done
+  when each is built or refused with its reason in the design documents.
+  - An unread reply in a thread from before the start, a mention too, in
+    a room whose main timeline is read and whose counts say nothing: the
+    look ends at the receipt there, or is not made
+    ([D434](docs/architecture.md#decision-records)). That is every
+    encrypted room, and one that is not encrypted where the homeserver
+    does not count or what it counts does not fit the room's level
+    ([IB-15](docs/verification.md#110-the-inbox)). matrix-sdk 0.20.1
+    lists a room's threads only after a request.
+  - A message edited after it arrived keeps its first text in the inbox.
+  - "Next unread" opens the room, not its first unread message.
   - People who ask to join a room the user moderates are not listed.
+    They get the tab "Requests"
+    ([D437](docs/architecture.md#decision-records)) once knocking brings
+    the list of them.
   - "Did this notify?" (D342) does not answer for a message selected in
     the inbox.
-  - `kyubi_core::inbox::room_done` has no caller since a room marked
-    read is taken out by what its receipts covered. Take it and IB-3's
-    clause for it out, or give it a use.
+  - A ban that is lifted while kyubi is closed is not heard of where the
+    homeserver does not send the room again (Tuwunel, tried 2026-12-26):
+    the entry still says banned, and "Join again" stays away. An
+    invitation, or a join by address, gets the user back in
+    ([D438](docs/architecture.md#decision-records)).
+  - Being removed or banned is told in whichever words the homeserver
+    gives. Rooms left from another device while kyubi was closed are
+    told as "no longer in this room" by a homeserver that does not know
+    `format=event` (specification v1.16)
+    ([D438](docs/architecture.md#decision-records)).
   - The test of `kyubi_core::inbox` that does not come from its
     specification, by neither Verus role
     ([D77](docs/architecture.md#decision-records)); what it covers is in
     [verification.md](docs/verification.md#property-tests-in-the-shell),
-    the row "The inbox".
+    the row "The inbox", which since 2026-12-26 also asks for IB-26 to
+    IB-29 ([D438](docs/architecture.md#decision-records)).
 
 ## Accessibility
 
@@ -883,17 +903,6 @@ What M6 built is under Done. What is left of the rules in
       the three plain copies (source, permalink, link) are message text.
       Both are the owner's to say
       ([Q328](docs/open-questions.md#for-the-user)).
-
-- [ ] The name typed at login stays in clear in the log. matrix-sdk
-      0.20.0's `info` record "Logging in" (`login_builder.rs`) holds it
-      in the field `identifier`; the redactor replaces a whole user ID
-      and leaves a localpart typed alone (found 2026-12-15, M6 task
-      25B). The default `log.filter` does not keep the record. The owner
-      decided on 2026-12-23 that the logging layer drops the field, as
-      it drops the SDK's device ID and key fields
-      ([D823](docs/architecture.md#decision-records)). Done when the
-      test that pins the dropped names holds it and feeds the layer the
-      SDK's shape, and verification.md §6 says so.
 
 - [ ] What a `do` answers: the two readings only the owner can confirm
       ([Q331](docs/open-questions.md#for-the-user)). Built and proved as
@@ -1066,6 +1075,13 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
+
+- [ ] The mutation pass of component 119 (verification.md section 119,
+      [D84](docs/architecture.md#decision-records)), by neither Verus
+      role. The independent test caught 32 planted faults of the code
+      (2026-12-23); whether the proof catches each of the specifier's
+      planned mutants has not been run. Done when each is killed or
+      explained.
 
 - [ ] The independent test of sealed settings (SD-1 to SD-7, component
       129;
@@ -1355,9 +1371,9 @@ What M6 built is under Done. What is left of the rules in
 - [ ] What an invitation's page still leaves out
       ([D282](docs/architecture.md#decision-records)): the rooms the
       sender shares with the profile's other accounts, once the profile
-      view has them (D442), each marked with its account; and the same
-      facts in short in the inbox's list of invitations, with their
-      answers. Done when both use the page's own functions.
+      view has them (D442), each marked with its account. Done when they
+      stand there by the page's own functions. The inbox's list of
+      invitations has the facts in short since 2026-12-23.
 
 - [ ] The tests of moderation (MO-1 to MO-23;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -2303,8 +2319,8 @@ What M6 built is under Done. What is left of the rules in
   Done item "Desktop notifications: what is left"):
   - what waits on GPUI (0.3.0 has none of it): an event when a
     notification is dismissed or expires, so that its record can be
-    dropped; a taskbar badge; `ToastNotification.ExpiresOnReboot` (D62's
-    recorded gap); and an image for `notifications.images`;
+    dropped; `ToastNotification.ExpiresOnReboot` (D62's recorded gap);
+    and an image for `notifications.images`;
   - the total broken down by account: the counts exist (NT-18), the
     account manager does not show them;
   - an actor test that the room list sends a room again when only its
@@ -2315,8 +2331,8 @@ What M6 built is under Done. What is left of the rules in
 
   Done when each is built and tested, or recorded as waiting on upstream
   or declined by the owner. GPUI's part is the upstream wait
-  `gpui-notification-dismissed`, `gpui-notification-image`,
-  `gpui-notification-reboot` or `gpui-taskbar-badge`.
+  `gpui-notification-dismissed`, `gpui-notification-image` or
+  `gpui-notification-reboot`.
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls)):
@@ -2432,26 +2448,12 @@ What M6 built is under Done. What is left of the rules in
       account" fails again at the sign-out (the token is revoked, or the
       actor stopped), and only "Forget locally" finishes it; the dialog
       does not say so ([Q210](docs/open-questions.md#for-the-user));
-    - an account whose actor fails to start loses its registry entry
-      again (`Manager::add`, since 2026-12-07), but its store key,
-      session and directories stay, as do those of a process that died
-      in a removal. A failed login leaves the same behind (found
-      2026-12-13): `Manager::add` creates the store key before the login
-      and the onboarding client opens the account's stores, and a
-      refused login deletes neither. Not built (M6 task 9B): §20's
-      `Removals` hands out a ticket only from `begin`, which the shell
-      asks when the user confirms the dialog, and the shell deletes
-      nothing of an account without a ticket, so the add cannot borrow a
-      "Forget locally" run; a user's removal running at the time would
-      also answer `Busy`. For the verus-specifier: a decision for what
-      an add that failed leaves, whose inputs are how far the add got
-      (the store key created, the stores opened, the session written,
-      the registry entry written, the actor started or not) and whether
-      a removal runs, and whose wanted properties are that everything
-      the add created for its new `acct-id` is deleted, the secrets
-      first and the registry entry last as in ST-14, nothing of any
-      other account, and a failed step leaves the rest for the orphan
-      check of the next start (§20, Not proved);
+    - a process that dies while it adds or removes an account leaves the
+      account's store key, session and directories without a registry
+      entry, and nothing looks for them at the next start (§20, Not
+      proved). An add that is refused, fails or is stopped undoes what
+      it made since D310 (AA-1 to AA-11;
+      `a_refused_add_leaves_nothing_and_an_accepted_one_is_kept`);
   - for the owner: the readings of
     [Q193](docs/open-questions.md#for-the-user), among them what the
     next start makes of a removal the process died in. An answer that
@@ -3169,6 +3171,21 @@ What M6 built is under Done. What is left of the rules in
       the limits the rest of a message has. Done when a message with a
       reason shows it in the timeline and HS-9 still holds.
 
+- [ ] The second check of long messages (LM-1 to LM-12, component 135;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::long_message`'s specification functions (D77),
+      written from [D670](docs/architecture.md#decision-records). What
+      it covers is in the row "Long messages" of that table. Done when
+      it passes on the proved bodies, fails on the frozen spec's stubs,
+      and the row says so.
+
+- [ ] Mutate the spec of long messages, component 135
+      ([verification.md §135](docs/verification.md#135-long-messages),
+      ledger entry "Long messages"). Done when the mutation pass
+      ([D84](docs/architecture.md#decision-records)) has run with each
+      survivor fixed or explained.
+
 - [ ] Text files, component 124 (TF-1 to TF-21;
       [verification.md §124](docs/verification.md#124-text-files)), and
       RF-7 as amended for them. `kyubi-core::text_file` was specified on
@@ -3214,21 +3231,6 @@ What M6 built is under Done. What is left of the rules in
       do not, and offers to set the latter at once. Done when a view
       test covers a space with both kinds.
 
-- [ ] **The number on a room misses mentions from before the start.**
-      The number is matrix-sdk's `num_unread_mentions`, which counts
-      only messages the client has loaded, and the room list asks for
-      each room's newest one alone. A room with two unread mentions
-      showed 1 right after signing in, where the homeserver said 2
-      (2026-12-23, in the running app); had the newest message been no
-      mention, it would show a dot alone. D432 fills such gaps only
-      after a session's first sync. Intended outcome: the number is
-      right without opening the room, for encrypted rooms as far as the
-      messages can be read. Proposed: the homeserver's `highlight_count`
-      where it is higher and the room is not encrypted, decided in
-      `levels`, unless the account has read further than the homeserver
-      knows. Done when a mock-server test with a cut-short first sync
-      shows the full number, and reading the room takes it away at once.
-
 - [ ] **The property test of the notification levels** (NL-1 to NL-7,
       [verification.md §117](docs/verification.md#117-notification-levels)),
       by neither Verus role (D77), from D500 to D502 without reading
@@ -3237,6 +3239,36 @@ What M6 built is under Done. What is left of the rules in
       checked against tables written from the records, and `total_marks`
       against a sum over random rooms, the row in the property-test
       table says so, and the tests fail on the frozen stubs.
+
+- [ ] **The taskbar's icon: what is left** (D830 to D832).
+  - The Dock's label has not been seen on a Mac. macOS may hide it for a
+    program that asked for notifications without asking for badges, as
+    GPUI does. To be tried with a signed app; done when the label shows,
+    or kyubi asks for badges too.
+  - A reply in a followed thread notifies and flashes the icon but is
+    not counted, since matrix-sdk counts a room without its threads.
+    Done when the total holds the threads' unread replies that notify.
+  - On Wayland desktops other than Plasma and GNOME with a dock, such as
+    Sway, the icon does not ask for attention: GPUI's
+    `request_attention` does nothing there (0.3.0, read 2026-12-23).
+    Done when the window asks through `xdg-activation` (upstream wait
+    `gpui-attention-wayland`).
+  - On X11 desktops the urgency hint stays when the messages were read
+    on another device, until the window becomes active: GPUI has no call
+    that takes it back (0.3.0, read 2026-12-23). Done when the end of a
+    flash (TB-6) clears it (upstream wait `gpui-attention-end`).
+
+- [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
+      [verification.md §152](docs/verification.md#152-the-taskbars-icon)),
+      in `kyubi-ui`, by neither Verus role (D77), from D830 and D831
+      without reading `taskbar`'s specification functions. Done when
+      `profile_total` is checked over random lists of rooms of several
+      accounts against a map from each room to its largest count,
+      `taskbar_total` over random profiles, `badge` and `overlay` in
+      every style at 0, 1, 9, 10 and the largest number, and
+      `attention_step` over random runs of events and D831's own cases,
+      the row in the property-test table says so, and the tests fail on
+      the frozen stubs.
 
 - [ ] **Edit keywords in kyubi.** A level of "Mentions and keywords"
       (D500) counts and notifies for the keywords in the account's push
@@ -6213,6 +6245,24 @@ to a verified rule begins with the verus-specifier.
       proved bodies and catch 51 planted faults of 51; what they cover
       is in verification.md, *Property tests in the shell*.
 
+- [x] **The number on a room misses mentions from before the start.**
+      The number is matrix-sdk's `num_unread_mentions`, which counts
+      only messages the client has loaded, and the room list asks for
+      each room's newest one alone. A room with two unread mentions
+      showed 1 right after signing in, where the homeserver said 2
+      (2026-12-23, in the running app); had the newest message been no
+      mention, it would show a dot alone. D432 fills such gaps only
+      after a session's first sync. Intended outcome: the number is
+      right without opening the room, for encrypted rooms as far as the
+      messages can be read. *Done 2026-12-23* with the look for older
+      messages ([D434](docs/architecture.md#decision-records)): it loads
+      through the event cache, whose events the SDK counts. The limits
+      are its own: the latest 50 rooms that may hold one, about 90
+      events back in each until the user asks for more. The homeserver's
+      `highlight_count` is no help, since Synapse sends 0 for it under
+      simplified sliding sync. Test: `kyubi-matrix`, `looks.rs`,
+      `it_finds_what_the_homeserver_counted`, and in the running app.
+
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).
       `network.key_exchange`, `post-quantum` by default or `classical`,
@@ -6333,6 +6383,14 @@ to a verified rule begins with the verus-specifier.
       `--no-cheating`, and `verus-api-check.py` 0 findings (ledger entry
       "The privacy audit, verified"). `audit` goes through the rooms
       once.
+
+- [x] The name typed at login does not reach the log (2026-12-23,
+      [D823](docs/architecture.md#decision-records), Q329). matrix-sdk's
+      record "Logging in" held it in the field `identifier`, which the
+      logging layer drops now by its name, as it does the SDK's device
+      ID and key fields. `kyubi`'s `logs::tests` pin the dropped names
+      and feed the layer the SDK's shape with a localpart, an email
+      address and a number.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is
@@ -7804,8 +7862,8 @@ to a verified rule begins with the verus-specifier.
       closes) and `kyubi-ui`'s `view_tests::readers`, `row_readers` and
       `typing` (the column under the time at two widths, no row or
       composer moved, no user ID said). The independent test of the core
-      is open under *Verified core*, and the "New messages" line is
-      [Q470](docs/open-questions.md#for-the-user).
+      is open under *Verified core*, and the "New messages" line came
+      with [D520](docs/architecture.md#decision-records).
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:

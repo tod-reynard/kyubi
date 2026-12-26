@@ -83,7 +83,7 @@ impl TimelineUi {
     pub(super) const fn asks_to_send(&self) -> bool {
         matches!(
             self.send_confirm,
-            Some(PendingSend::Text { .. } | PendingSend::ToBot(_))
+            Some(PendingSend::Text { .. } | PendingSend::Long { .. } | PendingSend::ToBot(_))
         )
     }
 }

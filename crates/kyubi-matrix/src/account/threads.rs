@@ -35,6 +35,7 @@ use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::room::reply::{EnforceThread, Reply};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
@@ -63,6 +64,7 @@ use super::actor::{AccountEvent, SendError};
 use super::attachments::{Reviewed, upload};
 use super::bots::Invocation;
 use super::edits::RightsWatch;
+use super::long_messages::Composed;
 use super::mentions::DraftText;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
@@ -282,15 +284,29 @@ pub enum ThreadError {
 
 /// What is sent in a thread.
 #[derive(Debug)]
-pub(crate) enum ThreadMessage {
+pub enum ThreadMessage {
     /// A message, made of the text the user wrote.
     Text(Box<RoomMessageEventContentWithoutRelation>),
     /// A file the user reviewed, under its permit.
-    File(AttachmentPermit, Reviewed),
+    File(AttachmentPermit, Reviewed, Mentions),
     /// A sticker.
     Sticker(Box<StickerEventContent>),
     /// A bot's command, as a message or without one.
     Command(Invocation),
+}
+
+impl ThreadMessage {
+    /// What `composed` is sent to a thread of `room` as, a file under the
+    /// core's permit for it.
+    pub(crate) fn of(composed: Composed, acct: AcctId, room: RoomKey) -> Result<Self, SendError> {
+        match composed {
+            Composed::Message(message) => Ok(Self::Text(message)),
+            Composed::File(file) => {
+                let (permit, item, mentions) = file.permit(acct, room)?;
+                Ok(Self::File(permit, item, mentions))
+            }
+        }
+    }
 }
 
 impl From<RoomMessageEventContentWithoutRelation> for ThreadMessage {
@@ -334,10 +350,10 @@ impl ThreadCommand {
         }
     }
 
-    /// The text of a command that sends one.
-    pub fn text(&self) -> Option<&DraftText> {
+    /// The room and the text of a command that sends one.
+    pub(crate) fn message(&self) -> Option<(RoomKey, &DraftText)> {
         match self {
-            Self::Send { body, .. } => Some(body),
+            Self::Send { room, body, .. } => Some((*room, body)),
             _ => None,
         }
     }
@@ -773,7 +789,7 @@ impl Threads {
         &mut self,
         command: ThreadCommand,
         main: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
-        send: Option<(SendPermit, RoomMessageEventContentWithoutRelation)>,
+        send: Option<(SendPermit, ThreadMessage)>,
     ) {
         match command {
             ThreadCommand::HideThreaded { hide } => {
@@ -919,7 +935,7 @@ impl Threads {
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        tracing::info!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        tracing::debug!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
         self.opened += 1;
         let generation = generation(self.opened);
         let forward = ForwardThread {
@@ -1021,7 +1037,7 @@ impl Threads {
         &self,
         permit: SendPermit,
         thread: ThreadKey,
-        message: RoomMessageEventContentWithoutRelation,
+        message: ThreadMessage,
         confirmed: bool,
         main: Option<(Arc<Timeline>, u64)>,
     ) -> ThreadOutcome {
@@ -1074,7 +1090,7 @@ impl Threads {
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e.into())))?
             }
-            ThreadMessage::File(file, item) => {
+            ThreadMessage::File(file, item, mentions) => {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
                 let reply = || threaded(newest.clone().unwrap_or_else(|| root.clone()));
@@ -1084,9 +1100,16 @@ impl Threads {
                 Box::pin(room.make_reply_event(empty, reply()))
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e.into())))?;
-                Box::pin(upload(room, Some(reply()), permit, file, item.item()))
-                    .await
-                    .map_err(ThreadError::SendAs)?
+                Box::pin(upload(
+                    room,
+                    Some(reply()),
+                    permit,
+                    file,
+                    item.item(),
+                    mentions,
+                ))
+                .await
+                .map_err(ThreadError::SendAs)?
             }
         };
         self.took_part(thread).await;
@@ -1156,7 +1179,7 @@ impl Threads {
             .mark_as_read(receipt)
             .await
             .map_err(|e| ThreadError::Request(Box::new(e)))?;
-        tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
+        tracing::debug!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
         self.send_info(room, thread).await;
         Ok(())
     }
@@ -1700,7 +1723,11 @@ impl ForwardList {
             self.service.pagination_state(),
             ThreadListPaginationState::Idle { end_reached: true }
         );
-        tracing::info!(name: log_events::ACCOUNT_THREADS_PAGED, ok, end);
+        log_events::ended!(
+            ok, debug | warn,
+            name: log_events::ACCOUNT_THREADS_PAGED,
+            ok, end
+        );
         // What is queued is ready at once; unconstrained, so tokio's
         // co-operative budget cannot report it as not ready.
         while let Some(Some(diffs)) = tokio::task::unconstrained(stream.next()).now_or_never() {

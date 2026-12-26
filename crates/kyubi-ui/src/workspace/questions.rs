@@ -62,13 +62,16 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::removal::removal_actions as removal;
     use super::reporting::actions as report;
     use super::room_commands::actions as rooms;
-    use accounts::{paste, pooled_row, send_as};
+    use accounts::{long_message, paste, pooled_row, send_as};
     vec![
         Box::new(pooled_row::Continue),
         Box::new(pooled_row::OpenInDecrypter),
         Box::new(pooled_row::Cancel),
         Box::new(send_as::Confirm),
         Box::new(send_as::Cancel),
+        Box::new(long_message::SendAsFile),
+        Box::new(long_message::SendAsMessage),
+        Box::new(long_message::ToggleRemember),
         Box::new(paste::Confirm),
         Box::new(paste::Cancel),
         Box::new(members::StartDm),

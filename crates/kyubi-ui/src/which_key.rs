@@ -286,12 +286,14 @@ impl WhichKey {
                         EntryLabel::Action(a) => candidates
                             .get(a as usize)
                             .map(KeyBinding::action)
-                            .map(|action| {
-                                let button = nth(action).and_then(|nth| buttons.get(nth));
-                                let named = button.cloned();
-                                named.unwrap_or_else(|| Text::from(words(action, window, cx)))
-                            })
-                            .unwrap_or_else(|| String::new().into()),
+                            .map_or_else(
+                                || String::new().into(),
+                                |action| {
+                                    let button = nth(action).and_then(|nth| buttons.get(nth));
+                                    let named = button.cloned();
+                                    named.unwrap_or_else(|| Text::from(words(action, window, cx)))
+                                },
+                            ),
                         EntryLabel::Group(g) => registry
                             .get(g as usize)
                             .map_or_default(|(_, n)| (*n).to_owned())
