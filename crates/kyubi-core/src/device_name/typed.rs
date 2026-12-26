@@ -3,12 +3,16 @@
 //! A device name the user typed: whether it is sent.
 //!
 //! Component 5 of [verification.md](../../../../docs/verification.md),
-//! properties DN-9 to DN-13 and DN-17, and DN-14 to DN-16 in the submodule `dialog`. A
-//! device display name is public, as the spec warns
+//! properties DN-9 to DN-13 and DN-17; DN-14 to DN-16 and DN-18 in the
+//! submodule `dialog`; and DN-19 to DN-21, the removal of a name, in the
+//! submodules `dialog` and `removal`. A device display name is public, as the
+//! spec warns
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#user-agent-and-device-display-names)).
-//! Kyubi sends none by default, and "never sends an empty name, which would
-//! itself be distinctive" (D23). A name goes out only with a [`NamePermit`],
-//! which holds the name as typed, changed in nothing.
+//! Kyubi sends none by default, and never an empty one as a name the user
+//! typed: an empty name "would itself be distinctive" (D23). A name goes out
+//! only with a [`NamePermit`], which holds the name as typed, changed in
+//! nothing. The empty name is sent by the removal alone (D545), which has an
+//! ask and a permit of its own, [`RemovalAsk`] and [`RemovalPermit`].
 //!
 //! Two tokens stand between the field and the permit. The rename dialog
 //! ([`NameDialog`]) makes a [`NameAsk`] when the user submits a name, and
@@ -38,8 +42,13 @@ use crate::key_pool::AcctId;
 use vstd::prelude::*;
 
 mod dialog;
+mod removal;
 
 pub use dialog::{DialogEvent, DialogModel, DialogStage, NameDialog, StageModel};
+pub use removal::{
+    NameFound, RemovalModel, RemovalOutcome, RemovalPermit, RemovalRead, RemovalRequest,
+    RemovalStep, name_found, removal_permit,
+};
 
 verus! {
 
@@ -142,6 +151,20 @@ impl NameAsk {
             confirmed == self@.confirmed,
     {
         self.confirmed
+    }
+}
+
+/// DN-19. The user's answer to the question whether to take the name away.
+/// Only [`NameDialog::confirm_removal`] makes one, and it cannot be copied.
+/// It holds no name, and no name's ask can be turned into it.
+pub struct RemovalAsk {
+    acct: AcctId,
+}
+
+impl RemovalAsk {
+    /// The account whose dialog the question was answered in.
+    pub closed spec fn spec_acct(&self) -> AcctId {
+        self.acct
     }
 }
 
