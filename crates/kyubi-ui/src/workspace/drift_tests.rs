@@ -382,6 +382,10 @@ fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppCont
         for (name, _, keyboard) in UNREACHED {
             assert!(cx.all_action_names().contains(name), "{name} is gone");
             for preset in PRESETS {
+                // What `ctrl-c` stands for is asked only where it does (D569).
+                if *name == "app::Escape" && preset == KeymapPreset::Standard {
+                    continue;
+                }
                 let bound_here: BTreeSet<&'static str> = crate::keymap::defaults(preset)
                     .into_iter()
                     .map(|d| d.action.name())

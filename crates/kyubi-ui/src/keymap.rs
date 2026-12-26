@@ -715,7 +715,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // `escape` as every dialog has it (D568).
         standard("escape", accounts::composer::Cancel, "Composer > Input"),
         standard("up", accounts::composer::Up, "Composer > Input"),
-        standard("secondary-v", accounts::composer::Paste, "Workspace && !Input"),
+        standard(
+            "secondary-v",
+            accounts::composer::Paste,
+            "Workspace && !Input",
+        ),
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
@@ -2343,10 +2347,7 @@ fn tab_rows(os: OperatingSystem) -> Vec<Row> {
     let chords = if matches!(os, OperatingSystem::Mac) {
         vec![(Rows::All, nine!("cmd-"))]
     } else {
-        vec![
-            (Rows::All, nine!("alt-")),
-            (Rows::Standard, nine!("ctrl-")),
-        ]
+        vec![(Rows::All, nine!("alt-")), (Rows::Standard, nine!("ctrl-"))]
     };
     let mut rows = Vec::new();
     for (of, keys) in chords {

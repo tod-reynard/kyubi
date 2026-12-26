@@ -103,9 +103,8 @@ impl Workspace {
         });
         let panel = match into {
             TypedInto::Focused => Some(focused),
-            TypedInto::Beside => beside,
             TypedInto::Refused if self.writes_in(focused) == Writes::Closed => Some(focused),
-            TypedInto::Refused => beside,
+            TypedInto::Beside | TypedInto::Refused => beside,
             TypedInto::Nowhere => None,
         };
         (into, panel)
@@ -113,7 +112,7 @@ impl Workspace {
 
     /// Gives the keys to the composer that gets what is typed or pasted
     /// outside every field, and answers it. A room that is only read says so.
-    fn into_composer(
+    fn focus_for_text(
         &mut self,
         types_through: bool,
         blank: bool,
@@ -142,7 +141,7 @@ impl Workspace {
         if self.goes_into(true, false).0 == TypedInto::Nowhere {
             return self.refuse("Refused: no message field is in view", cx);
         }
-        if self.into_composer(true, false, window, cx).is_some() {
+        if self.focus_for_text(true, false, window, cx).is_some() {
             window.dispatch_action(Box::new(input::Paste), cx);
         }
     }
@@ -236,7 +235,7 @@ impl TypesThrough {
             self.went = self
                 .workspace
                 .update(cx, |ws, cx| {
-                    ws.into_composer(Workspace::composer_ends_messages(cx), blank, window, cx)
+                    ws.focus_for_text(Workspace::composer_ends_messages(cx), blank, window, cx)
                 })
                 .ok()
                 .flatten();
@@ -260,7 +259,9 @@ impl InputHandler for TypesThrough {
             || self
                 .workspace
                 .read_with(cx, |ws, cx| {
-                    ws.goes_into(Workspace::composer_ends_messages(cx), false).1.is_some()
+                    ws.goes_into(Workspace::composer_ends_messages(cx), false)
+                        .1
+                        .is_some()
                 })
                 .unwrap_or(false)
     }

@@ -20429,7 +20429,8 @@ there goes (D17), and `docked` whether the focused panel is in a dock.
   navigator, from the settings, and from a thread in a dock.
 - SL-15. When nothing is written. In a preset with other uses for
   printable keys, while something waits for an answer, and for blanks
-  alone, the answer is `Nowhere`. `Refused`, which the status line
+  alone, the answer is `Nowhere`. A question in the panel beside keeps
+  the text out of that panel only. `Refused`, which the status line
   tells, comes only where a composer would have got the text.
   *Second statement:* the clauses, and
   `lemma_sl15_nothing_is_written_elsewhere`, relational: what stands
@@ -20442,10 +20443,10 @@ there goes (D17), and `docked` whether the focused panel is in a dock.
 answer written from the design, by the session that wrote the
 specification.
 
-**Not proved.** Of `typed_into`: that the shell's seven facts are so, that
-it asks for every text, and gives the text to the panel answered and to
-no other (view tests: `workspace/view_tests/standard.rs`); that GPUI
-asks the window's handler only while no field has the focus.
+**Not proved.** Of `typed_into`: that the shell's seven facts are so,
+that it asks for every text, and gives the text to the panel answered
+and to no other (view tests: `workspace/view_tests/standard.rs`); that
+GPUI asks the window's handler only while no field has the focus.
 
 That the offsets fall between characters: a slash and the four
 separators are single bytes below `0x80`, which never occur inside a

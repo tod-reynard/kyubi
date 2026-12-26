@@ -6,15 +6,18 @@
 //! window's input handler and the text field.
 
 use gpui::{ClipboardItem, Entity, InputHandler as _, TestAppContext, VisualTestContext};
-use kyubi_core::layout::{NodeView, OpenKind};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_core::layout::{FilterPair, Link, NodeView, OpenKind};
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::send_as::Target;
 use kyubi_settings::groups::KeymapPreset;
 
 use super::super::into_composer::TypesThrough;
 use super::super::read_only::REFUSED;
+use super::super::send_as::PendingSend;
 use super::super::{PanelKind, Workspace};
 use super::message_edit::setting_of;
 use super::vim::{draft, fed, press, release, room, selected_row, writing};
+use crate::actions;
 use crate::views::ViewKind;
 
 const STANDARD: KeymapPreset = KeymapPreset::Standard;
@@ -71,6 +74,63 @@ fn the_room_beside_a_dock_gets_what_is_typed_there(cx: &mut TestAppContext) {
     assert_eq!(draft(&workspace, cx), "hi");
 }
 
+/// A dock whose rooms open in a group of their own types into that group's
+/// room, though another had the focus last (D17).
+#[gpui::test]
+fn a_linked_dock_types_where_its_rooms_open(cx: &mut TestAppContext) {
+    let (workspace, cx) = room(cx, STANDARD);
+    let first = cx.update(|_, cx| workspace.read(cx).layout.focus());
+    cx.dispatch_action(actions::SplitRight);
+    cx.run_until_parked();
+    let second = cx.update(|_, cx| workspace.read(cx).layout.focus());
+    assert_ne!(first, second);
+    press(cx, "secondary-shift-e");
+    workspace.update_in(cx, |ws, window, cx| {
+        let navigator = ws.layout.focused_panel();
+        let link = Link::Target {
+            from: navigator,
+            to: first,
+        };
+        ws.edit(window, cx, |l| l.link(link, FilterPair::Supported));
+    });
+    cx.run_until_parked();
+    cx.simulate_input("x");
+    assert_eq!(cx.update(|_, cx| workspace.read(cx).layout.focus()), first);
+    assert_eq!(draft(&workspace, cx), "x");
+}
+
+/// A question in the room beside the dock would take the text for its answer.
+#[gpui::test]
+fn a_question_in_the_room_beside_keeps_the_text_out(cx: &mut TestAppContext) {
+    let (workspace, cx) = room(cx, STANDARD);
+    fed(&workspace, cx, 1);
+    let ask = |cx: &mut VisualTestContext, asks: bool| {
+        workspace.update(cx, |ws, cx| {
+            let account = ws.accounts.first().expect("an account").acct;
+            let ui = ws.timeline_ui.values_mut().next().expect("a timeline");
+            ui.send_confirm = asks.then(|| PendingSend::React {
+                row: RowKey(1),
+                key: "👍".to_owned(),
+                pooled: false,
+                target: Target {
+                    acct: account,
+                    room: RoomKey(1),
+                },
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    press(cx, "secondary-shift-e");
+    ask(cx, true);
+    cx.simulate_input("no");
+    assert!(!in_the_room(&workspace, cx));
+    ask(cx, false);
+    cx.simulate_input("yes");
+    assert!(in_the_room(&workspace, cx));
+    assert_eq!(draft(&workspace, cx), "yes");
+}
+
 /// A palette, a menu or a question has the keys to itself.
 #[gpui::test]
 fn what_waits_for_an_answer_keeps_the_keys(cx: &mut TestAppContext) {
@@ -92,7 +152,7 @@ fn what_waits_for_an_answer_keeps_the_keys(cx: &mut TestAppContext) {
 /// A room that is only read says so and takes nothing (D350).
 #[gpui::test]
 fn a_room_that_is_only_read_takes_nothing(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::features::install(crate::features::Modules::collect(), cx));
+    cx.update(|cx| crate::features::install(kyubi_feature_api::registry::Modules::collect(), cx));
     let (workspace, cx) = room(cx, STANDARD);
     fed(&workspace, cx, 3);
     setting_of(&workspace, cx, "composer.read_only", [true, true]);
@@ -130,7 +190,7 @@ fn an_input_method_composes_in_the_composer(cx: &mut TestAppContext) {
         assert_eq!(hears.marked_text_range(window, cx), None);
         // What Windows sends where nothing is composed.
         hears.replace_text_in_range(None, "", window, cx);
-        assert_eq!(hears.selected_text_range(false, window, cx), None);
+        assert!(hears.selected_text_range(false, window, cx).is_none());
         hears.replace_and_mark_text_in_range(None, "´", Some(1..1), window, cx);
         assert_eq!(hears.marked_text_range(window, cx), Some(0..1));
         hears.replace_text_in_range(None, "é", window, cx);
@@ -162,6 +222,7 @@ fn the_arrow_keys_go_over_the_edge(cx: &mut TestAppContext) {
     fed(&workspace, cx, 3);
     cx.simulate_input("one");
     press(cx, "shift-enter");
+    release(cx, "shift-enter");
     cx.simulate_input("two");
     press(cx, "up");
     assert!(writing(&workspace, cx), "the line above");

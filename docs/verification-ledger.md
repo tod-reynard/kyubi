@@ -66572,6 +66572,53 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   leaves behind goes on by itself, and some of them never end: kill them
   too.
 
+### 2026-12-26, The composer's draft (typing outside a field), verified
+
+- **Component and properties**:
+  [32. The composer's draft](verification.md#32-the-composers-draft), in
+  `kyubi-core::composer`, new: SL-14 and SL-15 of `typed_into`, whose
+  composer gets a text that is typed or pasted while no field has the
+  keys ([D1060](architecture.md#decision-records)). Nothing older is
+  changed. Not proved: none.
+- **Kind**: core, `kyubi-core`.
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification and proof by `claude-opus-5-6`
+  (Claude Code harness, at a reasoning-effort setting of 8), in the
+  session that wrote the shell. An audit by `claude-fable-5-2`, as the
+  verus-auditor, after the first version was proved.
+- **Size**: `typed_into` 22 exec lines, its contract and
+  `spec_typed_into` 30, the two lemmas 60, all with empty proofs.
+- **Effort**: three runs of the module on its own, no failure. The last
+  proved 58.
+- **Exec bugs a failed proof exposed**: none. The audit, which also read
+  the caller, found that the shell looked past a dock's link to a group
+  (B568) and missed the questions about a paste, a direct chat and quiet
+  hours; they never landed.
+- **Second statements**: the clauses for each answer, over the fields;
+  `lemma_sl14_the_composer_in_view`, six cases in values;
+  `lemma_sl15_nothing_is_written_elsewhere`, relational.
+- **Mutants**: six, all rejected. In the body: the question in the panel
+  beside ignored; a text of blanks let through. In body and
+  specification together: a panel in the centre hands the text on as a
+  docked one does; a question in the panel beside stops the focused
+  composer too; a panel that is only read says nothing; the question
+  beside ignored.
+- **Second check**: `typed_text_goes_to_the_composer_in_view_alone`
+  (`kyubi-ui/src/composer_tests.rs`), all 288 inputs against an answer
+  written from the design, by the same session.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: by the auditor. Taken up: one input said whether
+  anything waits for an answer, where the focused panel and the one
+  beside need one each, so `beside_taken` was added and SL-15 says it.
+  Left as it is: `Refused` does not say which of the two panels refuses;
+  the shell reads that from the same inputs.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell's seven facts are so and that the
+  text reaches the panel answered, which view tests cover.
+
 ### 2026-12-25, Member order and filter (a merge sort), verified
 
 - **Component and properties**:

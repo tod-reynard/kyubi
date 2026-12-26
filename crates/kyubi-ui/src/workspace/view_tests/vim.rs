@@ -520,7 +520,10 @@ pub(super) fn fed(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, cou
     feed(workspace, cx, vec![VectorDiff::Reset { values }]);
 }
 
-pub(super) fn selected_row(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<u64> {
+pub(super) fn selected_row(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<u64> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let ui = ws.timeline_ui.get(&ws.layout.focused_panel().raw())?;

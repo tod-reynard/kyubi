@@ -301,7 +301,7 @@ pub(crate) const ROWS: &[Row] = &[
         APP,
         ANYWHERE,
         "app::ToggleFullScreen",
-        "Show the window on the whole screen, or stop that",
+        "Turn full screen on or off",
         "fullscreen full screen maximize",
     ),
     found_by(
