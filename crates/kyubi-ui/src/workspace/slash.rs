@@ -29,13 +29,15 @@ use kyubi_feature_api::command_line::{self, Parsed};
 use kyubi_feature_api::composer::{CommandSpec, SlashCommand};
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use super::Workspace;
-use super::command_table::{self, Does, OwnCommand};
+use super::command_table::{self, Does, OwnCommand, SILLY_COMMANDS};
 use super::long_message;
 use super::status::StatusLine;
 use super::sums::{self, SumCommand};
 use crate::features::ModulesGlobal;
+use crate::settings::SettingsGlobal;
 
 /// What became of a draft.
 pub(super) enum Composed {
@@ -79,6 +81,19 @@ impl Known {
     }
 }
 
+/// Whether the settings of account `acct` offer the silly commands. A value
+/// that cannot be read is the default, off.
+fn offers_silly(acct: &str, cx: &gpui::App) -> bool {
+    let place = SettingsContext::Account {
+        account: acct,
+        place: Place::Account,
+    };
+    cx.try_global::<SettingsGlobal>()
+        .and_then(|settings| settings.0.stack(&place).ok()?.get(SILLY_COMMANDS).ok())
+        .and_then(|read| read.value.as_bool())
+        .unwrap_or(false)
+}
+
 /// Splits `draft` as the core says. The offsets the core gives stand at the
 /// first byte or at a separator, which are ASCII, so every slice is at a
 /// character boundary. The mentions of an escaped message move with its
@@ -115,7 +130,7 @@ fn message_of(draft: &DraftText) -> Option<DraftText> {
     match command.does {
         Does::Message(make) => Some(make(read()?)),
         Does::File => long_message::as_file(read()?, draft).ok(),
-        Does::Rooms(_) | Does::People(_) | Does::Delete => None,
+        Does::Rooms(_) | Does::People(_) | Does::Delete | Does::Whois => None,
     }
 }
 
@@ -133,7 +148,8 @@ pub(super) fn sent_from(draft: &DraftText, sent: &DraftText) -> bool {
 
 impl Workspace {
     /// Every command there is, for a panel of (`account`, `room`): the
-    /// composer's own, then the modules'.
+    /// composer's own, then the modules'. The silly ones are there only
+    /// where the account's settings ask for them (D469).
     pub(super) fn commands_at(&self, account: usize, room: RoomKey, cx: &gpui::App) -> Vec<Known> {
         let resolutions = self.features.resolutions(account, Some(room));
         let active = |module: ModuleId| {
@@ -146,8 +162,13 @@ impl Workspace {
             .into_iter()
             .flat_map(|modules| modules.0.commands())
             .map(|(module, command)| Known::Module(*command, active(*module)));
+        let silly = self
+            .accounts
+            .get(account)
+            .is_some_and(|model| offers_silly(&model.acct.to_string(), cx));
         command_table::COMMANDS
             .iter()
+            .filter(|command| silly || !command_table::silly(command))
             .map(Known::Own)
             .chain(sums::COMMANDS.iter().map(Known::Sum))
             .chain(modules)
@@ -226,7 +247,10 @@ impl Workspace {
     ) -> Option<String> {
         let name = behind_space(body.text.as_bytes())?;
         let typed = body.text.get(name.start..name.end)?;
-        let known = self.command_named(typed, account, room, cx)?;
+        let Some(known) = self.command_named(typed, account, room, cx) else {
+            let off = command_table::own(typed).is_some_and(command_table::silly);
+            return off.then(|| self.unknown(typed, account, room, cx));
+        };
         Some(format!(
             "Refused: a space stands before /{}. Take it out to run the command, or start with \
              // to send the text",
@@ -283,6 +307,10 @@ impl Workspace {
                     self.run_people_command(what, name, account, room, &given, body, window, cx);
                     Composed::Command(false)
                 }
+                Does::Whois => {
+                    self.whois(name, (account, room), &given, body, window, cx);
+                    Composed::Command(false)
+                }
                 // It goes once messages were found.
                 Does::Delete => {
                     self.run_delete_command(name, (account, room), &given, body, window, cx);
@@ -324,6 +352,12 @@ impl Workspace {
         room: RoomKey,
         cx: &gpui::App,
     ) -> String {
+        if command_table::own(name).is_some_and(command_table::silly) {
+            return format!(
+                "Refused: /{name} is off. Turn on \u{201c}Silly commands\u{201d} in the settings, \
+                 or start with // to send the text"
+            );
+        }
         let all = self.commands_at(account, room, cx);
         let names = all
             .iter()

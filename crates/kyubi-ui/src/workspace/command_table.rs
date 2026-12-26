@@ -39,6 +39,8 @@ pub(super) enum Does {
     People(PeopleCommand),
     /// Deletes messages of people.
     Delete,
+    /// Opens a person's profile.
+    Whois,
 }
 
 /// A command about rooms.
@@ -280,7 +282,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 22] = [
+pub(super) static COMMANDS: [OwnCommand; 23] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -430,6 +432,18 @@ pub(super) static COMMANDS: [OwnCommand; 22] = [
         does: Does::Rooms(RoomCommand::Message),
     },
     OwnCommand {
+        spec: CommandSpec {
+            name: "whois",
+            summary: "Open a person's profile",
+            arguments: Arguments::People {
+                least: 1,
+                most: Some(1),
+            },
+            ..CommandSpec::PLAIN
+        },
+        does: Does::Whois,
+    },
+    OwnCommand {
         spec: with_reason("invite", &[], "Invite people to this room"),
         does: Does::People(PeopleCommand::Invite),
     },
@@ -545,6 +559,18 @@ pub(crate) fn names() -> Vec<&'static str> {
         .chain(sums::COMMANDS.iter().map(|command| &command.spec))
         .flat_map(|spec| std::iter::once(spec.name).chain(spec.aliases.iter().copied()))
         .collect()
+}
+
+/// The setting that offers the commands [`silly`] names.
+pub(super) const SILLY_COMMANDS: &str = "composer.silly_commands";
+
+/// Whether `command` is one of those that only put a face behind the
+/// message, which stay away until the user asks for them (D469).
+pub(super) fn silly(command: &OwnCommand) -> bool {
+    matches!(
+        command.spec.name,
+        "shrug" | "tableflip" | "unflip" | "lenny"
+    )
 }
 
 /// The command of the composer's own that answers to `name`.

@@ -39,6 +39,8 @@ use crate::workspace::ActingSnap;
 use crate::workspace::{room_commands_actions as rooms, tasks_actions};
 
 mod deleting;
+mod silly;
+mod whois;
 
 /// What the fake account was asked, and what it answers next.
 #[derive(Default)]
@@ -548,10 +550,6 @@ fn a_message_command_sends_its_message(cx: &mut TestAppContext) {
     };
     assert_eq!(w.asked().sent, [waves]);
     assert_eq!(w.text(), "");
-    w.typed("/shrug");
-    w.keys("enter");
-    assert_eq!(w.asked().sent[1].text, "¯\\_(ツ)_/¯");
-    assert_eq!(w.text(), "");
 }
 
 /// What is wrong is never sent: a name nobody has, a slash behind a space, a
@@ -561,8 +559,8 @@ fn a_mistake_sends_nothing_and_keeps_the_draft(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
     for (typed, said) in [
         (
-            "/shurg oh well",
-            "Refused: there is no command /shurg. Did you mean /shrug?",
+            "/bann oh well",
+            "Refused: there is no command /bann. Did you mean /ban?",
         ),
         (
             "/xyzzy oh well",
