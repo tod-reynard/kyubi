@@ -14647,14 +14647,19 @@ user's own that a moderator had deleted, whose reason nobody saw then.
 - **A message that began a thread always leaves its line**, with `none`
   too, for as long as it has the thread's line under it: that is the way
   to the thread. **Proposed.**
+- **A deletion that failed deletes nothing**, so its message always has
+  a line that says so, with the ways to send it again or to keep the
+  message (D251). Until now that message vanished as if it were deleted.
 - **It is a change, not a message** (D1030): never new, not announced,
   and refused to every action that needs what was written. Its menu has
   its source, its link and who wrote it.
 - **Only what was a message leaves a line.** A reaction, a vote or a
   call that was deleted leaves none. An edit that was deleted by itself
   cannot be told from a message, since the homeserver sends the type and
-  not what it belonged to, so it has a line of its own.
+  not what it belonged to, so it has a line of its own; and in an
+  encrypted room nor can a vote or a call.
 - **Thread panels and event panels follow the setting**, one line for
-  each: they fold nothing.
+  each: they fold nothing. The message an event panel was opened for is
+  drawn there in any case, as D1030 says of a change.
 - **The core decides** which look a deletion has
   (`kyubi_core::changes::deleted_look`, RC-15).

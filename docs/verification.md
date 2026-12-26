@@ -285,7 +285,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
-| 177 | Changes of the room | `kyubi-core::changes` | RC-1 to RC-15 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places; a deleted message has a line by itself where the user wrote it and somebody else deleted it, or where a thread hangs on it, and the others fold or are hidden, as the setting says ([D1030, D1031, D1033](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 177 | Changes of the room | `kyubi-core::changes` | RC-1 to RC-15 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places; a deleted message has a line by itself where the user wrote it and somebody else deleted it, unless the setting is `none`, and always where a thread hangs on it or the deletion failed, and the others fold or are hidden, as the setting says ([D1030, D1031, D1033](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -40859,7 +40859,7 @@ pub struct Leaf { pub path: u64, pub item: bool, pub value: u64 }
 pub struct Differs { pub before: Option<usize>, pub after: Option<usize> }
 pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look);
 pub enum DeletedShown { All, Own, Nothing }
-pub enum DeletedBy { Author, Other, Unsaid, Awaited }
+pub enum DeletedBy { Author, Other, Unsaid, Awaited, Refused }
 pub struct Deletion { pub own: bool, pub by: DeletedBy, pub thread: bool }
 pub fn deleted_look(room: Option<DeletedShown>, account: Option<DeletedShown>, deletion: Deletion) -> (look: Look);
 pub fn places(rows: &[RunRow], open: &[u64]) -> (places: Vec<Place>);
@@ -40930,14 +40930,22 @@ to read. What the shell is to do:
 - **A deleted message is a change** (D1033) with the look `deleted_look`
   gives it, in a room's timeline, a thread panel and an event panel, and
   so are its place and its kind. The last two fold nothing: there
-  `Collapsed` is a line as `Shown` is. What the shell passes: `own` is
-  the row's own mark, that the timeline's account sent the event; `by`
-  compares the sender of the `redacted_because` in the homeserver's copy
-  with the event's, is `Author` while the account's own deletion is
-  being sent, `Unsaid` where the copy names nobody and `Awaited` where
-  there is no copy; `thread` is whether the row draws a thread's line. A
-  deleted event that was no message is no change, and nothing stands
-  there.
+  `Collapsed` is a line as `Shown` is, and the message an event panel
+  was opened for is drawn whatever its look. What the shell passes:
+  `own` is the row's own mark, that the timeline's account sent the
+  event. `by` compares the sender of the `redacted_because` in the
+  homeserver's copy with the event's; where there is no copy it is
+  `Refused` once the account's own deletion failed, `Author` while that
+  of a message of its own is being sent, and else `Awaited`; `Unsaid` is
+  a copy that names nobody. `thread` is whether the row has a thread's
+  summary. Whether the event was a message goes by the type in the copy:
+  `m.room.message`, `m.sticker`, the start of a poll, and
+  `m.room.encrypted`, which may have been anything but a reaction. An
+  event of another type is no change, and nothing stands there.
+- **Who is named for a deletion** is who `by` says: the sender for
+  `Author`, the other for `Other`, and nobody for the rest, in the line
+  as in the `Deed` of a folded run. The sender of a message is never
+  named as who deleted it for want of another.
 - **The words**, that the first six of more than six lines are shown,
   and what applies where a level is missing, are the shell's.
 
@@ -41034,13 +41042,13 @@ listed as the second statement says the rule again in other terms.
 - RC-15. The look of a deleted message
   ([D1033](architecture.md#decision-records)). The setting's value is
   the room's where one was read, the account's otherwise, and `own`
-  where neither was. A message whose thread's line stands under it is
-  `Shown`, whatever the setting says. One of the user's own that
-  somebody else deleted, or of which the homeserver does not say who
-  did, is `Shown` with `all` and with `own`, so it never folds. Every
-  other is `Collapsed` with `all` and `Hidden` without. Second
-  statements: the literal clauses of `deleted_look`, and
-  `lemma_rc15_deleted_looks_in_values`.
+  where neither was. A message that began a thread is `Shown`, and so is
+  one whose deletion failed, whatever the setting says. One of the
+  user's own that somebody else deleted, or of which the homeserver does
+  not say who did, is `Shown` with `all` and with `own`, so it never
+  folds. Every other is `Collapsed` with `all` and `Hidden` without.
+  Second statements: the literal clauses of `deleted_look`, which decide
+  every input, and `lemma_rc15_deleted_looks_in_values`.
 
 *Determinacy.* The first clause of each contract is an equality with a
 value, so each has one answer for any input. Each stub fails its

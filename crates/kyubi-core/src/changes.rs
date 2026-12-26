@@ -75,6 +75,8 @@ pub enum DeletedBy {
     Unsaid,
     /// The homeserver's copy is not there yet.
     Awaited,
+    /// Nobody yet: the account's own deletion of it failed.
+    Refused,
 }
 
 /// A deleted message, as far as its look depends on it.
@@ -84,7 +86,8 @@ pub struct Deletion {
     pub own: bool,
     /// Who deleted it.
     pub by: DeletedBy,
-    /// Whether the line of a thread that the message began stands under it.
+    /// Whether the message began a thread whose line stands under it wherever
+    /// it is drawn.
     pub thread: bool,
 }
 
@@ -286,15 +289,17 @@ pub closed spec fn spec_moderated(deletion: Deletion) -> bool {
 }
 
 /// RC-15. The look of a deleted message: a line of its own where it carries a
-/// thread's line, and for one of the user's own that somebody else deleted
-/// unless none is to be shown; of the others, all fold or none is there.
+/// thread's line, where it is not deleted after all, and for one of the user's
+/// own that somebody else deleted unless none is to be shown; of the others,
+/// all fold or none is there.
 pub closed spec fn spec_deleted_look(
     room: Option<DeletedShown>,
     account: Option<DeletedShown>,
     deletion: Deletion,
 ) -> Look {
     let shown = spec_in_force(room, account, DeletedShown::Own);
-    if deletion.thread || (spec_moderated(deletion) && !(shown is Nothing)) {
+    if deletion.thread || deletion.by is Refused || (spec_moderated(deletion) && !(
+    shown is Nothing)) {
         Look::Shown
     } else if shown is All {
         Look::Collapsed
@@ -943,7 +948,7 @@ pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look)
 ///
 /// - RC-15: the room's read decides where there is one, the account's
 ///   otherwise, and else `own` holds. A message whose thread's line stands
-///   under it is always shown. One of the user's own that somebody else
+///   under it, and one whose deletion failed, are always shown. One of the user's own that somebody else
 ///   deleted, or that nobody says who deleted, is shown by itself unless the
 ///   setting is `none`. Any other folds together with its neighbours with
 ///   `all`, and is hidden without.
@@ -955,22 +960,28 @@ pub fn deleted_look(
 ) -> (look: Look)
     ensures
         look == spec_deleted_look(room, account, deletion),
-        // RC-15. Case by case. The way to a thread is always there.
-        deletion.thread ==> look is Shown,
-        // The room's word, whatever the account's is.
-        !deletion.thread && room == Some(DeletedShown::Nothing) ==> look is Hidden,
-        room == Some(DeletedShown::All) ==> !(look is Hidden),
-        // Somebody else deleted the user's own message.
-        deletion.own && deletion.by is Other && room != Some(DeletedShown::Nothing) && (room is Some
-            || account != Some(DeletedShown::Nothing)) ==> look is Shown,
+        // RC-15. Case by case, over the value in force (RC-1). The way to a
+        // thread and a message that is still there are always shown.
+        deletion.thread || deletion.by is Refused ==> look is Shown,
+        // `none` hides every other.
+        spec_in_force(room, account, DeletedShown::Own) is Nothing && !deletion.thread && !(
+        deletion.by is Refused) ==> look is Hidden,
+        // `all` hides none.
+        spec_in_force(room, account, DeletedShown::Own) is All ==> !(look is Hidden),
+        // Somebody else, or nobody knows who, deleted the user's own message.
+        deletion.own && (deletion.by is Other || deletion.by is Unsaid) && !(spec_in_force(
+            room,
+            account,
+            DeletedShown::Own,
+        ) is Nothing) ==> look is Shown,
         // What the user deleted, or may have deleted a moment ago, and what
-        // others wrote, is never told by itself.
-        !deletion.thread && (deletion.by is Author || deletion.by is Awaited || !deletion.own)
-            ==> !(look is Shown),
-        // Where nothing was read, only the user's own that somebody else
-        // deleted is there.
-        !deletion.thread && room is None && account is None ==> (look is Shown <==> deletion.own
-            && (deletion.by is Other || deletion.by is Unsaid)) && !(look is Collapsed),
+        // others wrote, is never told by itself, and with `own` not at all.
+        !deletion.thread && !(deletion.by is Refused) && (deletion.by is Author
+            || deletion.by is Awaited || !deletion.own) ==> !(look is Shown) && (spec_in_force(
+            room,
+            account,
+            DeletedShown::Own,
+        ) is Own ==> look is Hidden),
 {
     Look::Collapsed
 }
@@ -2331,7 +2342,8 @@ proof fn lemma_rc1_rc2_looks_in_values()
 
 /// RC-15. In values: somebody else's deletion of the user's own message, the
 /// user's own of it, and one of somebody else's message, with each value of
-/// the setting; the room's word against the account's; and a thread's root.
+/// the setting; the room's word against the account's; a deletion that
+/// failed; and a thread's root.
 proof fn lemma_rc15_deleted_looks_in_values()
     ensures
         ({
@@ -2340,6 +2352,7 @@ proof fn lemma_rc15_deleted_looks_in_values()
             let awaited = Deletion { own: true, by: DeletedBy::Awaited, thread: false };
             let withdrawn = Deletion { own: true, by: DeletedBy::Author, thread: false };
             let another = Deletion { own: false, by: DeletedBy::Other, thread: false };
+            let refused = Deletion { own: true, by: DeletedBy::Refused, thread: false };
             let root = Deletion { own: false, by: DeletedBy::Author, thread: true };
             let all = Some(DeletedShown::All);
             let own = Some(DeletedShown::Own);
@@ -2350,13 +2363,18 @@ proof fn lemma_rc15_deleted_looks_in_values()
             &&& spec_deleted_look(None, None, withdrawn) is Hidden
             &&& spec_deleted_look(None, None, another) is Hidden
             &&& spec_deleted_look(all, None, moderated) is Shown
+            &&& spec_deleted_look(all, None, unsaid) is Shown
+            &&& spec_deleted_look(own, None, unsaid) is Shown
             &&& spec_deleted_look(all, None, awaited) is Collapsed
             &&& spec_deleted_look(None, all, withdrawn) is Collapsed
             &&& spec_deleted_look(None, all, another) is Collapsed
             &&& spec_deleted_look(own, all, another) is Hidden
+            &&& spec_deleted_look(None, own, another) is Hidden
+            &&& spec_deleted_look(None, nothing, another) is Hidden
             &&& spec_deleted_look(all, nothing, another) is Collapsed
             &&& spec_deleted_look(nothing, all, moderated) is Hidden
             &&& spec_deleted_look(None, nothing, moderated) is Hidden
+            &&& spec_deleted_look(nothing, None, refused) is Shown
             &&& spec_deleted_look(nothing, nothing, root) is Shown
         }),
 {
