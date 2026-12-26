@@ -606,6 +606,8 @@ impl Workspace {
         self.forget_review_account(index);
         self.membership.forget_account(index);
         self.inbox.forget_account(index);
+        self.privacy.forget_account(index);
+        self.privacy_changed(cx);
         self.forget_broadcast_account(index);
         self.source.forget_account(index);
         self.forget_focused_account(index);
@@ -614,8 +616,9 @@ impl Workspace {
         self.forget_search_account(index);
         self.forget_room_info_account(index);
         self.forget_person_account(index);
-        self.unread.forget_account(index);
+        self.readers.forget_account(index);
         self.reroutes.forget_account(index);
+        self.rests.forget_account(index);
         self.tor_told.remove(&acct);
         if self.nav.account == index
             && let Some(&next) = self.live_accounts().first()

@@ -141,7 +141,7 @@ impl Workspace {
             done,
         });
         if model.handle.command(command).is_err() {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         }
         // Sending from a preview keeps it (D99).
         self.keep_preview(at.panel.raw(), cx);
@@ -172,7 +172,12 @@ impl Workspace {
         // number shows something else.
         let here = self.messages_at(at.panel) == Some(at);
         match outcome {
-            Ok(()) => self.draft_sent(at.account, at.place(), None, answered, cx),
+            Ok(()) => {
+                if here {
+                    self.sent_from(at.panel.raw(), cx);
+                }
+                self.draft_sent(at.account, at.place(), None, answered, cx);
+            }
             Err(SendError::ConfirmSend | SendError::NeedsConfirmation) if !here => {
                 self.status = Some(StatusLine::failed(PANEL_GONE));
             }

@@ -44,9 +44,12 @@ use super::row_actions::badge_text;
 use super::timeline_list::Ask;
 use super::timeline_view::{click_all, come_late};
 use crate::a11y::Pressable as _;
-use crate::accounts::{Reader, UNNAMED_SENDER};
+use crate::accounts::{GoToReplied, Reader, UNNAMED_SENDER};
 use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
+
+/// What a screen reader calls the quote that leads to its message.
+const TO_REPLIED: &str = "Go to the message this replies to";
 
 /// The action over a replied-to message.
 pub mod actions {
@@ -228,10 +231,13 @@ impl Workspace {
         };
         let by_id = reply.named_by_id.then_some(0..reply.sender_name.len());
         let name = id_draw::draw_ids(&reply.sender_name, by_id.as_slice());
-        self.quote_line()
-            .relative()
-            .debug_selector(|| format!("quote-{p}-{row}"))
-            .children(self.pool_mark(reply, format!("quote-{p}-{row}-keys"), &id))
+        let said = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(scaled(7.))
             .when(!reply.sender_name.is_empty(), |d| {
                 d.child(
                     div()
@@ -244,7 +250,29 @@ impl Workspace {
                         .child(id_draw::styled(name, &[])),
                 )
             })
-            .child(text)
+            .child(text);
+        // In a room's timeline the quote leads to its message (D521), but
+        // not to one that this account can't see.
+        let leads = self.message_view(p) == "timeline" && reply.shown != QuoteShown::Refused;
+        let said = if leads {
+            said.id(SharedString::from(id.clone()))
+                .role(Role::Link)
+                .aria_label(TO_REPLIED)
+                .cursor_pointer()
+                .hover(|d| d.bg(t.hover))
+                .pressable(
+                    id.clone(),
+                    click_all(p, vec![Box::new(GoToReplied { row: Some(row) })]),
+                )
+                .into_any_element()
+        } else {
+            said.into_any_element()
+        };
+        self.quote_line()
+            .relative()
+            .debug_selector(|| format!("quote-{p}-{row}"))
+            .children(self.pool_mark(reply, format!("quote-{p}-{row}-keys"), &id))
+            .child(said)
             .when(reply.shown == QuoteShown::Failed, |d| {
                 let again = actions::LoadReplied {
                     panel: Some(p),
@@ -475,7 +503,7 @@ impl Workspace {
         let command = Command::Quotes(QuoteCommand::Press { quote, done });
         let model = self.accounts.get(account);
         if model.is_none_or(|model| model.handle.command(command).is_err()) {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         cx.spawn(async move |this, cx| {

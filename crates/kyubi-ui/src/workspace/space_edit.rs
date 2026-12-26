@@ -502,7 +502,7 @@ impl Workspace {
         let name = Text::new(|reader| model.name(reader).to_owned());
         let (done, answer) = space_reply::<Vec<JoinedRoom>>();
         if model.handle.command(Command::JoinedRooms { done }).is_err() {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -572,7 +572,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         let name = if room.name.is_empty() {
@@ -712,7 +712,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         cx.spawn(async move |this, cx| {

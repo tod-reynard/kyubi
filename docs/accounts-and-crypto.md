@@ -241,8 +241,9 @@ Notes, each checked in
   [http_client/native.rs L242](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/http_client/native.rs#L242)
   *[source]*), with no version or OS. A test compares it with that value
   in the pinned SDK source, so an SDK bump that changes it is noticed.
-  TLS and the other headers stay as matrix-sdk's default feature set
-  produces them ([D23][dr], [Q105](open-questions.md#for-the-user)).
+  The other headers and TLS stay as matrix-sdk's default feature set
+  produces them ([D23][dr]), but for the key exchange, which is
+  `network.key_exchange`'s ([D720][dr]).
 - The recipient strategy and decryption settings exist only as builder
   methods (L560, L567). `Client::decryption_settings()` is a getter. A
   change to either therefore restarts the account actor with a rebuilt
@@ -331,10 +332,10 @@ verified 2026-12-05): a sync report moves only an account that syncs or
 sends, a rejected token signs out an account in any state, and a
 signed-out account stays signed out through later sync reports and
 through a stop. The account actor publishes the core's answers since
-2026-12-05. The edges for unlocking, pausing and resuming and signing in
-again are not built; the Tor bridge and an unsupported server are taken
-only by the restore at application start (2026-12-07). The core decides
-them since 2026-12-07 (specified then, and proved the same day;
+2026-12-05. The edges for unlocking and signing in again are not built;
+the Tor bridge and an unsupported server are taken only by the restore
+at application start (2026-12-07). The core decides them since
+2026-12-07 (specified then, and proved the same day;
 [verification.md §18](verification.md#18-account-state), AS-9 to AS-15),
 with a start decision beside them: an entry that is not `enabled` starts
 `Paused`, and one whose keys cannot be read starts `Locked`. Where the
@@ -393,6 +394,25 @@ account's network is cut and restored at the harness relay, and it shows
 `Error` and comes back; a wake, also one the platform reported, comes
 back before its delay; a signed-out account sends no sync again; and
 after a long outage the next one starts again from the shortest delay.
+
+*Pausing, built 2026-12-25* ([D594, D595][dr]; the core's
+`connect_when`,
+[verification.md §146](verification.md#146-when-an-account-is-connected)).
+`Manager::pause` writes that the account rests into the registry, ends
+its actor and leaves its entry, its session and its stores as they are.
+`Manager::connect` starts the same account again in its place, with the
+policy, the proxy and the settings of its own that it has then. Its
+panels stay open with what they show. A pause by hand is kept in the
+registry as `enabled = false` and stands until the user connects the
+account; `accounts.start_mode` says what an account that was not paused
+by hand does when its profile is connected, and an `on-demand` account
+pauses by itself after `accounts.idle_pause_minutes` without use. What
+waits to be sent holds the first press of a pause back, and any pause by
+itself. It is counted from the store, since the SDK's send queue starts
+to send when it is asked, and a message that was refused for good does
+not count. If the registry can't be written, the account pauses all the
+same; the status line and the account's page say that the next start
+does not know of it, and pausing it again saves it.
 
 ### Adding an account
 
@@ -596,9 +616,11 @@ holds nothing back. Then the keys are read when the window opens, before
 the delays: each account's real state, as `at_restore` gives it (AS-9),
 comes as its first event, so a locked account shows as locked before any
 delay ends, and its user ID comes with the second answer. Only the
-accounts the core puts in `Starting` are scheduled. A paused entry's
-keys are not read. The restore runs once per run: a second call gives no
-answer, and the window then neither restores nor saves its layout
+accounts the core puts in `Starting` are scheduled. The keys of an
+account that rests give its name and nothing else, and are dropped at
+once ([D597](architecture.md#decision-records)). The restore runs once
+per run: a second call gives no answer, and the window then neither
+restores nor saves its layout
 ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)). Each scheduled
 account then waits its delay, counted from the schedule's start, before
 its connect gate is asked (`after_bridge`; no account holds a lease from
@@ -1029,11 +1051,20 @@ core returns.
   own room data. Each account has its own mute, which is its
   notification level ([D504](architecture.md#decision-records)), and its
   own do-not-disturb, both set at account scope.
-- **Totals.** The window title and taskbar badge show the sum of
-  highlight counts, those of muted rooms and accounts left out. A room
-  with a louder level of its own counts in a muted account too (D504).
-  Hovering the badge, or opening the account manager, breaks the total
-  down by account.
+- **Totals.** The window's title and the badge on the taskbar's icon
+  show how many unread messages notify, over every profile whose
+  accounts run or, with `notifications.badge_profiles` at `shown`, the
+  one the window shows ([D830](architecture.md#decision-records)). A
+  room that several accounts of a profile are in counts once. The
+  profile switcher shows each profile's mentions, those of muted rooms
+  and accounts left out; a room with a louder level of its own counts in
+  a muted account too (D504). Opening the account manager breaks the
+  total down by account (not built).
+- **The icon** shows the total as a number or a dot, or nothing
+  (`notifications.badge`), and flashes when a notification is shown
+  while no window of kyubi is active (`notifications.flash`,
+  [D831](architecture.md#decision-records)). How each desktop is told is
+  [D832](architecture.md#decision-records).
 - **OS notifications** show the account's user ID by default
   (`notifications.show_account`; one that several accounts share names
   them by their labels, so that no single record ties their user IDs,
@@ -1069,9 +1100,12 @@ the core's `do_not_disturb`, and the loop that serves the actors'
 settings lookups ends a timed one whose minutes are over before it
 resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
-line says when a timed one has ended. GPUI has no taskbar badge
-(upstream wait `gpui-taskbar-badge`), and mute has no setting yet
+line says when a timed one has ended. Mute has no setting yet
 ([Q148](open-questions.md#for-the-user)).
+*Built (2026-12-23, [D830 to D832][dr]):* the badge and the flash. The
+stage counts again whenever a workspace, the settings or what the window
+shows changes, and sets the title; `kyubi_ui::taskbar` holds the state
+of the one icon and tells the system in a task of its own.
 *Built (2026-12-23, [D432][dr]):* where several messages of a room
 arrive at once, the sync brings the newest alone and says that it was
 cut short. The account then asks for the others
@@ -2788,6 +2822,8 @@ mitigations in this document:
 |---|---|
 | Application start | One profile's accounts start, and no other's ([D134][dr], D241). |
 | Activating or disconnecting a profile | At the user's own time. Its accounts start or stop at once, except those with `privacy.timing.within_profile`, each after its own independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30). An account on Kyubi's own Tor also waits at its gate, with or without the setting, by an independent random delay with the same bound ([TODO.md](../TODO.md), "The first wait of a profile's accounts on Kyubi's own Tor"). |
+| Two profiles that must not be seen together | `privacy.timing.apart` ([D596][dr]): they never run at the same time, and a random wait, by default of 5 to 30 minutes, lies between the end of one and the start of the other. It doesn't hide that one goes when the other comes, nor what both do over weeks. |
+| Using one account of a profile only now and then | `accounts.start_mode` ([D595][dr]): the account connects when the user turns to it, or only when they connect it. |
 | Quitting with several active profiles | One profile at a time, in a random order with random gaps, within a bounded total. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
@@ -2829,6 +2865,8 @@ in
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
 | `accounts.marker_tag` | account | replace | empty: the marker shows the user ID |
+| `accounts.start_mode` | account (safety order `paused` ⊑ `on-demand` ⊑ `auto`) | replace | `auto` |
+| `accounts.idle_pause_minutes` | account | replace | `0` (never) |
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |
 | `composer.confirm_send` | room | replace | `never` |

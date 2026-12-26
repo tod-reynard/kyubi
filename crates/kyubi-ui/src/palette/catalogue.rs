@@ -69,12 +69,15 @@ const VERIFICATION: &str = "Verification";
 const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
+const PRIVACY: &str = "Privacy";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// A room's timeline, also while one writes in it.
+const IN_ROOM: &str = "Timeline || (Timeline > Composer > Input)";
 /// The panels whose messages take a reaction (D614).
 const REACTABLE: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
@@ -88,6 +91,7 @@ const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
+const IN_PRIVACY: &str = "PrivacyDashboard";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
@@ -206,6 +210,12 @@ pub(crate) const ROWS: &[Row] = &[
         "profiles identity connect",
     ),
     each(GO, ANYWHERE, "profile::Switch", switch_profiles),
+    one(
+        GO,
+        ANYWHERE,
+        "profile::ConnectNow",
+        "Connect the waiting profile now",
+    ),
     one(
         GO,
         ANYWHERE,
@@ -356,6 +366,51 @@ pub(crate) const ROWS: &[Row] = &[
         "Show or hide the messages already read",
     ),
     each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
+    found_by(
+        GO,
+        ANYWHERE,
+        "privacy::OpenDashboard",
+        "Open the privacy dashboard",
+        "security audit exposure findings sessions address",
+    ),
+    each(PRIVACY, IN_PRIVACY, "privacy::Fix", fix_findings),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::Dismiss",
+        "Dismiss the selected finding, or bring it back",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::Check",
+        "Ask the selected account's homeserver what it has",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::CheckAll",
+        "Ask the homeserver of every account, one after another",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::ToggleAddresses",
+        "Show or hide the addresses",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::ToggleDismissed",
+        "Show or hide the dismissed findings",
+    ),
+    each(PRIVACY, IN_PRIVACY, "privacy::SetFilter", finding_filters),
+    each(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::ShowAccount",
+        finding_accounts,
+    ),
     each(GO, ANYWHERE, "navigator::BrowseAccount", browse_accounts),
     each(GO, ANYWHERE, "navigator::ShowNthSpace", show_spaces),
     each(GO, ANYWHERE, "navigator::ShowDirect", show_direct),
@@ -395,6 +450,34 @@ pub(crate) const ROWS: &[Row] = &[
         "context_menu::Open",
         "Open the menu of what is selected",
         "context right click",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "app::Lock",
+        "Lock Kyubi until the passphrase is entered",
+        "password secure away",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::Set",
+        "Protect Kyubi with a passphrase",
+        "password lock encryption keys keyring key file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::Change",
+        "Change the passphrase",
+        "password lock key file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::UseKeyring",
+        "Keep the keys in the system's keyring",
+        "password remove passphrase keychain",
     ),
     found_by(APP, ANYWHERE, "app::Quit", "Quit Kyubi", "exit close"),
     // The room a timeline shows, and its selected message.
@@ -601,6 +684,10 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to the start of the selected message's thread",
     ),
     on_message(
+        "timeline::GoToReplied",
+        "Go to the message the selected one replies to",
+    ),
+    on_message(
         "timeline::ShowRowNotes",
         "Say what the selected message's icons mean",
     ),
@@ -624,7 +711,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
-        IN_TIMELINE,
+        IN_ROOM,
         "timeline::SelectNewestRow",
         "Go to the newest message",
     ),
@@ -639,6 +726,18 @@ pub(crate) const ROWS: &[Row] = &[
         IN_TIMELINE,
         "timeline::GoToUnread",
         "Go to the first unread message",
+    ),
+    one(
+        ROOM,
+        "Timeline || ThreadPanel",
+        "timeline::ReturnToRow",
+        "Go back to the message selected before",
+    ),
+    one(
+        ROOM,
+        IN_ROOM,
+        "timeline::GoToNextMention",
+        "Go to the next mention",
     ),
     one(
         ROOM,
@@ -1026,6 +1125,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MEMBERS,
+        IN_PERSON,
+        "person::NextAccount",
+        "Open the selected room as another account",
+    ),
+    one(
+        MEMBERS,
         "Person && chat_asking",
         "person::StartChat",
         "Start the direct chat",
@@ -1089,6 +1194,8 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     // One account, from anywhere.
     each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
+    each(ACCOUNTS, ANYWHERE, "account::Pause", pauses),
+    each(ACCOUNTS, ANYWHERE, "account::Resume", resumes),
     each(ACCOUNTS, ANYWHERE, "account::Connection", connections),
     each(ACCOUNTS, ANYWHERE, "account::Devices", devices),
     each(ACCOUNTS, ANYWHERE, "account::Remove", removals),
@@ -1534,6 +1641,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::NextSort", "Put the rooms in the next order"),
     ("notifications::SelectFirst", "Go to the first notification"),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
+    ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
     ("source::ScrollToTop", "Go to the top"),
     ("media_viewer::Top", "Go to the top"),
@@ -1775,13 +1883,60 @@ fn inbox_filters(_: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn fix_findings(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::privacy_actions::{Fix, WayArg};
+    [
+        (None, "Fix the selected finding"),
+        (Some(WayArg::Rooms), "Reset the selected finding's rooms"),
+        (
+            Some(WayArg::Setting),
+            "Open the setting of the selected finding",
+        ),
+    ]
+    .into_iter()
+    .map(|(way, title)| filled(Fix { finding: None, way }, title))
+    .collect()
+}
+
+fn finding_filters(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::privacy_actions::{SetFilter, SeverityArg};
+    [
+        (SeverityArg::All, "List findings of every severity"),
+        (SeverityArg::High, "List only findings of high severity"),
+        (SeverityArg::Medium, "List only findings of medium severity"),
+        (SeverityArg::Info, "List only findings worth knowing"),
+    ]
+    .into_iter()
+    .map(|(severity, title)| filled(SetFilter { severity }, title))
+    .collect()
+}
+
+fn finding_accounts(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::privacy_actions::ShowAccount;
+    if offer.accounts.len() < 2 {
+        return Vec::new();
+    }
+    let all = filled(
+        ShowAccount { account: None },
+        "List the findings of every account",
+    );
+    let each = offer.accounts.iter().map(|(account, name)| {
+        let account = Some(*account);
+        naming(ShowAccount { account }, "List only the findings of", name)
+    });
+    std::iter::once(all).chain(each).collect()
+}
+
 fn switch_profiles(offer: &Offer) -> Vec<Filled> {
     let others = offer.profiles.iter();
     others
         .map(|(name, title)| {
             let name = name.clone();
             filled(
-                actions::profile::Switch { name },
+                actions::profile::Switch {
+                    name,
+                    ..Default::default()
+                },
                 format!("Switch to the profile {title}"),
             )
         })
@@ -1854,6 +2009,33 @@ fn new_circuits(offer: &Offer) -> Vec<Filled> {
         .map(|(account, name)| {
             let account = Some(*account);
             naming(NewTorCircuit { account }, "New Tor circuit for", name)
+        })
+        .collect()
+}
+
+/// For each account that is not paused, by its name: which of them goes
+/// quiet is to be plain.
+fn pauses(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Pause;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.pausable.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(Pause { account }, "Pause", name)
+        })
+        .collect()
+}
+
+/// For each account that rests, by its name.
+fn resumes(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Resume;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.resting.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(Resume { account }, "Connect the paused account", name)
         })
         .collect()
 }

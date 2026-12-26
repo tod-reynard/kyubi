@@ -24,9 +24,10 @@
 //! What is reported:
 //!
 //! - `at_tail`: whether the panel draws its newest row. A timeline panel
-//!   reads it from its list (`timeline_list.rs`), and a thread panel from
-//!   its own (`threads.rs`): the list follows its tail or is scrolled to
-//!   its end;
+//!   takes it from its reader (`reading.rs`, D520), which holds it back until
+//!   the room has found its first unread message and then reads its list
+//!   (`timeline_list.rs`), and a thread panel from its own list
+//!   (`threads.rs`): the list follows its tail or is scrolled to its end;
 //! - `window_active`: GPUI's window activation;
 //! - `composer_focused` and `draft_nonempty`: the focused panel's composer.
 //!
@@ -147,7 +148,7 @@ impl Workspace {
                     .and_then(|m| m.timelines.get(&room))
                     .and_then(|rows| rows.last())
                     .map(|row| row.key),
-                self.lists.at_tail(panel.raw()),
+                self.shows_newest(panel.raw()),
             ),
             Some(thread) => (
                 self.thread_composer(panel),
@@ -172,6 +173,8 @@ impl Workspace {
     /// every frame's reconcile.
     pub(super) fn update_receipts(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.watch_composers(window, cx);
+        // Before the receipt goes out, which moves on.
+        self.follow_readers(window.is_window_active(), cx);
         let focused = self.focused_context();
         let (composer_focused, draft_nonempty) = focused
             .as_ref()
@@ -191,12 +194,6 @@ impl Workspace {
         );
         let draft_changed = self.receipts.typed.take() == Some(self.layout.focused_panel().raw());
         let newest = focused.as_ref().and_then(|f| f.newest).map(|key| key.0);
-        // Before the receipt goes out, which moves on.
-        let reading = facts
-            .panel
-            .filter(|_| facts.window_active)
-            .map(|context| (context, newest.is_some()));
-        self.follow_reading(reading, cx);
         // Which permits go out, and which typing notice ends first, is the
         // core's (SA-13, SA-14).
         let asks = self.receipts.watch.step(facts, newest, draft_changed);
@@ -220,7 +217,7 @@ impl Workspace {
     /// asked about again when the workspace comes back.
     pub(super) fn end_presence(&mut self) {
         self.receipts.typed = None;
-        self.unread.end_reading();
+        self.readers.end_reading();
         let asks = self
             .receipts
             .watch
