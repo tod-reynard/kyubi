@@ -279,7 +279,7 @@ attempt, successful or not, is recorded in
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 156 | Theme lookup | `kyubi-core::theme_lookup` | TK-1 to TK-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
-| 171 | See-through surfaces | `kyubi-core::see_through` | SU-1 to SU-8 | A window is see-through only where that is asked for, high contrast is off, the system's transparency is not off and the system can draw it; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every colour behind and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do ([D883, D884, D885](architecture.md#decision-records)); specified and proved 2026-12-26 |
+| 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-8 | A window is see-through only where that is asked for, high contrast is off, the system's transparency is not off and the system can draw it; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every colour behind and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do ([D883, D884, D885](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
@@ -39161,7 +39161,7 @@ does:
   painted with, and where the answer is `None` gives the mark a small
   solid ground ([D1000](architecture.md#decision-records), which settles
   Q1172). A mark that is among the inks all the same stays as it is
-  (`lemma_su7_a_mark_among_the_inks_stays`).
+  (`lemma_tw7_a_mark_among_the_inks_stays`).
 - An ink that lacks the contrast on the surface itself, such as the
   colour of disabled text, makes the surface solid. The caller leaves
   out what need not be read.
@@ -39172,26 +39172,26 @@ does:
 
 **Properties.**
 
-- SU-1. What a window is drawn with. Solid where solid is wanted, in
+- TW-1. What a window is drawn with. Solid where solid is wanted, in
   high contrast, and where the system's transparency is off. Otherwise
   `Wallpaper` is drawn as a wallpaper where the system can, else as a
   blur where it can, else solid; `Blur` and `Glass` as a blur where the
   system can, else solid. Second statements: the two clauses of
   `window_effect` that say exactly when a wallpaper and when a blur is
-  drawn, and `lemma_su1_the_plans_table`.
-- SU-2. What allows it. A see-through answer is always one that the
+  drawn, and `lemma_tw1_the_plans_table`.
+- TW-2. What allows it. A see-through answer is always one that the
   system can draw, and is never given in high contrast or with the
   system's transparency off. `Unknown` forbids nothing. Second
   statements: the last four clauses of `window_effect`, and the last
-  four lines of `lemma_su1_the_plans_table`.
-- SU-3. What is seen. Where `p` percent of a ground lie over a colour,
+  four lines of `lemma_tw1_the_plans_table`.
+- TW-3. What is seen. Where `p` percent of a ground lie over a colour,
   each channel is seen as `(p * ground + (100 - p) * behind) / 100`,
   rounded down or up, each channel by itself. Second statements:
   `spec_shows`, a channel less than one whole step from the exact mix,
   in which `cover` and `readable_through` say their answers;
-  `lemma_su3_seen_is_less_than_a_step_away`; and
-  `lemma_su3_seen_in_values`.
-- SU-4. Readable whatever is behind. An ink can be read at a cover when
+  `lemma_tw3_seen_is_less_than_a_step_away`; and
+  `lemma_tw3_seen_in_values`.
+- TW-4. Readable whatever is behind. An ink can be read at a cover when
   it has the contrast on every colour that can be seen there, for every
   colour behind and either rounding of each channel. That it has the
   contrast over black and over white is not enough: `#767676` has 4.5:1
@@ -39199,10 +39199,10 @@ does:
   that it has the contrast on the darkest and on the lightest colour
   that can be seen and does not lie between them in luminance. Second
   statements: the clause of `cover` in numbers;
-  `lemma_su4_black_and_white_decide`;
-  `lemma_su4_anything_between_can_be_seen`; and
-  `lemma_su4_a_middle_grey_is_hidden`.
-- SU-5. The cover. The least percentage from the one wanted up at which
+  `lemma_tw4_black_and_white_decide`;
+  `lemma_tw4_anything_between_can_be_seen`; and
+  `lemma_tw4_a_middle_grey_is_hidden`.
+- TW-5. The cover. The least percentage from the one wanted up at which
   every ink can be read, and 100 where there is none. So where every ink
   can be read on the ground itself, every ink can be read at the answer,
   and where the answer is less than 100 as well; where one cannot be
@@ -39210,34 +39210,34 @@ does:
   wanted. Second statements: the literal clauses of `cover`, on what is
   seen at the answer, on an ink that every lower cover leaves to be
   hidden (`spec_hides`), on an ink that the ground itself hides and on
-  no ink; and `lemma_su5_covers_in_values`. At 4.5:1, `#a8b3b7` on
+  no ink; and `lemma_tw5_covers_in_values`. At 4.5:1, `#a8b3b7` on
   `#161a1c` needs 82 percent, its light counterpart `#4a5559` on
   `#f5f7f8` 81, white on black 54, `#767676` on black 99, and white on
   `#767676` a solid ground.
-- SU-6. More cover never hurts. What can be read at a cover can be read
+- TW-6. More cover never hurts. What can be read at a cover can be read
   at every greater one. It is a relational property of the rule, and a
-  second statement of SU-3 and SU-5: `lemma_su6_more_cover_never_hurts`.
-- SU-7. A colour that can be read there. It is TK-8's answer, asked of
+  second statement of TW-3 and TW-5: `lemma_tw6_more_cover_never_hurts`.
+- TW-7. A colour that can be read there. It is TK-8's answer, asked of
   every colour that can be seen on each ground at its cover: the colour
   itself where it can be read, else the mix after the fewest steps,
   white before black, and `None` exactly when none of the 511 mixes can
   be read. Where every ground is solid it is the answer of `readable`.
   Second statements: the literal clauses of `readable_through`,
-  `lemma_su7_colours_in_values`, and
-  `lemma_su7_a_mark_among_the_inks_stays`.
-- SU-8. Totality. No function has a precondition, changes anything or
+  `lemma_tw7_colours_in_values`, and
+  `lemma_tw7_a_mark_among_the_inks_stays`.
+- TW-8. Totality. No function has a precondition, changes anything or
   panics. The signatures state it.
 
 **Readings chosen**, where D884 and the plan are silent:
 
-1. The least cover is meant over the strong rule of SU-4, for every
+1. The least cover is meant over the strong rule of TW-4, for every
    colour behind, and not over the two ends.
 2. An answer of 100 does not say whether the inks can be read. Where the
    solid ground hides one, no cover helps, and a solid ground is the
    nearest to what the theme's author saw.
 3. More than 100 percent counts as 100, in `wanted` and in a ground.
 4. All inks of one question have one contrast. A surface whose inks
-   differ in that takes the greatest of the answers (SU-6).
+   differ in that takes the greatest of the answers (TW-6).
 5. `Glass` is a blur everywhere until Liquid Glass is built, and is
    never drawn as a wallpaper, nor is `Blur`. D884's "the nearest it
    has" does not say so; the plan's table does.
@@ -39253,18 +39253,18 @@ system (with wgpu wherever the surface offers one;
 2026-12-26), so it mixes the sRGB values themselves. For a window that
 is not opaque the target then holds the colour times its opacity, and
 the opacity, each rounded to 8 bits, and the system's compositor rounds
-once more. A channel can then be off by one more step than SU-3 says. A
+once more. A channel can then be off by one more step than TW-3 says. A
 scratch model of these three roundings, each to the nearest, over every
 value of a channel, every percentage and every value behind, found that
 in 1.6 percent of the cases, but never a channel darker than the darkest
-or lighter than the lightest that SU-3 allows. By
-`lemma_su4_anything_between_can_be_seen` the inks can then be read all
+or lighter than the lightest that TW-3 allows. By
+`lemma_tw4_anything_between_can_be_seen` the inks can then be read all
 the same. The model is not a proof, and a compositor is not GPUI's.
 
 **Not proved.**
 
 - That the compositor mixes sRGB values. One that mixes in linear light
-  shows a dark ground over white much lighter than SU-3 says, and the
+  shows a dark ground over white much lighter than TW-3 says, and the
   answer is then too low. Which do is not checked.
 - That the surface is painted in one layer and at the answer, that every
   ink on it was given, and that `can` and the system's setting are read
@@ -39275,7 +39275,7 @@ the same. The model is not a proof, and a compositor is not GPUI's.
   is all that is asked.
 
 **Effort.** 80 to 150 exec lines and 300 to 600 proof lines. The larger
-part is that black and white decide (SU-4): between two neighbouring
+part is that black and white decide (TW-4): between two neighbouring
 colours the contrast cannot jump from one side of an ink to the other.
 The proof needs that a higher channel never has a lower luminance, and
 TK-7's three ratios written out, which are private to `rich_text` and
@@ -39670,7 +39670,7 @@ island lands.
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TK-1 to TK-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
-| See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, the plan's table and the prose of SU-1 to SU-8: `window_effect` over all 96 inputs, built through a `match` with no wildcard, against the plan's table; `cover` over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100 |
+| See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, the plan's table and the prose of TW-1 to TW-8: `window_effect` over all 96 inputs, built through a `match` with no wildcard, against the plan's table; `cover` over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100 |
 | Strengthened colour schemes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of strengthened colour schemes"). By neither Verus role and by somebody who has not read `strong_scheme`'s specification functions ([D77](architecture.md#decision-records)), from D1003, D883 and the prose of HC-1 to HC-7: `strengthen` over random schemes, light and dark, of one to twelve grounds, up to eight texts and lines and up to three fills of one to three colours, with black, white, middle greys and equal colours frequent among them. Held against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open: 7:1 of each text and fill on each ground and of each ink on each colour of its fill, and 4.5:1 of each line; each ground against two thirds of the way in floating point; each moved colour against a walk over all 511 mixes; lengths and places; and no ground at all. That a whole look of every bundled theme, made by the loader in high contrast, holds 7:1 and 4.5:1 is a test of the loader |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |

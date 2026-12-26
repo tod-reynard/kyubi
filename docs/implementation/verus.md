@@ -107,8 +107,7 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
-Text files (component 124) are `text_file`'s, and the theme lookup
-(component 156) is `theme_lookup`'s.
+Text files (component 124) are `text_file`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -257,6 +256,12 @@ From
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`TK-`** is the prefix of the theme lookup (component 156, module
+  `theme_lookup`).
+- **`TW-`** is the prefix of see-through surfaces (component 171, module
+  `see_through`).
+- **`HC-`** is the prefix of strengthened colour schemes (component 172,
+  module `strong_scheme`).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
@@ -274,11 +279,6 @@ From
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
-- **`TK-`** is the prefix of the theme lookup (component 156).
-- **`SU-`** is the prefix of see-through surfaces (component 171, module
-  `see_through`).
-- **`HC-`** is the prefix of strengthened colour schemes (component 172,
-  module `strong_scheme`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -1492,6 +1492,26 @@ the ledger entry is "Editing an account, verified".
   then holds only the finished proof. A patch of 700 lines is 10 kB, and
   GitHub takes 65 kB.
 
+### Findings of 2026-12-25, the theme lookup
+
+Found by the verus-prover's run on TK-1 to TK-10, at the pinned release;
+the ledger entry is "Theme lookup, verified".
+
+- **A product with a factor out of a specification function is no linear
+  term**, also where that function answers a literal:
+  `spec_tenfold(need) * other` held by luck in some runs and seeds and
+  failed in others. One lemma that names the factor in a `match` and
+  asserts `tenfold * other == 45 * other` in each arm gives the rule
+  with literals, and every later proof uses that lemma
+  (`theme_lookup::lemma_contrasts_are`).
+- **`hide` comes before `reveal`** in a body. After a `reveal` it is
+  refused ("this Verus builtin header should go at the beginning of the
+  function body").
+- **A walk over the steps of a search, in values, takes a bound on each
+  side.** No step is unfolded: where the contrast fails for two greys it
+  fails for every grey between them, so one lemma passes over up to 256
+  steps at once (`theme_lookup::lemma_greys_passed`).
+
 ### Findings of 2026-12-23, image packs
 
 Found while image packs (component 118) were proved, at the pinned
@@ -1554,26 +1574,6 @@ pinned release.
   `take(i)`.** Each step needs one hint,
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
-
-### Findings of 2026-12-25, the theme lookup
-
-Found by the verus-prover's run on TK-1 to TK-10, at the pinned release;
-the ledger entry is "Theme lookup, verified".
-
-- **A product with a factor out of a specification function is no linear
-  term**, also where that function answers a literal:
-  `spec_tenfold(need) * other` held by luck in some runs and seeds and
-  failed in others. One lemma that names the factor in a `match` and
-  asserts `tenfold * other == 45 * other` in each arm gives the rule
-  with literals, and every later proof uses that lemma
-  (`theme_lookup::lemma_contrasts_are`).
-- **`hide` comes before `reveal`** in a body. After a `reveal` it is
-  refused ("this Verus builtin header should go at the beginning of the
-  function body").
-- **A walk over the steps of a search, in values, takes a bound on each
-  side.** No step is unfolded: where the contrast fails for two greys it
-  fails for every grey between them, so one lemma passes over up to 256
-  steps at once (`theme_lookup::lemma_greys_passed`).
 
 ### The rustc argument file on Windows (2026-12-13)
 

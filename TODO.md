@@ -3342,8 +3342,8 @@ What M6 built is under Done. What is left of the rules in
       `36ed1b37` and passes on the proved bodies, and each surviving
       mutant is fixed or explained.
 
-- [ ] The property test of see-through surfaces, component 171 (SU-1 to
-      SU-8;
+- [ ] The property test of see-through surfaces, component 171 (TW-1 to
+      TW-8;
       [verification.md §171](docs/verification.md#171-see-through-surfaces),
       [D883, D884, D1000](docs/architecture.md#decision-records)), and
       its independent mutation pass

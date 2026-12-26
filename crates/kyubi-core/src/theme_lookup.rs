@@ -618,7 +618,7 @@ fn mix_channel(channel: u8, pole: Pole, steps: u32) -> (r: u8)
 }
 
 /// A colour mixed with a pole (TK-6). See-through surfaces mix with it too
-/// (SU-7).
+/// (TW-7).
 pub(crate) fn mix(colour: Rgb, pole: Pole, steps: u32) -> (r: Rgb)
     requires
         steps <= 255,
@@ -633,7 +633,7 @@ pub(crate) fn mix(colour: Rgb, pole: Pole, steps: u32) -> (r: Rgb)
 }
 
 /// Whether two colours have the contrast asked for (TK-7). See-through
-/// surfaces ask it too (SU-4).
+/// surfaces ask it too (TW-4).
 pub(crate) fn contrasts(fore: Rgb, back: Rgb, need: Contrast) -> (r: bool)
     ensures
         r == spec_contrasts(fore, back, need),
@@ -1544,7 +1544,7 @@ pub(crate) proof fn lemma_steps_passed(
 }
 
 /// TK-8. What the search for a readable colour is made of, for the one that
-/// asks the same of see-through surfaces (SU-7).
+/// asks the same of see-through surfaces (TW-7).
 pub(crate) proof fn lemma_tk8_a_step_of_the_search(
     colour: Rgb,
     backs: Seq<Rgb>,
