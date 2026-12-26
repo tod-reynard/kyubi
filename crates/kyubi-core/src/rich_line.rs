@@ -3122,6 +3122,38 @@ proof fn lemma_line_is_a_start(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel
     }
 }
 
+/// OL-6. The spaces of a row are those of a line that is a start of it.
+proof fn lemma_spaced_at_a_start(
+    tokens: Seq<RichTokenModel>,
+    row: Seq<LinePartModel>,
+    places: Seq<int>,
+    line: Seq<LinePartModel>,
+    i: int,
+)
+    requires
+        0 <= i < line.len() <= row.len(),
+        places.len() == row.len(),
+        spec_spaced(tokens, row, places, i),
+        row[i] is Space ==> i + 1 < line.len(),
+        forall|j: int|
+            0 <= j < line.len() ==> ((#[trigger] line[j]) is Space) == (row[j] is Space)
+                && spec_part_covered(line[j]) == spec_part_covered(row[j]),
+    ensures
+        spec_spaced(tokens, line, places.take(line.len() as int), i),
+{
+    let spots = places.take(line.len() as int);
+    assert(spots[i] == places[i]);
+    assert((line[i] is Space) == (row[i] is Space));
+    if 0 < i {
+        assert(spots[i - 1] == places[i - 1]);
+        assert((line[i - 1] is Space) == (row[i - 1] is Space));
+    }
+    if i + 1 < line.len() {
+        assert(spots[i + 1] == places[i + 1]);
+        assert((line[i + 1] is Space) == (row[i + 1] is Space));
+    }
+}
+
 /// OL-1, OL-2, OL-5, OL-6. A start of a message's row has the places of its
 /// parts.
 proof fn lemma_start_placed(
@@ -3156,16 +3188,8 @@ proof fn lemma_start_placed(
     }
     assert forall|i: int| 0 <= i < n implies #[trigger] spec_spaced(tokens, line, spots, i) by {
         assert(spec_spaced(tokens, row, places, i));
-        assert(spots[i] == places[i]);
-        assert((line[i] is Space) == (row[i] is Space));
-        if 0 < i {
-            assert(spots[i - 1] == places[i - 1]);
-            assert((line[i - 1] is Space) == (row[i - 1] is Space));
-        }
-        if i + 1 < n {
-            assert(spots[i + 1] == places[i + 1]);
-            assert((line[i + 1] is Space) == (row[i + 1] is Space));
-        }
+        assert(!(row[n - 1] is Space));
+        lemma_spaced_at_a_start(tokens, row, places, line, i);
     }
     assert forall|i: int| 0 <= i < n && !((#[trigger] line[i]) is Space) implies {
         let given = spec_part(input, tokens, spots[i]);
@@ -3964,6 +3988,54 @@ proof fn lemma_mixed_begins(input: Seq<HtmlToken>, plain: LineStyle)
     lemma_walk_step(input, t, 5, w4, w3);
 }
 
+/// The walk over the first 12 of them.
+proof fn lemma_mixed_goes_on(input: Seq<HtmlToken>, plain: LineStyle)
+    requires
+        forall|i: int| 0 <= i < 7 ==> (#[trigger] spec_bytes_at(input, i)).len() == 1,
+        plain == spec_plain(),
+    ensures
+        ({
+            let w0 = spec_start();
+            let row_2 = seq![
+                LinePartModel::Text { source: 0, len: 1, style: plain },
+                LinePartModel::Space { spoiler: false },
+                LinePartModel::Text { source: 2, len: 1, style: plain },
+            ];
+            let w12 = Walk { gap: true, row: row_2, ..w0 };
+            spec_same(spec_walk(input, spec_mixed(), 12), w12)
+        }),
+{
+    hide(spec_walk);
+    lemma_letters(input, 7);
+    let t = spec_mixed();
+    assert(t.len() == 17);
+    lemma_mixed_begins(input, plain);
+    let w0 = spec_start();
+    let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
+    let w3 = Walk { gap: true, row: row_1, ..w0 };
+    let f_2 = spec_mark(KindModel::Quote, plain, false, false, false);
+    let w4 = Walk { frames: seq![f_2], out: true, ..w3 };
+    let f_3 = spec_mark(KindModel::Details, plain, false, false, false);
+    let w7 = Walk { frames: seq![f_3], ..w4 };
+    lemma_walk_step(input, t, 6, spec_walk(input, t, 6), w7);
+    let f_4 = spec_mark(KindModel::Details, plain, false, true, false);
+    let f_5 = spec_mark(KindModel::Summary, plain, true, false, false);
+    let w8 = Walk { frames: seq![f_4, f_5], ..w3 };
+    lemma_walk_step(input, t, 7, w7, w8);
+    let row_2 = seq![
+        LinePartModel::Text { source: 0, len: 1, style: plain },
+        LinePartModel::Space { spoiler: false },
+        LinePartModel::Text { source: 2, len: 1, style: plain },
+    ];
+    let w9 = Walk { gap: false, row: row_2, ..w8 };
+    lemma_walk_step(input, t, 8, w8, w9);
+    let w10 = Walk { frames: seq![f_4], row: row_2, ..w7 };
+    lemma_walk_step(input, t, 9, w9, w10);
+    lemma_walk_step(input, t, 10, w10, w10);
+    let w12 = Walk { row: row_2, ..w3 };
+    lemma_walk_step(input, t, 11, w10, w12);
+}
+
 /// OL-3 and OL-6 by example, with one-byte texts: of
 /// `<p>a</p><blockquote>b</blockquote><details><summary>c</summary>d</details>e<table>f</table>g`
 /// the line is `a c e [table] g`, with a space at each of the four places and
@@ -4013,31 +4085,14 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     assert(plain == spec_plain());
     let t = spec_mixed();
     assert(t.len() == 17);
-    lemma_mixed_begins(input, plain);
+    lemma_mixed_goes_on(input, plain);
     let w0 = spec_start();
-    let row_1 = seq![LinePartModel::Text { source: 0, len: 1, style: plain }];
-    let w3 = Walk { gap: true, row: row_1, ..w0 };
-    let f_2 = spec_mark(KindModel::Quote, plain, false, false, false);
-    let w4 = Walk { frames: seq![f_2], out: true, ..w3 };
-    let f_3 = spec_mark(KindModel::Details, plain, false, false, false);
-    let w7 = Walk { frames: seq![f_3], ..w4 };
-    lemma_walk_step(input, t, 6, spec_walk(input, t, 6), w7);
-    let f_4 = spec_mark(KindModel::Details, plain, false, true, false);
-    let f_5 = spec_mark(KindModel::Summary, plain, true, false, false);
-    let w8 = Walk { frames: seq![f_4, f_5], ..w3 };
-    lemma_walk_step(input, t, 7, w7, w8);
     let row_2 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
         LinePartModel::Text { source: 2, len: 1, style: plain },
     ];
-    let w9 = Walk { gap: false, row: row_2, ..w8 };
-    lemma_walk_step(input, t, 8, w8, w9);
-    let w10 = Walk { frames: seq![f_4], row: row_2, ..w7 };
-    lemma_walk_step(input, t, 9, w9, w10);
-    lemma_walk_step(input, t, 10, w10, w10);
-    let w12 = Walk { row: row_2, ..w3 };
-    lemma_walk_step(input, t, 11, w10, w12);
+    let w12 = Walk { gap: true, row: row_2, ..w0 };
     let row_3 = seq![
         LinePartModel::Text { source: 0, len: 1, style: plain },
         LinePartModel::Space { spoiler: false },
