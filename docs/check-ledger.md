@@ -7166,6 +7166,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, all tests beside each other in a small container, environment
+
+- **Check**: the tests of `kyubi-matrix` and `kyubi-ui`, both at once,
+  in a cloud container of four cores and 16 GB.
+- **Change under test**: what the review of D283 found, before landing.
+- **What failed**: 1 of the 746 tests against the mock server,
+  `what_a_sync_answer_left_out_is_reported_before_the_newest`, which
+  heard nothing in the time it waits. The system killed the interface's
+  tests for lack of memory.
+- **Cause**: the tests of `every_entry_does`, which open a window for
+  each entry of the palette, hold more than 12 GB together, and the
+  machine stood still for a while. The test passed 15 times of 15 on its
+  own, and so did all of the interface's when those ran apart.
+- **Bug**: none.
+- **Follow-up**: none. GitHub's machines run each crate's tests on their
+  own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, `a_room_from_the_last_run_is_answered_for_as_it_is_now` after a merge, wrong check
 
 - **Check**: `kyubi-matrix`'s tests on the merge of the rooms that open

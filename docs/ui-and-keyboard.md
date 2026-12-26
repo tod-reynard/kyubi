@@ -2688,17 +2688,22 @@ Since 2026-12-23 the page also says
 **what this device knows of the sender**
 ([D282](architecture.md#decision-records)): whether the account has
 verified them, or had before their identity changed; whether the
-invitation says that the room is encrypted; and the rooms and spaces the
-account shares with them, up to five of each, with how many there are. A
-room anybody can join is marked "Anyone can join" and comes after those
-that take only people somebody let in. Where the device knows of nothing
-in common it says that, and that opening the profile asks the server.
-None of this asks a server for anything, and it is read again when the
-account's rooms or somebody's identity change. Names, topic and reason
-are cut; the sender's user ID and the room's address never are. The
-sender's name and "Show profile" open their [profile](#profile), which
-may ask the homeserver. A page longer than its panel scrolls, by wheel
-and by key.
+invitation says that the room is encrypted; and the rooms and spaces
+shared with them, up to five of each, with how many there are. Since
+2026-12-26 those are the ones of every account of the profile, each once
+and with a badge for each account in it where there are several
+([D283](architecture.md#decision-records)). A room anybody can join is
+marked "Anyone can join" and comes after those that take only people
+somebody let in. Where the device knows of nothing in common it says
+that, and that opening the profile asks the server; while one of the
+accounts has not been read, as when it is paused, it says that there may
+be more. None of this asks a server for anything, and it is read again
+when an account's rooms or somebody's identity change. Once the user has
+opened the profile, the page also lists what the servers answered.
+Names, topic and reason are cut; the sender's user ID and the room's
+address never are. The sender's name and "Show profile" open their
+[profile](#profile), which may ask the homeserver. A page longer than
+its panel scrolls, by wheel and by key.
 
 **Leaving asks first**, in the panel it was asked from. The question
 names the room and the account, and says how the account could come back
@@ -2742,7 +2747,8 @@ A snapshot gives the page as `invitation` and the question as `leaving`,
 with the names of its warnings; of the inviter's name and reason, which
 other people wrote, it says only that there is one and how long it is.
 Of what the device knows it gives the verification, the encryption, how
-many rooms and spaces are shared, and the keys of those listed.
+many rooms and spaces are shared, and for each one listed its number, as
+the profile's snapshot gives it, and the accounts in it.
 
 #### SpaceBrowser
 
