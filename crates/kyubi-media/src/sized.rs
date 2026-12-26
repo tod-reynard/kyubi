@@ -235,7 +235,7 @@ mod tests {
     use super::{averaged, cover, inside, picture, preview};
     use crate::MediaError;
     use crate::decode::{Bounds, ImageFormat, dimensions, prepare_within};
-    use crate::parts::webp_details_fit;
+    use crate::parts::webp_claims_fit;
 
     /// A PNG of `image`.
     fn png(image: &RgbaImage) -> Vec<u8> {
@@ -429,12 +429,13 @@ mod tests {
     }
 
     /// A WebP picture whose profile or EXIF block claims to be longer than
-    /// the file is refused before the decoder takes that much memory (B688).
+    /// the file, or whose frame claims to be larger than the picture, is
+    /// refused before the decoder takes that much memory (B688).
     /// The first file is the fuzzer's, whose EXIF block claims 3.8 GB.
     #[test]
     fn a_webp_file_cannot_claim_the_memory() {
         let found = include_bytes!("../../../fuzz/seeds/attachment/exif-past-the-end.webp");
-        assert!(!webp_details_fit(found));
+        assert!(!webp_claims_fit(found));
         assert!(matches!(preview(found, 640), Err(MediaError::Decode)));
         assert_eq!(dimensions(ImageFormat::Webp, found), None);
 
@@ -457,10 +458,24 @@ mod tests {
             file
         };
         for code in [b"ICCP", b"EXIF"] {
-            assert!(webp_details_fit(&with(code, 4)));
+            assert!(webp_claims_fit(&with(code, 4)));
             for claimed in [5, 0x7fff_ffff, u32::MAX] {
                 let file = with(code, claimed);
-                assert!(!webp_details_fit(&file));
+                assert!(!webp_claims_fit(&file));
+                assert!(matches!(preview(&file, 640), Err(MediaError::Decode)));
+            }
+        }
+        // A lossy frame larger than its picture, alone or in an animation.
+        let still = include_bytes!("../tests/corpus/still.webp");
+        let animated = include_bytes!("../tests/corpus/animated.webp");
+        for file in [&still[..], animated] {
+            preview(file, 640).expect("the picture is drawn");
+            let frame = file.windows(4).position(|code| code == b"VP8 ");
+            let size = frame.expect("a lossy frame") + 14;
+            for side in [size, size + 2] {
+                let mut file = file.to_vec();
+                file[side..side + 2].copy_from_slice(&[0xff, 0x3f]);
+                assert!(!webp_claims_fit(&file));
                 assert!(matches!(preview(&file, 640), Err(MediaError::Decode)));
             }
         }

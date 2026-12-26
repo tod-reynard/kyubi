@@ -10630,7 +10630,9 @@ found is answered under I or V, which would have come before it.
   the read fails at once and the picture is refused. A received
   picture's preview, a picture sent as an avatar and a file the user
   attaches all go through this decoder. A preview's file may be read
-  from the cache again at the next start.
+  from the cache again at the next start. A lossy frame gets the size
+  its own header claims in the same way, at most 400 MB, whatever the
+  picture's size and the limit on it.
 - **Since**: the first decode of WebP in `kyubi-media` (M4). B140
   repaired the same for PNG and did not look at WebP.
 - **Would have caught it first**: the fuzzer that did
@@ -10640,8 +10642,12 @@ found is answered under I or V, which would have come before it.
   `sized::tests::a_webp_file_cannot_claim_the_memory`, which ends the
   process without the repair where memory is limited to 3 GB, and the
   fuzzer's seed `exif-past-the-end.webp`.
-- **Fixed by**: this entry's commit: `parts::webp_details_fit` refuses
-  such a file before the decoder is asked for either block.
+- **Fixed by**: this entry's commit: `parts::webp_claims_fit` refuses
+  such a file before the decoder is asked for any of the three. The
+  other decoders were tried on 2026-12-26 with every field of 25 small
+  files set to large values, one place at a time (488,817 files). The
+  largest single request was 258 MB, for a progressive JPEG that claims
+  7,900 by 7,900 pixels, which the limits allow.
 
 ### B1110. 2026-12-26, the homeserver is asked once a minute which rooms the account is in
 
