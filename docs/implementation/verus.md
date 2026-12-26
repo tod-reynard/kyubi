@@ -351,19 +351,21 @@ edit of a space's children), `LeavePermit` (leaving one room, one way),
 `KnockPermit` (asking to join one room, with one reason or none),
 `ActPermit` (one act on one person in one room), `EditPermit` (one edit
 of a room's settings), `LevelsPermit` (one edit of its power levels),
-`AclPermit` (one server access list for one room), `WorkTicket` (one
-step of the renaming or deletion of a profile, or the move of an
-account; `Work::done` takes it back), `RevealPermit` (something the
-automation endpoint shows in clear), `ReplacePermit` (the rename of an
-encrypted copy over its database), `DecodePermit` (one received file for
-one decoding process), `Request` (that file, as the process is asked for
-it), `Again` (the second request for a file) and `Authorized` (a SOCKS
-connection). Each has private fields, no public constructor other than
-its verified decision function and no `Clone`, and the shell's effect
-function takes it by value. The core cannot make the shell ask for a
-token, so a shell integration test checks each effect path
+`AclPermit` (one server access list for one room), `RevealPermit`
+(something the automation endpoint shows in clear), `ReplacePermit` (the
+rename of an encrypted copy over its database), `DecodePermit` (one
+received file for one decoding process), `Request` (that file, as the
+process is asked for it), `Again` (the second request for a file) and
+`Authorized` (a SOCKS connection). Each has private fields, no public
+constructor other than its verified decision function and no `Clone`,
+and the shell's effect function takes it by value. The core cannot make
+the shell ask for a token, so a shell integration test checks each
+effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
+
+`WorkTicket` is one more: one step of the renaming or deletion of a
+profile, or the move of an account, which `Work::done` takes back.
 
 **The Rust subset** is
 [Rust subset inside `verus!{}`](../verification.md#rust-subset-inside-verus)
@@ -1558,6 +1560,32 @@ release.
   The lemma that says what the walk finds, called for each entry, gives
   the values (`image_packs::lemma_ip1_to_ip3_by_example`).
 
+### Findings of 2026-12-25, renaming and deleting a profile
+
+Found while PF-17 to PF-24 (component 92) were proved, at the pinned
+release.
+
+- **`==` between two values of a derived enum whose variants have fields
+  proved nothing in exec code.** `ticket.step == run.current()` left a
+  contract that needs the equality open; a private function that matches
+  the pair, with `r == (a == b)`, closed it
+  (`profiles::work::same_step`).
+- **`let Some(Run { profile, task }) = .. else` is refused by the plain
+  build's lints.** `verus!` writes the shorthand out, and
+  `non_shorthand_field_patterns` fires. Bind the struct and read its
+  fields.
+- **`by (compute)` on a recursive function over `Seq` literals ran for
+  minutes** and was stopped. A specification function that walks the
+  lists by index, unfolded with `reveal_with_fuel`, and a lemma that
+  ties it to the recursive one, proved 14 runs in one function
+  (`profiles::work::lemma_pf23_renames_in_values`).
+- **A state machine with one step function takes one lemma for an
+  event.** `lemma_event` says that the state and the answer after event
+  `n` are `spec_work` of the state before it. Each statement about whole
+  runs is then an induction that returns the place where the run began,
+  one for each kind of run (`profiles::work::lemma_deletion_so_far`,
+  `lemma_rename_steps`).
+
 ### Findings of 2026-12-23, text files
 
 Found by the verus-prover's run on TF-1 to TF-21, at the pinned release;
@@ -1715,32 +1743,6 @@ Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
 to one `-L dependency=`.
 ```
 
-### Findings of 2026-12-25, renaming and deleting a profile
-
-Found while PF-17 to PF-24 (component 92) were proved, at the pinned
-release.
-
-- **`==` between two values of a derived enum whose variants have fields
-  proved nothing in exec code.** `ticket.step == run.current()` left a
-  contract that needs the equality open; a private function that matches
-  the pair, with `r == (a == b)`, closed it
-  (`profiles::work::same_step`).
-- **`let Some(Run { profile, task }) = .. else` is refused by the plain
-  build's lints.** `verus!` writes the shorthand out, and
-  `non_shorthand_field_patterns` fires. Bind the struct and read its
-  fields.
-- **`by (compute)` on a recursive function over `Seq` literals ran for
-  minutes** and was stopped. A specification function that walks the
-  lists by index, unfolded with `reveal_with_fuel`, and a lemma that
-  ties it to the recursive one, proved 14 runs in one function
-  (`profiles::work::lemma_pf23_renames_in_values`).
-- **A state machine with one step function takes one lemma for an
-  event.** `lemma_event` says that the state and the answer after event
-  `n` are `spec_work` of the state before it. Each statement about whole
-  runs is then an induction that returns the place where the run began,
-  one for each kind of run (`profiles::work::lemma_deletion_so_far`,
-  `lemma_rename_steps`).
-
 ### Findings of 2026-12-25, quick reactions
 
 Found by the verus-prover's run on QR-1 to QR-10, at the pinned release;
@@ -1874,24 +1876,26 @@ that every other statement named. What that means in kyubi:
   what each asks, PV-8 to PV-12 and PV-16, which devices are said to
   read, and PV-30 to PV-36 and PV-38, which device is blocked, by which
   accounts, and what each asks for it), 92 (profiles: PF-1, what launch
-  connects, PF-15, capture during a switch, PF-18 and PF-23, a rename's
-  steps and end, and PF-19 to PF-21, when a profile may be deleted and
-  when its settings, "require Tor" among them, go), 106 (identity
-  reset), 98 (adding an account: AA-1 to AA-3, what an add undoes and
-  leaves on the server, AA-7 to AA-9, the login page and a proxy's
-  address, and AA-11, when OAuth may be used), 95 (joining and leaving a
-  room), 115 (moderation) and 96 (what a re-encoded picture is written
-  with) and 102 (wrong-account guards) and 114 (the command language:
-  CL-8, what is refused before a command acts, CL-18, whom a pattern
-  names, and CL-22, whom a word names), 121 (editing an account: AE-1 to
-  AE-3, with which policy an account starts again, AE-4 to AE-6, which
-  devices are signed out, and AE-8 to AE-12, when a request that cannot
-  be undone is sent and what is said of its end), 130 (encrypted
-  databases: DB-1 to DB-6), 144 (asking to join: KN-2 to KN-4, when a
-  request is sent and with which reason, and KN-6, who is told of one)
-  and 136 (the lock: LK-1) and 137 (log files: LE-1 to LE-6). A new
-  component that decides what leaves the machine, what is shown in
-  clear, or what is kept secret joins the list.
+  connects, and PF-15, capture during a switch), 106 (identity reset),
+  98 (adding an account: AA-1 to AA-3, what an add undoes and leaves on
+  the server, AA-7 to AA-9, the login page and a proxy's address, and
+  AA-11, when OAuth may be used), 95 (joining and leaving a room), 115
+  (moderation) and 96 (what a re-encoded picture is written with) and
+  102 (wrong-account guards) and 114 (the command language: CL-8, what
+  is refused before a command acts, CL-18, whom a pattern names, and
+  CL-22, whom a word names), 121 (editing an account: AE-1 to AE-3, with
+  which policy an account starts again, AE-4 to AE-6, which devices are
+  signed out, and AE-8 to AE-12, when a request that cannot be undone is
+  sent and what is said of its end), 130 (encrypted databases: DB-1 to
+  DB-6), 144 (asking to join: KN-2 to KN-4, when a request is sent and
+  with which reason, and KN-6, who is told of one) and 136 (the lock:
+  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
+
+Component 92 (profiles) is there with three more statements: PF-18 and
+PF-23, a rename's steps and end, and PF-19 to PF-21, when a profile may
+be deleted and when its settings, "require Tor" among them, go.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
