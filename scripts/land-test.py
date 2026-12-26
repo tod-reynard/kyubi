@@ -232,6 +232,78 @@ def test_failure() -> None:
         expect("and frees the lock", box.remote(land.LOCK), "")
 
 
+def test_unanswered() -> None:
+    """GitHub's answers run out while CI checks a feature (B689)."""
+
+    def landing(silent: object, runs: object = None) -> tuple[int, str, float, bool]:
+        """A landing whose CI takes three hours, with a clock that only its
+        waits move. `silent(call, minutes)` says which of gh's calls fail."""
+        with sandbox() as box:
+            box.commit("mine", b="b\n")
+            box.conclusion = ""
+            now, real, judge = [0.0], land.time.monotonic, box.gh
+            minutes = lambda: now[0] / 60
+
+            def on_wait() -> None:
+                now[0] += 300
+                if minutes() >= 180:
+                    box.conclusion = "success"
+
+            def gh(env: object, *args: str) -> object:
+                if silent(args[:2], minutes()):
+                    return None
+                return runs if args[:2] == ("run", "list") and runs is not None else judge(env, *args)
+
+            box.on_wait, box.gh, land.time.monotonic = on_wait, gh, lambda: now[0]  # type: ignore[method-assign]
+            try:
+                status, report = box.land()
+            finally:
+                land.time.monotonic = real
+            box.git("fetch", "-q", "origin")
+            subject = box.git("log", "-1", "--format=%s", "origin/master")
+            return status, report, minutes(), subject == "Land the feature"
+
+    for what, call in (("the list of runs", ("run", "list")), ("the run's jobs", ("run", "view"))):
+        status, _, _, there = landing(lambda args, at, call=call: args == call and at == 30)
+        expect(f"one failed question for {what} does not end a landing", (status, there), (0, True))
+    status, _, _, there = landing(lambda _args, at: at < 60)
+    expect("nor does an hour without an answer from the start", (status, there), (0, True))
+    status, _, _, there = landing(lambda _args, at: 20 <= at < 80 or 90 <= at < 150)
+    expect("nor do two such hours with an answer between", (status, there), (0, True))
+    status, report, after, there = landing(lambda _args, at: at >= 20)
+    expect("a GitHub that never answers again does, and is named", (
+        status, "GitHub has answered nothing" in report, "no CI run appeared" in report, 90 <= after <= 100, there),
+        (1, True, False, True, False))
+    status, report, after, there = landing(lambda _args, _at: False, runs=[])
+    expect("a push without a run still does", (
+        status, "no CI run appeared" in report, after <= 15, there), (1, True, True, False))
+    status, report, after, there = landing(lambda _args, at: at < 30, runs=[])
+    expect("counted from GitHub's first answer", (
+        status, "no CI run appeared" in report, 39 <= after <= 45, there), (1, True, True, False))
+
+
+def test_forgotten_failure() -> None:
+    """A run whose verdict GitHub does not give is asked about again: its
+    culprit would be forgotten (B689)."""
+    with sandbox() as box:
+        box.ask("two", c="c\n")
+        box.commit("mine", b="b\n")
+        land.ROOT = box.clone
+        land_together.fetch()
+        waiting = land_together.requests()
+        tip = land_together.put_on(land.MASTER, waiting[0])
+        box.git("push", "-q", "origin", f"{tip}:refs/heads/tried")
+        box.checked, box.conclusion = [tip], "failure"
+        known: dict[str, frozenset] = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            land.gh_json = lambda env, *args: None if "--commit" in args else box.gh(env, *args)
+            silent = land_together.failures({}, waiting, known)
+            land.gh_json = box.gh
+            answered = land_together.failures({}, waiting, known)
+        expect("a failed batch is not forgotten when GitHub gives no answer", (silent, answered),
+               ([], [frozenset({waiting[0].who})]))
+
+
 def test_lock() -> None:
     with sandbox() as box:
         box.locked()
@@ -1285,10 +1357,10 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
+BOTH = (test_landing, test_local_master, test_failure, test_unanswered, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
 TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_unblocks, test_prepared,
-                                   test_lock_deleted, test_hurry, test_batch_of_others,
+                                   test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure,
                                    test_leases, test_last_day, test_shared_entry,
                                    test_additions, test_protocol, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 

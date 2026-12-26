@@ -331,7 +331,11 @@ def failures(env: dict[str, str], waiting: list[Request], known: dict[str, froze
         # GitHub still hands out a commit that no branch holds any more.
         if land.git("fetch", "--quiet", "origin", sha, check=False).returncode != 0:
             continue
-        _, jobs, failed = land.verdict(env, sha)
+        try:
+            _, jobs, failed = land.asked(env, sha)
+        except land.Unanswered:
+            # Asked again the next time, or its culprit would be forgotten.
+            continue
         known[sha] = riders(sha) if land.broken(jobs, failed) else frozenset()
     names = {r.who for r in waiting}
     # A frozen spec is a commit of its request, not another request.
@@ -465,9 +469,9 @@ def watch(env: dict[str, str], run: Run) -> tuple[dict[str, str], bool] | None:
     no failures. The first failure ends it, so the next run can start: the
     jobs that failed, and whether that is the commit's doing. None when
     another commit has taken the lock."""
-    pushed = time.monotonic()
+    patience = land.Patience()
     while True:
-        ci, jobs, failed = land.verdict(env, run.sha)
+        ci, jobs, failed = patience.verdict(env, run.sha)
         if passed(ci, jobs, failed):
             for job in jobs:
                 if job["name"] in land.TRIAL_JOBS and job["conclusion"] != "success":
@@ -479,8 +483,6 @@ def watch(env: dict[str, str], run: Run) -> tuple[dict[str, str], bool] | None:
             return None
         if failed:
             return failed, land.broken(jobs, failed)
-        if ci is None and time.monotonic() - pushed > land.RUN_APPEARS_MINUTES * 60:
-            raise land.Stop(1, "no CI run appeared for the push. In a new fork, enable Actions on its Actions tab")
         time.sleep(land.POLL_SECONDS if run.mine else WAIT_SECONDS)
 
 
