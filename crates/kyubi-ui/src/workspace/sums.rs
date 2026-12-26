@@ -24,10 +24,11 @@ use std::time::{Duration, Instant};
 use fend_core::{Context as Fend, Interrupt, evaluate_with_interrupt};
 use gpui::{AppContext as _, Context, Window};
 use kyubi_core::sums::{Put, Spelled, asked, spelled};
+use kyubi_feature_api::composer::CommandSpec;
 use kyubi_matrix::account::mentions::DraftText;
 
 use super::Workspace;
-use super::command_table::Does;
+use super::command_table::{Does, OwnCommand, message};
 use super::slash::{Composed, Known};
 
 /// Which of the two commands.
@@ -36,6 +37,29 @@ pub(super) enum SumKind {
     Calculate,
     Convert,
 }
+
+/// The two commands, in the command table's form (`command_table.rs`).
+pub(super) static COMMANDS: [OwnCommand; 2] = [
+    OwnCommand {
+        spec: CommandSpec {
+            aliases: &["calc"],
+            ..message(
+                "calculate",
+                "Work out a sum, with units if you like",
+                "<sum>",
+            )
+        },
+        does: Does::Sum(SumKind::Calculate),
+    },
+    OwnCommand {
+        spec: message(
+            "convert",
+            "Convert units, as in 5 ft to m",
+            "<amount> to <unit>",
+        ),
+        does: Does::Sum(SumKind::Convert),
+    },
+];
 
 /// A command and what stands behind it.
 pub(super) type Question = (SumKind, String);

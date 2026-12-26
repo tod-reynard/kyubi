@@ -136,8 +136,7 @@ impl Workspace {
             .into_iter()
             .flat_map(|modules| modules.0.commands())
             .map(|(module, command)| Known::Module(*command, active(*module)));
-        command_table::COMMANDS
-            .iter()
+        command_table::all()
             .map(Known::Own)
             .chain(modules)
             .collect()
@@ -414,7 +413,7 @@ mod tests {
     /// commands share a name.
     #[test]
     fn every_table_is_well_formed() {
-        for command in &command_table::COMMANDS {
+        for command in command_table::all() {
             let spec = &command.spec;
             assert!(
                 kyubi_feature_api::command_line::well_formed(spec),

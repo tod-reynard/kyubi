@@ -97,7 +97,11 @@ const YES_FLAG: FlagSpec = FlagSpec {
 };
 
 /// A command whose message is all that stands behind it.
-const fn message(name: &'static str, summary: &'static str, rest: &'static str) -> CommandSpec {
+pub(super) const fn message(
+    name: &'static str,
+    summary: &'static str,
+    rest: &'static str,
+) -> CommandSpec {
     CommandSpec {
         name,
         summary,
@@ -218,7 +222,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 22] = [
+pub(super) static COMMANDS: [OwnCommand; 20] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -431,31 +435,17 @@ pub(super) static COMMANDS: [OwnCommand; 22] = [
         ),
         does: Does::Rooms(RoomCommand::Name),
     },
-    OwnCommand {
-        spec: CommandSpec {
-            aliases: &["calc"],
-            ..message(
-                "calculate",
-                "Work out a sum, with units if you like",
-                "<sum>",
-            )
-        },
-        does: Does::Sum(SumKind::Calculate),
-    },
-    OwnCommand {
-        spec: message(
-            "convert",
-            "Convert units, as in 5 ft to m",
-            "<amount> to <unit>",
-        ),
-        does: Does::Sum(SumKind::Convert),
-    },
 ];
+
+/// Every command of the composer's own: the table's and those that stand
+/// beside their code.
+pub(super) fn all() -> impl Iterator<Item = &'static OwnCommand> {
+    COMMANDS.iter().chain(&super::sums::COMMANDS)
+}
 
 /// Every name a command of the composer's own answers to.
 pub(crate) fn names() -> Vec<&'static str> {
-    COMMANDS
-        .iter()
+    all()
         .flat_map(|command| {
             std::iter::once(command.spec.name).chain(command.spec.aliases.iter().copied())
         })
@@ -464,7 +454,5 @@ pub(crate) fn names() -> Vec<&'static str> {
 
 /// The command of the composer's own that answers to `name`.
 pub(super) fn own(name: &str) -> Option<&'static OwnCommand> {
-    COMMANDS
-        .iter()
-        .find(|command| command.spec.name == name || command.spec.aliases.contains(&name))
+    all().find(|command| command.spec.name == name || command.spec.aliases.contains(&name))
 }
