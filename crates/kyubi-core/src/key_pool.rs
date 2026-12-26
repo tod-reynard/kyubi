@@ -100,8 +100,9 @@
 //!   account is left (KS-37).
 //!
 //! `kyubi-ui` asks [`selectable`] which rows of a timeline the selection may
-//! rest on (KS-35): messages, rows that show as undecryptable, and the rows
-//! a feature module's renderer or the generic fallback draws (D55).
+//! rest on (KS-35): messages, rows that show as undecryptable, the rows a
+//! feature module's renderer or the generic fallback draws (D55), and changes
+//! of the room (D1030).
 //!
 //! KS-28 is a fact about every function here: none has a precondition, and
 //! none panics or overflows.
@@ -708,10 +709,11 @@ pub closed spec fn spec_pool_enabled(read: EnabledRead) -> bool {
 }
 
 /// KS-35. Whether a timeline's selection may rest on a row: on a message, on
-/// a row that shows as undecryptable, and on a row that a feature module's
-/// renderer or the generic fallback draws (D55).
+/// a row that shows as undecryptable, on a row that a feature module's
+/// renderer or the generic fallback draws (D55), and on a change of the room
+/// (D1030).
 pub closed spec fn spec_selectable(kind: RowKind) -> bool {
-    kind is Message || kind is Undecryptable || kind is Module || kind is Fallback
+    kind is Message || kind is Undecryptable || kind is Module || kind is Fallback || kind is Change
 }
 
 /// KS-36. What an account's actor makes of it for the pool: signed in exactly
@@ -2060,8 +2062,9 @@ pub enum RowKind {
     /// An encrypted event that shows as undecryptable: nothing has decrypted
     /// it, or the account's trust requirement hides the pool's result.
     Undecryptable,
-    /// Any other event the core timeline would draw itself: membership,
-    /// state.
+    /// A change of the room, or the line of a run of them (D1030).
+    Change,
+    /// Any other event the core timeline would draw itself.
     Other,
     /// A day divider, the read marker or the start of the timeline.
     Virtual,
@@ -3858,18 +3861,24 @@ pub fn pool_enabled(read: EnabledRead) -> (on: bool)
 /// source and a module's row actions act on.
 ///
 /// KS-35: the answer is `true` exactly for a message, for a row that shows
-/// as undecryptable, and for a row that a feature module's renderer or the
-/// generic fallback draws (D55). Any other event, a day divider, the read
-/// marker or the start of the timeline, and a row that nothing draws, is
-/// never selected. KS-28: no precondition and no panic.
+/// as undecryptable, for a row that a feature module's renderer or the
+/// generic fallback draws (D55), and for a change of the room or the line of
+/// a run of them (D1030). Any other event, a day divider, the read marker or
+/// the start of the timeline, and a row that nothing draws, is never
+/// selected. KS-28: no precondition and no panic.
 pub fn selectable(kind: RowKind) -> (r: bool)
     ensures
         r == spec_selectable(kind),
-        r <==> kind is Message || kind is Undecryptable || kind is Module || kind is Fallback,
+        r <==> kind is Message || kind is Undecryptable || kind is Module || kind is Fallback
+            || kind is Change,
         kind is Other || kind is Virtual || kind is Undrawn ==> !r,
 {
     match kind {
-        RowKind::Message | RowKind::Undecryptable | RowKind::Module | RowKind::Fallback => true,
+        RowKind::Message
+        | RowKind::Undecryptable
+        | RowKind::Module
+        | RowKind::Fallback
+        | RowKind::Change => true,
         RowKind::Other | RowKind::Virtual | RowKind::Undrawn => false,
     }
 }
@@ -5549,16 +5558,18 @@ pub proof fn lemma_ks34_the_pool_is_on_only_for_a_value_read_as_true(
 }
 
 /// KS-35. Selectable rows: the selection rests on a message, on a row that
-/// shows as undecryptable, or on a row that a feature module's renderer or
-/// the generic fallback draws (D55), and on nothing else.
+/// shows as undecryptable, on a row that a feature module's renderer or the
+/// generic fallback draws (D55), or on a change of the room (D1030), and on
+/// nothing else.
 pub proof fn lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(kind: RowKind)
     ensures
         spec_selectable(kind) <==> kind is Message || kind is Undecryptable || kind is Module
-            || kind is Fallback,
+            || kind is Fallback || kind is Change,
         spec_selectable(RowKind::Message),
         spec_selectable(RowKind::Undecryptable),
         spec_selectable(RowKind::Module),
         spec_selectable(RowKind::Fallback),
+        spec_selectable(RowKind::Change),
         !spec_selectable(RowKind::Other),
         !spec_selectable(RowKind::Virtual),
         !spec_selectable(RowKind::Undrawn),

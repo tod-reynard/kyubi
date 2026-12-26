@@ -151,6 +151,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
   - [167. What an address says](#167-what-an-address-says)
+  - [177. Changes of the room](#177-changes-of-the-room)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -280,6 +281,7 @@ attempt, successful or not, is recorded in
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
+| 177 | Changes of the room | `kyubi-core::changes` | RC-1 to RC-14 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places ([D1030, D1031](architecture.md#decision-records)); specified 2026-12-26, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -5899,9 +5901,11 @@ so.
   What is off is a setting that has not been read, whose value may be
   `false`.
 - KS-35. Selectable rows. `selectable(kind)` is true exactly for a
-  message, for a row that shows as undecryptable, and for a row that a
+  message, for a row that shows as undecryptable, for a row that a
   feature module's renderer or the generic fallback draws
-  ([D55](architecture.md#decision-records), 2026-12-03). Any other
+  ([D55](architecture.md#decision-records), 2026-12-03), and for a
+  change of the room or the line of a run of them
+  ([D1030](architecture.md#decision-records), 2026-12-26). Any other
   event, a day divider, the read marker or the start of the timeline,
   and a row that nothing draws, is never selected.
 - KS-36. Signed in. `availability(state)` is signed in exactly for
@@ -6199,8 +6203,10 @@ Readings fixed by the proof of KS-30 to KS-36 (2026-12-02, ledger entry
   proposed that the selection skip virtual items only; since 2026-12-02
   it says the selection skips every other event too, as KS-35 does.
   KS-35 changes if membership and state rows, once drawn, are to be
-  selectable. KS-35 is the one part of timeline selection that has
-  landed
+  selectable; since 2026-12-26 they are drawn and are, as `Change`
+  ([D1030](architecture.md#decision-records), RC-8), and `Other` is left
+  for what is drawn by nobody yet. KS-35 is the one part of timeline
+  selection that has landed
   ([Decisions without a section yet](#decisions-without-a-section-yet)).
 
 Readings fixed by the proof of KS-37 to KS-40 (2026-12-03, ledger entry
@@ -22632,12 +22638,13 @@ Readings chosen on 2026-12-19, where the design does not decide; 33 and
     oldest loaded item" was written before rows nothing draws were list
     items (reading 1), and "`g g` ... paginate backwards" holds only if
     rows the user cannot see or select do not count. Rows drawn and not
-    selectable (day dividers, the read marker, a membership row that a
-    view draws) are not counted either: the rows the selection may rest
-    on are already the measure of `j`, `k` and the paging keys (TL-15),
-    and a run of dividers would otherwise hold paging back. The other
-    readings are drawn rows, which the core cannot tell from `RowKind`
-    for `Other`, or mirror rows with a separate rule for `g g`.
+    selectable (day dividers, the read marker; until D1030 a membership
+    row that a view draws, which counts since, a folded run once) are
+    not counted either: the rows the selection may rest on are already
+    the measure of `j`, `k` and the paging keys (TL-15), and a run of
+    dividers would otherwise hold paging back. The other readings are
+    drawn rows, which the core cannot tell from `RowKind` for `Other`,
+    or mirror rows with a separate rule for `g g`.
 34. The first row on screen is read from the list at each step:
     `ListState::logical_scroll_top().item_ix`, outside the list's borrow
     (the scroll handler still reads nothing and defers the step), never
@@ -35235,7 +35242,11 @@ receipt is now held as one that is not loaded, and `first` needs a line
 or a held event (RR-3, RR-5, RR-7). That text was audited, and proved
 the same day (ledger entry "Reading a room (the fourth freeze),
 verified"). The mutation pass ([D84](architecture.md#decision-records))
-has not run.
+has not run. Since 2026-12-26 the rows may hold changes of the room
+([D1030](architecture.md#decision-records),
+[177](#177-changes-of-the-room)): RR-1, RR-7 and RR-9 say what they are
+to a reader, in a text frozen a fifth time, of which two bodies are not
+proved yet (ledger entry "Changes of the room, not verified").
 
 *Sketch (as frozen the fourth time; the signatures are those of the
 second):*
@@ -35344,11 +35355,13 @@ What the shell is to do:
 
 - RR-1. New. A row is new when it stands after the row of the mark, the
   account did not send it, and it is a message, an undecryptable one, or
-  what a module or the fallback draws. The mark is where the receipt
-  stood when the room opened or started over. While no loaded row is the
-  mark's, whether it was never found or has gone, every loaded row
-  counts as after it. Without a receipt and without a row nothing is
-  new.
+  what a module or the fallback draws. A change of the room is none of
+  these and is never new ([D1030](architecture.md#decision-records)), so
+  no line stands over one, it adds to no number, and a view never lands
+  on one. The mark is where the receipt stood when the room opened or
+  started over. While no loaded row is the mark's, whether it was never
+  found or has gone, every loaded row counts as after it. Without a
+  receipt and without a row nothing is new.
 - RR-2. Looking. A room that opens and is to land looks for the row of
   its receipt. Once that is loaded the search is over, and the view goes
   to the first new row, or stays where none is new. A receipt named at a
@@ -35400,12 +35413,12 @@ What the shell is to do:
   look, and the first new message was neither reached nor gone to and is
   not on screen: with a line, or where a receipt is held and the mark's
   row is not loaded. So there is a line or a held event to lead to. The
-  newest message is below the view (`spec_newest_below`) while a row the
-  selection may rest on (KS-35), the account's own too, stands below the
-  screen, and `newest` shows exactly then. `new` counts the new rows
-  below the screen after the newest new one that was on it, and a
-  message sent leaves the view where it is exactly while that is more
-  than 0.
+  newest message is below the view (`spec_newest_below`) while a
+  message, the account's own too, stands below the screen, and `newest`
+  shows exactly then. Changes of the room do not count as one (D521).
+  `new` counts the new rows below the screen after the newest new one
+  that was on it, and a message sent leaves the view where it is exactly
+  while that is more than 0.
 - RR-8. Mentions. `mentions` counts the new mentions that have not been
   on screen and are not there now. The next one is the first of these
   below the screen, else the first of all, and there is none exactly
@@ -35414,11 +35427,11 @@ What the shell is to do:
   was made from becomes the newest, unless it is that already, and of
   more than 32 the oldest goes. A jump made from no row, or from one
   that is not loaded, was made from the lowest row on screen that the
-  selection may rest on. Going back answers the newest whose row stands
-  below the screen and forgets it and all after it. Where none does, the
-  answer is none and all are kept. The button shows exactly where there
-  is an answer. A layout in which the newest message is not below the
-  view forgets them all.
+  selection may rest on, which may be a change of the room. Going back
+  answers the newest whose row stands below the screen and forgets it
+  and all after it. Where none does, the answer is none and all are
+  kept. The button shows exactly where there is an answer. A layout in
+  which the newest message is not below the view forgets them all.
 - RR-10. Carried. Every key held is replaced by the one its first pair
   names, all at once, and stays where no pair has it. Nothing else
   changes.
@@ -35437,9 +35450,9 @@ What the shell is to do:
 contracts name specification functions that search from the front or the
 back; the literal clauses beside them read the rows with quantifiers.
 
-- RR-1: `spec_unread`, which names the four kinds and the first row with
-  the mark's key, or that none has it, and is what every literal clause
-  reads; and `lemma_rr2_in_values`.
+- RR-1: `spec_unread` over `spec_message`, which names the four kinds
+  and the first row with the mark's key, or that none has it, and is
+  what every literal clause reads; and `lemma_rr2_in_values`.
 - RR-2: `spec_searched`, a table of the answers with the number 10, in
   the clauses of `opened`, `look` and `read_again`;
   `lemma_rr2_it_lands_at_the_line`, a relation;
@@ -35470,10 +35483,10 @@ back; the literal clauses beside them read the rows with quantifiers.
 - RR-8: the literal clauses of `buttons` and `next_mention`, the lemma
   on arrivals, `lemma_rr8_it_leads_somewhere_while_it_counts` and
   `lemma_rr6_in_values`.
-- RR-9: the literal clauses of `jumped` (`spec_made_from` and
-  `spec_added`, with the number 32), `back`, `drawn` and `buttons`;
-  `lemma_rr9_a_jump_is_gone_back`, a round trip; `lemma_rr6_in_values`
-  and `lemma_rr9_in_values`.
+- RR-9: the literal clauses of `jumped` (`spec_made_from`, over
+  `spec_message_or_change`, and `spec_added`, with the number 32),
+  `back`, `drawn` and `buttons`; `lemma_rr9_a_jump_is_gone_back`, a
+  round trip; `lemma_rr6_in_values` and `lemma_rr9_in_values`.
 - RR-10: the literal clauses of `carried` (`spec_renames`), and
   `lemma_rr9_in_values` for two keys exchanged.
 - RR-11: the signatures. Each contract is an equality with a value, or
@@ -35550,9 +35563,9 @@ The values are one example of nine rows (`spec_example`).
     stands below depends on where the view is, and the button shows by
     the same rule, so scrolling up brings it back. `JumpBack` then goes
     to the panel before, which is no reason to forget them.
-13. **The jumps are forgotten where nothing is below the view that the
-    selection may rest on,** so also in a timeline without a message.
-    That is where the Newest button does not show.
+13. **The jumps are forgotten where no message is below the view,** so
+    also in a timeline without one, and where only changes of the room
+    follow the newest. That is where the Newest button does not show.
 14. **A row named as the one a jump was made from that is not loaded
     names none,** and the lowest row on screen takes its place.
 15. **Going to the first new message in a panel of its own counts as
@@ -35574,6 +35587,13 @@ The values are one example of nine rows (`spec_example`).
     the row comes back under that key, the room is as it was before: one
     without a line gets none until the receipt is read again. Named
     under another key, the row is found by RR-5, and the line comes.
+20. **A jump can be made from a change of the room.** D521 says of a
+    jump made from no row that Back leads to the lowest message that was
+    on screen. Where the lowest row there is a change, Back leads to
+    that: it is where the reader was, and among a hundred changes there
+    may be no message on screen at all. The Newest button and what
+    forgets the jumps go by messages alone, as D521 says of a line about
+    a membership.
 
 **Not proved.** That the shell does what the list above asks of it, and
 so that a search ends when the reader scrolls, selects or sends, and
@@ -39978,6 +39998,234 @@ registry needs a new freeze of AF-2, and no table depends on it.
 **Effort.** The ledger entry gives what the specification and the proof
 took.
 
+### 177. Changes of the room
+
+**Purpose.** A timeline draws what changed in the room: each change with
+one of three looks, neighbours folded into one line that says who did
+what, and each opens to what differs
+([D1030, D1031](architecture.md#decision-records)). Which look a change
+has, which rows fold and what they draw, what a press on a folded line
+does, what that line says and which values differ are choices over plain
+data, so under D15 the core makes them: `kyubi-core::changes`, specified
+on 2026-12-26 by the verus-specifier (ledger entry "Changes of the room,
+not verified"). Not audited and not proved yet. With it the key pool's
+`RowKind` has a case `Change` ([KS-35](#3-key-pool-policy)), and a
+change counts for nothing in [component 119](#119-reading-a-room)
+(RR-1).
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Look { Shown, Collapsed, Hidden }
+pub struct LookRead { pub membership: Option<bool>, pub look: Option<Option<Look>> }
+pub enum Stands { Nothing, Change(Look), Drawn }
+pub struct RunRow { pub key: u64, pub stands: Stands }
+pub enum Place { Absent, Apart, Closed { last: usize, changes: usize }, Within,
+    Opened { last: usize, changes: usize }, Below }
+pub struct Toggled { pub open: Vec<u64>, pub head: u64, pub opened: bool }
+pub struct Deed { pub deed: u64, pub who: Option<u64> }
+pub struct Told { pub deed: u64, pub named: Vec<u64>, pub others: usize, pub times: usize }
+pub struct Leaf { pub path: u64, pub item: bool, pub value: u64 }
+pub struct Differs { pub before: Option<usize>, pub after: Option<usize> }
+pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look);
+pub fn places(rows: &[RunRow], open: &[u64]) -> (places: Vec<Place>);
+pub fn toggled(rows: &[RunRow], open: &[u64], key: u64) -> (toggled: Option<Toggled>);
+pub fn change_kind(place: Place) -> (kind: RowKind);
+pub fn told(deeds: &[Deed], most: usize) -> (told: Vec<Told>);
+pub fn difference(before: &[Leaf], after: &[Leaf]) -> (lines: Option<Vec<Differs>>);
+```
+
+**The callers** come in the same feature, in `kyubi-ui`'s timeline panel
+and event panel, over what `kyubi-matrix` converts. They were not there
+to read. What the shell is to do:
+
+- **It passes the resolved values.** A room's
+  `timeline.event_visibility` is the map as its account's actor resolved
+  it, with the broader scopes' entries merged in (`merge = "deep-merge"`
+  in `kyubi-settings`, read 2026-12-26). So a room's map without an
+  entry for a type is one that no scope has an entry for.
+- **A row that a module's renderer draws is `Drawn`** (D55), also where
+  its event is a state event. `Nothing` is a row that nobody draws: an
+  edit, the read marker, what the fallback hides.
+- **The event panel** passes `Change(Look::Shown)` for the change it was
+  opened for, whatever `look` says, so that a hidden one is drawn too
+  (D1030). The core has no part in that.
+- **It asks `change_kind` only for a row where a change stands.** For a
+  message `places` answers `Apart` as well, and its kind is its own.
+- **The rows of one timeline have distinct keys**, as matrix-sdk-ui's
+  unique IDs give them. When a timeline is built again and its rows get
+  new keys, the keys in `open` are carried over like the reader's
+  (RR-10).
+- **A change that joins a closed run before its first one**, as a page
+  of older rows may bring, becomes the row that draws the run's line. A
+  selection on the one that drew it until then stands on a row that is
+  no longer drawn, and TL-9 would take it to the row below the run. The
+  shell is to move it to the run's new first change before it asks
+  `selection_after`.
+- **It lays a content out as leaves**, sorted, and gives paths and
+  values numbers that are equal exactly where the things are, with one
+  table for both contents. `difference` answers none where the leaves
+  are not in order, which is a fault of the shell and never the
+  sender's.
+- **Where the homeserver did not send the content before a change, it
+  does not ask `difference`** with an empty one: every value would be
+  called added. It lists what is there now and says that it does not
+  know what was before (D1031).
+- **The words**, that the first six of more than six lines are shown,
+  and what applies where a level is missing, are the shell's.
+
+**Properties.** The first clause of each contract names a specification
+function that walks the rows, the changes or the contents; what is
+listed as the second statement says the rule again in other terms.
+
+- RC-1. Whose value. Each of the two settings for itself is what was
+  read for the room where something was, what was read for the account
+  otherwise, and where neither was read the default: member events are
+  drawn, and the map has no entry. A room's map that was read without an
+  entry is read. Second statements: the literal clauses of `look`, and
+  `lemma_rc1_rc2_looks_in_values`.
+- RC-2. The look. A member event is hidden while member events are not
+  drawn, whatever the map says of it. Every other change, and a member
+  event that is drawn, has the look of its type's entry, and `Collapsed`
+  without one. Second statements: the same.
+- RC-3. One answer for each row, in the order of the rows. `Absent` is
+  exactly a row where nothing stands or a hidden change. `Apart` is
+  exactly what is drawn and no change, a shown change, and a collapsed
+  one that is alone in its run. Second statements: the clause on the
+  length; `spec_draws`, which says each `Place` as exactly when, by what
+  stands there and by `spec_together`; and
+  `lemma_rc3_to_rc5_places_in_values`, eleven rows with their answers.
+- RC-4. Runs. Two collapsed changes are of one run exactly if neither a
+  shown change nor anything else that is drawn stands between them, so
+  hidden ones and rows that nobody draws end no run, and runs are as
+  long as they can be. In one of two or more, exactly the first change
+  is `Closed` or `Opened`, with the place of the last and the number of
+  collapsed changes from the one to the other, and every later one is
+  `Within` or `Below`. Second statements: `spec_together` and
+  `spec_runs_to` in the clauses of `places`, by quantifiers over the
+  rows and a filter of the stretch, where the first clause walks back
+  and on; and the values.
+- RC-5. Open. A run is open exactly if `open` holds the key of any of
+  its changes. So it stays open when a change is added to it or its
+  first one goes. Second statements: `spec_held_open` in the clauses of
+  `places`, and the values, where the key of the last change holds it.
+- RC-6. Which run a press is on. `toggled` has an answer exactly where
+  the first row with the key is a collapsed change in a run of two or
+  more, whichever of them it is. `head` is the key of the run's first
+  change. Second statements: the clause on when there is one, and
+  `spec_turns`, over `spec_together`; and
+  `lemma_rc6_rc7_presses_in_values`.
+- RC-7. What is open then. A closed run opens, and its key is added
+  behind the others: that of the row that was pressed. An open one
+  closes, and the keys of all its changes are taken out. No other key is
+  touched, and the others keep their order. Second statements:
+  `spec_turns`; the values; `lemma_rc7_a_press_turns_its_run_alone`,
+  that every row of the run then draws the same with open for closed,
+  and every other row what it drew; and
+  `lemma_rc7_open_and_close_again`, a round trip.
+- RC-8. What a change is to others. A change that is `Absent` or
+  `Within` is a row that nothing draws, and any other a `Change`, on
+  which the selection may rest. Second statements: the literal clauses
+  of `change_kind`, one of which speaks of the selection, and
+  `lemma_rc8_a_closed_run_is_one_row`.
+- RC-9. The deeds. Each deed of a run is told once, before every one
+  that was first done later, with the number of changes that did it.
+  Second statements: the clauses of `told` over the changes
+  (`spec_is_told`, `spec_done_before`, and the filter in `spec_tells`),
+  and `lemma_rc9_rc10_lines_in_values`.
+- RC-10. Who. The persons who did a deed count once each, in the order
+  in which each first did it. Where they are at most `most` + 1, all are
+  named and `others` is 0. Else the first `most` are, and `others` is
+  the number of the rest, two at least. A change without a person counts
+  for `times` alone. Second statements: `spec_tells` with
+  `spec_all_who`, which says by quantifiers who all are, and the values,
+  with the line of D1030.
+- RC-11. The order of the leaves. There is no difference exactly where
+  one of the contents is not in order: by path; at one path the single
+  value, of which there is at most one, before the entries of a list;
+  these by value, equal ones allowed. Second statements: the clause of
+  `difference` over any two leaves (`spec_sorted`), where the first
+  compares neighbours, and `lemma_rc11_orders_in_values`.
+- RC-12. What differs. Two single values of one path are one line where
+  they differ and none where they do not. A single value alone at its
+  path, and entries of a list, are added or taken away: of an entry that
+  was there *n* times and is *m* times, the last *m* − *n* are added or
+  the last *n* − *m* taken away. Second statements: `spec_leads`, which
+  counts: for every leaf, what was there with what is added is what is
+  there now with what is taken away, and none is both; what a line can
+  be (`spec_is_line`); `lemma_rc12_rc13_a_difference_in_values`;
+  `lemma_rc12_nothing_differs_in_equal_contents`; and
+  `lemma_rc12_the_other_way_round`.
+- RC-13. The order of the lines. They stand in the order of their
+  leaves, and at each step the places in either content rise. Second
+  statements: `spec_line_follows` in the clauses, and the values.
+- RC-14. Totality. No function has a precondition, and none panics or
+  overflows, whatever it is given.
+
+*Determinacy.* The first clause of each contract is an equality with a
+value, so each has one answer for any input. Each stub fails its
+contract.
+
+**Readings chosen**, where D1030 and D1031 are silent:
+
+1. **The switch for member events is over the map.** An entry
+   `m.room.member: shown` shows none of them while
+   `timeline.show_membership_events` is off.
+2. **Each setting is read by itself.** Where a room's switch was read
+   and its map was not, the account's map decides beside the room's
+   switch.
+3. **Hidden changes end no run and do not count in one.** D1030 says the
+   first; that `changes` leaves them out follows from "a hidden one has
+   no line".
+4. **A run is not ended by the unread line.** "New messages" is drawn
+   over the row it stands on and is no row (D520). It stands over a
+   message (RR-1), which ends a run by itself.
+5. **Of a run, any key holds it open**, since both its ends may move:
+   pages come before it, new changes after it. Two runs that become one,
+   because what stood between them was deleted, are open if one was.
+6. **The key added is that of the row that was pressed**, and it goes
+   behind the others. Any of the run's would do.
+7. **Of rows with one key the first is meant**, as in RR-9. If that is
+   no change of a run, there is no answer, also where a later one is.
+8. **"And 1 other" is never said.** Where one person would be left, that
+   person is named. With `most` at 2, D1030's line, three persons are
+   named and four are not.
+9. **Somebody who did a deed twice is named once**, and `times` tells
+   that it was done more often. Somebody who joined and left stands in
+   both parts.
+10. **Whom the shell does not know is not counted** among the others. A
+    deed done by nobody it knows has no name and `others` 0, and `times`
+    says how often.
+11. **A value that became a list of values** is taken away, and the
+    entries are added: a single value and an entry are never one line.
+12. **Of equal entries the last are listed.** They are equal, so no
+    reader can tell.
+
+**Not proved.**
+
+- That a `Leaf` says what the content does, that numbers are equal
+  exactly where the things are, and that no content is shown where it
+  was not sent.
+- That the shell reads the settings that hold for the room, draws what
+  `Place` says, and carries `open` when a timeline is built again.
+- That the words are true of the change: who did it to whom, and what
+  "was" means where the old value is missing.
+
+**Cost.** For the prover; no property. `places` runs with each batch of
+rows and `told` for each run that is drawn, over a list of up to a few
+thousand rows and runs of as many changes. `places` is to be near linear
+in the rows, with a look through `open`, which is short, for each
+collapsed change; so a run's end, its number and whether it is open are
+found once for each run and not for each of its changes. `told` is to be
+near linear in the changes: a room that thousands joined is one run, and
+a look through all the persons met for each would be quadratic
+(`BTreeMap` and `BTreeSet`, as in
+[component 132](#132-reactions-of-one-meaning)). `difference` is one
+walk over both contents, whose size a sender chooses, up to an event's
+65,536 bytes. `toggled` answers a press and may take a few passes.
+
+**Effort.** The ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -40201,6 +40449,7 @@ island lands.
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
+| Changes of the room | `kyubi-ui` | Not built: `kyubi-core::changes` is specified (2026-12-26) and neither audited nor proved. The test is an open item of [TODO.md](../TODO.md) ("The tests of changes of the room"), by neither Verus role ([D77](architecture.md#decision-records)), written from D1030, D1031 and the prose of RC-1 to RC-14 without reading the module's specification functions: `look` over every input; every list of up to six rows with every `open` of up to two keys against a reference that cuts the list at what is drawn; random presses, one after the other; random runs of deeds against a reference with ordered sets; and random contents against one with bags, applied as a patch. The tests of "Reading a room" and "Timeline list" have to learn the kind `Change` in the same change |
 | What a feature switch turns off | `kyubi-ui`, `kyubi-feature-api` | Not built: `kyubi-core::switch` is verified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the feature switches"), by neither Verus role ([D77](architecture.md#decision-records)), from D650 and the gate's table in features-and-mscs.md, every list built through a `match` with no wildcard: a module with and without a switch under every read; every pair of an account's and a room's resolution, none included, made by `resolve` from facts that fail each check in turn, the two arguments never the same; and every reason under every setting, carried through `fallback_row` for a message, an edit and a state event |
 | The privacy audit | `kyubi-ui` | Not built: `kyubi-core::privacy_audit` is specified, audited and proved (2026-12-23). An open item of [TODO.md](../TODO.md) ("The property test of the privacy audit"), by neither Verus role ([D77](architecture.md#decision-records)), written from D590 to D593 and the prose of PD-1 to PD-14 without reading the module's specification functions: `audit` over random facts of up to five accounts, with values that repeat within the profile and across, there by none, one or several accounts, rooms that name accounts twice or name none, the key pool on for none, one or several, devices around 90 days before answers of different times, unknown facts and entries left out, against a naive listing row by row of D590's table, sorted; 20,000 rooms in bounded time; `is_looser` for every setting with a safety order at its default, and against the resolver's own lock check (SR-3); `name_kind` over names that `generate` gives, which are never `Software`, and over the names matrix clients and browsers register, with the user's strings in any case; `undo` over all 4,374 inputs, by building real layers, a session toggle and settings of max scope `application` among them, applying the answer and resolving again with `kyubi_core::settings`; `mark` and `covers` over pairs of findings that differ in one thing, against D593's sentences; and `open_high` against a count over short, long and equal lists |
 | Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
