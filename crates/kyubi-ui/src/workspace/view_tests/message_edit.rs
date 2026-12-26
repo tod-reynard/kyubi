@@ -769,6 +769,30 @@ fn an_edit_is_never_a_command(cx: &mut TestAppContext) {
     assert_eq!(sent(&changes), [(None, 1, edit, false)]);
 }
 
+/// `/paste` run by its action puts the clipboard's text into no edit, not
+/// even one emptied of its text (D670).
+#[gpui::test]
+fn a_paste_command_goes_into_no_edit(cx: &mut TestAppContext) {
+    let (handle, _changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx, vec![own(1)], false);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("a log".to_owned()));
+    select(&workspace, cx, 1);
+    cx.simulate_keystrokes("e");
+    cx.run_until_parked();
+    workspace.update_in(cx, |ws, window, cx| {
+        let composer = ws.composers[&panel.raw()].clone();
+        composer.update(cx, |state, cx| state.set_value("", window, cx));
+    });
+    cx.dispatch_action(crate::accounts::composer::RunCommand {
+        line: "/paste".to_owned(),
+    });
+    cx.run_until_parked();
+    assert_eq!(draft(&workspace, cx, panel, false), "");
+    let said = status(&workspace, cx).unwrap_or_default();
+    assert!(said.contains("holds a draft"), "{said}");
+}
+
 /// A thread panel edits and deletes as a timeline does, naming its thread,
 /// from the keys and from the message's menu.
 #[gpui::test]

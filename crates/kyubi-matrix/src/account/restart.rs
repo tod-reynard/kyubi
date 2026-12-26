@@ -446,7 +446,8 @@ impl Again {
             }
             Why::AsBefore => {
                 let known = connection_of(&self.shared, acct).is_some();
-                tracing::info!(
+                log_events::ended!(
+                    known, info | warn,
                     name: log_events::ACCOUNT_REROUTED,
                     changed = false,
                     written = false,
@@ -551,7 +552,13 @@ async fn change(
     // Read back, whatever became of the write.
     let next = after_stop(asked, written, connection_of(shared, acct));
     let started = matches!(next, AfterStop::Start(_));
-    tracing::info!(name: log_events::ACCOUNT_REROUTED, changed, written, started);
+    log_events::ended!(
+        started && written == changed, info | warn,
+        name: log_events::ACCOUNT_REROUTED,
+        changed,
+        written,
+        started
+    );
     // Known here, since what lists or starts the account next may be
     // another window, or this one after the account has moved.
     if !started {
@@ -578,7 +585,12 @@ async fn keep_standing(
         .await
         .is_ok_and(|written| matches!(written, Ok(true)));
     shared.unsaved(acct, (!written).then_some(enabled));
-    tracing::info!(name: log_events::ACCOUNT_RESTED, act = act_name(act), written);
+    log_events::ended!(
+        written, info | warn,
+        name: log_events::ACCOUNT_RESTED,
+        act = act_name(act),
+        written
+    );
 }
 
 /// The act's name in the log.
