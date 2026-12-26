@@ -328,6 +328,7 @@ async fn alice(server: &MatrixMockServer) -> (Client, SessionWriter, std::path::
         ipv4_only: false,
         require_tor: false,
         detect_environment: true,
+        key_exchange: kyubi_matrix::account::KeyExchange::default(),
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -407,6 +408,7 @@ async fn a_request_between_two_accounts_of_a_profile_is_refused() {
     own.record(AcctId::new_random(), "default", user_id!("@bob:hs.test"));
     let options = Options {
         own_users: Some(own.profile("default")),
+        linked: None,
         ..Options::default()
     };
     let (handle, _events) = actor::start_with(writer.acct, client, writer, options)

@@ -193,6 +193,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ResetIdentity { .. }
         | Command::Recover { .. }
         | Command::RenameDevice(_)
+        | Command::Exposure(_)
         | Command::Devices(_)
         | Command::Deed(_)
         | Command::SignOut { .. }
@@ -215,6 +216,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
         | Command::RefreshServerFacts { .. }
+        | Command::CountWaiting { .. }
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings
         | Command::WatchSpaceSetting { .. }
@@ -222,6 +224,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ChangeRoomSettings { .. }
         | Command::DiscardRoomSettings { .. }
         | Command::ResetRoomSettings { .. }
+        | Command::RestoreRoomSetting { .. }
         | Command::ReportRoomSettings { .. }
         | Command::UnwatchRoomFacts { .. }
         | Command::StartServices { .. }
@@ -255,7 +258,12 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::RoomInfo(RoomInfoCommand::Open { .. } | RoomInfoCommand::Close { .. })
         | Command::Person(
-            PersonCommand::Open { .. } | PersonCommand::Ask { .. } | PersonCommand::Close { .. },
+            PersonCommand::Open { .. }
+            | PersonCommand::Ask { .. }
+            | PersonCommand::Close { .. }
+            | PersonCommand::Look { .. }
+            | PersonCommand::LookAsk { .. }
+            | PersonCommand::EndLook { .. },
         )
         | Command::Search(
             SearchCommand::Open { .. }

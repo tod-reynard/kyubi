@@ -662,7 +662,7 @@ impl Workspace {
 
     /// Whether the rooms of the browsed tab are here: until they are,
     /// [`Self::nav_rows`] has none.
-    fn nav_rows_here(&self) -> bool {
+    pub(super) fn nav_rows_here(&self) -> bool {
         self.accounts
             .get(self.nav.account)
             .is_some_and(|m| m.tab_rooms_for == Some(self.nav.tab))
@@ -701,19 +701,70 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.layout.find(ViewKind::Navigator.key()).is_none() {
-            self.status = Some("Refused: no navigator is open".into());
-            cx.notify();
-            return;
-        }
-        if !self.nav_rows_here() {
-            self.status = Some("Refused: the navigator's rooms are not here yet".into());
-            cx.notify();
+        if !self.nav_lists_rooms(cx) {
             return;
         }
         let spaces: Vec<bool> = self.nav_rows().iter().map(|row| row.space).collect();
         let Some(at) = kyubi_core::navigator::nth_room(&spaces, nth) else {
             self.status = Some("Refused: the navigator shows no room at that place".into());
+            cx.notify();
+            return;
+        };
+        self.select_nav_row(at, cx);
+        self.open_selected_room(OpenRoom::Read, window, cx);
+    }
+
+    /// Whether an open navigator lists the browsed tab's rooms, which the
+    /// chords that open one count. Says in the status line why not.
+    fn nav_lists_rooms(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let refused = if self.layout.find(ViewKind::Navigator.key()).is_none() {
+            "Refused: no navigator is open"
+        } else if !self.nav_rows_here() {
+            "Refused: the navigator's rooms are not here yet"
+        } else {
+            return true;
+        };
+        self.status = Some(refused.into());
+        cx.notify();
+        false
+    }
+
+    /// `navigator::OpenNextRoom` and `OpenPrevRoom`: opens the room after or
+    /// before the one in view, among the rooms the navigator draws, as
+    /// [`Self::open_nth_room`] opens one, and is refused where that is
+    /// (D860). Where the move ends is the core's (NV-2, NV-5): it stops at
+    /// the ends, and starts from the end it comes from when the navigator
+    /// does not list the room in view. A room drawn under several subspaces
+    /// is left from the selected row.
+    pub(super) fn open_room_beside(
+        &mut self,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.nav_lists_rooms(cx) {
+            return;
+        }
+        let rooms: Vec<(usize, RoomKey)> = self
+            .nav_rows()
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| !row.space)
+            .map(|(at, row)| (at, row.room))
+            .collect();
+        let shown = self
+            .room_in_view()
+            .filter(|(account, _)| *account == self.nav.account)
+            .map(|(_, room)| room);
+        let from = shown.and_then(|room| {
+            rooms
+                .iter()
+                .position(|r| *r == (self.nav.selection, room))
+                .or_else(|| rooms.iter().position(|r| r.1 == room))
+        });
+        let to = move_in(from, rooms.len(), step).and_then(|to| rooms.get(to));
+        let Some((at, _)) = to.copied() else {
+            self.status = Some("Refused: the navigator shows no room".into());
             cx.notify();
             return;
         };
