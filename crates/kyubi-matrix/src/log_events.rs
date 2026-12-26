@@ -436,6 +436,9 @@ pub const ACCOUNT_FILE_LOOKED_AT: &str = "account.file_looked_at";
 /// An own picture was downloaded to be looked at; `outcome` is `fetched`,
 /// `too_large` or `failed`.
 pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
+/// A check of the account's older pictures that the user started has ended
+/// (D584): how many it had left, and whether the user stopped it.
+pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -1186,6 +1189,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OLDER_PICTURES_CHECKED,
+        level: "info",
+        fields: &[("left", "number"), ("stopped", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_TEXT_PREVIEW,
