@@ -148,7 +148,8 @@
 //! one, who is counted for it, and what a press on one does ([`reactions`]).
 //! For the quick reactions: which are offered and which one a key sends, how
 //! the most used are counted, and the moves in a menu with a row of them
-//! ([`quick_reactions`]).
+//! ([`quick_reactions`]). For the emoji: which what is typed finds, also with
+//! letters left out or a slip of the finger ([`emoji_search`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -248,6 +249,7 @@ pub mod dirs;
 pub mod egress;
 
 pub mod emoji;
+pub mod emoji_search;
 
 pub mod exposure;
 

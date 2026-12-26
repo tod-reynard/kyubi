@@ -10177,6 +10177,15 @@ debug_variants!(crate::quick_reactions::Counting {
     Forget
 });
 
+impl fmt::Debug for crate::emoji_search::Match {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Match")
+            .field("entry", &self.entry)
+            .field("near", &self.near)
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::quick_reactions::Use {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Use")
