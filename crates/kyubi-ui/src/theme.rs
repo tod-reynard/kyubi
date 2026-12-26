@@ -800,6 +800,16 @@ pub fn apply_to_components(
         c.scrollbar_thumb = t.faint(t.border, 0.45);
         c.scrollbar_thumb_hover = t.faint(t.border, 0.8);
         c.window_border = t.divider;
+        // The library's `Root` paints this over the whole window, below
+        // everything of Kyubi's, and nothing would show through it (B913).
+        // The workspace paints every ground itself.
+        // Set either way, or a ground once clear would stay so.
+        let ground = if t.made.is_through() {
+            gpui::transparent_black()
+        } else {
+            t.surface
+        };
+        theme.tokens.background = gpui_component::ThemeToken::new(t.surface, ground.into());
     });
 }
 

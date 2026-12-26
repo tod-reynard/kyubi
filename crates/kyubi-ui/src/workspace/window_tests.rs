@@ -7,7 +7,7 @@
 //! accent colour is taken where the user asked for it and chose none.
 
 use gpui::{
-    Entity, TestAppContext, VisualTestContext, WindowBackgroundAppearance as Drawn, px, size,
+    Entity, TestAppContext, VisualTestContext, WindowBackgroundAppearance as Drawn, point, px, size,
 };
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::see_through::{Can, Transparency};
@@ -163,4 +163,72 @@ fn the_users_own_accent_stays(cx: &mut TestAppContext) {
     let (ws, cx) = window(own, system(), cx);
     let accent = to_rgb(tokens(&ws, cx).accent);
     assert_eq!((accent.red, accent.green, accent.blue), (0x0d, 0x6a, 0x6d));
+}
+
+/// What is painted, and not only what the tokens say (B913): on a grid over
+/// the whole window something shows through the window bar, the navigator and
+/// the status bar, nothing through the panels, and nowhere more than the
+/// opacity allows, where a ground was forgotten.
+#[gpui::test]
+fn what_is_behind_shows_where_it_should_and_nowhere_else(cx: &mut TestAppContext) {
+    for (profile, through) in [
+        (r#"{ "appearance.window.effect": "blur" }"#, true),
+        (r#"{ "appearance.window.effect": "solid" }"#, false),
+    ] {
+        let (ws, cx) = window(profile, system(), cx);
+        let t = tokens(&ws, cx);
+        let least = t.through(t.background).a.min(t.through(t.surface).a);
+        assert_eq!(least < 1., through);
+        let (quads, _, scale) = crate::paint::redraw(cx);
+        let covered = |x: f32, y: f32| {
+            let at = point(px(x), px(y)).scale(scale);
+            let holding = quads
+                .iter()
+                .filter(|q| q.bounds.contains(&at) && q.content_mask.bounds.contains(&at));
+            let left: f32 = holding
+                .map(|q| 1. - q.background.as_solid().map_or(0., |fill| fill.a))
+                .product();
+            1. - left
+        };
+        for x in (3_u8..200).step_by(7) {
+            for y in (1_u8..142).step_by(3) {
+                let (x, y) = (f32::from(x) * 7., f32::from(y) * 7.);
+                assert!(covered(x, y) > least - 0.01, "{x}, {y}: {}", covered(x, y));
+            }
+        }
+        let bounds = |name: &'static str, cx: &mut VisualTestContext| {
+            cx.debug_bounds(name).expect("it is drawn")
+        };
+        let navigator = bounds("region-left", cx);
+        let bars = [
+            point(navigator.right() + px(1.), px(3.)),
+            point(px(2.), navigator.bottom() - px(40.)),
+            point(px(700.), px(1000. - 3.)),
+        ];
+        for bar in bars {
+            let covered = covered(bar.x.into(), bar.y.into());
+            assert_eq!(covered < 0.999, through, "{bar:?}: {covered}");
+        }
+        assert!(covered(1000., 500.) > 0.999);
+    }
+    // A window that turned solid again has the library's ground back, which
+    // is all there is while no profile is shown.
+    let (_ws, cx) = window(r#"{ "appearance.window.effect": "blur" }"#, system(), cx);
+    let clear = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            gpui_component::Theme::global(cx)
+                .tokens
+                .background
+                .background
+        })
+        .is_transparent()
+    };
+    assert!(clear(cx));
+    let off = SystemWindow {
+        transparency: Transparency::Off,
+        ..system()
+    };
+    cx.update(|_, cx| report(off, cx));
+    cx.run_until_parked();
+    assert!(!clear(cx));
 }
