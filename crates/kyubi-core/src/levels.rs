@@ -14,12 +14,15 @@
 //!   message and of a room;
 //! - [`level_marks`] and [`total_marks`]: a room's dot and number, and a
 //!   space's;
-//! - [`notifying`]: how many of a room's unread messages notify.
+//! - [`notifying`]: how many of a room's unread messages notify;
+//! - [`everyone`]: what a message to everyone in the room counts as.
 #[cfg(verus_only)]
 use crate::quiet::{KnownRule, spec_classify_rule};
 use crate::quiet::{PushRule, RoomMode, RoomPush, RuleFacts, RuleKind, classify_rule};
 use crate::thread_rules::RoomBadge;
 use vstd::prelude::*;
+
+pub mod everyone;
 
 verus! {
 

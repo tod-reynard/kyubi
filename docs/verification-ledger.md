@@ -54732,6 +54732,83 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `total_marks` looks for an earlier row only for a room with
   mentions, so a space of many quiet rooms costs one pass.
 
+### 2026-12-26, Messages to everyone in a room, not verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-8 and NL-9, new, in a new module, `kyubi-core::levels::everyone`
+  (`weigh`, `counted_for_everyone`, `own_mentions`), for
+  [D506](architecture.md#decision-records). Specified and frozen with
+  stub bodies, audited, amended and frozen again the same day; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, in the
+  verus-specifier's role, by the session that builds the setting (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+  The audit: the verus-auditor, a subagent of that session, whose
+  definition names Claude Fable 5.2.
+
+- **Size**: as frozen again, seven specification functions, three lemmas
+  and three exec functions, all stubs.
+
+- **Effort**: one session, with Verus in its own container. One run of
+  the module by itself, of 128 seconds with the dependencies' build: 5
+  verified and 3 errors, all postconditions of the two stubs and of
+  `lemma_nl9_the_number_is_of_the_messages`. As frozen again: 5 verified
+  and 4 errors, all postconditions of the three stubs and of the same
+  lemma, in 98 seconds.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: NL-8: the literal clauses of `weigh` and
+  `lemma_nl8_a_message_to_everyone_in_values`. NL-9: the literal clauses
+  of `counted_for_everyone` and `own_mentions`,
+  `lemma_nl9_only_what_was_counted_is_taken_off` and
+  `lemma_nl9_the_number_is_of_the_messages`.
+
+- **Mutants** (planned, each to be put into the body and the
+  specification function together): NL-8, the setting not looked at; a
+  message with a keyword as well taken as one to everyone alone; the
+  answer without `@room` taken for a message no such rule matched. NL-9,
+  the messages to everyone taken off while `@room` is a mention. Slips
+  in the body alone: `everyone` true only where `@room` is ordinary; a
+  difference that wraps.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the notification levels").
+
+- **Human help**: the owner's words behind D506; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D506 by its author. The audit (D89) found two
+  things wrong and left two doubts. Wrong: the messages to be taken off
+  the number were told by what the rules say of them, not by whether
+  matrix-sdk had counted them, so with an `@room` rule that another
+  client made silent real mentions went from the number
+  (`counted_for_everyone` now takes that); and where the rules with and
+  without `@room` were both loud, the first counted, against D506's
+  "what it would be without". Doubts: from where the SDK counts, which
+  section 117 now says in full; and whether a message with `@room` and a
+  keyword is called one to everyone (it is not: D506 and reading 9 say
+  so).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 117's *Not proved*
+  lists.
+
+- **Notes**: for the prover: the lemma of NL-9 needs an induction over
+  the messages, with `drop_last` and the filter of a `push`.
+
 ### 2026-12-23, The inbox's look under notification levels, verified
 
 - **Component and properties**:

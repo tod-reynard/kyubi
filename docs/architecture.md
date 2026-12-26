@@ -10872,6 +10872,54 @@ Which marks they are is `kyubi-core`'s (`level_marks`, `total_marks`,
 Reason: who keeps several rooms open looks at the tabs, and had to find
 each room in the list to see that something was written there.
 
+### D506. `@room` is a mention, or an ordinary message where the user says so (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 to tell `@room` apart from being mentioned
+oneself: some rooms use it for everything, and only muting such a room
+helped, which silences what is meant for the user too.
+
+- **The setting** is `notifications.room_mentions`, with the values
+  `mention` (the default) and `message`, and the scopes of
+  `notifications.level` (D500): a room, a space, an account, a profile
+  and all profiles, each deferring outward. It is kyubi's own, like the
+  level: the push rules on the homeserver stay as they are.
+- **It stands beside the level**, and is no fifth level (**proposed**):
+  it goes with `mentions` and with `quiet` alike, and can be changed for
+  every room at once without touching any room's level.
+- **At `message`** a message with `@room` is what it would be without:
+  it notifies at `all` and not at `mentions` or `quiet`, leaves a dot
+  and no number, and a reply with it in a thread is left to
+  `threads.notify`. One that names the user as well, or holds one of the
+  user's keywords, is what its other rule makes of it, a mention. The
+  push rules are asked a second time for that, without their two for
+  `@room`, since they stop at the first that matches.
+- **It holds everywhere a mention counts:** the notification, the number
+  on a room, a space, a tab and the taskbar's icon, the inbox, the
+  colour of the message in the room, and "Did this notify?".
+- **The number.** matrix-sdk's `num_unread_mentions` counts both kinds
+  together. So kyubi counts, among the messages that count is made of,
+  those to everyone alone, and takes them off where `@room` is an
+  ordinary message. The two are told apart when they are counted, not by
+  the setting, so a change of it shows at once.
+- **The two are told apart in words**, whatever the setting
+  (**proposed**): a notification and a row of the inbox say `@room`
+  where a message is to everyone in the room and nothing else in it is a
+  mention or a keyword, and "Did this notify?" says so as well.
+- **Where it is set** (D25, D200). The dialog of D500 has a checkbox
+  under its levels, "@room counts as a mention", for a room, a space or
+  the account. `notifications::ToggleRoomMentions` changes it for the
+  room in front, without the dialog. The menu of a message that used
+  `@room` offers it too, which is where one notices (**proposed**). The
+  settings editor has it for each scope.
+
+Which answer of the push rules counts, and how many mentions a room has
+by that, are `kyubi-core`'s (`kyubi_core::levels::everyone`, component
+117 of [verification.md](verification.md), NL-8 and NL-9).
+
+Reason: a mention of one person and a call to a whole room ask for
+different things, and the push rules already tell them apart; only the
+count did not.
+
 ### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for stickers and custom emoji, reactions
