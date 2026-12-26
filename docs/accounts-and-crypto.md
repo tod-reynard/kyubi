@@ -905,7 +905,9 @@ order the core returns.
 - Invites carry the invited account's marker in bold, because accepting
   an invite as the wrong account is hard to undo. Since 2026-12-22 the
   invitation's page names the account that way beside its buttons
-  ([D280](architecture.md#decision-records)).
+  ([D280](architecture.md#decision-records)), and since 2026-12-23 so
+  does its row in the inbox, where several accounts are live
+  ([D437](architecture.md#decision-records)).
 
 ### A room joined by two local accounts
 
@@ -1050,11 +1052,20 @@ core returns.
   own room data. Each account has its own mute, which is its
   notification level ([D504](architecture.md#decision-records)), and its
   own do-not-disturb, both set at account scope.
-- **Totals.** The window title and taskbar badge show the sum of
-  highlight counts, those of muted rooms and accounts left out. A room
-  with a louder level of its own counts in a muted account too (D504).
-  Hovering the badge, or opening the account manager, breaks the total
-  down by account.
+- **Totals.** The window's title and the badge on the taskbar's icon
+  show how many unread messages notify, over every profile whose
+  accounts run or, with `notifications.badge_profiles` at `shown`, the
+  one the window shows ([D830](architecture.md#decision-records)). A
+  room that several accounts of a profile are in counts once. The
+  profile switcher shows each profile's mentions, those of muted rooms
+  and accounts left out; a room with a louder level of its own counts in
+  a muted account too (D504). Opening the account manager breaks the
+  total down by account (not built).
+- **The icon** shows the total as a number or a dot, or nothing
+  (`notifications.badge`), and flashes when a notification is shown
+  while no window of kyubi is active (`notifications.flash`,
+  [D831](architecture.md#decision-records)). How each desktop is told is
+  [D832](architecture.md#decision-records).
 - **OS notifications** show the account's user ID by default
   (`notifications.show_account`; one that several accounts share names
   them by their labels, so that no single record ties their user IDs,
@@ -1090,18 +1101,27 @@ the core's `do_not_disturb`, and the loop that serves the actors'
 settings lookups ends a timed one whose minutes are over before it
 resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
-line says when a timed one has ended. GPUI has no taskbar badge
-(upstream wait `gpui-taskbar-badge`), and mute has no setting yet
+line says when a timed one has ended. Mute has no setting yet
 ([Q148](open-questions.md#for-the-user)).
+*Built (2026-12-23, [D830 to D832][dr]):* the badge and the flash. The
+stage counts again whenever a workspace, the settings or what the window
+shows changes, and sets the title; `kyubi_ui::taskbar` holds the state
+of the one icon and tells the system in a task of its own.
 *Built (2026-12-23, [D432][dr]):* where several messages of a room
 arrive at once, the sync brings the newest alone and says that it was
 cut short. The account then asks for the others
 (`GET /rooms/{roomId}/messages`, by the event cache) and reports them as
 if the sync had brought them, before the newest (NT-27 to NT-29). It
 asks about one room at a time, and only in rooms the session heard of
-before and that are not known to be muted. *Built (2026-12-05):* nothing
-that an account's first sync of a session delivers is reported, so the
-backlog of that sync does not notify (NT-10 of
+before and that are not known to be muted.
+*Built (2026-12-23, [D434][dr]):* once a session, after its first sync,
+each account looks for the messages that waited since before it, in the
+rooms that may hold one, back to where the user stopped reading. What it
+finds goes to the inbox alone and notifies nobody. What the account
+sends itself, from any device, counts as having read up to there
+([D433][dr]). *Built (2026-12-05):* nothing that an account's first sync
+of a session delivers is reported, so the backlog of that sync does not
+notify (NT-10 of
 [verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is

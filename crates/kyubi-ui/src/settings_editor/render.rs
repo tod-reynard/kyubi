@@ -25,8 +25,8 @@ use kyubi_settings::shape::{Choice, Shape};
 use serde_json::Value;
 
 use super::{
-    Apply, Cancel, Edit, EditorState, EditorView, Message, Mode, Reset, Reveal, RowView, Section,
-    Select, SelectSection, Set, SetTarget, Tab, TargetArg,
+    Apply, Cancel, CopyLink, Edit, EditorState, EditorView, Message, Mode, Reset, Reveal, RowView,
+    Section, Select, SelectSection, Set, SetTarget, Tab, TargetArg,
 };
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{Reader, Text};
@@ -74,6 +74,7 @@ pub struct Drawing {
     message: Option<Message>,
     input: Entity<InputState>,
     reset_tip: Tip,
+    link_tip: Tip,
     /// What each account of the profile is called.
     names: Vec<(String, Text)>,
     t: Tokens,
@@ -156,6 +157,8 @@ pub struct Asked {
     pub searching: bool,
     /// The tooltip of a setting's reset, with its key (D170).
     pub reset_tip: Tip,
+    /// The tooltip of the buttons that copy a link to a setting.
+    pub link_tip: Tip,
     /// The scope tabs.
     pub tabs: Vec<TabView>,
     /// What stands in place of the settings, where the tab last shown is
@@ -205,6 +208,7 @@ pub fn render(
         message: state.message.clone().filter(|m| m.error),
         input: state.input.clone(),
         reset_tip: asked.reset_tip,
+        link_tip: asked.link_tip,
         names: asked.names,
         t: t.clone(),
         view,
@@ -801,6 +805,8 @@ impl Drawing {
                 .hover(|d| d.bg(t.hover))
                 .child(icon(Icon::Reset, 13.).text_color(t.text_muted))
         });
+        let group = SharedString::from(format!("setting-{p}-{}-group", row.key));
+        let link = self.link_button(row, &id, selected, &group);
         let failure = self.failure(row).map(|m| message(m, p, t));
         div()
             .id(SharedString::from(format!("setting-{p}-{}", row.key)))
@@ -816,6 +822,7 @@ impl Drawing {
                 StatefulInteractiveElement::aria_active_descendant,
             )
             .selectable(id, Some(p), self.select(row))
+            .group(group)
             .border_l_2()
             .border_color(if row.reset_in.is_some() {
                 t.link
@@ -852,6 +859,7 @@ impl Drawing {
                                     .text_color(t.text)
                                     .child(row.title),
                             )
+                            .child(link)
                             .children(reset),
                     )
                     .map(|d| self.control(d, i, row, window))
@@ -876,6 +884,42 @@ impl Drawing {
                                     .map(|n| div().child(crate::emoji::text(n))),
                             ),
                     ),
+            )
+            .into_any_element()
+    }
+
+    /// The button that copies a link to `row`'s setting (D710), quiet but
+    /// where the pointer or the selection is.
+    fn link_button(
+        &self,
+        row: &RowView,
+        id: &str,
+        selected: bool,
+        group: &SharedString,
+    ) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let lit = t.text_muted;
+        div()
+            .id(SharedString::from(format!("setting-link-{p}-{}", row.key)))
+            .role(Role::Button)
+            .aria_label(format!("Copy a link to {}", row.title))
+            .pressable(
+                format!("{id}.link"),
+                press(p, vec![self.select(row), Box::new(CopyLink)]),
+            )
+            .tooltip({
+                let tip = Rc::clone(&self.link_tip);
+                move |window, cx| tip(window, cx)
+            })
+            .cursor_pointer()
+            .flex_none()
+            .p(scaled(3.))
+            .rounded(scaled(3.))
+            .hover(|d| d.bg(t.hover))
+            .child(
+                icon(Icon::Copy, 13.)
+                    .text_color(if selected { lit } else { t.text_disabled })
+                    .group_hover(group.clone(), move |d| d.text_color(lit)),
             )
             .into_any_element()
     }

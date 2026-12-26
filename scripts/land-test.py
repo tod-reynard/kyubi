@@ -436,6 +436,20 @@ def test_batch() -> None:
             status, sorted(box.git("log", "-3", "--format=%s", "origin/master").split("\n"))),
             (0, ["Land four", "Land three", "Land two"]))
 
+    # So does one of a full batch, which leaves the rest of the line waiting.
+    with sandbox() as box:
+        names = [f"n{number:02}" for number in range(13)]
+        for name in names:
+            box.ask(name, **{name: "x\n"})
+        box.commit("mine", b="b\n")
+        box.bad = lambda files: "b" in files
+        status, _ = box.land()
+        runs = [box.git("log", "--format=%s", f"master..{sha}").split("\n") for sha in dict.fromkeys(box.checked)]
+        expect("a full batch holds twelve, the oldest first after the one that starts it", sorted(runs[0]),
+               sorted(["Land the feature", *(f"Land {name}" for name in names[:11])]))
+        expect("its culprit is alone after four that fail", (status, [len(batch) for batch in runs], len(box.waiting())),
+               (1, [12, 6, 3, 2, 1], 13))
+
 
 def test_place() -> None:
     """A request that is replaced while it waits keeps its place."""
@@ -505,6 +519,46 @@ def test_prepared() -> None:
             (0, ["Land three", "Land the feature"]))
         expect("and nothing is merged once that run is over", late, [])
         expect("a conflict in it is told once, when the batch starts", report.count("land/t3/with-two conflicts"), 1)
+
+
+def test_hurry() -> None:
+    """A script merges a long queue in good time."""
+    with sandbox() as box:
+        box.commit("mine", b="b\n")
+        box.ask("one", c="c\n")
+        box.ask("stale", a="theirs\n")
+        box.ask("two", d="d\n")
+        box.ask("with-one", c="other\n")
+        box.move_master(a="master's\n")
+        land.ROOT = box.clone
+        land_together.fetch()
+        one_, stale, two, with_one = land_together.requests()
+        base = land.out("rev-parse", land.MASTER)
+        real, tried = land_together.merged, []
+
+        def merged(on: str, asked: land_together.Request) -> str:
+            tried.append(asked)
+            return real(on, asked)
+
+        def batch(waiting: list, seconds: float | None = None) -> list:
+            tried.clear()
+            return land_together.build(base, one_, waiting, [], say=lambda _: None, seconds=seconds)[1]
+
+        land_together.merged = merged
+        try:
+            expect("what conflicts stays out of a batch", batch([stale, two, with_one]), [one_, two])
+            expect("what conflicts is tried on the base alone too", tried, [one_, stale, stale, two, with_one, with_one])
+            batch([with_one, stale, two])
+            expect("and what conflicts there is not merged again", stale in tried, False)
+            land_together.SETTLED.clear()
+            batch([two])
+            expect("without time left a batch holds what was merged before", batch([two, with_one], seconds=-1),
+                   [one_, two])
+            expect("and nothing is merged for it", tried, [])
+            land_together.SETTLED.clear()
+            expect("or this landing alone", batch([two, with_one], seconds=-1), [one_])
+        finally:
+            land_together.merged = real
 
 
 def test_batch_of_others() -> None:
@@ -1186,9 +1240,9 @@ def test_local_master() -> None:
 
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_prepared, test_batch_of_others,
-                                   test_leases, test_last_day, test_shared_entry, test_additions, test_protocol,
-                                   test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
+TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_prepared, test_hurry,
+                                   test_batch_of_others, test_leases, test_last_day, test_shared_entry,
+                                   test_additions, test_protocol, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:

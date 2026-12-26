@@ -552,7 +552,7 @@ impl Actor {
                 Command::RebuildClients => {}
                 Command::OpenGates => self.schedule_opens(),
                 Command::GiveUp { maybe_outdated } => {
-                    tracing::warn!(name: log_events::TOR_GAVE_UP, maybe_outdated);
+                    tracing::error!(name: log_events::TOR_GAVE_UP, maybe_outdated);
                     self.status
                         .send_replace(TorStatus::GaveUp { maybe_outdated });
                 }
@@ -699,7 +699,7 @@ impl Actor {
                         if *protocol != 1 {
                             tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = "protocol");
                         }
-                        tracing::info!(
+                        tracing::debug!(
                             name: log_events::TOR_HELPER_LISTENING,
                             new_port = self.core.port() != Some(*port)
                         );
@@ -712,11 +712,12 @@ impl Actor {
                     } => {
                         self.percent = Some(percent(*frac));
                         self.blocked = blocked.is_some();
-                        tracing::info!(
-                            name: log_events::TOR_BOOTSTRAP,
-                            percent = self.percent.unwrap_or(0),
-                            ready = *ready
-                        );
+                        let percent = self.percent.unwrap_or(0);
+                        if *ready {
+                            tracing::info!(name: log_events::TOR_BOOTSTRAP, percent, ready);
+                        } else {
+                            tracing::debug!(name: log_events::TOR_BOOTSTRAP, percent, ready);
+                        }
                     }
                     HelperLine::Error { kind, .. } => {
                         tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = kind.as_str());

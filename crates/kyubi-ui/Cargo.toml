@@ -54,7 +54,12 @@ zeroize.workspace = true
 
 # SetWindowDisplayAffinity on the window kyubi-ui holds (D35, D42).
 [target.'cfg(windows)'.dependencies]
+# The taskbar button's badge and flash (`taskbar`, D832).
+kyubi-platform.workspace = true
 raw-window-handle.workspace = true
+# The picture over the taskbar button's icon (`taskbar/picture.rs`, D832).
+skrifa.workspace = true
+tiny-skia.workspace = true
 # ToastNotificationHistory, to clear kyubi's toasts (D62). The clipboard,
 # memory and OLE namespaces mark a secret copy (`secret_clipboard`).
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "UI_Notifications", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole"] }
@@ -62,6 +67,8 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsA
 # The marked secret copy (`secret_clipboard`): the general pasteboard on
 # macOS.
 [target.'cfg(target_os = "macos")'.dependencies]
+# The Dock icon's label and bounce (`taskbar`, D832).
+kyubi-platform.workspace = true
 objc2-app-kit.workspace = true
 objc2-foundation.workspace = true
 
@@ -89,6 +96,8 @@ matrix-sdk-ui.workspace = true
 proptest.workspace = true
 # The workspace walk (`workspace/walk_tests.rs`).
 proptest-state-machine.workspace = true
-# The monospace face's check (`assets::tests`, D123).
+# The monospace face's check (`assets::tests`, D123), and with tiny-skia the
+# picture of the taskbar badge, which only Windows uses (D832).
 skrifa.workspace = true
+tiny-skia.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }

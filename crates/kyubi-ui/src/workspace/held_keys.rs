@@ -36,8 +36,9 @@ use super::{
     poll_dialog_actions as poll, quiet_actions as quiet, report_dialog_actions as report,
     room_commands_actions as rooms, unsent_actions as unsent, verification_actions as verification,
 };
-use crate::accounts::{self, composer, paste, pooled_row, send_as};
+use crate::accounts::{self, composer, long_message, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
+use crate::settings_editor;
 
 /// The actions of the spaces module that answer a question, which this crate
 /// knows by name.
@@ -174,6 +175,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             accounts::MentionSender::name_for_type(),
             pooled_row::Continue::name_for_type(),
             send_as::Confirm::name_for_type(),
+            long_message::SendAsFile::name_for_type(),
+            long_message::SendAsMessage::name_for_type(),
             paste::Confirm::name_for_type(),
             palette::Confirm::name_for_type(),
             switcher::Open::name_for_type(),
@@ -232,6 +235,12 @@ fn once_a_press(action: &dyn Action) -> bool {
             manage::Save::name_for_type(),
             manage::Confirm::name_for_type(),
             super::room_settings_actions::ConfirmReset::name_for_type(),
+            // The key that opened a link to a setting holds on over it
+            // (D710).
+            super::rich_rows::actions::OpenLink::name_for_type(),
+            settings_editor::Edit::name_for_type(),
+            settings_editor::Apply::name_for_type(),
+            settings_editor::Reset::name_for_type(),
         ]
         .contains(&name)
 }

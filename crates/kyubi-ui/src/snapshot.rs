@@ -90,8 +90,8 @@ pub struct NotificationsSnap {
     pub withheld: u64,
     /// Whether "do not disturb" is on.
     pub do_not_disturb: bool,
-    /// The window title's highlight total (`badge_total`).
-    pub badge: u64,
+    /// The taskbar's icon, whose total is the window title's too.
+    pub icon: crate::taskbar::IconSnap,
     /// The latest notification the notifier decided to show, posted or
     /// withheld: its title and body as the core's `posted_text` gave them.
     pub latest: Option<(String, String)>,
@@ -302,6 +302,8 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a send
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// The question about a long message, while it waits (D670).
+        long_message: Option<LongMessageSnap>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350).
         read_only: bool,
@@ -437,6 +439,8 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// The question about a long message, while it waits (D670).
+        long_message: Option<LongMessageSnap>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350).
         read_only: bool,
@@ -1346,6 +1350,22 @@ pub struct SendAsSnap {
     pub send: &'static str,
     /// The dialog's text, which names the panel's account.
     pub text: String,
+}
+
+/// The question about a long message, which was not sent (D670).
+#[derive(Debug, PartialEq, Eq)]
+pub struct LongMessageSnap {
+    /// What it asks.
+    pub text: String,
+    /// What the message would lose as a file.
+    pub note: Option<&'static str>,
+    /// Whether it can go as a message too.
+    pub message: bool,
+    /// Whose settings can remember the answer: `profile`, `account` or
+    /// `room`; none where no place would do.
+    pub remember_in: Option<&'static str>,
+    /// Whether they will.
+    pub remember: bool,
 }
 
 /// A device of a person view. Its ID is not here (D92).

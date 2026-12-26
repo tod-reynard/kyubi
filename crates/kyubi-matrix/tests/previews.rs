@@ -32,8 +32,8 @@ use kyubi_media::Prepared;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::api::MatrixVersion;
-use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::room::MediaSource;
+use matrix_sdk::ruma::events::{AnySyncTimelineEvent, Mentions};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedMxcUri, RoomId, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -589,7 +589,7 @@ async fn send_pixel(account: &Account, timeline: &Timeline) {
         )
         .await
         .expect("the account's own joined room");
-    attachments::upload(timeline.room(), None, send, permit, &item)
+    attachments::upload(timeline.room(), None, send, permit, &item, Mentions::new())
         .await
         .expect("it is queued");
 }

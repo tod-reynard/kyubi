@@ -133,12 +133,11 @@ impl Workspace {
     }
 
     /// The workspace is the one the window shows from now on: it takes the
-    /// window's title, theme, module host and focus. Capture exclusion waits
+    /// window's theme, module host and focus. Capture exclusion waits
     /// for the stage, which knows what is still on screen.
     pub(crate) fn come_forward(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.shown = true;
         self.covered = false;
-        self.title = None;
         self.held_keys.borrow_mut().forget();
         threads::register_host(window, cx.entity().downgrade(), cx);
         self.apply_appearance(window, cx);
@@ -261,7 +260,6 @@ impl Workspace {
     ) -> AnyElement {
         self.frames = self.frames.wrapping_add(1);
         self.window_units = super::window_units(window);
-        self.update_title(window);
         self.hints.begin_frame(window, cx);
         self.read_frame_keys(window, cx);
         let t = self.tokens.clone();

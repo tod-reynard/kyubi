@@ -36,6 +36,7 @@ use super::view_tests::workspace_in;
 use super::{InvitationSnap, LeavingSnap, PanelKind, Workspace, context_menu, sender_facts};
 use crate::a11y::Pressables;
 use crate::accounts::navigator;
+use crate::notify::actions::{SetTab, TabArg};
 use crate::snapshot::ModelSnap;
 
 /// What a fake account was asked that these tests are about.
@@ -420,7 +421,7 @@ fn an_invited_room_shows_its_invitation_until_it_is_joined(cx: &mut TestAppConte
 /// names. Where it knows nothing it says that, and not that there is nothing.
 #[gpui::test]
 fn an_invitation_shows_what_the_device_knows_of_its_sender(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     page_of(&workspace, &inbox, cx, invitation("Join us"));
     let page = focused(&workspace, cx).0.expect("the page");
     assert_eq!((page.verified, page.encrypted), (Some("no"), false));
@@ -554,7 +555,7 @@ fn a_long_invitation_scrolls_by_key(cx: &mut TestAppContext) {
 /// identity is one of them.
 #[gpui::test]
 fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let first = read_out(&inbox).expect("the invitation is read");
     let rooms = vec![
@@ -591,11 +592,131 @@ fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
     assert_eq!(page.verified, Some("changed"));
 }
 
+/// The inbox's list of invitations reads each once, one after another, from
+/// its own account, and reads a row again when somebody's identity changed.
+/// A row says in short what the page does.
+#[gpui::test]
+fn a_list_of_invitations_reads_one_after_another(cx: &mut TestAppContext) {
+    const SECOND: RoomKey = RoomKey(7);
+    let (workspace, inbox, other, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let rooms = vec![
+        entry(HOME, Membership::Joined),
+        entry(INVITED, Membership::Invited),
+        entry(KNOCKED, Membership::Knocked),
+        entry(SECOND, Membership::Invited),
+    ];
+    list(&workspace, cx, rooms.clone());
+    let reads = |inbox: &Inbox| -> Vec<_> {
+        let asked = take(inbox).into_iter();
+        asked
+            .filter_map(|asked| match asked {
+                Asked::Read(room, done) => Some((room, done)),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(reads(&inbox).is_empty(), "nothing is read for no list");
+    let known = Invitation {
+        verified: Verified::Yes,
+        encrypted: true,
+        rooms: InCommon {
+            listed: Vec::new(),
+            all: 3,
+        },
+        spaces: InCommon {
+            listed: Vec::new(),
+            all: 1,
+        },
+        ..invitation("Join us")
+    };
+    let tab = TabArg::Invites;
+    cx.dispatch_action(SetTab { tab });
+    cx.run_until_parked();
+    for room in [INVITED, SECOND] {
+        let (asked, done) = reads(&inbox).pop().expect("one read");
+        assert_eq!(asked, room);
+        list(&workspace, cx, rooms.clone());
+        assert!(reads(&inbox).is_empty(), "one at a time");
+        done.send(Some(known.clone())).expect("it waits");
+        cx.run_until_parked();
+    }
+    list(&workspace, cx, rooms);
+    assert!(reads(&inbox).is_empty(), "each is read once");
+    let words = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, _| {
+            let words = ws.invitation_words(0, SECOND).expect("it was read");
+            (words.sender, words.known, words.reason)
+        })
+    };
+    let known_words = "Verified · 3 rooms in common · 1 space in common · Encrypted";
+    assert_eq!(
+        words(cx),
+        (
+            "Ada".to_owned(),
+            known_words.to_owned(),
+            Some("Join us".to_owned())
+        )
+    );
+
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(0, AccountEvent::Identities, cx);
+    });
+    for _ in 0..2 {
+        let (_, done) = reads(&inbox).pop().expect("read again");
+        let changed = Invitation {
+            verified: Verified::Changed,
+            ..invitation("Join us")
+        };
+        done.send(Some(changed)).expect("it waits");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        words(cx).1,
+        "Verified before, and their identity changed · No room in common known here"
+    );
+
+    let tab = TabArg::Notifications;
+    cx.dispatch_action(SetTab { tab });
+    cx.run_until_parked();
+    workspace.update(cx, |ws, _| {
+        assert!(ws.invitation_words(0, SECOND).is_none(), "nothing is kept");
+    });
+    assert!(take(&other).is_empty(), "no other account is asked");
+}
+
+/// The list may name an invitation before the account's store has it. One
+/// of which nothing was found is read again at the next change of the list,
+/// whether that comes during the read or after it.
+#[gpui::test]
+fn a_listed_invitation_not_stored_yet_is_read_again(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let rooms = vec![entry(INVITED, Membership::Invited)];
+    let tab = TabArg::Invites;
+    cx.dispatch_action(SetTab { tab });
+    list(&workspace, cx, rooms.clone());
+    let first = read_out(&inbox).expect("it is read");
+    list(&workspace, cx, rooms.clone());
+    first.send(None).expect("it waits");
+    cx.run_until_parked();
+    let second = read_out(&inbox).expect("the list changed during the read");
+    second.send(None).expect("it waits");
+    cx.run_until_parked();
+    assert!(read_out(&inbox).is_none(), "nothing changed since");
+    list(&workspace, cx, rooms.clone());
+    let third = read_out(&inbox).expect("the list changed after the read");
+    third.send(Some(invitation("Join us"))).expect("it waits");
+    cx.run_until_parked();
+    let known = workspace.update(cx, |ws, _| ws.invitation_words(0, INVITED));
+    assert_eq!(known.expect("it was read").sender, "Ada");
+    list(&workspace, cx, rooms);
+    assert!(read_out(&inbox).is_none(), "each is read once");
+}
+
 /// A member list opened beside an invitation knows only whom the invitation
 /// names, so it is read whole once the account has joined.
 #[gpui::test]
 fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let event = AccountEvent::Members(MembersEvent::List {
         room: INVITED,
@@ -627,7 +748,7 @@ fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
 /// page opened since.
 #[gpui::test]
 fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let older = read_out(&inbox).expect("the invitation is read");
     cx.dispatch_action(crate::actions::Close);
@@ -652,7 +773,7 @@ fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_profile_of_who_invited_is_one_press_away(cx: &mut TestAppContext) {
     for by_key in [true, false] {
-        let (workspace, inbox, other, cx) = window(cx, KeymapPreset::VimLike);
+        let (workspace, inbox, other, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
         open(&workspace, cx, INVITED);
         // Nobody is named before the invitation was read.
         press(cx, "u");

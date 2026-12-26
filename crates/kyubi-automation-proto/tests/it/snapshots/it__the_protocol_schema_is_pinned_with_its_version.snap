@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 73,
+  "protocol_version": 75,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1060,6 +1060,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "long_message": {
+                "description": "The question about a long message, while it waits (D670,\nprotocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LongMessageSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "read_only": {
                 "description": "Whether the room is read-only for the account, so that a notice\nstands in place of the composer (D350, protocol 45).",
                 "type": "boolean",
@@ -1562,6 +1574,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/SendAsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "long_message": {
+                "description": "The question about a long message, while it waits (D670,\nprotocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LongMessageSnapshot"
                   },
                   {
                     "type": "null"
@@ -2599,15 +2623,19 @@ expression: schema
             ]
           },
           {
-            "description": "The inbox (D430): the unread rooms of every account of\nthe window, each with the messages that notified, and the\ninvitations.",
+            "description": "The inbox (D430, D433): the unread messages of every account of the\nwindow that would have notified, under their rooms, and the\ninvitations.",
             "type": "object",
             "properties": {
               "kind": {
                 "type": "string",
                 "const": "inbox"
               },
+              "tab": {
+                "description": "The tab shown (D437): `notifications` or `invites`.",
+                "type": "string"
+              },
               "filter": {
-                "description": "`all`, `mentions`, `direct`, `threads` or `invites`.",
+                "description": "Which messages the first tab lists: `all`, `mentions`, `direct`\nor `threads`.",
                 "type": "string"
               },
               "show_read": {
@@ -2615,7 +2643,19 @@ expression: schema
                 "type": "boolean"
               },
               "waiting": {
-                "description": "How many rooms and invitations wait, whatever the filter.",
+                "description": "How many messages and invitations wait, whatever the tab and the\nfilter.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "invites": {
+                "description": "How many of them are invitations.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "to_look": {
+                "description": "How many rooms are still to be looked through for older unread\nmessages (D434).",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -2644,13 +2684,27 @@ expression: schema
                 ],
                 "format": "uint",
                 "minimum": 0
+              },
+              "leaving": {
+                "description": "The question about an invitation, where one is open.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LeavingSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "kind",
+              "tab",
               "filter",
               "show_read",
               "waiting",
+              "invites",
+              "to_look",
               "rows"
             ]
           },
@@ -3821,6 +3875,43 @@ expression: schema
           "send",
           "account",
           "text"
+        ]
+      },
+      "LongMessageSnapshot": {
+        "description": "The question about a long message, which was not sent (protocol 64).",
+        "type": "object",
+        "properties": {
+          "text": {
+            "description": "What it asks, with the message's length.",
+            "type": "string"
+          },
+          "note": {
+            "description": "What the message would lose as a file.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "Whether it can go as a message too.",
+            "type": "boolean"
+          },
+          "remember_in": {
+            "description": "Whose settings can remember the answer: `profile`, `account` or\n`room`; none where no place would do.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remember": {
+            "description": "Whether they will.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "message",
+          "remember"
         ]
       },
       "LinkAskSnapshot": {
@@ -5357,7 +5448,7 @@ expression: schema
         "type": "object",
         "properties": {
           "kind": {
-            "description": "`room`, `invitation` or `message`.",
+            "description": "`room`, `invitation`, `message`, `more` or `older`.",
             "type": "string"
           },
           "account": {
@@ -5389,7 +5480,7 @@ expression: schema
             ]
           },
           "unread": {
-            "description": "A room's unread messages.",
+            "description": "A room's unread messages, or how many more a row would show.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0
@@ -5640,7 +5731,24 @@ expression: schema
             "default": false
           },
           "badge": {
-            "description": "The highlight total the window title shows.",
+            "description": "How many unread messages notify, over the profiles that\n`notifications.badge_profiles` counts: what the window title shows\n(since protocol 66; the shown profile's mentions before, D830).",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
+          },
+          "icon_badge": {
+            "description": "What the taskbar's icon shows of them, or would where the session\nwithholds it: `none`, `dot` or `number` (protocol 66, D830).",
+            "type": "string",
+            "default": ""
+          },
+          "icon_flashing": {
+            "description": "Whether the icon asks for attention, or would (protocol 66, D831).",
+            "type": "boolean",
+            "default": false
+          },
+          "icon_flashes": {
+            "description": "How many times it has started to (protocol 66, D831).",
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
@@ -5820,7 +5928,7 @@ expression: schema
             ]
           },
           "image": {
-            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 73).",
+            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 75).",
             "type": "string"
           },
           "text": {
@@ -5842,7 +5950,7 @@ expression: schema
             "default": null
           },
           "position_ms": {
-            "description": "Where a video is, in milliseconds (protocol 73).",
+            "description": "Where a video is, in milliseconds (protocol 75).",
             "type": [
               "integer",
               "null"
@@ -5852,7 +5960,7 @@ expression: schema
             "default": null
           },
           "length_ms": {
-            "description": "How long it is, as far as it says so (protocol 73).",
+            "description": "How long it is, as far as it says so (protocol 75).",
             "type": [
               "integer",
               "null"
@@ -5862,7 +5970,7 @@ expression: schema
             "default": null
           },
           "volume": {
-            "description": "How loud videos play, in hundredths (protocol 73).",
+            "description": "How loud videos play, in hundredths (protocol 75).",
             "type": [
               "integer",
               "null"
@@ -5873,7 +5981,7 @@ expression: schema
             "default": null
           },
           "muted": {
-            "description": "Whether they are muted (protocol 73).",
+            "description": "Whether they are muted (protocol 75).",
             "type": [
               "boolean",
               "null"
@@ -6278,6 +6386,9 @@ expression: schema
               "withheld": 0,
               "do_not_disturb": false,
               "badge": 0,
+              "icon_badge": "",
+              "icon_flashing": false,
+              "icon_flashes": 0,
               "latest_title": null,
               "latest_body": null,
               "muted_accounts": 0,

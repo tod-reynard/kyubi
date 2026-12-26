@@ -9,7 +9,7 @@
 //! The permit's `item` is "the handle `kyubi-media` gives one processed
 //! item, so a permit names the bytes the shell will upload without the
 //! core holding them". [`Prepared`] is that item. Its fields are private
-//! and only [`Prepared::new`] builds one, from the bytes the user gave and
+//! and only [`Prepared::new`] and [`Prepared::text`] build one, the first from the bytes the user gave and
 //! the processing step's answer, so the inventory the permit reads and the
 //! bytes the upload sends come from the same run of [`crate::process()`]:
 //! the processed bytes and their parse after a strip or a re-encode, the
@@ -19,9 +19,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use kyubi_core::attachment::{Inventory, Sniffed, kept_name};
+use kyubi_core::attachment::{Inventory, MimeKey, Sniffed, Stem, kept_name};
 
 use crate::decode::{ImageFormat, dimensions};
+use crate::inventory::inventory;
 use crate::process::{Outcome, Settings, animated, process};
 use crate::{MediaError, sniff};
 
@@ -44,6 +45,15 @@ pub enum Done {
     Refused,
 }
 
+/// What a text that kyubi makes a file of is declared as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextType {
+    /// `text/markdown`.
+    Markdown,
+    /// `text/plain`.
+    Plain,
+}
+
 /// One processed item. It cannot be cloned or built outside this crate.
 pub struct Prepared {
     item: u64,
@@ -53,6 +63,8 @@ pub struct Prepared {
     animated: bool,
     bytes: Vec<u8>,
     inventory: Inventory,
+    /// What a text kyubi made itself is declared as.
+    text: Option<TextType>,
 }
 
 impl std::fmt::Debug for Prepared {
@@ -98,7 +110,31 @@ impl Prepared {
             animated: animated(sniffed.mime, &bytes),
             bytes,
             inventory,
+            text: None,
         })
+    }
+
+    /// `text` as a file: a message too long to be one (D670). It holds what
+    /// the user typed and nothing else, so there is no metadata to look
+    /// for, and nothing is sniffed: a text that begins like a picture is
+    /// still a text.
+    #[must_use]
+    pub fn text(text: String, declared: TextType) -> Self {
+        let mime = Some(MimeKey::Text);
+        let bytes = text.into_bytes();
+        Self {
+            item: NEXT.fetch_add(1, Ordering::Relaxed),
+            sniffed: Sniffed {
+                stem: Stem::File,
+                mime,
+            },
+            done: Done::AsIs,
+            dimensions: None,
+            animated: false,
+            inventory: inventory(mime, &bytes),
+            bytes,
+            text: Some(declared),
+        }
     }
 
     /// The handle the send permit names.
@@ -171,10 +207,14 @@ impl Prepared {
         self.bytes.is_empty()
     }
 
-    /// The MIME type the upload declares: that of [`Self::sniffed`].
+    /// The MIME type the upload declares: that of [`Self::sniffed`], and
+    /// Markdown for a text made as it.
     #[must_use]
     pub const fn mime_type(&self) -> &'static str {
-        sniff::mime_type(self.sniffed.mime)
+        match self.text {
+            Some(TextType::Markdown) => "text/markdown",
+            Some(TextType::Plain) | None => sniff::mime_type(self.sniffed.mime),
+        }
     }
 
     /// The bytes to upload, given up with the item.

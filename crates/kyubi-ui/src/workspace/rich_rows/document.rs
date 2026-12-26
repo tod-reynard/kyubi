@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, FontWeight, HighlightStyle, IntoElement as _, ParentElement as _, Styled as _, div,
-    px,
+    AnyElement, App, FontWeight, HighlightStyle, IntoElement as _, ParentElement as _, Styled as _,
+    WeakEntity, div, px,
 };
 use kyubi_core::rich_text::{HtmlToken, Limits, Theme};
 use kyubi_core::text_file::{CharShown, MarkdownView, char_name, char_shown};
@@ -216,11 +216,12 @@ impl Workspace {
     /// the link's place.
     pub(in crate::workspace) fn render_document_item(
         &self,
-        document: &Document,
-        ix: usize,
+        (document, ix): (&Document, usize),
         (p, key): (u64, RowKey),
         picked: &Picked,
         link: Rc<dyn Fn(usize) -> Box<dyn gpui::Action>>,
+        workspace: &WeakEntity<Self>,
+        cx: &App,
     ) -> AnyElement {
         let t = &self.tokens;
         let (blocks, above) = document
@@ -256,7 +257,9 @@ impl Workspace {
                         actor: HighlightStyle::default(),
                         // Its images are their descriptions.
                         emoji: &|_| None,
+                        workspace,
                     },
+                    cx,
                 )
             };
             let drawn = match block.kind {

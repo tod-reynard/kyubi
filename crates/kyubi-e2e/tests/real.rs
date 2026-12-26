@@ -372,6 +372,8 @@ impl Kyubi {
                 | AccountEvent::ReadUpTo { .. }
                 | AccountEvent::Deleted(_)
                 | AccountEvent::Activity(_)
+                | AccountEvent::Unread(_)
+                | AccountEvent::Looks(_)
                 | AccountEvent::Members(_)
                 | AccountEvent::Moderation(_)
                 | AccountEvent::Search(_)
@@ -383,6 +385,7 @@ impl Kyubi {
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::SpaceSettings { .. }
                 | AccountEvent::Levels(_)
+                | AccountEvent::AccountMuted(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
                 | AccountEvent::Quotes { .. }

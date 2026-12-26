@@ -34,16 +34,16 @@ use kyubi_automation_proto::{
     EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
     InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
-    LogOutline, LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
-    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
-    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot, PrivacyFindingSnapshot,
-    ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
-    RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
-    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
-    VimSnapshot,
+    LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot,
+    MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
+    PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot,
+    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot,
+    PrivacyFindingSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response,
+    RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
+    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
+    ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1123,6 +1123,17 @@ fn keystroke_for(c: char) -> Keystroke {
     }
 }
 
+/// The question about a long message, which quotes nothing of it.
+fn long_message_snapshot(asked: &kyubi_ui::snapshot::LongMessageSnap) -> LongMessageSnapshot {
+    LongMessageSnapshot {
+        text: asked.text.clone(),
+        note: asked.note.map(str::to_owned),
+        message: asked.message,
+        remember_in: asked.remember_in.map(str::to_owned),
+        remember: asked.remember,
+    }
+}
+
 /// A link's question as the protocol carries it.
 fn link_ask(
     asked: &kyubi_ui::snapshot::LinkAskSnap,
@@ -1309,7 +1320,10 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             posted: snap.notifications.posted,
             withheld: snap.notifications.withheld,
             do_not_disturb: snap.notifications.do_not_disturb,
-            badge: snap.notifications.badge,
+            badge: snap.notifications.icon.total,
+            icon_badge: snap.notifications.icon.badge.to_owned(),
+            icon_flashing: snap.notifications.icon.flashing,
+            icon_flashes: snap.notifications.icon.flashes,
             latest_title: snap
                 .notifications
                 .latest
@@ -1535,6 +1549,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rooms,
             emoji_picker,
             send_as,
+            long_message,
             read_only,
             paste,
             link,
@@ -1634,6 +1649,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
+            long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
             paste: paste.as_deref().map(|text| shown(text, clear)),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
@@ -1856,6 +1872,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rooms,
             emoji_picker,
             send_as,
+            long_message,
             read_only,
             paste,
             link,
@@ -1924,6 +1941,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
+            long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
             paste: paste.as_deref().map(|text| shown(text, clear)),
         },
@@ -2367,9 +2385,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: *selected,
         },
         ModelSnap::Inbox(inbox) => PanelModel::Inbox {
+            tab: inbox.tab.to_owned(),
             filter: inbox.filter.to_owned(),
             show_read: inbox.show_read,
             waiting: inbox.waiting,
+            invites: inbox.invites,
+            to_look: inbox.to_look,
             rows: inbox
                 .rows
                 .iter()
@@ -2388,6 +2409,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             selected: inbox.selected,
             asking: inbox.asking,
+            leaving: inbox
+                .leaving
+                .as_deref()
+                .map(|q| Box::new(leaving_snapshot(q))),
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),

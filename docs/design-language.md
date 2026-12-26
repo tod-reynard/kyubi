@@ -204,6 +204,10 @@ does not draw it.
 - The **selected** setting has the selection's ground across the whole
   list. A setting the edited file sets has a bar down its left edge, in
   the link colour, and a reset button after its title.
+- Every setting has a **button that copies a link to it** right after
+  its title ([D710](architecture.md#decision-records)). Its icon has the
+  colour of disabled text, and that of quiet text where the pointer or
+  the selection is, so that a page of them stays calm.
 - Widgets share one width and one border, so that a value is found in
   the same place in every row. The value field has the accent's border
   and its two buttons only while it is open.

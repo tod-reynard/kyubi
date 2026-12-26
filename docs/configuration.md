@@ -650,7 +650,7 @@ holds overrides that apply where the condition holds
 | `[invite]` | This account's membership is `invite` | the invite's `m.room.member` event | yes: the inviter | untrusted |
 | `[low_priority]` | The room has the `m.lowpriority` tag | room tags in this account's own account data | no: only the user sets them | trusted |
 | `[favourite]` | The room has the `m.favourite` tag | room tags in this account's own account data | no: only the user sets them | trusted |
-| `[thread]` | The lookup is for a thread panel. Since 2026-12-22 these honour it: read receipts, typing notices, `composer.confirm_send`, `composer.markdown`, `composer.read_only`, `composer.paste_check`, `privacy.attachments.unstrippable` for a file sent in a thread (since 2026-12-23) and how an unsupported event is shown. What is asked once for a whole room (module switches, media and previews, avatars, notifications) does not | the panel's own kind | no | trusted |
+| `[thread]` | The lookup is for a thread panel. Since 2026-12-22 these honour it: read receipts, typing notices, `composer.confirm_send`, `composer.markdown`, `composer.read_only`, `composer.paste_check`, `composer.long_messages.*` (since 2026-12-23), `privacy.attachments.unstrippable` for a file sent in a thread (since 2026-12-23) and how an unsupported event is shown. What is asked once for a whole room (module switches, media and previews, avatars, notifications) does not | the panel's own kind | no | trusted |
 
 `[public]` uses the same definition of "private" as
 `m.media_preview_config`'s `private` value, including treating an
@@ -1237,6 +1237,9 @@ security-ordered, with the safe end first.
 | `notifications.quiet_to` | time of day, default `08:00` | room | replace | when it ends; not after `quiet_from`, it ends the next day; equal to it, there is no span |
 | `notifications.quiet_days` | set of weekdays, default all | room | replace | the days on which a span begins |
 | `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
+| `notifications.badge` | **`number`**, `dot`, `off` | application | replace | [D830](architecture.md#decision-records): what kyubi's icon in the taskbar or the dock shows of the unread messages that notify. On Linux `dot` shows the number, since the docks draw no dot (D832) |
+| `notifications.badge_profiles` | **`active`**, `shown` | application | replace | [D830](architecture.md#decision-records): whether the badge and the window's title count every profile whose accounts run, or only the one the window shows |
+| `notifications.flash` | **`brief`**, `until-opened`, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
 | `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
@@ -1250,6 +1253,9 @@ security-ordered, with the safe end first.
 | `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
 | `composer.read_only` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; nothing others would see is done there as this account ([D350](architecture.md#decision-records)) |
 | `composer.paste_check` | `other-account`, **`other-profile`**, `never` | room | replace | ordered `other-account` ⊑ `other-profile` ⊑ `never`; which pastes of text copied as another account ask first ([D351](architecture.md#decision-records)) |
+| `composer.long_messages.send_as_file` | `automatic`, **`ask`**, `off` | room | replace | whether a long message goes as a file ([D670](architecture.md#decision-records)); built 2026-12-23 |
+| `composer.long_messages.characters`, `composer.long_messages.lines` | integers, default 4000 and 100; 0 for no limit | room | replace | a message with more is long ([D670](architecture.md#decision-records)) |
+| `composer.long_messages.file_type` | **`markdown`**, `text` | room | replace | `message.md`, unless the text was not read as Markdown, or always `message.txt` ([D670](architecture.md#decision-records)) |
 | `broadcast.confirm_accounts` | **`ask`**, `allow` | profile | replace | ordered `ask` ⊑ `allow`; whether a broadcast through more than one account, or by a flag through another than the composer's, asks first ([D132, D230](architecture.md#decision-records)); built 2026-12-22 |
 | `broadcast.preselect` | **`room`**, `group`, `shown`, `open` | profile | replace | what the broadcast picker starts with checked ([D132](architecture.md#decision-records)); built 2026-12-22 |
 | `composer.spellcheck.languages` | set of language tags | room | union | |

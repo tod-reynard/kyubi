@@ -30,6 +30,8 @@ mod config;
 mod contrast;
 mod features;
 mod folders;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod launcher;
 mod locking;
 mod log_files;
 mod logs;
@@ -81,6 +83,11 @@ const QUITTING: Duration = Duration::from_secs(8);
 
 /// The setting `--log-filter` is the shorthand for (D34).
 const LOG_FILTER: &str = "log.filter";
+
+/// What an automation session logs where `RUST_LOG` is not set, as if it
+/// were (D770): kyubi's own `debug` events too, which say what a test or an
+/// agent waits for.
+const AUTOMATION_LOG: &str = "warn,kyubi=debug";
 
 /// The D43 setting the account manager passes to the egress decision.
 const IPV4_ONLY: &str = "network.direct.ipv4_only";
@@ -1081,7 +1088,9 @@ fn main() -> ExitCode {
     // (SR-22). No source can turn the redactor off: it runs before the
     // filter keeps a record.
     let rust_log = if cfg!(debug_assertions) {
-        std::env::var("RUST_LOG").ok()
+        std::env::var("RUST_LOG")
+            .ok()
+            .or_else(|| args.automation.then(|| AUTOMATION_LOG.to_owned()))
     } else {
         None
     };
@@ -1228,6 +1237,8 @@ fn main() -> ExitCode {
             })
             .detach();
         }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        launcher::install(cx);
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
         if let Some(user) = directories::UserDirs::new() {
             let folder = user.download_dir().unwrap_or_else(|| user.home_dir());
@@ -1495,7 +1506,11 @@ fn follow_log_setting(files: log_files::LogFiles, cx: &mut gpui::App) {
 /// Logs what became of what a move of the keys left behind (D634).
 fn log_leftover(step: Option<&'static str>) {
     if let Some(step) = step {
-        tracing::info!(name: log_events::KEYS_LEFTOVER, step);
+        log_events::ended!(
+            step != "failed", info | warn,
+            name: log_events::KEYS_LEFTOVER,
+            step
+        );
     }
 }
 

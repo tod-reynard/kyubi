@@ -605,6 +605,7 @@ impl Workspace {
         self.forwards.forget_account(index);
         self.forget_review_account(index);
         self.membership.forget_account(index);
+        self.forget_landing_of(index, cx);
         self.inbox.forget_account(index);
         self.privacy.forget_account(index);
         self.privacy_changed(cx);
@@ -616,7 +617,7 @@ impl Workspace {
         self.forget_search_account(index);
         self.forget_room_info_account(index);
         self.forget_person_account(index);
-        self.unread.forget_account(index);
+        self.readers.forget_account(index);
         self.reroutes.forget_account(index);
         self.rests.forget_account(index);
         self.tor_told.remove(&acct);

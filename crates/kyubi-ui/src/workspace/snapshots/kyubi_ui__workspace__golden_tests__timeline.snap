@@ -96,6 +96,7 @@ PanelSnap {
             report: None,
             confirm: None,
             send_as: None,
+            long_message: None,
             read_only: false,
             paste: None,
             link: None,

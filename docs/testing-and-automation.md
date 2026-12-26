@@ -699,6 +699,11 @@ constant before its outline is trusted.
   that is a path into that crate's `log_events` module. A string
   literal, a `format!` or a missing `name:` fails, and so does a field
   set at the call site that the declaration does not list.
+  *Built 2026-12-23* for levels and fields too
+  ([D770](architecture.md#decision-records)), over the source's text
+  rather than with `syn`: `every_event_call_site_is_as_declared` in
+  `crates/kyubi-matrix/tests/log_events.rs`. A declared event that
+  nothing emits fails as well.
 - **Declared fields match emitted fields.** The integration tests run
   with a capturing layer (`tracing::subscriber::with_default` on a
   current-thread runtime, as the rust skill's
@@ -1933,13 +1938,13 @@ stack alone, for live automation sessions.
   device, and the navigator must browse the pinned tab, the only one
   left, listing `planning`. After the navigator's report, at the end of
   the run, `peer-a` invites `kyubi-a` to `hall` and sends there;
-  `space r e` on that row in account 1's timeline must open the
-  timeline's report dialog for the event and the homeserver take the
+  `reporting::ReportEvent` on that row in account 1's timeline must open
+  the timeline's report dialog for the event and the homeserver take the
   report; `timeline::OpenMembers` must list `hall`'s members with the
-  account once and a moderator at level 50, and `space r u` on another
-  member must open the members view's report dialog for that member,
-  which the homeserver takes too. Each report's outcome is the first
-  `account.report_*` record after it in the log outline. Since
+  account once and a moderator at level 50, and `reporting::ReportUser`
+  on another member must open the members view's report dialog for that
+  member, which the homeserver takes too. Each report's outcome is the
+  first `account.report_*` record after it in the log outline. Since
   2026-12-13 (M6 task 8A) the accessibility contract also runs with each
   view open that has selectable elements, each with one selected (the
   thread panel, the thread list, the space browser and its leave
@@ -3923,8 +3928,8 @@ frozen spec aside.
    of its branch that still waits keeps that one's place in the line.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
-   request that waits and merges, the oldest first, six features at most
-   ([D220](architecture.md#decision-records)). The branch is the lock:
+   request that waits and merges, the oldest first, twelve at most
+   ([D335](architecture.md#decision-records)). The branch is the lock:
    while a run without this feature holds it, the script waits, then
    starts again at 1 from the new master. Meanwhile it already merges
    what would follow that run, since a dozen requests take minutes to

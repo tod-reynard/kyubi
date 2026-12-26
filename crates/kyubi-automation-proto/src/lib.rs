@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 73;
+pub const PROTOCOL_VERSION: u32 = 75;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -492,7 +492,7 @@ pub struct ViewerSnapshot {
     pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
     /// `failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`
-    /// in place of `shown` (protocol 73).
+    /// in place of `shown` (protocol 75).
     pub image: String,
     /// What a text file is shown as (D570, protocol 61): `text`, or for a
     /// Markdown file `document` or `source`
@@ -504,16 +504,16 @@ pub struct ViewerSnapshot {
     /// while a document is shown.
     #[serde(default)]
     pub line: Option<u32>,
-    /// Where a video is, in milliseconds (protocol 73).
+    /// Where a video is, in milliseconds (protocol 75).
     #[serde(default)]
     pub position_ms: Option<u64>,
-    /// How long it is, as far as it says so (protocol 73).
+    /// How long it is, as far as it says so (protocol 75).
     #[serde(default)]
     pub length_ms: Option<u64>,
-    /// How loud videos play, in hundredths (protocol 73).
+    /// How loud videos play, in hundredths (protocol 75).
     #[serde(default)]
     pub volume: Option<u8>,
-    /// Whether they are muted (protocol 73).
+    /// Whether they are muted (protocol 75).
     #[serde(default)]
     pub muted: Option<bool>,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -540,9 +540,21 @@ pub struct NotificationsSnapshot {
     /// Whether "do not disturb" is on.
     #[serde(default)]
     pub do_not_disturb: bool,
-    /// The highlight total the window title shows.
+    /// How many unread messages notify, over the profiles that
+    /// `notifications.badge_profiles` counts: what the window title shows
+    /// (since protocol 66; the shown profile's mentions before, D830).
     #[serde(default)]
     pub badge: u64,
+    /// What the taskbar's icon shows of them, or would where the session
+    /// withholds it: `none`, `dot` or `number` (protocol 66, D830).
+    #[serde(default)]
+    pub icon_badge: String,
+    /// Whether the icon asks for attention, or would (protocol 66, D831).
+    #[serde(default)]
+    pub icon_flashing: bool,
+    /// How many times it has started to (protocol 66, D831).
+    #[serde(default)]
+    pub icon_flashes: u64,
     /// The latest notification's title, posted or withheld, or a length
     /// marker.
     #[serde(default)]
@@ -766,6 +778,10 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The question about a long message, while it waits (D670,
+        /// protocol 64).
+        #[serde(default)]
+        long_message: Option<LongMessageSnapshot>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350, protocol 45).
         #[serde(default)]
@@ -943,6 +959,10 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The question about a long message, while it waits (D670,
+        /// protocol 64).
+        #[serde(default)]
+        long_message: Option<LongMessageSnapshot>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350, protocol 45).
         #[serde(default)]
@@ -1286,22 +1306,34 @@ pub enum PanelModel {
         /// The selected entry's position in `entries`; none when it is empty.
         selected: Option<usize>,
     },
-    /// The inbox (D430): the unread rooms of every account of
-    /// the window, each with the messages that notified, and the
+    /// The inbox (D430, D433): the unread messages of every account of the
+    /// window that would have notified, under their rooms, and the
     /// invitations.
     Inbox {
-        /// `all`, `mentions`, `direct`, `threads` or `invites`.
+        /// The tab shown (D437): `notifications` or `invites`.
+        tab: String,
+        /// Which messages the first tab lists: `all`, `mentions`, `direct`
+        /// or `threads`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many rooms and invitations wait, whatever the filter.
+        /// How many messages and invitations wait, whatever the tab and the
+        /// filter.
         waiting: usize,
+        /// How many of them are invitations.
+        invites: usize,
+        /// How many rooms are still to be looked through for older unread
+        /// messages (D434).
+        to_look: usize,
         /// The rows, in order.
         rows: Vec<InboxRowSnapshot>,
         /// The selected row's position in `rows`.
         selected: Option<usize>,
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
+        /// The question about an invitation, where one is open.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leaving: Option<Box<LeavingSnapshot>>,
     },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
@@ -1488,7 +1520,7 @@ pub struct PrivacyFindingSnapshot {
 /// One row of the inbox.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InboxRowSnapshot {
-    /// `room`, `invitation` or `message`.
+    /// `room`, `invitation`, `message`, `more` or `older`.
     pub kind: String,
     /// `acct:<n>`.
     pub account: String,
@@ -1502,7 +1534,7 @@ pub struct InboxRowSnapshot {
     /// The message's text, or the room's latest message where its line
     /// shows it, or a length marker.
     pub text: Option<String>,
-    /// A room's unread messages.
+    /// A room's unread messages, or how many more a row would show.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,
@@ -2522,6 +2554,22 @@ pub struct SendAsSnapshot {
     pub account: String,
     /// The dialog's text, which names that account, or a length marker.
     pub text: String,
+}
+
+/// The question about a long message, which was not sent (protocol 64).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LongMessageSnapshot {
+    /// What it asks, with the message's length.
+    pub text: String,
+    /// What the message would lose as a file.
+    pub note: Option<String>,
+    /// Whether it can go as a message too.
+    pub message: bool,
+    /// Whose settings can remember the answer: `profile`, `account` or
+    /// `room`; none where no place would do.
+    pub remember_in: Option<String>,
+    /// Whether they will.
+    pub remember: bool,
 }
 
 /// A device in a person view (protocol 51).

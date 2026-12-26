@@ -752,7 +752,7 @@ pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>, failed: 
                 i <= doubled <= 12,
                 40_000 <= least <= 1_000_000,
                 gap == least * vstd::arithmetic::power2::pow2(i as nat),
-                gap <= 1_000_000 * 4_096,
+                least <= gap <= 1_000_000 * 4_096,
             decreases doubled - i,
         {
             proof {
@@ -764,26 +764,8 @@ pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>, failed: 
             gap *= 2;
             i += 1;
         }
-        proof {
-            lemma_no_nearer(least as int, doubled as nat);
-        }
     }
     at.saturating_sub(gap)
-}
-
-proof fn lemma_no_nearer(least: int, i: nat)
-    requires
-        0 <= least,
-    ensures
-        least * vstd::arithmetic::power2::pow2(i) >= least,
-{
-    vstd::arithmetic::power2::lemma_pow2_pos(i);
-    let p = vstd::arithmetic::power2::pow2(i) as int;
-    assert(least * p >= least) by (nonlinear_arith)
-        requires
-            0 <= least,
-            p >= 1,
-    ;
 }
 
 proof fn lemma_twice(least: int, i: nat)

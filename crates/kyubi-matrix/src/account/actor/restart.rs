@@ -105,7 +105,7 @@ impl Restart {
         match plan {
             RestartPlan::Keep => {}
             RestartPlan::After { ms } => {
-                tracing::info!(name: log_events::ACCOUNT_SYNC_RESTART_ARMED, ms, failures = self.restarts.failures());
+                tracing::debug!(name: log_events::ACCOUNT_SYNC_RESTART_ARMED, ms, failures = self.restarts.failures());
                 self.timer = Some(Box::pin(tokio::time::sleep(Duration::from_millis(
                     u64::from(ms),
                 ))));
@@ -126,7 +126,7 @@ impl super::Actor {
             if self.start_waits() {
                 return;
             }
-            tracing::info!(name: log_events::ACCOUNT_SYNC_RESTARTED, state = super::state_name(state));
+            tracing::debug!(name: log_events::ACCOUNT_SYNC_RESTARTED, state = super::state_name(state));
             // An answer from before the failure may have shown the account
             // syncing again already, and the next one then changes nothing.
             if self.sync.is_down() {

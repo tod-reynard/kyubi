@@ -55,8 +55,9 @@ use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, FontStyle, FontWeight, HighlightStyle, Hsla,
     InteractiveText, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels,
     Rems, Rgba, Role, SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle,
-    Window, canvas, div, fill, point, prelude::*, px,
+    WeakEntity, Window, canvas, div, fill, point, prelude::*, px,
 };
+use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::copied::copied_pieces;
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
@@ -91,6 +92,8 @@ use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::emoji::PLACE;
 use crate::picture::Picture;
+use crate::settings::SettingsGlobal;
+use crate::settings_editor;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
 use crate::theme::{TEXT, Tokens, scaled};
@@ -1302,7 +1305,7 @@ fn prepare_tokens(
                         }
                     }
                     Kind::Superscript | Kind::Subscript => inline.small = true,
-                    Kind::Link { .. } => inline.link = true,
+                    Kind::Link { .. } | Kind::AppLink { .. } => inline.link = true,
                     Kind::Colour { colour } => inline.colour = Some(*colour),
                     Kind::Spoiler { .. } => inline.spoiler = true,
                     _ => {}
@@ -1314,7 +1317,7 @@ fn prepare_tokens(
                         names_user = user_of(href).is_some().then_some(href.as_str());
                         Some(href)
                     }
-                    Kind::Link { href } => Some(href),
+                    Kind::Link { href } | Kind::AppLink { href } => Some(href),
                     _ => None,
                 };
                 if let Some(href) = href {
@@ -1560,6 +1563,10 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
+/// The link or emoji whose name the pointer shows: the block of text it is
+/// in, by its panel, row and place, and where in the text it starts.
+pub(super) type NamedUnder = ((u64, RowKey, usize), usize);
+
 /// The user ID a Matrix link names, if it names a user.
 fn user_of(href: &str) -> Option<String> {
     let uri = MatrixUri::parse_link(href)?;
@@ -1567,6 +1574,21 @@ fn user_of(href: &str) -> Option<String> {
         UriKind::User => std::str::from_utf8(uri.id()).ok().map(ToOwned::to_owned),
         UriKind::RoomAlias | UriKind::RoomId => None,
     }
+}
+
+/// What a link to something in Kyubi opens, as its tooltip says it (D710):
+/// the setting by its section and title here, never by the sender's words.
+pub(super) fn in_kyubi(href: &str, cx: &App) -> Option<String> {
+    let named = match app_link::parse(href)? {
+        AppLink::Setting { key } => cx
+            .try_global::<SettingsGlobal>()
+            .and_then(|settings| settings_editor::called(&settings.0, key.as_str())),
+        AppLink::Unknown => None,
+    };
+    Some(named.map_or_else(
+        || "This version of Kyubi does not know what this link opens".to_owned(),
+        |(section, title)| format!("Open the setting \u{201c}{title}\u{201d} ({section})"),
+    ))
 }
 
 /// Where the pill of the stretch `range` of `text` is drawn, once its
@@ -1641,6 +1663,8 @@ struct Spot<'a> {
     actor: HighlightStyle,
     /// What is shown for the custom emoji of an address (D510).
     emoji: &'a dyn Fn(&str) -> Option<Shown>,
+    /// What keeps which link the pointer is over (B722).
+    workspace: &'a WeakEntity<Workspace>,
 }
 
 /// The parts of `block` at `spot` that a click acts on, in the order its
@@ -2259,6 +2283,7 @@ impl Workspace {
         };
         // A `details` is closed until the panel opens it (D139).
         let open = |d: usize| self.details_open(p, key, d);
+        let workspace = cx.weak_entity();
         let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
         // The cells of the table being drawn, which goes into the column once
         // a block outside it follows.
@@ -2294,8 +2319,9 @@ impl Workspace {
                 presses: &presses,
                 actor,
                 emoji: &emoji,
+                workspace: &workspace,
             };
-            let line = self.draw_block(&rich, block, &spot).ml(left);
+            let line = self.draw_block(&rich, block, &spot, cx).ml(left);
             let line = match block.fold.summary {
                 Some(d) => self.summary_line(line, view, (p, key, d), open(d)),
                 None => line.into_any_element(),
@@ -2355,7 +2381,13 @@ impl Workspace {
 
     /// A block of `rich` that is no rule, drawn at `spot`, with its links and
     /// spoilers as `spot` says and its text selectable (D207).
-    fn draw_block(&self, rich: &Arc<Prepared>, block: &Block, spot: &Spot<'_>) -> gpui::Div {
+    fn draw_block(
+        &self,
+        rich: &Arc<Prepared>,
+        block: &Block,
+        spot: &Spot<'_>,
+        cx: &App,
+    ) -> gpui::Div {
         let t = &self.tokens;
         let (at, name) = (spot.place.2, spot.name);
         let (revealed, actor) = (spot.revealed, spot.actor);
@@ -2459,7 +2491,9 @@ impl Workspace {
             .filter(|(r, _)| !masked(r))
             .filter_map(|(r, place)| {
                 let href = rich.links.get(*place)?;
-                let said = user_of(href).unwrap_or_else(|| href.clone());
+                let said = user_of(href)
+                    .or_else(|| in_kyubi(href, cx))
+                    .unwrap_or_else(|| href.clone());
                 Some((r.clone(), said.into()))
             })
             .collect();
@@ -2504,7 +2538,26 @@ impl Workspace {
             spot.picked,
         );
         let layout_of_clicks = styled.layout().clone();
-        let drawn = InteractiveText::new(SharedString::from(format!("rich-{name}-{at}")), styled)
+        // GPUI keeps a tooltip while the pointer stays on one text, so the
+        // text is another element for each link under the pointer: the
+        // address of one link is never shown over the next (B722).
+        let block_at = spot.place;
+        let under_now = self.named_under.filter(|(of, _)| *of == block_at);
+        let part = under_now.map_or_else(String::new, |(_, start)| format!("-{start}"));
+        let starts: Vec<Range<usize>> = named.iter().map(|(r, _)| r.clone()).collect();
+        let workspace = spot.workspace.clone();
+        let element = SharedString::from(format!("rich-{name}-{at}{part}"));
+        let drawn = InteractiveText::new(element, styled)
+            .on_hover(move |ix, _, _, cx| {
+                let over = ix.and_then(|ix| starts.iter().find(|r| r.contains(&ix)));
+                let over = over.map(|r| (block_at, r.start));
+                let _gone = workspace.update(cx, |ws, cx| {
+                    if ws.named_under != over {
+                        ws.named_under = over;
+                        cx.notify();
+                    }
+                });
+            })
             .tooltip(move |ix, window, cx| {
                 let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
                 Some(tip(said.clone())(window, cx))
@@ -2930,7 +2983,8 @@ impl Workspace {
         RichSource::of(self.row_at(found)?)
     }
 
-    /// `timeline::OpenLink`: does with a link of a message, in the panel
+    /// `timeline::OpenLink`: shows what a link to something in Kyubi names
+    /// (D710), and does with any other link of a message, in the panel
     /// that shows it, what the core's `link_action_for` answers for the panel's
     /// network policy (LA-1 to LA-11): a Matrix link opens in the app
     /// through the panel's account; a link to confirm or to copy waits
@@ -2949,9 +3003,17 @@ impl Workspace {
                 return;
             }
         };
+        if let Some(link) = app_link::parse(&href) {
+            self.open_app_link(&link, window, cx);
+            return;
+        }
         let policy = self.panel_policy(account, cx);
         match link_action_for(&facts(&href), policy) {
-            LinkAction::OpenInApp => self.send_link(panel, account, href, false, window, cx),
+            LinkAction::OpenInApp => {
+                let row = self.message_row(action.panel, action.row).ok();
+                let from = (panel, row.map(|found| found.row));
+                self.send_link_from(from, account, href, false, window, cx);
+            }
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,
                 LinkAsk::Open {
@@ -2997,14 +3059,28 @@ impl Workspace {
         Ok((found.at.panel, found.at.account, href.clone()))
     }
 
-    /// Asks `account`'s actor what the Matrix link `href` names, from
-    /// panel `panel`, and carries out the core's answer: opens the
-    /// room and goes to the event the link names, or asks the user before a
-    /// join or a chat. With `confirmed`, the user agreed to the join or the
-    /// chat this link asked about (LA-9).
+    /// [`Self::send_link_from`] for a link that is in no message of `panel`.
     pub(super) fn send_link(
         &mut self,
         panel: u64,
+        account: usize,
+        href: String,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.send_link_from((panel, None), account, href, confirmed, window, cx);
+    }
+
+    /// Asks `account`'s actor what the Matrix link `href` names, from
+    /// panel `panel` and the message `row` that holds it, if one does, and
+    /// carries out the core's answer: opens the room and goes to the event
+    /// the link names, or asks the user before a join or a chat. With
+    /// `confirmed`, the user agreed to the join or the chat this link asked
+    /// about (LA-9).
+    fn send_link_from(
+        &mut self,
+        (panel, row): (u64, Option<RowKey>),
         account: usize,
         href: String,
         confirmed: bool,
@@ -3040,6 +3116,22 @@ impl Workspace {
                         if confirmed {
                             this.status = Some(LINK_DONE.into());
                         }
+                    }
+                    // Within the room the link is in, there is a way back to it
+                    // (D521).
+                    Ok(Ok(LinkTarget::Room {
+                        room,
+                        event: Some(LinkedEvent::Row(to)),
+                    })) if this.panel_numbered(panel).is_some_and(|at| {
+                        this.panel_kind(at) == PanelKind::Timeline(account, room)
+                    }) =>
+                    {
+                        let from = row.map(|r| r.0);
+                        let there = this
+                            .panel_numbered(panel)
+                            .is_some_and(|at| this.jump_to_row(at, to, from, AskedBy::Later, cx));
+                        this.status =
+                            (!there).then(|| "Refused: that message is not here any more".into());
                     }
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         let message = chat.map(|chat| this.chat_opens(chat, window, cx));
@@ -3084,7 +3176,9 @@ impl Workspace {
         match event {
             None => {}
             Some(LinkedEvent::Row(row)) => {
-                if !self.select_key(at, row, AskedBy::Later, cx) {
+                if self.select_key(at, row, AskedBy::Later, cx) {
+                    self.readers.point_out(at.raw(), true);
+                } else {
                     self.status = Some("Refused: that message is not here any more".into());
                 }
             }
