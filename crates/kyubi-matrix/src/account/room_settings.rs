@@ -565,13 +565,9 @@ impl RoomSettingsLookups {
         self.send(account, None, false, keys).await
     }
 
-    async fn send(
-        &self,
-        account: &str,
-        room: Option<&RoomInputs>,
-        as_space: bool,
-        keys: &[String],
-    ) -> Option<Vec<Option<Value>>> {
+    /// The facts of a lookup outside any room, and for one that the client
+    /// does not know.
+    const fn unknown() -> Facts {
         const NO_ROOM: Facts = Facts {
             direct: false,
             encrypted: false,
@@ -581,13 +577,23 @@ impl RoomSettingsLookups {
             favourite: false,
             thread: false,
         };
+        NO_ROOM
+    }
+
+    async fn send(
+        &self,
+        account: &str,
+        room: Option<&RoomInputs>,
+        as_space: bool,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
         let (reply, answer) = oneshot::channel();
         self.0
             .send(RoomRequest::Lookup(RoomLookup {
                 account: account.to_owned(),
                 room_id: room.map(|r| r.room_id.clone()),
                 as_space,
-                facts: room.map_or(NO_ROOM, |r| r.facts),
+                facts: room.map_or(Self::unknown(), |r| r.facts),
                 graph: room.map_or_else(|| SpaceGraph { rooms: Vec::new() }, RoomInputs::graph),
                 keys: keys.to_vec(),
                 reply,
@@ -948,15 +954,7 @@ pub(crate) async fn stranger_inputs(client: &Client, room: &RoomId) -> RoomInput
     nodes.extend(spaces.0.into_iter().map(|(_, space)| space));
     RoomInputs {
         room_id: room.to_owned(),
-        facts: Facts {
-            direct: false,
-            encrypted: false,
-            join_rule: JoinRule::Other,
-            membership: Membership::Other,
-            low_priority: false,
-            favourite: false,
-            thread: false,
-        },
+        facts: RoomSettingsLookups::unknown(),
         nodes,
     }
 }
