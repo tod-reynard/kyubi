@@ -11054,7 +11054,8 @@ The owner asked for these on 2026-12-26.
   room: the view also asks the profile's other accounts which rooms they
   share with that person, and a stranger's name should not reach their
   homeservers. When the view asks them only about people whom the
-  panel's own account has met, the limit goes.
+  panel's own account has met, the limit goes. It went the same day,
+  with D714.
 - **`/myroomnick <name>` and `/myroomavatar`** change the name and the
   picture the user is shown with in the room they are typed in. Both
   live in the account's own `m.room.member` event there, which everyone

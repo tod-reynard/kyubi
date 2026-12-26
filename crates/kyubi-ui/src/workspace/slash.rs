@@ -313,7 +313,7 @@ impl Workspace {
                     Composed::Command(false)
                 }
                 Does::Whois => {
-                    self.whois(name, (account, room), &given, body, window, cx);
+                    self.whois(name, account, &given, body, window, cx);
                     Composed::Command(false)
                 }
                 // These go once the room has the new one.

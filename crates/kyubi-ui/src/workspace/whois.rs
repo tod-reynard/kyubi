@@ -2,56 +2,67 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! `/whois` ([D469](../../../../docs/architecture.md#decision-records)):
-//! opens the profile of the person it names, as a click on their name does.
-//! What that view asks a homeserver is its own rule (D440); this file asks
-//! nobody anything but the account's own server who is in the room.
+//! opens the profile of the person it names, as a click on their name or on a
+//! link to them does. What that view asks a homeserver is its own rule (D440),
+//! and it asks the profile's other accounts about nobody the panel's own
+//! account has not met (PV-39, D714). This file asks nobody anything.
 
 use std::sync::Arc;
 
 use gpui::{Context, Window};
+use kyubi_core::ids::{MatrixUri, UserId};
 use kyubi_feature_api::command_line::{Named, Parsed};
-use kyubi_matrix::account::actor::AccountHandle;
-use kyubi_matrix::account::members::{Member, Membership};
+use kyubi_matrix::account::actor::{AccountHandle, Command};
+use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::mentions::{DraftText, MentionTo};
-use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::account::rows::UserKey;
 
 use super::Workspace;
-use super::people_commands::everybody_in;
+use super::people_commands::ask;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 
-/// Whom the command names, or why their profile is not opened. Only somebody
-/// who is in `room` is: the view asks the profile's other accounts about the
-/// rooms they share with that person, which would tell their homeservers of a
-/// stranger nobody of the profile has met.
-async fn in_the_room(
-    handle: &Arc<dyn AccountHandle>,
-    room: RoomKey,
-    whom: &Named,
-) -> Result<UserKey, &'static str> {
-    let members = everybody_in(handle, room)
-        .await
-        .ok_or("the members of this room could not be read")?;
-    let named = |member: &&Member| match whom {
-        Named::Mention(MentionTo::User(user)) => member.user == *user,
-        Named::Id(id) => member.user_id == *id,
-        Named::Mention(_) | Named::Pattern(_) => false,
+/// Whom the command names, or why they have no profile here. The account
+/// need not know them.
+async fn named(handle: &Arc<dyn AccountHandle>, whom: Whom) -> Result<UserKey, String> {
+    let href = match whom {
+        Whom::Known(user) => return Ok(user),
+        Whom::Link(href) => href,
     };
-    members
-        .iter()
-        .find(named)
-        .filter(|member| member.membership == Membership::Joined)
-        .map(|member| member.user)
-        .ok_or("that person is not in this room")
+    let make = |done| Command::Links(LinkCommand::Person { href, done });
+    let answer = ask(handle, make).await;
+    answer
+        .ok_or("the account is not connected")?
+        .map_err(|why| why.to_string())
+}
+
+/// One person, as the command names them.
+enum Whom {
+    Known(UserKey),
+    /// By a link to them, made from their whole user ID.
+    Link(String),
+}
+
+impl Whom {
+    fn of(named: &Named) -> Option<Self> {
+        match named {
+            Named::Mention(MentionTo::User(user)) => Some(Self::Known(*user)),
+            Named::Id(id) => {
+                let user = UserId::parse(id).ok()?;
+                Some(Self::Link(MatrixUri::of_user(&user).format_matrix_to()))
+            }
+            Named::Mention(_) | Named::Pattern(_) => None,
+        }
+    }
 }
 
 impl Workspace {
     /// Runs `/whois`, called `name`, typed as `body` in the focused panel of
-    /// (`account`, `room`). The draft goes once the profile is open.
+    /// `account`. The draft goes once the profile is open.
     pub(super) fn whois(
         &mut self,
         name: &str,
-        (account, room): (usize, RoomKey),
+        account: usize,
         given: &Parsed,
         body: &DraftText,
         window: &mut Window,
@@ -65,15 +76,13 @@ impl Workspace {
         let Some(handle) = handle.map(|model| Arc::clone(&model.handle)) else {
             return self.refuse("Refused: the account is not connected", cx);
         };
-        let whom = given.named.first();
-        let Some(whom @ (Named::Mention(MentionTo::User(_)) | Named::Id(_))) = whom else {
+        let Some(whom) = given.named.first().and_then(Whom::of) else {
             let why = "write that person's whole user ID, such as @carol:example.org";
             return self.refuse(format!("Refused: /{name}: {why}"), cx);
         };
-        let whom = whom.clone();
         let name = name.to_owned();
         cx.spawn_in(window, async move |this, cx| {
-            let found = in_the_room(&handle, room, &whom).await;
+            let found = named(&handle, whom).await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 match found {
                     // The user went on typing, or elsewhere.

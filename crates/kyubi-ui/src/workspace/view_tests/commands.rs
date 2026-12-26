@@ -310,6 +310,15 @@ impl Asked {
                 let answer = asked.opens.pop_front().expect("an answer to a link");
                 let _answered = done.send(answer);
             }
+            Command::Links(LinkCommand::Person { href, done }) => {
+                let whom = match href.rsplit('/').next() {
+                    Some("@carol:example.org") => Ok(UserKey(1)),
+                    Some("@refused:example.org") => Err(LinkError::Identifier),
+                    _ => Ok(STRANGER),
+                };
+                asked.links.push((href, false));
+                let _answered = done.send(whom);
+            }
             Command::Links(LinkCommand::Join {
                 href, reason, done, ..
             }) => {
@@ -355,6 +364,8 @@ const HOME: RoomKey = RoomKey(1);
 const GARDEN: RoomKey = RoomKey(2);
 const SHED: RoomKey = RoomKey(3);
 const SPACE: RoomKey = RoomKey(4);
+/// Somebody who is in none of these rooms.
+const STRANGER: UserKey = UserKey(40);
 
 fn entry(room: RoomKey, name: &str) -> RoomEntry {
     RoomEntry {

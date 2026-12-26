@@ -1414,16 +1414,6 @@ What M6 built is under Done. What is left of the rules in
       0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
       where the client holds no create event.
 
-- [ ] `/whois` opens the profile of anybody
-      ([D469](docs/architecture.md#decision-records)). It refuses
-      whoever is not in the room, since the profile view asks the
-      profile's other accounts about the rooms they share with that
-      person too, and would name a stranger to their homeservers. Done
-      when the view asks them only about people whom the panel's own
-      account has met, `in_the_room` in `kyubi-ui`'s
-      `workspace/whois.rs` is gone, and a test opens the profile of
-      somebody who shares no room.
-
 - [ ] A message that is deleted one at a time leaves the text of its
       edits on the homeserver: each edit is an event of its own, and
       only `/delete` takes them along
@@ -6721,6 +6711,14 @@ to a verified rule begins with the verus-specifier.
       copy of `kyubi-core`, each failed a test, a `step` that writes for
       an invited account and a `carries` that carries
       `join_authorised_via_users_server` among them.
+
+- [x] `/whois` opens the profile of anybody
+      ([D469](docs/architecture.md#decision-records)), done 2026-12-26:
+      the view asks the profile's other accounts only about people whom
+      the panel's own account has met (PV-39, D714), so the command
+      names a stranger to no other homeserver. Tested by
+      `whois_opens_a_stranger` and `nobody_else_asks_about_a_stranger`
+      in `kyubi-ui`'s view tests.
 
 - [x] Prove background tasks and a broadcast that is held (2026-12-23,
       [verification.md §138](docs/verification.md#138-background-tasks),

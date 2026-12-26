@@ -475,7 +475,7 @@ pub(super) static COMMANDS: [OwnCommand; 26] = [
     OwnCommand {
         spec: CommandSpec {
             name: "whois",
-            summary: "Open the profile of somebody in this room",
+            summary: "Open somebody's profile",
             arguments: Arguments::People {
                 least: 1,
                 most: Some(1),
