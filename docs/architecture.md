@@ -13832,7 +13832,7 @@ always the same costs a few quads a frame.
   of a selected row but the middle between its surface and its accent
   colour, for a mention between surface and warning, and for a row under
   the pointer, an unread badge and a hidden spoiler between surface and
-  border. In the bundled themes a selected row then has 1.15:1 to 1.6:1
+  border. In the bundled themes a selected row then has 1.15:1 to 1.44:1
   to its surface, about what Kyubi's own high-contrast schemes have.
   Taking the accent whole would mark rows more strongly, but would push
   all text so far that text and muted text become one colour and red
