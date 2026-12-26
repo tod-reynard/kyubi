@@ -64254,3 +64254,39 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Trusted assumptions added**: none.
 
 - **Left unverified**: what section 168 lists under *Not proved*.
+
+### 2026-12-26, Asking for a file again and decrypting from its middle
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  PL-20 to PL-22, in the new submodule `kyubi-core::playing::fetching`.
+  Its audit follows with the rest of the player.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  shell, at a reasoning-effort setting of 8, for the specification, the
+  bodies and the proofs.
+
+- **Effort**: two focused runs, 11 and then, with `judged`, 12 verified,
+  0 errors. None failed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: none tried yet; they follow the audit.
+
+- **Second check**: the tests of `kyubi-matrix`'s `streams`, which break
+  a connection, refuse, ask to wait, and compare pieces from many places
+  with the file before it was encrypted.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*, and
+  that a server's answer means what its status says.

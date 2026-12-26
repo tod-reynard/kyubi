@@ -26,6 +26,7 @@ default-members = [
   "crates/kyubi-platform",
   "crates/kyubi-settings",
   "crates/kyubi-settings-macros",
+  "crates/kyubi-sound",
   "crates/kyubi-ui",
 ]
 
@@ -55,8 +56,10 @@ kyubi-matrix = { path = "crates/kyubi-matrix" }
 kyubi-media = { path = "crates/kyubi-media" }
 kyubi-net = { path = "crates/kyubi-net" }
 kyubi-platform = { path = "crates/kyubi-platform" }
+kyubi-player = { path = "crates/kyubi-player" }
 kyubi-settings = { path = "crates/kyubi-settings" }
 kyubi-settings-macros = { path = "crates/kyubi-settings-macros" }
+kyubi-sound = { path = "crates/kyubi-sound" }
 kyubi-sqlite = { path = "crates/kyubi-sqlite" }
 kyubi-ui = { path = "crates/kyubi-ui" }
 
@@ -101,6 +104,7 @@ eyeball-im = "0.9.1"
 futures-channel = "0.3.34"
 # As futures-channel: the platform trait names its `SmallVec`.
 smallvec = "1.16.6"
+futures-executor = { version = "0.3.34", default-features = false, features = ["std"] }
 futures-util = { version = "0.3.34", default-features = false }
 tokio = "1.54.1"
 
@@ -169,6 +173,10 @@ blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 # gives each connection its key. rusqlite is the version matrix-sdk-sqlite
 # resolves.
 cc = "1.11.3"
+# The sound card (D853): the sound server of a Linux session over its socket,
+# and WASAPI or Core Audio elsewhere.
+cpal = "0.18.2"
+pulseaudio = "0.3.2"
 libsqlite3-sys = "0.39.1"
 rusqlite = "0.41.1"
 sqlite3mc-src = "=208.0.0"

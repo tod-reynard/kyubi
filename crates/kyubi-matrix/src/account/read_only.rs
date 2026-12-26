@@ -213,6 +213,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
+        | Command::PlayFile { .. }
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
         | Command::RefreshServerFacts { .. }

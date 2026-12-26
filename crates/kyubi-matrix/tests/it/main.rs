@@ -165,6 +165,8 @@ mod space_parent;
 mod spaces;
 #[path = "../storage.rs"]
 mod storage;
+#[path = "../streams.rs"]
+mod streams;
 #[path = "../sync_restart.rs"]
 mod sync_restart;
 #[path = "../texts.rs"]

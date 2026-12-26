@@ -47,7 +47,7 @@ impl Eq for Body {}
 /// The number the permit knows the file of `request` by: from what the event
 /// says of it and the size asked for, so an image, the sender's thumbnail and
 /// the homeserver's are three files. It stays in memory.
-fn number(request: &MediaRequestParameters) -> u64 {
+pub(super) fn number(request: &MediaRequestParameters) -> u64 {
     let named = blake3::hash(kept_as(request).unique_key().as_bytes());
     let (first, _) = named.as_bytes().split_at(8);
     first
@@ -150,7 +150,7 @@ pub(super) async fn sent_from_here(
     compared(held(client, request).await?, &request.source).await
 }
 
-fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
+pub(super) fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
     kyubi_core::key_pool::AcctId::new(acct.as_u128())
 }
 
@@ -177,6 +177,20 @@ impl Body {
                     HashCheck::NotChecked
                 },
             },
+            place: Some(kept_as(request)),
+            bytes,
+        }
+    }
+
+    /// What was fetched of `request` while it played, with what the core knows
+    /// of it (`kyubi_core::playing::arriving`).
+    pub(super) fn streamed(
+        facts: ReceivedFacts,
+        request: &MediaRequestParameters,
+        bytes: Arc<Vec<u8>>,
+    ) -> Self {
+        Self {
+            facts,
             place: Some(kept_as(request)),
             bytes,
         }

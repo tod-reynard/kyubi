@@ -38565,8 +38565,8 @@ bytes follow each, which bytes of the file it gets and when a silent one
 is ended are choices over plain data, so under D15 the core makes them:
 `kyubi-core::playing`, specified, audited and revised on 2026-12-26.
 [The file that loads and the time](#168-the-playing-process) follow
-under *Loading and time*, in its submodules `arriving` and `clock`.
-Which files are played at all is
+under *Loading and time*, in its submodules `arriving`, `clock` and
+`fetching`. Which files are played at all is
 [the media rules'](privacy-and-security.md#received-media) to say.
 
 *Sketch (as specified):*
@@ -38743,6 +38743,17 @@ pub fn sound_at(us: i64) -> (r: u64);
 pub fn time_of(sound: u64) -> (r: u64);
 pub fn jump(position: u64, by: i64, length: Option<u64>) -> (r: u64);
 pub fn tenth(length: u64, tenths: u8) -> (r: u64);
+// kyubi_core::playing::fetching
+pub enum Trouble { Broke, Busy { wait_ms: Option<u64> }, Token, Refused }
+pub fn judged(status: u16, wait_ms: Option<u64>) -> (r: Option<Trouble>);
+pub enum Then { Wait { ms: u64 }, Refresh, GiveUp }
+pub struct Tries { /* private: all(), failed(), refreshed() */ }
+impl Tries {
+    pub fn none() -> (r: Tries);
+    pub fn after(&mut self, trouble: Trouble, gained: bool) -> (r: Then);
+}
+pub struct Counter { pub block: u128, pub skip: usize }
+pub fn counter_at(first: u128, at: u64) -> (r: Counter);
 ```
 
 **Its callers**: `kyubi-matrix` fetches the file, keeps the bytes as
@@ -38768,6 +38779,12 @@ clock. What the shell is to do beside that:
   is what it was given before less its own delay, and up to which moment
   it was given something. A file without sound, or without a card to
   play it, tells `there` up to which moment its pictures reach.
+- **A file is asked for only as `Tries` says**, with one of them for the
+  whole of it, and `gained` true only where `came` took bytes of the
+  answer that failed. `judged` is asked before an answer's body is read.
+- **A piece is decrypted for the process alone**, with the file's key
+  and the block that `counter_at` names, and the encrypted bytes stay as
+  they came. The bytes in front of the piece are thrown away.
 - **Nothing old comes after something new.** The clock, what waits and
   what the card was given stand under one lock. A jump empties what
   waits and moves the clock in one step, and an answer that was asked
@@ -38803,7 +38820,7 @@ PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
   ([Q1142](open-questions.md#for-the-user)). Second statements: the
   literal clauses of `new` and `came`, and the values above.
 
-- PL-14. Totality, of all functions of both submodules.
+- PL-14. Totality, of all functions of `arriving` and `clock`.
 
 - PL-15. Where the file is. As far on as the time that went by while it
   ran, never past what there is to see or hear, so that it stands while
@@ -38838,6 +38855,24 @@ PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
   rounded and mending each would be heard. Second statements: the
   literal clauses of `plays`, `lemma_pl19_sound_in_values`, and the
   tests with sound that begins late, ends early and comes late.
+
+- PL-20. How often a file is asked for. At most ten times in all, since
+  each time it is sent whole, and at most five times in a row without
+  anything new; not again after a refusal, nor after a second new access
+  token. Between two there is a pause of 1, 2, 4 and then 8 seconds,
+  which starts anew once something came, and which a busy server can
+  make longer, up to a minute. A server's own errors and time-outs pass;
+  every other answer but the file itself is a refusal. Second
+  statements: the literal clauses of `judged` and
+  `lemma_pl20_waits_in_values`.
+
+- PL-21. Where the cipher stands at a byte of the file: in the block of
+  16 bytes that holds it, counted on from the file's first block, from
+  zero again after the largest number, and so many bytes into it. Second
+  statements: `lemma_pl21_places_in_values`, and the test that compares
+  pieces from many places with the file before it was encrypted.
+
+- PL-22. Totality, of all functions of `fetching`.
 
 **Readings chosen**, where D851 is silent or leaves room:
 

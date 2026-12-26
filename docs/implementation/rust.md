@@ -678,6 +678,12 @@ Each sanctioned function carries
   kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). One reads received
   files: `file_facts.rs`, until its TODO.md item is done. `kyubi-e2e`'s
   inventory test lists every site.
+- **A request past the SDK** (since 2026-12-26, D851):
+  `matrix_sdk::HttpClient::raw` only in
+  `kyubi_matrix::account::streams::asked`, for a file that plays while
+  it is fetched, since the SDK gives an answer only whole. The client is
+  the account's own, which `kyubi-net` made, and the request is the one
+  the SDK sends, which a test compares.
 - **Sockets that must fail** (since 2026-12-25, D850):
   `kyubi_platform::reach` tries to bind and connect one in the confined
   process.

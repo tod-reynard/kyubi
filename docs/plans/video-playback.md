@@ -79,6 +79,9 @@ computer, and a libmpv built by us, which might need fewer exceptions.
   tells the server where the user jumps. This is Q1140.
 - **An MP4 whose index stands at its end** can't start before the end
   has arrived. The row says how much is there.
+- **A connection that breaks off** is asked for again, a few times and
+  from the start, since a server need not answer for a part. What is
+  there already is skipped and goes on playing.
 - **The hash** is compared once the whole file is here. Until then
   nothing of it can be saved, opened or forwarded. A mismatch stops the
   video and says so.
@@ -90,9 +93,10 @@ computer, and a libmpv built by us, which might need fewer exceptions.
   reads one. A pipe carried 4K at 60 frames a second on Windows and 24
   on Linux, so 4K there needs shared memory or a smaller picture.
 - **Sound** comes back as samples at the speaker's rate. kyubi plays
-  them, for example through `cpal` (0.18.2, 2026-08-16, Apache-2.0),
-  which would be a new dependency. Values that are no numbers are taken
-  out and the rest is limited before they reach the speaker.
+  them through the session's sound server on Linux and `cpal` elsewhere
+  ([D853](../architecture.md#decision-records)). Values that are no
+  numbers are taken out and the rest is limited before they reach the
+  speaker.
 - **The sound card's clock leads**, and pictures are shown or dropped by
   it. A video without sound follows the system's clock.
 - **Limits**: a process that gives no picture and no sound for 10

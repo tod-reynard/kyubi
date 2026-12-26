@@ -40,6 +40,7 @@
 )]
 pub mod arriving;
 pub mod clock;
+pub mod fetching;
 
 use vstd::prelude::*;
 

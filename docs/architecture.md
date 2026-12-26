@@ -126,11 +126,12 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-decoder` (a module's thumbnails), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
-| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
+| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-player` (what a file that plays while it loads is read by), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `kyubi-platform` (one process starts at a time, D850), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions | `kyubi-core`, `kyubi-media`, `kyubi-platform`, `image` |
+| `kyubi-sound` | lib | The system's sound output for what plays (D853): asks a `kyubi_player::Feed` for samples and says how far ahead of the ear they are | `kyubi-player`, `pulseaudio` (Linux), `cpal` (Windows, macOS) |
 | `kyubi-player` | lib and bin | The program that plays one received video or sound in a confined process and hands its pictures and sound over (D851), with FFmpeg's libraries behind a small C file, and kyubi's side of it: starting it, giving it the bytes it asks for and checking what it answers, by `kyubi_core::playing`'s decisions | `kyubi-core`, `kyubi-decoder` (the process and its pipes), `kyubi-platform`, FFmpeg, dav1d and zlib (built by `scripts/ffmpeg.py`), `cc` (build) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
@@ -13218,6 +13219,34 @@ as a setting, and this is the answer recommended to them.
 Reason: a program from the user's system is one Kyubi cannot confine to
 the same measure or update, it is a network client, and it is missing on
 most computers.
+
+### D853. Sound goes to the session's sound server on Linux, and through cpal elsewhere (proposed)
+
+A video, a sound or a voice message that plays (D851) needs the sound
+card, which nothing in kyubi used before.
+
+- **A small crate, `kyubi-sound`**, opens the system's default output
+  when a file turns out to have sound, and closes it with the file. It
+  gives 32-bit floats, two channels, 48000 a second, and lets the system
+  turn them into what the card takes. It is a crate of its own so that
+  the confined processes don't link it.
+- **On Linux** it speaks PulseAudio's protocol over the session's
+  socket, which PipeWire answers too, with the `pulseaudio` crate. That
+  is Rust alone. `cpal`, whose newest versions can speak it as well,
+  links `libasound` in any case, a library that would have to be there
+  on every user's system and on every machine that builds kyubi.
+- **On Windows and macOS** it is `cpal`, over WASAPI and Core Audio. On
+  macOS it sets the output to 48000 a second while it plays.
+- **A system without either**, such as a Linux with ALSA alone, plays
+  videos without sound, and says of a sound that there are no speakers.
+- **The volume control of the system names it Kyubi.** Nothing of that
+  leaves the computer (D23). Nothing is recorded, and no microphone is
+  opened.
+
+Reason: both crates are maintained, need no program or library that the
+user has to install, and are permissively licensed. Checked on
+2026-12-26 with PulseAudio 16.1 on Linux: a tone of 440 Hz was heard
+whole, without a gap.
 
 ### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
 

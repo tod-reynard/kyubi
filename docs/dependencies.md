@@ -762,6 +762,18 @@ commit that changes the script and this table.
 Of crates it adds none: `cc`, which compiles the C file, is the
 workspace's.
 
+### kyubi-sound: the sound card
+
+`kyubi-sound` ([D853](architecture.md#decision-records)) takes one crate
+for each system. Neither opens a network connection: `pulseaudio` reads
+`PULSE_SERVER`, and takes only a socket on this computer from it.
+
+| Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `pulseaudio` | `0.3.2` | 2026-10-16 | MIT | not declared | Linux: the sound server's protocol over the session's socket | none exist | API and source, read 2026-12-26. Brings `enum-primitive-derive`; its `mio`, `futures`, `byteorder`, `log` and `thiserror` 1 were in the lockfile |
+| `cpal` | `0.18.2` | 2026-08-16 | Apache-2.0 | 1.85 | Windows and macOS: the default output | defaults, which are none | API and source, read 2026-12-26. Brings `dasp_sample`, `coreaudio-rs` and three `objc2` crates. The lockfile also lists what it takes on systems where kyubi doesn't use it, such as `alsa` |
+| `futures-executor` | `0.3.34` | with `futures` | MIT OR Apache-2.0 | 1.71 | Linux: waits for the stream to open, on the thread that plays | `std` | already in the lockfile |
+
 ### kyubi-media: attachments
 
 **Proposed.** The [crate map](architecture.md#crate-map) gives

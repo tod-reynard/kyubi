@@ -356,6 +356,11 @@ pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
 /// An image or a text was fetched for the media viewer, or not; `outcome` is
 /// as `account.preview`'s or `account.text_preview`'s.
 pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
+/// A message's file was fetched to be played, or not; `outcome` is `here` (it
+/// was in the account's store), `whole`, `altered`, `too_large`, `lost` (its
+/// rest didn't come), `left` (nobody plays it any more), `held` (by the room's
+/// media settings) or `failed`.
+pub const ACCOUNT_FILE_PLAYED: &str = "account.file_played";
 /// A message's file was looked at for what it gives away, or not; `outcome`
 /// is `not_looked`, `waits` (an own picture that will be downloaded),
 /// `not_here`, `not_read` (a type kyubi does not read) or `read`. What it
@@ -1107,6 +1112,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_FILE_VIEWED,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_PLAYED,
         level: "debug",
         fields: &[("outcome", "string")],
     },
