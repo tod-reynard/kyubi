@@ -3269,7 +3269,7 @@ What M6 built is under Done. What is left of the rules in
       do not, and offers to set the latter at once. Done when a view
       test covers a space with both kinds.
 
-- [ ] **The property test of the notification levels** (NL-1 to NL-9,
+- [ ] **The property test of the notification levels** (NL-1 to NL-10,
       [verification.md §117](docs/verification.md#117-notification-levels)),
       by neither Verus role (D77), from D500 to D502 without reading
       `levels`'s specification functions. Done when every combination of

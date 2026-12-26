@@ -54867,6 +54867,69 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `filter` is not unfolded by default: the induction needs
   `reveal(Seq::filter)`.
 
+### 2026-12-26, The icon of a room's level, not verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-10, new, in a new module, `kyubi-core::levels::sign` (`room_sign`),
+  for [D507](architecture.md#decision-records). Specified and frozen
+  with a stub body; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, in the
+  verus-specifier's role, by the session that draws the icons (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+
+- **Size**: two specification functions, one lemma and one exec
+  function, a stub.
+
+- **Effort**: one session. One run of the module by itself, about two
+  minutes: the lemma verified, `room_sign`'s postconditions failed as
+  they must with the stub.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: the literal clauses of `room_sign`, one for
+  each icon as an equivalence, and
+  `lemma_nl10_what_is_set_for_the_room_shows`, which goes through
+  `room_level`.
+
+- **Mutants** (planned, each to be put into the body and the
+  specification function together): a level from another client not
+  shown; the default of direct messages shown; a room silenced from
+  outside without an icon; a timed mute that leaves the level's icon;
+  quiet drawn as mentions. Slip in the body alone: none for a room whose
+  level is not known, though a timed mute holds.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the notification levels").
+
+- **Human help**: the owner's words behind D507; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D507 by its author. The audit (D89), by the
+  verus-auditor, whose definition names Claude Fable 5.2, found nothing
+  wrong and two gaps. A timed mute of the whole account was not
+  mentioned: reading 12 says now that it shows on the account alone. And
+  the lemma said nothing of a level from another client or of a timed
+  mute, and left open which icon a room has for which nothing is set; it
+  says all three now, and the spec was frozen again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and that the navigator asks with the
+  room's own level and mute.
+
+- **Notes**: none.
+
 ### 2026-12-23, The inbox's look under notification levels, verified
 
 - **Component and properties**:

@@ -10995,6 +10995,43 @@ Reason: a mention of one person and a call to a whole room ask for
 different things, and the push rules already tell them apart; only the
 count did not.
 
+### D507. The room list shows which rooms have a level of their own (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for icons in the room list where a room
+overrides the notification settings, with a picture of Sable's list,
+which has a faint icon at the end of such a row.
+
+- **An icon for the level that is set for the room** (**proposed**
+  drawings): a ringing bell for "All messages", an `@` for "Mentions and
+  keywords", an eye struck through for "Mentions and keywords, no unread
+  dot" and the bell struck through for "Mute". It is faint, and stands
+  where the bell of a muted room stood already (D451), before the open
+  lock and what is unread.
+- **Set for the room** is what the user set for it in kyubi, or what
+  another client set for it on the homeserver, which applies until kyubi
+  has a value (D500). It shows also where it is the level the room would
+  have without: it is then still kept when that changes.
+- **A room that follows** its space, its account or the default has no
+  icon, and neither has a direct room for the default of direct
+  messages. A silent room keeps the struck-out bell whatever level
+  silences it, and while a timed mute of the room holds (D340), since
+  that explains missing marks. A timed mute of the whole account shows
+  on the account alone, as before.
+- **What `@room` counts as** (D506) has no icon of its own
+  (**proposed**): the dialog says it.
+- **In words and by hand** (D25, D200). The tooltip says the level and
+  whether it is set for the room, here or in another client. The row's
+  label says the level. A press on the icon selects the room and opens
+  "Notifications…", as the room's menu and `space q n` do.
+
+Which icon a room has is `kyubi-core`'s
+(`kyubi_core::levels::sign::room_sign`, component 117 of
+[verification.md](verification.md), NL-10).
+
+Reason: a level set once for a room is forgotten, and the list looks the
+same whether a room is quiet because nothing happens there or because of
+its setting.
+
 ### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for stickers and custom emoji, reactions

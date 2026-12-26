@@ -9092,6 +9092,12 @@ debug_variants!(crate::levels::LevelFrom {
     Outer
 });
 debug_variants!(crate::levels::everyone::RoomMentions { Mention, Ordinary });
+debug_variants!(crate::levels::sign::Sign {
+    All,
+    Mentions,
+    Quiet,
+    Silent
+});
 debug_variants!(crate::levels::Matched {
     Nothing,
     Ordinary,

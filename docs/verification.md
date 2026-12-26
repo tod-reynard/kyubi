@@ -259,7 +259,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written ([D460, D461, D462](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-23 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` never answers the last two, and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when no server's name could match it ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
-| 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-9 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a muted account is silent but for rooms with a louder level of their own or of their space, and muting it makes no room louder; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts mentions and keywords alone, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms; a message to everyone in the room alone is a mention or an ordinary message, as the setting says, and the number leaves it out in the second case ([D500 to D502, D504 and D506](architecture.md#decision-records)); NL-1 to NL-7 verified 2026-12-23, NL-8 and NL-9 verified 2026-12-26 |
+| 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-10 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a muted account is silent but for rooms with a louder level of their own or of their space, and muting it makes no room louder; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts mentions and keywords alone, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms; a message to everyone in the room alone is a mention or an ordinary message, as the setting says, and the number leaves it out in the second case; the room list shows an icon for a level set for the room alone, and for silence whatever it comes from ([D500 to D502, D504, D506 and D507](architecture.md#decision-records)); NL-1 to NL-7 verified 2026-12-23, NL-8 and NL-9 verified 2026-12-26, NL-10 specified 2026-12-26 |
 | 124 | Text files | `kyubi-core::text_file` | TF-1 to TF-21 | A file claims to be text, or Markdown, by the extension of its name or by one of five whole names, and only where the name says nothing by its declared type; one that does not, or whose bytes were read and are no text, is never fetched to be shown. Its preview is fetched unasked only when its size is known and at most 256 KiB, and the viewer fetches at most 4 MiB; a body over the limit of its purpose is refused and not fetched again for it. The byte order mark names the encoding, and a NUL makes the characters no text. Controls, characters that turn the direction of the text and those that cannot be seen are named and not drawn, ZWNJ, ZWJ and the variation selectors wherever they do not stand one at a time after a character they can belong to ([Q861](open-questions.md#for-the-user)). The rows of a window hold every character but the line ends exactly once and in order, fit its width but for a space at their end or hold one character, break after the last space, and know their line; the card has the first ten lines. A Markdown file over a bound of size, depth or raw HTML is not rendered, and a long line and what follows the first MiB is not highlighted. The limits are proposed ([Q860](open-questions.md#for-the-user); [D570](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 119 | Reading a room | `kyubi-core::reading` | RR-1 to RR-13 | A room opens at the first message of somebody else after the account's receipt, under a line that stays there; a receipt that is not loaded is looked for through at most ten pages, one at a time, until the reader acts, and meanwhile nothing counts as seen and the panel does not count as showing its newest message; a receipt read again starts the reader over where something new is after it and it stands on another event, or draws a line for a reader who has none, so a button that went away stays away; one ahead of the loaded messages changes nothing until it arrives; where the mark's row has gone, all that is loaded counts as new; a mention counts until it was on screen, however it came there, and the next one is the first below the view, else the first of all; a jump up, and no other, is gone back to the message it was made from, up to 32 of them; a message sent leaves the view where it is exactly while something new below it was not on screen ([D520, D521](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-23, and amended after its independent test (B527), audited and proved again that day |
@@ -35179,6 +35179,10 @@ pub fn weigh(setting: RoomMentions, to_everyone: bool, all: Verdict, without: Ve
     -> (w: Weight);
 pub fn counted_for_everyone(counted: bool, to_everyone: bool, without: Verdict) -> (alone: bool);
 pub fn own_mentions(setting: RoomMentions, mentions: u64, everyone: u64) -> (own: u64);
+
+// kyubi-core::levels::sign (D507, 2026-12-26)
+pub enum Sign { All, Mentions, Quiet, Silent }
+pub fn room_sign(known: Option<RoomLevel>, muted: bool) -> (sign: Option<Sign>);
 ```
 
 **The callers.** `kyubi-matrix`'s `account/levels.rs` reads the facts,
@@ -35191,7 +35195,8 @@ hands `room_push` to component 101 for a room; the inbox asks
 and gives what counts of it to `lets_through`. `account/everyone.rs`
 asks `counted_for_everyone` about each message in a room's count of
 mentions, and whoever draws or sums such a number asks `own_mentions`
-first.
+first. The navigator asks `room_sign` for the icon of each room it
+draws.
 
 **What the specification assumes**, and does not check:
 
@@ -35296,8 +35301,16 @@ first.
   `lemma_nl9_only_what_was_counted_is_taken_off`, and
   `lemma_nl9_the_number_is_of_the_messages`, which ties the number to
   what `weigh` says of each message.
+- NL-10. Which icon a room has in the room list (D507). A room that
+  nothing notifies of, by a timed mute or its level, has that of
+  silence, whatever the level comes from. Any other has one only where
+  its level is set for it alone, in kyubi or by another client, and then
+  that of the level. A room whose level is not known yet has none but
+  for a timed mute. Second statements: the literal clauses of
+  `room_sign` and `lemma_nl10_what_is_set_for_the_room_shows`, which
+  goes from the settings to the icon.
 
-All eleven functions are total: none has a precondition or panics.
+All twelve functions are total: none has a precondition or panics.
 
 **Readings chosen**, where D500 to D502 are silent:
 
@@ -35329,6 +35342,14 @@ All eleven functions are total: none has a precondition or panics.
    before either is asked.
 9. **A message with `@room` and a keyword** is not to everyone alone, so
    it is shown as any other mention and not as `@room`.
+10. **A level set for the room that a policy overrules** shows no icon
+    of its own: the room then follows the policy, as `room_level` says
+    it, and has the icon of silence where that is `mute`.
+11. **A room muted for a while whose own level is louder** has the icon
+    of silence while the mute holds, and that of its level afterwards.
+12. **A timed mute of the whole account** changes no room's icon: the
+    account's own label says it, as before. Quiet hours and "Do not
+    disturb" show nowhere in the list either.
 
 **Not proved.** What is assumed, above. What a level that could not be
 read counts as: the shell reports nothing new then, so the marks and the
