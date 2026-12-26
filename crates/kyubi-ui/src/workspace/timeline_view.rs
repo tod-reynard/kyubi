@@ -1165,9 +1165,11 @@ impl Workspace {
                 ),
             );
         }
-        // It names the account the send goes out as.
-        if ui.send_confirm.is_some() {
-            let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        if let Some(long) = self.render_long_ask(p, &id) {
+            asked.push(long);
+        } else if ui.send_confirm.is_some() {
+            // It names the account the send goes out as.
             let text = Text::new(|reader| send_as::confirm_text(model.name(reader)));
             asked.push(self.ask_send(p, &id, text, model));
         }

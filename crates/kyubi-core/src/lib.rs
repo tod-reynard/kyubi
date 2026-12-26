@@ -150,13 +150,13 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
-//! For when an account is connected: how it starts with its profile, what
-//! connects one that rests, when one pauses by itself, and which profiles never
-//! run at the same time ([`connect_when`]).
-//!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
 //! kind and caption ([`long_message`]).
+//!
+//! For when an account is connected: how it starts with its profile, what
+//! connects one that rests, when one pauses by itself, and which profiles never
+//! run at the same time ([`connect_when`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token

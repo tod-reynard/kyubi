@@ -65,6 +65,8 @@ mod latest_names;
 mod links;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../long_messages.rs"]
+mod long_messages;
 #[path = "../mark_read.rs"]
 mod mark_read;
 #[path = "../matrix_to.rs"]

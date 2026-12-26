@@ -6150,6 +6150,59 @@ composer's menu) opens the picker at the stickers. Which pictures show
 at all follows the media settings, as
 [below](#custom-emoji-and-stickers).
 
+### Long messages
+
+**Decided** ([D670](architecture.md#decision-records)), built on
+2026-12-23 (`kyubi-ui` `workspace/long_message.rs`; the rules are
+[verification.md §135](verification.md#135-long-messages)).
+
+A message past the limits of `composer.long_messages`, or too long for
+one Matrix event, can go as a file. Whether it does by itself, after a
+question or not at all is
+[a setting](configuration.md#initial-registry-outline), and what the
+file is called and holds is in D670.
+
+**The question** stands in the panel, in the place of the question that
+`composer.confirm_send` asks, so one send waits a panel. It says how
+long the message is, not what it says. The text stays in the composer
+until it is sent.
+
+| Key, in `(Timeline \|\| ThreadPanel) && long_asking` | Button | Action |
+|---|---|---|
+| `enter` | *Send as a file* | `long_message::SendAsFile` |
+| `alt-m` | *Send as a message*, not where it is too long for one | `long_message::SendAsMessage` |
+| `alt-r` | the box *Remember my choice for this profile*, *account* or *room* | `long_message::ToggleRemember` |
+| `escape` | *Cancel* | `send_as::Cancel` |
+
+The box is empty at first. With it ticked, *Send as a file* sets
+`composer.long_messages.send_as_file` to `automatic`, and
+*Send as a message* sets it to `off`, for the profile, account or room
+it names; the status line says so, or why it could not be saved.
+*Cancel* changes nothing, whatever the box says. There is no box where
+its answer would not hold: where something stronger than the room
+decides ([Q960](open-questions.md#for-the-user)), in a thread while any
+settings file has a value for threads, and for a message that a file
+would change, since that one asks under `automatic` too. A note then
+says what is lost: the text it hides, or that it is an emote or a
+notice.
+
+**`/paste`** sends a file without asking: `/paste --as rs <text>`, or
+`/paste` alone, which first puts the clipboard's text behind the command
+to be looked at, through the [check of every paste](#the-composer). Run
+by its action (`composer::RunCommand`) while the composer holds a draft
+or an edit, it is refused and writes over neither. Text that begins on a
+line of its own keeps its indentation, and text that begins with a dash
+gets the `--` that says it is no flag.
+
+**An edit** too long for one event is not sent, and one message for
+[several rooms](#sending-to-several-rooms) that is too long for any of
+them goes to none; both say why, and the text stays.
+
+**For automation**, a timeline's and a thread's snapshot has
+`long_message` (protocol 64): the question, its note, whether the
+message can go as one, and whose settings would remember the answer. The
+question is the `AlertDialog` `kyubi.panel.<view>.<p>.send_confirm`.
+
 ### Sending to several rooms
 
 **Decided**

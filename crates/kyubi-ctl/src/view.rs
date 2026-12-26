@@ -13,8 +13,9 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, NodeSnapshot,
-    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
+    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, LinkAskSnapshot, LongMessageSnapshot,
+    NodeSnapshot, PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot,
+    VimSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -211,6 +212,19 @@ fn rich_attrs(article: Node, row: &RowSnapshot) -> Node {
         .attr_opt("text_file", rich.text.clone())
 }
 
+/// The question about a long message.
+fn long_message_node(long: &LongMessageSnapshot) -> Node {
+    let text = match &long.note {
+        Some(note) => format!("{} {note}", long.text),
+        None => long.text.clone(),
+    };
+    Node::new("alertdialog", text)
+        .attr("asks", "long-message")
+        .flag("as-message", long.message)
+        .attr_opt("remember-in", long.remember_in.clone())
+        .flag("remember", long.remember)
+}
+
 /// A link's question, while it waits.
 fn link_node(link: &LinkAskSnapshot) -> Node {
     Node::new("alertdialog", link.text.clone())
@@ -347,6 +361,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rooms,
             emoji_picker,
             send_as,
+            long_message,
             read_only,
             paste,
             link,
@@ -441,6 +456,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
                 );
+            }
+            if let Some(long) = long_message {
+                panel = panel.child(long_message_node(long));
             }
             if let Some(question) = paste {
                 panel =
@@ -680,6 +698,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rooms,
             emoji_picker,
             send_as,
+            long_message,
             read_only,
             paste,
             link,
@@ -745,6 +764,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("send", send_as.send.clone())
                         .attr("account", send_as.account.clone()),
                 );
+            }
+            if let Some(long) = long_message {
+                panel = panel.child(long_message_node(long));
             }
             if let Some(question) = paste {
                 panel =

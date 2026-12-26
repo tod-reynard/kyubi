@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
-use kyubi_core::attachment::Unstrippable;
+use kyubi_core::attachment::{AttachmentPermit, Unstrippable};
 use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
@@ -40,6 +40,7 @@ use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest}
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::reply::{EnforceThread, Reply, ReplyError};
 use matrix_sdk::ruma::api::client::room::get_room_event;
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, MessageType, OriginalSyncRoomMessageEvent, Relation,
@@ -48,7 +49,7 @@ use matrix_sdk::ruma::events::room::message::{
 use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
 use matrix_sdk::ruma::events::sticker::{StickerEventContent, StickerEventContentWithoutRelation};
 use matrix_sdk::ruma::presence::PresenceState;
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
 use matrix_sdk_ui::room_list_service::{RoomListItem, RoomListLoadingState};
@@ -93,6 +94,7 @@ use super::late;
 use super::levels::Levels;
 use super::linked::Linked;
 use super::links::{self, LinkCommand};
+use super::long_messages::{self, Composed, LongMessage, TextFile, TooLarge};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
@@ -1335,6 +1337,13 @@ pub enum SendError {
     /// was sent.
     #[error(transparent)]
     SpoilerTooLong(#[from] crate::markdown::SpoilerTooLong),
+    /// The message is long, and the user is asked whether it goes as a file
+    /// (D670); nothing was sent.
+    #[error("the message is long, and the user is asked first")]
+    Long(LongMessage),
+    /// It does not fit into one Matrix event; nothing was sent.
+    #[error("{0}")]
+    TooLarge(TooLarge),
     /// No prepared attachment of that handle waits for this room.
     #[error("the attachment is no longer prepared")]
     NoSuchAttachment,
@@ -2825,21 +2834,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = match actor
-                    .send_checks
-                    .check(
-                        &actor.client,
-                        &actor.keys,
-                        send_as,
-                        room,
-                        LookupFor::Room,
-                        None,
-                    )
-                    .await
-                {
-                    Ok(permit) => actor.send_text(permit, body).await,
-                    Err(e) => Err(e),
-                };
+                let result = actor.check_and_send(send_as, room, &body).await;
                 let _answered = done.send(sent_logged(result));
             }
             Command::Broadcast(command) => actor.broadcast(command).await,
@@ -3352,19 +3347,33 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     command.refuse_with(ThreadError::NeedsConfirmation);
                     continue;
                 }
+                // Next the message's length, as in `Actor::check_and_send`.
+                let composed = match command.message() {
+                    Some((room, text)) => {
+                        let composed = actor.compose(room, LookupFor::Thread, text).await;
+                        match asked_first(composed) {
+                            Ok(composed) => Some(composed),
+                            Err(asks) => {
+                                command.refuse(asks);
+                                continue;
+                            }
+                        }
+                    }
+                    None => None,
+                };
                 let checked = match actor
                     .module_send_permit(command.send_check(), LookupFor::Thread)
                     .await
                 {
-                    Ok(None) => Ok(None),
-                    Ok(Some(permit)) => actor
-                        .outgoing(
-                            RoomKey(permit.room()),
-                            LookupFor::Thread,
-                            command.text().unwrap_or(&DraftText::default()),
-                        )
-                        .await
-                        .map(|message| Some((permit, message))),
+                    Ok(permit) => permit
+                        .zip(composed)
+                        .map(|(permit, composed)| {
+                            let acct = actor.send_checks.acct();
+                            let room = RoomKey(permit.room());
+                            let message = ThreadMessage::of(composed?, acct, room)?;
+                            Ok((permit, message))
+                        })
+                        .transpose(),
                     Err(refusal) => Err(refusal),
                 };
                 match checked {
@@ -3721,6 +3730,10 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::HeldBack(why) => why.name(),
             SendError::MarkdownUnread => "markdown_unread",
             SendError::SpoilerTooLong(_) => "spoiler_too_long",
+            SendError::Long(_) => "long",
+            SendError::TooLarge(TooLarge::Edit) => "edit_too_large",
+            SendError::TooLarge(TooLarge::File) => "file_too_large",
+            SendError::TooLarge(TooLarge::Several) => "broadcast_too_large",
             SendError::NoSuchAttachment => "no_such_attachment",
             SendError::NotSent(NotSent::ParseFailed) => "attachment_parse_failed",
             SendError::NotSent(NotSent::Refused) => "attachment_refused",
@@ -4879,15 +4892,90 @@ impl Actor {
     /// Sends a message under `permit`, which names the room: one of the
     /// send functions that are the only callers of the timeline's sends,
     /// and take the send-as check's permit by value (SA-7).
-    async fn send_text(&self, permit: SendPermit, body: DraftText) -> Result<(), SendError> {
+    async fn send_text(&self, permit: SendPermit, composed: Composed) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let message = self.outgoing(room, LookupFor::Room, &body).await?;
-        open.timeline
-            .send(message.with_relation(None).into())
+        match composed {
+            Composed::Message(message) => open
+                .timeline
+                .send(message.with_relation(None).into())
+                .await
+                .map(|_handle| ())
+                .map_err(|e| SendError::Queue(Box::new(e))),
+            Composed::File(file) => self.send_text_file(permit, room, file, None).await,
+        }
+    }
+
+    /// What `draft` goes to `room`, or to a thread of it, as (D670).
+    async fn compose(
+        &self,
+        room: RoomKey,
+        target: LookupFor,
+        draft: &DraftText,
+    ) -> Result<Composed, SendError> {
+        self.send_checks
+            .compose(&self.client, &self.keys, room, target, draft)
             .await
-            .map(|_handle| ())
-            .map_err(|e| SendError::Queue(Box::new(e)))
+    }
+
+    /// Checks and sends a message of the room's composer. The question about
+    /// its length comes before the send-as check, so that nobody confirms a
+    /// send that then asks what to send (D670); what else is wrong with the
+    /// message is said only of one the account may send.
+    async fn check_and_send(
+        &mut self,
+        send_as: SendAs,
+        room: RoomKey,
+        body: &DraftText,
+    ) -> Result<(), SendError> {
+        let target = LookupFor::Room;
+        let composed = asked_first(self.compose(room, target, body).await)?;
+        let permit = self
+            .send_checks
+            .check(&self.client, &self.keys, send_as, room, target, None)
+            .await?;
+        self.send_text(permit, composed?).await
+    }
+
+    /// Sends a text as a file to the room `permit` names, as an answer to
+    /// `answers` where there is one: through the one upload path, under the
+    /// core's permit for it.
+    async fn send_text_file(
+        &self,
+        permit: SendPermit,
+        room: RoomKey,
+        file: TextFile,
+        answers: Option<&EventId>,
+    ) -> Result<(), SendError> {
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let sdk_room = open.timeline.room();
+        let reply = || {
+            answers.map(|event| Reply {
+                event_id: event.to_owned(),
+                // As the timeline answers with a text.
+                enforce_thread: EnforceThread::MaybeThreaded,
+                add_mentions: AddMentions::Yes,
+            })
+        };
+        if let Some(reply) = reply() {
+            // The SDK stores the file before it makes the relation, and
+            // leaves it there when that fails: what fails, fails here.
+            let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+            Box::pin(sdk_room.make_reply_event(empty, reply))
+                .await
+                .map_err(|e| SendError::Queue(Box::new(e.into())))?;
+        }
+        let (file, item, mentions) = file.permit(self.send_checks.acct(), room)?;
+        Box::pin(attachments::upload(
+            sdk_room,
+            reply(),
+            permit,
+            file,
+            item.item(),
+            mentions,
+        ))
+        .await
+        .map(|_handle| ())
     }
 
     /// Carries out one command of a broadcast. Reading every room and
@@ -5015,6 +5103,9 @@ impl Actor {
             .known_room(room)
             .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
         let message = self.outgoing(room, target, body).await?;
+        if !long_messages::fits(&sdk_room, &message) {
+            return Err(SendError::TooLarge(TooLarge::Several).into());
+        }
         let Some(thread) = thread else {
             return broadcasts::queue(permit, &sdk_room, message, again).await;
         };
@@ -5062,7 +5153,7 @@ impl Actor {
             .timelines
             .get(&room)
             .map(|open| (Arc::clone(&open.timeline), open.generation));
-        let message = ThreadMessage::File(permit, file.item);
+        let message = ThreadMessage::File(permit, file.item, Mentions::new());
         let handle = self
             .threads
             .queue_reply(send, thread, message, false, main)
@@ -5135,13 +5226,23 @@ impl Actor {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
         let policy = self.unstrippable(room, LookupFor::Room).await?;
-        let (attachment_permit, item) =
-            self.items
-                .permit(self.send_checks.acct(), room, send, policy)?;
         let sdk_room = open.timeline.room();
-        attachments::upload(sdk_room, None, permit, attachment_permit, item.item())
-            .await
-            .map(|_handle| ())
+        let nobody = Mentions::new();
+        let fits = |permit: &AttachmentPermit| {
+            long_messages::file_fits(sdk_room, permit.name(), permit.body(), &nobody)
+        };
+        let acct = self.send_checks.acct();
+        let (attachment_permit, item) = self.items.permit(acct, room, send, policy, fits)?;
+        attachments::upload(
+            sdk_room,
+            None,
+            permit,
+            attachment_permit,
+            item.item(),
+            nobody,
+        )
+        .await
+        .map(|_handle| ())
     }
 
     /// `privacy.attachments.unstrippable` as it holds now for `room`, or for
@@ -5200,6 +5301,14 @@ impl Actor {
         {
             return Err(SendError::NeedsConfirmation);
         }
+        // Next the message's length, as in `Self::check_and_send`.
+        let composed = match &action {
+            RowAction::Reply(body) => {
+                let composed = self.compose(place.room, LookupFor::Room, body).await;
+                Some(asked_first(composed)?)
+            }
+            RowAction::Sticker(_) | RowAction::React(_) => None,
+        };
         let permit = self
             .send_checks
             .check(
@@ -5211,7 +5320,8 @@ impl Actor {
                 Some(relation),
             )
             .await?;
-        self.act_on_row(permit, place, action, confirmed).await
+        self.act_on_row(permit, place, action, composed.transpose()?, confirmed)
+            .await
     }
 
     /// Replies to or reacts to the row at `place`, in the room `permit`
@@ -5219,12 +5329,14 @@ impl Actor {
     /// Whether that needs
     /// the user's confirmation is the core's `needs_confirmation` (KS-24),
     /// with the row's provenance from the core's `row_provenance` (KS-33);
-    /// an unconfirmed action that needs it is refused.
+    /// an unconfirmed action that needs it is refused. `composed` is what a
+    /// reply is sent as.
     async fn act_on_row(
         &self,
         permit: SendPermit,
         place: edits::Place,
         action: RowAction,
+        composed: Option<Composed>,
         confirmed: bool,
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
@@ -5233,14 +5345,18 @@ impl Actor {
             return Err(SendError::NeedsConfirmation);
         }
         match action {
-            RowAction::Reply(body) => {
+            RowAction::Reply(_) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
-                let message = self.outgoing(room, LookupFor::Room, &body).await?;
-                timeline
-                    .send_reply(message, event)
-                    .await
-                    .map(|_handle| ())
-                    .map_err(|e| SendError::Queue(Box::new(e)))
+                match composed.ok_or(SendError::NoSuchRow)? {
+                    Composed::Message(message) => timeline
+                        .send_reply(*message, event)
+                        .await
+                        .map(|_handle| ())
+                        .map_err(|e| SendError::Queue(Box::new(e))),
+                    Composed::File(file) => {
+                        self.send_text_file(permit, room, file, Some(&event)).await
+                    }
+                }
             }
             RowAction::Sticker(mut sticker) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
@@ -5283,6 +5399,17 @@ impl Actor {
         // one fails, and that one stands on the row again.
         let gone = futures_util::future::join_all(taken.into_iter().map(toggle)).await;
         gone.into_iter().try_for_each(|one| one.map(|_added| ()))
+    }
+}
+
+/// `composed`, but for the question about a message's length, which is the
+/// answer to its command.
+fn asked_first(
+    composed: Result<Composed, SendError>,
+) -> Result<Result<Composed, SendError>, SendError> {
+    match composed {
+        Err(asks @ SendError::Long(_)) => Err(asks),
+        composed => Ok(composed),
     }
 }
 
