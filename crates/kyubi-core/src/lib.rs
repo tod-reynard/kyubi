@@ -330,6 +330,8 @@ pub mod saved_layouts;
 
 pub mod sealed_settings;
 
+pub mod see_through;
+
 pub mod send;
 
 pub mod send_queue;
@@ -345,6 +347,8 @@ pub mod space_order;
 pub mod status_bar;
 
 pub mod storage;
+
+pub mod strong_scheme;
 
 pub mod switch;
 
