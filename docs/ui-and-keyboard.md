@@ -4792,6 +4792,14 @@ selected in the navigator.
 - **Closing** a panel moves focus as the `close` edit defines (the most
   recent live group of its region in `mru`, or the most recent group
   when a dock empties).
+- **Another tab** has the keys where the one before had them: composer
+  to composer, messages to messages, the list of members or threads to
+  that list. Where nothing of a conversation had them, or the tab has no
+  such list, its composer gets them, and its messages where nobody may
+  write. This holds for a click on a tab, the keys that step or go by a
+  number, the list of places, and the tab that a close shows. With Vim's
+  keys Insert and Replace become Insert and any other mode Normal
+  ([D964](architecture.md#decision-records), built 2026-12-26).
 - **After a click** on a room in the navigator the keyboard is in that
   room's composer ([D200](architecture.md#decision-records)). After a
   click on a message it is on the timeline's rows, where bare keys act

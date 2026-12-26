@@ -293,6 +293,9 @@ mod status;
 pub(crate) mod status_bar;
 mod stickers;
 pub(crate) mod switcher;
+mod tab_focus;
+#[cfg(test)]
+mod tab_focus_tests;
 #[cfg(test)]
 mod taskbar_tests;
 mod text_dialog;
@@ -622,6 +625,8 @@ pub struct Workspace {
     threads: threads::ThreadsUi,
     /// The members or threads at the side of the timeline panels.
     sidebars: room_sidebar::Sidebars,
+    /// What had the keys before the shown tab was gone to (D964).
+    came_with: Option<tab_focus::CameWith>,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// The accounts the status line said were disconnected or not started
@@ -924,6 +929,7 @@ impl Workspace {
             quotes: quotes::QuotesUi::default(),
             threads: threads::ThreadsUi::default(),
             sidebars: room_sidebar::Sidebars::default(),
+            came_with: None,
             pending_logins: 0,
             tor_told: HashSet::new(),
             pending_recoveries: 0,
@@ -4215,7 +4221,7 @@ impl Render for Workspace {
                 this.step_tab_in_view(true, w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ActivatePanel, w, cx| {
-                this.activate_panel(a.panel, w, cx);
+                this.changing_tab(w, cx, |this, w, cx| this.activate_panel(a.panel, w, cx));
             }))
             .on_action(cx.listener(|this, _: &actions::PrevTab, w, cx| {
                 this.step_tab_in_view(false, w, cx);
