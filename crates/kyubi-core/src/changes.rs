@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Changes of the room in a timeline (D1030, D1031): which look a change has,
-//! how neighbours fold into one line, what that line says, and what differs
+//! Changes of the room in a timeline (D1030, D1031, D1033): which look a change
+//! has, and a deleted message, how neighbours fold into one line, what that line says, and what differs
 //! between a change and what was before it.
 //!
 //! Component 177 of [verification.md](../../../docs/verification.md),
-//! properties RC-1 to RC-14.
+//! properties RC-1 to RC-15.
 //!
 //! - [`look`] says how a change is drawn, from what the two settings hold for
 //!   the room and for the account.
+//! - [`deleted_look`] says how a deleted message is drawn, from who wrote it
+//!   and who deleted it.
 //! - [`places`] says of each row of a list what it draws once the runs of
 //!   collapsed changes are folded or opened, [`toggled`] which runs are open
 //!   after a press on one, and [`change_kind`] what a change is to the
@@ -49,6 +51,41 @@ pub struct LookRead {
     /// `Some(None)` where it was and has no entry for the change's event type,
     /// and else that entry.
     pub look: Option<Option<Look>>,
+}
+
+/// Which deleted messages leave a line (`timeline.deleted_messages`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DeletedShown {
+    /// `all`: every one.
+    All,
+    /// `own`: the user's own that somebody else deleted.
+    Own,
+    /// `none`: none.
+    Nothing,
+}
+
+/// Who deleted a message, as far as the homeserver says it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DeletedBy {
+    /// Whoever wrote it.
+    Author,
+    /// Somebody else.
+    Other,
+    /// The homeserver's copy of the event names nobody.
+    Unsaid,
+    /// The homeserver's copy is not there yet.
+    Awaited,
+}
+
+/// A deleted message, as far as its look depends on it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Deletion {
+    /// Whether the account whose timeline it is wrote the message.
+    pub own: bool,
+    /// Who deleted it.
+    pub by: DeletedBy,
+    /// Whether the line of a thread that the message began stands under it.
+    pub thread: bool,
 }
 
 /// What stands at a place of a timeline's list.
@@ -236,6 +273,33 @@ pub closed spec fn spec_look(member: bool, room: LookRead, account: LookRead) ->
             Some(entry) => entry,
             None => Look::Collapsed,
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RC-15: the look of a deleted message
+// ---------------------------------------------------------------------------
+/// RC-15. Whether a deletion is one that the user is told of by itself: of
+/// their own message, by somebody else or by nobody knows whom.
+pub closed spec fn spec_moderated(deletion: Deletion) -> bool {
+    deletion.own && (deletion.by is Other || deletion.by is Unsaid)
+}
+
+/// RC-15. The look of a deleted message: a line of its own where it carries a
+/// thread's line, and for one of the user's own that somebody else deleted
+/// unless none is to be shown; of the others, all fold or none is there.
+pub closed spec fn spec_deleted_look(
+    room: Option<DeletedShown>,
+    account: Option<DeletedShown>,
+    deletion: Deletion,
+) -> Look {
+    let shown = spec_in_force(room, account, DeletedShown::Own);
+    if deletion.thread || (spec_moderated(deletion) && !(shown is Nothing)) {
+        Look::Shown
+    } else if shown is All {
+        Look::Collapsed
+    } else {
+        Look::Hidden
     }
 }
 
@@ -872,6 +936,43 @@ pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look)
         (Some(Some(entry)), _) | (None, Some(Some(entry))) => entry,
         _ => Look::Collapsed,
     }
+}
+
+/// Decides how a deleted message is drawn (D1033), from what reading
+/// `timeline.deleted_messages` gave for the room and for the account.
+///
+/// - RC-15: the room's read decides where there is one, the account's
+///   otherwise, and else `own` holds. A message whose thread's line stands
+///   under it is always shown. One of the user's own that somebody else
+///   deleted, or that nobody says who deleted, is shown by itself unless the
+///   setting is `none`. Any other folds together with its neighbours with
+///   `all`, and is hidden without.
+/// - RC-14: the function has no precondition and never panics.
+pub fn deleted_look(
+    room: Option<DeletedShown>,
+    account: Option<DeletedShown>,
+    deletion: Deletion,
+) -> (look: Look)
+    ensures
+        look == spec_deleted_look(room, account, deletion),
+        // RC-15. Case by case. The way to a thread is always there.
+        deletion.thread ==> look is Shown,
+        // The room's word, whatever the account's is.
+        !deletion.thread && room == Some(DeletedShown::Nothing) ==> look is Hidden,
+        room == Some(DeletedShown::All) ==> !(look is Hidden),
+        // Somebody else deleted the user's own message.
+        deletion.own && deletion.by is Other && room != Some(DeletedShown::Nothing) && (room is Some
+            || account != Some(DeletedShown::Nothing)) ==> look is Shown,
+        // What the user deleted, or may have deleted a moment ago, and what
+        // others wrote, is never told by itself.
+        !deletion.thread && (deletion.by is Author || deletion.by is Awaited || !deletion.own)
+            ==> !(look is Shown),
+        // Where nothing was read, only the user's own that somebody else
+        // deleted is there.
+        !deletion.thread && room is None && account is None ==> (look is Shown <==> deletion.own
+            && (deletion.by is Other || deletion.by is Unsaid)) && !(look is Collapsed),
+{
+    Look::Collapsed
 }
 
 /// Whether nothing is drawn for a row.
@@ -2224,6 +2325,39 @@ proof fn lemma_rc1_rc2_looks_in_values()
             // the room's map says that they are shown.
             &&& spec_look(true, shown, off) is Hidden
             &&& spec_look(false, shown, off) is Shown
+        }),
+{
+}
+
+/// RC-15. In values: somebody else's deletion of the user's own message, the
+/// user's own of it, and one of somebody else's message, with each value of
+/// the setting; the room's word against the account's; and a thread's root.
+proof fn lemma_rc15_deleted_looks_in_values()
+    ensures
+        ({
+            let moderated = Deletion { own: true, by: DeletedBy::Other, thread: false };
+            let unsaid = Deletion { own: true, by: DeletedBy::Unsaid, thread: false };
+            let awaited = Deletion { own: true, by: DeletedBy::Awaited, thread: false };
+            let withdrawn = Deletion { own: true, by: DeletedBy::Author, thread: false };
+            let another = Deletion { own: false, by: DeletedBy::Other, thread: false };
+            let root = Deletion { own: false, by: DeletedBy::Author, thread: true };
+            let all = Some(DeletedShown::All);
+            let own = Some(DeletedShown::Own);
+            let nothing = Some(DeletedShown::Nothing);
+            &&& spec_deleted_look(None, None, moderated) is Shown
+            &&& spec_deleted_look(None, None, unsaid) is Shown
+            &&& spec_deleted_look(None, None, awaited) is Hidden
+            &&& spec_deleted_look(None, None, withdrawn) is Hidden
+            &&& spec_deleted_look(None, None, another) is Hidden
+            &&& spec_deleted_look(all, None, moderated) is Shown
+            &&& spec_deleted_look(all, None, awaited) is Collapsed
+            &&& spec_deleted_look(None, all, withdrawn) is Collapsed
+            &&& spec_deleted_look(None, all, another) is Collapsed
+            &&& spec_deleted_look(own, all, another) is Hidden
+            &&& spec_deleted_look(all, nothing, another) is Collapsed
+            &&& spec_deleted_look(nothing, all, moderated) is Hidden
+            &&& spec_deleted_look(None, nothing, moderated) is Hidden
+            &&& spec_deleted_look(nothing, nothing, root) is Shown
         }),
 {
 }

@@ -285,7 +285,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
-| 177 | Changes of the room | `kyubi-core::changes` | RC-1 to RC-14 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places ([D1030, D1031](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 177 | Changes of the room | `kyubi-core::changes` | RC-1 to RC-15 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places; a deleted message has a line by itself where the user wrote it and somebody else deleted it, or where a thread hangs on it, and the others fold or are hidden, as the setting says ([D1030, D1031, D1033](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -40837,10 +40837,11 @@ not verified"), audited that day by the verus-auditor
 after it: `Within` and `Below` name the first change of their run.
 Proved the same day (ledger entry "Changes of the room, verified"): RC-1
 to RC-14 hold, and no clause was changed for the proof. The mutation
-pass ([D84](architecture.md#decision-records)) has not run. With this
-component the key pool's `RowKind` has a case `Change`
-([KS-35](#3-key-pool-policy)), and a change counts for nothing in
-[component 119](#119-reading-a-room) (RR-1).
+pass ([D84](architecture.md#decision-records)) has not run. RC-15 came
+after that, on the same day, with D1033 (ledger entry "Deleted messages
+in a timeline, verified"). With this component the key pool's `RowKind`
+has a case `Change` ([KS-35](#3-key-pool-policy)), and a change counts
+for nothing in [component 119](#119-reading-a-room) (RR-1).
 
 *Sketch (as frozen the second time):*
 
@@ -40857,6 +40858,10 @@ pub struct Told { pub deed: u64, pub named: Vec<u64>, pub others: usize, pub tim
 pub struct Leaf { pub path: u64, pub item: bool, pub value: u64 }
 pub struct Differs { pub before: Option<usize>, pub after: Option<usize> }
 pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look);
+pub enum DeletedShown { All, Own, Nothing }
+pub enum DeletedBy { Author, Other, Unsaid, Awaited }
+pub struct Deletion { pub own: bool, pub by: DeletedBy, pub thread: bool }
+pub fn deleted_look(room: Option<DeletedShown>, account: Option<DeletedShown>, deletion: Deletion) -> (look: Look);
 pub fn places(rows: &[RunRow], open: &[u64]) -> (places: Vec<Place>);
 pub fn toggled(rows: &[RunRow], open: &[u64], key: u64) -> (toggled: Option<Toggled>);
 pub fn change_kind(place: Place) -> (kind: RowKind);
@@ -40922,6 +40927,17 @@ to read. What the shell is to do:
   called added. It lists what is there now and says that it does not
   know what was before (D1031). `difference` cannot tell the two apart
   and is not told: the shell knows whether `prev_content` was there.
+- **A deleted message is a change** (D1033) with the look `deleted_look`
+  gives it, in a room's timeline, a thread panel and an event panel, and
+  so are its place and its kind. The last two fold nothing: there
+  `Collapsed` is a line as `Shown` is. What the shell passes: `own` is
+  the row's own mark, that the timeline's account sent the event; `by`
+  compares the sender of the `redacted_because` in the homeserver's copy
+  with the event's, is `Author` while the account's own deletion is
+  being sent, `Unsaid` where the copy names nobody and `Awaited` where
+  there is no copy; `thread` is whether the row draws a thread's line. A
+  deleted event that was no message is no change, and nothing stands
+  there.
 - **The words**, that the first six of more than six lines are shown,
   and what applies where a level is missing, are the shell's.
 
@@ -41015,6 +41031,16 @@ listed as the second statement says the rule again in other terms.
   statements: `spec_line_follows` in the clauses, and the values.
 - RC-14. Totality. No function has a precondition, and none panics or
   overflows, whatever it is given.
+- RC-15. The look of a deleted message
+  ([D1033](architecture.md#decision-records)). The setting's value is
+  the room's where one was read, the account's otherwise, and `own`
+  where neither was. A message whose thread's line stands under it is
+  `Shown`, whatever the setting says. One of the user's own that
+  somebody else deleted, or of which the homeserver does not say who
+  did, is `Shown` with `all` and with `own`, so it never folds. Every
+  other is `Collapsed` with `all` and `Hidden` without. Second
+  statements: the literal clauses of `deleted_look`, and
+  `lemma_rc15_deleted_looks_in_values`.
 
 *Determinacy.* The first clause of each contract is an equality with a
 value, so each has one answer for any input. Each stub fails its
@@ -41061,6 +41087,10 @@ contract.
 14. **A jump may be made from a change** (reading 20 of
     [component 119](#119-reading-a-room)). Where that change is hidden
     or folded away later, Back may forget it early, which does no harm.
+15. **A deletion nobody signs is told** where the message was the user's
+    own. Somebody else may have done it, and the line says only that the
+    message was deleted. One whose copy is not there yet is not told: it
+    is most often the user's own, a moment ago.
 
 **Not proved.**
 

@@ -14622,3 +14622,39 @@ for, by those words, with its choice, then the types the user added, and
 a field that adds one by its type. A row that is set can be set back.
 The same field holds the scope's whole map as `name = value, …`, so that
 it can be typed too.
+
+### D1033. A deleted message can leave a line (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. A deleted message vanished without a trace, also one of the
+user's own that a moderator had deleted, whose reason nobody saw then.
+
+- **`timeline.deleted_messages`** says which leave a line: `all`; `own`,
+  the default, only the user's own that somebody else deleted; `none`.
+  It works per room, as the settings of D1030 do. "Own" means written by
+  the account whose timeline it is, and no other account of the user.
+- **The line stands where the message stood**, under its sender's name
+  and time, muted and with an icon: "Message deleted", "Kenji deleted
+  this message: off topic", "Kenji deleted your message: off topic". The
+  reason is there in full wherever one was given. What the message said
+  is gone, and Kyubi neither keeps nor shows it.
+- **One's own that somebody else deleted has a line by itself**, with
+  `all` too. The others fold together with their neighbours like
+  collapsed changes (D1030): "Mei deleted 12 messages".
+- **It guesses nobody.** The homeserver's copy of the event says who
+  deleted it. Where that copy names nobody, the line says that the
+  message was deleted and no more, and one's own keeps its line. Until
+  the copy is there, nothing counts as deleted by somebody else.
+- **A message that began a thread always leaves its line**, with `none`
+  too, for as long as it has the thread's line under it: that is the way
+  to the thread. **Proposed.**
+- **It is a change, not a message** (D1030): never new, not announced,
+  and refused to every action that needs what was written. Its menu has
+  its source, its link and who wrote it.
+- **Only what was a message leaves a line.** A reaction, a vote or a
+  call that was deleted leaves none. An edit that was deleted by itself
+  cannot be told from a message, since the homeserver sends the type and
+  not what it belonged to, so it has a line of its own.
+- **Thread panels and event panels follow the setting**, one line for
+  each: they fold nothing.
+- **The core decides** which look a deletion has
+  (`kyubi_core::changes::deleted_look`, RC-15).
