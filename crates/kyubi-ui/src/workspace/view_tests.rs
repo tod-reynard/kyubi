@@ -2164,6 +2164,8 @@ mod quotes;
 /// failed send leaves (`view_tests/broadcast.rs`).
 mod broadcast;
 
+/// Reading a room before joining it (`room_preview.rs`).
+mod room_preview;
 /// Emoji typed in the fields.
 mod typed_emoji;
 

@@ -567,13 +567,9 @@ impl RoomSettingsLookups {
         self.send(account, None, false, keys).await
     }
 
-    async fn send(
-        &self,
-        account: &str,
-        room: Option<&RoomInputs>,
-        as_space: bool,
-        keys: &[String],
-    ) -> Option<Vec<Option<Value>>> {
+    /// The facts of a lookup outside any room, and for one that the client
+    /// does not know.
+    const fn unknown() -> Facts {
         const NO_ROOM: Facts = Facts {
             os: SYSTEM,
             direct: false,
@@ -584,13 +580,23 @@ impl RoomSettingsLookups {
             favourite: false,
             thread: false,
         };
+        NO_ROOM
+    }
+
+    async fn send(
+        &self,
+        account: &str,
+        room: Option<&RoomInputs>,
+        as_space: bool,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
         let (reply, answer) = oneshot::channel();
         self.0
             .send(RoomRequest::Lookup(RoomLookup {
                 account: account.to_owned(),
                 room_id: room.map(|r| r.room_id.clone()),
                 as_space,
-                facts: room.map_or(NO_ROOM, |r| r.facts),
+                facts: room.map_or(Self::unknown(), |r| r.facts),
                 graph: room.map_or_else(|| SpaceGraph { rooms: Vec::new() }, RoomInputs::graph),
                 keys: keys.to_vec(),
                 reply,
@@ -728,7 +734,7 @@ impl std::fmt::Debug for RoomSettingValues {
 
 /// One room or space of the graph, as read; compared to tell whether the
 /// inputs changed.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Node {
     id: String,
     joined_space: bool,
@@ -942,6 +948,25 @@ pub(crate) async fn read_inputs_beside(
     RoomInputs {
         room_id: room.room_id().to_owned(),
         facts,
+        nodes,
+    }
+}
+
+/// The inputs of a lookup for `room`, which the client does not know: the
+/// account reads it without being in it (D730). Its join rule is not known,
+/// which the `[public]` condition takes for public, and it stands in the
+/// joined spaces that list it. Nothing is sent.
+pub(crate) async fn stranger_inputs(client: &Client, room: &RoomId) -> RoomInputs {
+    let mut nodes = vec![Node {
+        id: room.to_string(),
+        child_level: i64::MAX,
+        ..Node::default()
+    }];
+    let spaces = Spaces::read(client).await;
+    nodes.extend(spaces.0.into_iter().map(|(_, space)| space));
+    RoomInputs {
+        room_id: room.to_owned(),
+        facts: RoomSettingsLookups::unknown(),
         nodes,
     }
 }

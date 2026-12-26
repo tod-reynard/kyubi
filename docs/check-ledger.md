@@ -6149,6 +6149,38 @@ Backfilled on 2026-12-19 (issue 2).
   the branch before the next landing was asked for.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, the frozen spec of previews of rooms not joined, slip
+
+- **Check**: `check-verus` (type check, CI run 51372303792) and `check`
+  (`verusfmt --check`, CI run 51372303715).
+- **Change under test**: the first freeze of `room_preview.rs`
+  (component 143).
+- **What failed**: "cannot find value `issued` in this scope" in three
+  clauses of the form `a matches Some(x) && p(x) ==> q(x)`; one clause
+  laid out otherwise than verusfmt does; and, as warnings, the arguments
+  the stubs do not read.
+- **Cause**: a name bound by `matches` before `&&` ends with that
+  conjunction and does not reach the right side of `==>`. The specifier
+  has no Verus and no verusfmt at hand.
+- **Bug**: none.
+- **Follow-up**: `a matches Some(x) ==> p(x) ==> q(x)`, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
+### 2026-12-23, the second frozen spec of previews of rooms not joined, slip
+
+- **Check**: the type check of Verus, by `on-ci.yml` on a text not yet
+  committed (CI run 51382317305).
+- **Change under test**: the second freeze of `room_preview.rs`
+  (component 143), after its audit.
+- **What failed**: "this field is present in multiple variants, cannot
+  use -> syntax", for `step->joined` in one lemma.
+- **Cause**: both variants of `Step` have a field `joined`. A `match`
+  reads it; `->Acts_joined` would read that of one variant.
+- **Bug**: none.
+- **Follow-up**: a `match`, in this entry's commit.
+- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
+
 ### 2026-12-23, the fuzz targets after `Outgoing::hides`, slip
 
 - **Check**: `CARGO_BUILD_WARNINGS=deny cargo check --bins` in `fuzz/`.
@@ -6840,6 +6872,61 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: 45 s between the two looks, a leave of the account's
   own from before the request is no answer, and the test waits. All four
   passed 18 times since, three copies at a time.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the first tests of a preview's requests and panel, wrong tests
+
+- **Check**: `kyubi-matrix`'s `room_preview_tests` and `kyubi-ui`'s
+  `view_tests::room_preview`, in a cloud container, on their first runs.
+- **Change under test**: previews of rooms not joined (D730, D731).
+- **What failed**: three of ten and one of eight.
+- **Cause**: two tests took the state before the task had finished, one
+  expected a failed summary to read as "members only", and one pressed
+  `shift-tab` on a dialog's first page, which stays there.
+- **Bug**: none.
+- **Follow-up**: the tests wait until the preview waits for nothing,
+  expect what section 143 says, and go to the page with `tab`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `an_action_is_offered_wherever_a_key_runs_it` and the preview's key in a dialog
+
+- **Check**: `kyubi-ui`'s unit tests, in a cloud container.
+- **Change under test**: `preview::Open` with a key in the dialog that
+  creates or joins a room (D730).
+- **What failed**: the key works in `NavigatorDialog` and
+  `CreateJoinField > Input`, and the palette did not offer the action
+  there.
+- **Cause**: the palette's row named the other four places only.
+- **Bug**: none that landed.
+- **Follow-up**: the row names the dialog too, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_held_avatar_asks_the_homeserver_for_nothing` and a room not joined, wrong test
+
+- **Check**: `kyubi-matrix`'s integration tests, in a cloud container.
+- **Change under test**: the media of a preview (D730), which goes by
+  the account's media settings.
+- **What failed**: a picture in a room the client does not know loaded
+  under `privacy.media.autoload = "all"`.
+- **Cause**: the test had the old rule, that nothing loads in such a
+  room. An account now reads rooms it is not in, and "all" names them.
+- **Bug**: none.
+- **Follow-up**: the test asks for "joined", under which nothing loads
+  there, and a second one for "all", in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `inventory_rows_name_code_that_exists` and `kyubi-ctl` with previews, slip
+
+- **Check**: `kyubi-e2e`'s `inventory` tests and the build of
+  `kyubi-ctl`, in a cloud container.
+- **Change under test**: previews of rooms not joined.
+- **What failed**: row 57 named methods with their type, which the test
+  reads as a module; and `kyubi-ctl`'s view did not name the event
+  panel's new field `preview`.
+- **Cause**: only `kyubi-ui` and `kyubi-matrix` had been built.
+- **Bug**: none.
+- **Follow-up**: the row names the functions, and the view shows how the
+  preview stands.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, `cargo doc` on the search after a start, slip
@@ -8832,35 +8919,3 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a long message's file is sent the `original` way, which
   keeps its name as before; the tests of long messages pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
-
-### 2026-12-23, the frozen spec of previews of rooms not joined, slip
-
-- **Check**: `check-verus` (type check, CI run 51372303792) and `check`
-  (`verusfmt --check`, CI run 51372303715).
-- **Change under test**: the first freeze of `room_preview.rs`
-  (component 143).
-- **What failed**: "cannot find value `issued` in this scope" in three
-  clauses of the form `a matches Some(x) && p(x) ==> q(x)`; one clause
-  laid out otherwise than verusfmt does; and, as warnings, the arguments
-  the stubs do not read.
-- **Cause**: a name bound by `matches` before `&&` ends with that
-  conjunction and does not reach the right side of `==>`. The specifier
-  has no Verus and no verusfmt at hand.
-- **Bug**: none.
-- **Follow-up**: `a matches Some(x) ==> p(x) ==> q(x)`, in this entry's
-  commit.
-- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.
-
-### 2026-12-23, the second frozen spec of previews of rooms not joined, slip
-
-- **Check**: the type check of Verus, by `on-ci.yml` on a text not yet
-  committed (CI run 51382317305).
-- **Change under test**: the second freeze of `room_preview.rs`
-  (component 143), after its audit.
-- **What failed**: "this field is present in multiple variants, cannot
-  use -> syntax", for `step->joined` in one lemma.
-- **Cause**: both variants of `Step` have a field `joined`. A `match`
-  reads it; `->Acts_joined` would read that of one variant.
-- **Bug**: none.
-- **Follow-up**: a `match`, in this entry's commit.
-- **Model**: `claude-opus-5-6`, as the verus-specifier, in Claude Code.

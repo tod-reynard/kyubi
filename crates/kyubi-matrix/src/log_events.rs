@@ -265,6 +265,18 @@ pub const ACCOUNT_MEMBER_CHAT_REFUSED: &str = "account.member_chat_refused";
 /// The user agreed to a new direct chat with a member; `ok` whether the
 /// direct room was created.
 pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
+/// A preview of a room the account is not in opened or did not; `outcome`
+/// is `found`, `joined` where the account is in the room already,
+/// `no_such_room` or `failed`.
+pub const ACCOUNT_ROOM_PREVIEW_OPENED: &str = "account.room_preview_opened";
+/// A preview asked the homeserver for something; `what` is `summary`,
+/// `newest` or `older`.
+pub const ACCOUNT_ROOM_PREVIEW_ASKED: &str = "account.room_preview_asked";
+/// A preview's request ended; `outcome` is `answered`, `refused` or
+/// `failed`.
+pub const ACCOUNT_ROOM_PREVIEW_ANSWERED: &str = "account.room_preview_answered";
+/// The user joined a room from its preview, or the homeserver refused.
+pub const ACCOUNT_ROOM_PREVIEW_JOINED: &str = "account.room_preview_joined";
 /// The person panel asked the homeserver, or something that lets nothing
 /// out happened; `profile`, `mutual` and `devices` say which requests go
 /// out (PV-1 to PV-4).
@@ -1013,6 +1025,26 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_MEMBER_CHAT_STARTED,
         level: "info|warn",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_PREVIEW_OPENED,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_PREVIEW_ASKED,
+        level: "info",
+        fields: &[("what", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_PREVIEW_ANSWERED,
+        level: "info",
+        fields: &[("what", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_PREVIEW_JOINED,
+        level: "info",
         fields: &[("ok", "boolean")],
     },
     EventDecl {

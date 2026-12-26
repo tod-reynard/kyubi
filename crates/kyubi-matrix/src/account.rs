@@ -87,6 +87,7 @@ pub mod requests;
 pub mod restart;
 pub mod room_admin;
 pub mod room_info;
+pub mod room_preview;
 pub mod room_settings;
 pub mod rows;
 mod runtime;

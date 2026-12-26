@@ -67,7 +67,7 @@ impl Asker {
 
     async fn carried_out(&self, place: &Place, command: KnockCommand) -> Option<RoomKey> {
         let asked = Cell::new(None);
-        let target = target(&self.client, &self.keys, place, |_, _| None).await;
+        let target = target(&self.client, &self.keys, place, |_| None).await;
         run(&self.client, &self.keys, target, command, |room| {
             asked.set(Some(room));
         })

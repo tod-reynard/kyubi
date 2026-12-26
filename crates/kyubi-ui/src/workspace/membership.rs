@@ -686,6 +686,10 @@ impl Workspace {
     fn membership_target(&self) -> Option<(usize, RoomKey, bool)> {
         match self.panel_kind(self.layout.focused_panel()) {
             PanelKind::Timeline(account, room) => Some((account, room, false)),
+            // The preview of a room the account is invited to.
+            PanelKind::Event(account, room, focus) if self.focused.preview(focus).is_some() => {
+                Some((account, room, false))
+            }
             PanelKind::View(ViewKind::Navigator) => {
                 let row = self.nav_rows().into_iter().nth(self.nav.selection)?;
                 Some((self.nav.account, row.room, row.space))
@@ -703,6 +707,11 @@ impl Workspace {
     /// space can be left.
     pub(super) fn membership_offers(&self) -> Offers {
         match self.membership_target() {
+            // A preview draws no question, and a leave always asks one.
+            Some((account, room, false)) if self.previewed().is_some() => Offers {
+                leave: false,
+                ..self.offers_for(account, room)
+            },
             Some((account, room, false)) => self.offers_for(account, room),
             Some((_, _, true)) => offers(Some(Membership::Joined)),
             None => offers(None),
@@ -734,6 +743,11 @@ impl Workspace {
             cx.notify();
             return;
         };
+        if ask == MembershipAsk::Leave && self.previewed().is_some() {
+            self.status = Some(StatusLine::refused("Refused: go to the room first"));
+            cx.notify();
+            return;
+        }
         // A leave is asked about by name first. Any other ask goes out at
         // once, so it has to be about the entry the user chose.
         let selected = matches!(
@@ -801,6 +815,12 @@ impl Workspace {
     /// declined, by the room's name.
     fn ask_why_decline(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.notify();
+        if self.previewed().is_some() {
+            self.status = Some(StatusLine::refused(
+                "Refused: go to the invitation itself to give a reason",
+            ));
+            return;
+        }
         let invited = self
             .membership_target()
             .filter(|(account, room, space)| !space && self.offers_for(*account, *room).decline);
@@ -974,7 +994,10 @@ impl Workspace {
                 self.navigator.arriving = Some(Arriving::new(at.0, at.1, true));
                 self.settle_arrival(cx);
             }
-            MembershipChange::Joined { space: false } | MembershipChange::Asks { .. } => {}
+            MembershipChange::Joined { space: false } => {
+                self.preview_joined(at.0, at.1, window, cx);
+            }
+            MembershipChange::Asks { .. } => {}
         }
     }
 

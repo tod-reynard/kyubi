@@ -142,7 +142,7 @@ fn second_line(out: &OutOf) -> String {
     line
 }
 
-const fn core_membership(membership: Membership) -> CoreMembership {
+pub(super) const fn core_membership(membership: Membership) -> CoreMembership {
     match membership {
         Membership::Joined => CoreMembership::Joined,
         Membership::Invited => CoreMembership::Invited,

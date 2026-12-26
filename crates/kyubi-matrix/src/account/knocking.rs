@@ -54,6 +54,9 @@ pub enum Place {
         /// The room.
         room: RoomKey,
     },
+    /// The one a preview shows, by the preview's number, over the
+    /// servers the preview was asked for with.
+    Preview(u64),
 }
 
 impl std::fmt::Debug for Place {
@@ -63,6 +66,7 @@ impl std::fmt::Debug for Place {
             Self::Room(_) => "Room",
             Self::Link(_) => "Link",
             Self::Child { .. } => "Child",
+            Self::Preview(_) => "Preview",
         })
     }
 }
@@ -270,18 +274,19 @@ fn linked(href: &str) -> Option<Target> {
     Some(Target { id, via })
 }
 
-/// The target of `place`. `child` gives a room of a space's browser. A room
+/// The target of `place`. `held` gives a room that a space's browser or a
+/// preview holds. A room
 /// the account knows is reached over the servers of its members, as far as
 /// the store has them.
 pub(super) async fn target(
     client: &Client,
     keys: &Keys,
     place: &Place,
-    child: impl FnOnce(u64, RoomKey) -> Option<Target>,
+    held: impl FnOnce(&Place) -> Option<Target>,
 ) -> Option<Target> {
     match place {
         Place::Link(href) => linked(href),
-        Place::Child { browser, room } => child(*browser, *room),
+        Place::Child { .. } | Place::Preview(_) => held(place),
         Place::Room(room) => {
             let id = keys.room_id(*room)?;
             let via = match client.get_room(&id) {

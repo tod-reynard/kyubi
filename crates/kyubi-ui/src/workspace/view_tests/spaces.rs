@@ -38,7 +38,7 @@ use crate::actions::palette;
 use crate::snapshot::{ModelSnap, SpaceEditSnap};
 
 /// The browser's context key in these tests.
-const BROWSER: u64 = 900;
+pub(super) const BROWSER: u64 = 900;
 
 /// What a fake actor heard: hierarchy commands, written out, and the space
 /// edits it was sent, with the account each permit names.
@@ -194,7 +194,7 @@ fn editing_in(
 }
 
 /// A child row of `room`, named `name`.
-fn child(
+pub(super) fn child(
     keys: &Keys,
     room: RoomKey,
     name: &str,
@@ -219,7 +219,7 @@ fn child(
 /// Opens browser `BROWSER` of the space `team` through account 1 in a
 /// navigation panel, with `rows` as its first page, and returns the
 /// panel's number.
-fn open_browser(
+pub(super) fn open_browser(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     team: (RoomKey, SpaceRef),

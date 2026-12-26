@@ -14577,10 +14577,12 @@ to one shows nothing, whatever a client does.
 
 - **What it is.** A panel with the room's latest messages, read only,
   under a head that names the room, its topic, how many are in it and
-  the account that reads, with the way in: *Join*, or *Accept* where the
-  account is invited. It is the event panel's kind of panel (D68), so
-  selecting, copying, links, spoilers and the media viewer work in it as
-  they do there, and nothing that writes is offered.
+  the account that reads, with the way in: *Join*, *Accept* where the
+  account is invited, or *Ask to join* where the room takes requests
+  (D740), for the room that was read. It is the event panel's kind of
+  panel (D68), so selecting, copying, links, spoilers and the media
+  viewer work in it as they do there, and nothing that writes is
+  offered.
 - **Where it is offered.** The question before a Matrix link's room is
   joined; a room of a space in the space browser; the address in the
   dialog that joins a room; and an invitation. In each a button, a key
@@ -14596,12 +14598,11 @@ to one shows nothing, whatever a client does.
   are left to look through; a request failed. Except in the first, the
   way in stays offered. *Load again* that fails keeps the messages on
   screen and says so (**proposed**).
-- **What it draws.** Messages, stickers, polls and what else a timeline
-  draws as a message, with the latest edit by the sender applied.
-  Deleted messages, the messages of people the account ignores, and
-  changes of membership or of the room are left out, and so are
-  reactions (**proposed**). An encrypted message says that it cannot be
-  read before joining.
+- **What it draws.** Messages, stickers, polls and encrypted messages,
+  with the latest edit by the sender applied. Deleted messages, the
+  messages of people the account ignores, and changes of membership or
+  of the room are left out, and so are reactions (**proposed**). An
+  encrypted message says that it cannot be read before joining.
 - **It does not follow the room** (**proposed**). It shows what was
   there when it was loaded; *Load again* fetches the newest. No
   homeserver that was tried sends updates for a room that nobody of the
@@ -14609,9 +14610,14 @@ to one shows nothing, whatever a client does.
 - **Nothing of it stays.** The messages are in memory only, never in the
   account's store, the search index, the inbox, an unread count or a
   notification, and go with the panel. A panel does not come back after
-  a restart (D268).
+  a restart (D268). Pictures are the exception: one that loads is kept
+  as any received picture is, encrypted in the account's media store.
+- **It opens only where the user still waits for it.** Whoever went on
+  to another room, closed the question or typed something else keeps
+  their place, since the next key could be the one that joins.
 - **Joining replaces it.** Once the account is in the room, the preview
-  gives its place to the room's timeline.
+  gives its place to the room's timeline, or to the tab of a space,
+  which has none.
 
 What may be asked for, which messages are drawn with which text, and
 what the panel says are `kyubi_core::room_preview`'s (component 143 of
@@ -14642,7 +14648,13 @@ asks.
 - **Not the SDK's own preview call.** matrix-sdk 0.20.1's
   `Client::get_room_preview` falls back to the public directory and to
   the room's whole state and member list. Kyubi asks for the summary
-  alone.
+  alone. On a homeserver that does not offer Matrix 1.15 the SDK sends
+  that one request on the path MSC3266 had before.
+- **One room.** A preview stays with the room its first summary named. A
+  later summary that names another one, since an alias was moved, is no
+  answer, and *Join* joins the room that was read, by its ID.
+- **One permit, one request.** The SDK's retries are off: a request that
+  fails is told, and *Load again* is the user's.
 - **No sign of the reader in the room.** No receipt, no typing notice,
   no membership and no presence. The homeserver learns what the account
   reads. Where the summary or older messages are not on it, it asks the
@@ -14650,7 +14662,9 @@ asks.
 - **Names and pictures** are those in the member events that come with
   the messages; no profile is asked for. Pictures follow the account's
   media settings as in a room whose people the user does not know: they
-  wait for a click unless `privacy.media.autoload` is `all`.
+  wait for a click unless `privacy.media.autoload` is `all`. The
+  settings are those that hold in that room, its own and its spaces'
+  among them, and it counts as public (`[public]`).
 - **A route is the account's own** (D6), as for every request it makes.
 
 What homeservers do, tried on 2026-12-23 with Synapse 1.167.1 (two
@@ -14692,11 +14706,11 @@ Until this record a request could be withdrawn (D280) and answered
   request to join, and takes the core's permit, which names the room and
   the reason.
 - **"Ask to join" stands in place of "Join"** where the room's rule is
-  known to be `knock`: in a space's browser, on a room's link or address
-  and in `/join`. For `knock_restricted` the account tries to join
-  first, since it may be in one of the rooms the rule lists. When a join
-  is refused as forbidden, kyubi reads the room's summary and opens the
-  question if the room takes requests.
+  known to be `knock`: in a space's browser, on a room's link or
+  address, in its preview (D730) and in `/join`. For `knock_restricted`
+  the account tries to join first, since it may be in one of the rooms
+  the rule lists. When a join is refused as forbidden, kyubi reads the
+  room's summary and opens the question if the room takes requests.
 - **The question names what becomes visible**: the account it is sent
   as, and that the room's members see its user ID, name and picture and
   the reason, which is not encrypted and stays in the room's history

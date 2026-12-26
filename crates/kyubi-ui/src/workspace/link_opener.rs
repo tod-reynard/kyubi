@@ -229,6 +229,13 @@ impl LinkAsk {
             Self::Chat { .. } => ("Start the chat", true),
         };
         let mut answers = vec![Answer::strong("yes", yes.to_owned(), actions::Confirm)];
+        if matches!(self, Self::Join { .. }) {
+            answers.push(Answer::plain(
+                "preview",
+                "Preview".to_owned(),
+                super::room_preview::actions::Open,
+            ));
+        }
         if copies {
             answers.push(Answer::plain("copy", "Copy link".to_owned(), actions::Copy));
         }

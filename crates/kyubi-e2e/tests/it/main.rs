@@ -39,6 +39,8 @@ mod real;
 mod receipts;
 #[path = "../reporting.rs"]
 mod reporting;
+#[path = "../room_preview.rs"]
+mod room_preview;
 #[path = "../room_settings.rs"]
 mod room_settings;
 #[path = "../scenarios.rs"]

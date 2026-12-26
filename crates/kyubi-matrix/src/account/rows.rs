@@ -33,6 +33,7 @@ use kyubi_core::text_file::{TextClaim, text_claim};
 use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
     DeviceId, EventId, MxcUri, OwnedDeviceId, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId,
@@ -1367,7 +1368,7 @@ impl Keys {
 
     /// [`Self::row`] of the item with the unique ID `unique`, which shows
     /// `event`, if the server knows it already.
-    fn row_named(
+    pub(super) fn row_named(
         &self,
         room: RoomKey,
         generation: u64,
@@ -1532,6 +1533,31 @@ fn direct_with(item: &RoomListItem) -> Vec<String> {
     ids
 }
 
+/// What a message of a room the account is not in shows, as
+/// [`own_content`] has it. A `msgtype` the SDK does not know is ruma's
+/// `_Custom`, which is hidden from ruma's docs but is the one way it says
+/// so.
+pub(super) fn message_content(message: &MessageType) -> RowContent {
+    match message {
+        MessageType::_Custom(_) => RowContent::UnknownMsgType {
+            msgtype: message.msgtype().to_owned(),
+            body: message.body().to_owned(),
+        },
+        msgtype => RowContent::Message {
+            body: message.body().to_owned(),
+            sent_as: SentAs::of(msgtype),
+        },
+    }
+}
+
+/// What such a sticker shows: its description, which its picture stands for.
+pub(super) fn sticker_content(sticker: &StickerEventContent) -> RowContent {
+    RowContent::Message {
+        body: sticker.body.clone(),
+        sent_as: SentAs::Text,
+    }
+}
+
 /// What the account's own client shows of an event: its content, as the
 /// core timeline or the renderer dispatch reads it.
 fn own_content(content: &TimelineItemContent) -> RowContent {
@@ -1590,9 +1616,91 @@ fn json_text<T>(raw: &Raw<T>) -> Arc<str> {
     Arc::from(raw.json().get())
 }
 
+/// What a row's text, pictures and file are read from.
+#[derive(Clone, Copy)]
+pub(super) enum Said<'e> {
+    /// A message.
+    Message(&'e MessageType),
+    /// A sticker.
+    Sticker(&'e StickerEventContent),
+    /// Neither.
+    Nothing,
+}
+
+impl<'e> Said<'e> {
+    /// What a timeline's item says.
+    fn of(event: &'e EventTimelineItem) -> Self {
+        let content = event.content();
+        match (content.as_message(), content.as_sticker()) {
+            (Some(message), _) => Self::Message(message.msgtype()),
+            (None, Some(sticker)) => Self::Sticker(sticker.content()),
+            (None, None) => Self::Nothing,
+        }
+    }
+
+    /// The message, if it is one.
+    const fn message(self) -> Option<&'e MessageType> {
+        match self {
+            Self::Message(message) => Some(message),
+            Self::Sticker(_) | Self::Nothing => None,
+        }
+    }
+}
+
+/// Which event a file is of, and whose.
+#[derive(Clone, Copy)]
+pub(super) struct Whose<'e> {
+    /// The event, once it has an ID.
+    pub(super) event: Option<&'e EventId>,
+    /// Whether the account sent it.
+    pub(super) own: bool,
+    /// Whether it is a local echo.
+    pub(super) echo: bool,
+    /// When it was sent, as the event says.
+    pub(super) time: u64,
+}
+
+/// The source of an event that no client holds, from its JSON: one of a
+/// room the account is not in (`super::room_preview`), which arrived as the
+/// homeserver sent it.
+pub(super) fn raw_source(
+    keys: &Keys,
+    said: Said<'_>,
+    whose: Whose<'_>,
+    original: Arc<str>,
+    latest_edit: Option<Arc<str>>,
+    utd: Option<Utd>,
+) -> RowSource {
+    let (html, caption_html) = (html_body(said), caption_html(said));
+    let emoji = html.as_ref().or(caption_html.as_ref());
+    RowSource {
+        original: Some(original),
+        latest_edit,
+        encrypted: utd.is_some(),
+        emoji: emoji.map_or_else(Arc::default, |html| emoji_in(keys, html)),
+        html,
+        caption_html,
+        addressed: addressed(said),
+        image: image(keys, said, false),
+        file: file(keys, said, whose),
+        shield: Shield::None,
+        utd,
+        replaces: Replaces::default(),
+        unsent: None,
+    }
+}
+
 /// An event's source, as the account's own client holds it.
 fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
-    let (html, caption_html) = (html_body(event), caption_html(event));
+    let said = Said::of(event);
+    let echo = event.is_local_echo();
+    let whose = Whose {
+        event: event.event_id(),
+        own: event.is_own(),
+        echo,
+        time: event.timestamp().0.into(),
+    };
+    let (html, caption_html) = (html_body(said), caption_html(said));
     let emoji = html.as_ref().or(caption_html.as_ref());
     RowSource {
         original: event.original_json().map(json_text),
@@ -1601,9 +1709,9 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         emoji: emoji.map_or_else(Arc::default, |html| emoji_in(keys, html)),
         html,
         caption_html,
-        addressed: addressed(event),
-        image: image(keys, event),
-        file: file(keys, event),
+        addressed: addressed(said),
+        image: image(keys, said, echo),
+        file: file(keys, said, whose),
         shield: shield_of(event.get_shield(false)),
         utd: event.content().as_unable_to_decrypt().map(utd_of),
         replaces: Replaces::of(event),
@@ -1623,14 +1731,8 @@ pub(crate) fn shield_of(state: TimelineEventShieldState) -> Shield {
 }
 
 /// A message's HTML `formatted_body`, for the msgtypes that carry one.
-fn html_body(event: &EventTimelineItem) -> Option<Arc<str>> {
-    let TimelineItemContent::MsgLike(msg) = event.content() else {
-        return None;
-    };
-    let MsgLikeKind::Message(message) = &msg.kind else {
-        return None;
-    };
-    let formatted = match message.msgtype() {
+fn html_body(said: Said<'_>) -> Option<Arc<str>> {
+    let formatted = match said.message()? {
         MessageType::Text(content) => content.formatted.as_ref(),
         MessageType::Notice(content) => content.formatted.as_ref(),
         MessageType::Emote(content) => content.formatted.as_ref(),
@@ -1718,14 +1820,8 @@ pub(crate) fn quoted(content: &TimelineItemContent) -> Option<String> {
 }
 
 /// A media message's HTML formatted caption.
-fn caption_html(event: &EventTimelineItem) -> Option<Arc<str>> {
-    let TimelineItemContent::MsgLike(msg) = event.content() else {
-        return None;
-    };
-    let MsgLikeKind::Message(message) = &msg.kind else {
-        return None;
-    };
-    let formatted = match message.msgtype() {
+fn caption_html(said: Said<'_>) -> Option<Arc<str>> {
+    let formatted = match said.message()? {
         MessageType::Audio(content) => content.formatted.as_ref(),
         MessageType::File(content) => content.formatted.as_ref(),
         MessageType::Image(content) => content.formatted.as_ref(),
@@ -1737,11 +1833,11 @@ fn caption_html(event: &EventTimelineItem) -> Option<Arc<str>> {
 
 /// A message's text, or a media message's caption, where it has no HTML and
 /// holds a link that somebody typed (D266, D269).
-fn addressed(event: &EventTimelineItem) -> Option<Arc<str>> {
-    if html_body(event).or_else(|| caption_html(event)).is_some() {
+fn addressed(said: Said<'_>) -> Option<Arc<str>> {
+    if html_body(said).or_else(|| caption_html(said)).is_some() {
         return None;
     }
-    let text = match event.content().as_message()?.msgtype() {
+    let text = match said.message()? {
         MessageType::Text(content) => content.body.as_str(),
         MessageType::Notice(content) => content.body.as_str(),
         MessageType::Emote(content) => content.body.as_str(),
@@ -1754,27 +1850,27 @@ fn addressed(event: &EventTimelineItem) -> Option<Arc<str>> {
     (!typed_links(text).is_empty()).then(|| Arc::from(text))
 }
 
-/// The image of an image message or a sticker.
-fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
-    let content = event.content();
-    let (source, info, captioned, sticker) = if let Some(sticker) = content.as_sticker() {
-        let content = sticker.content();
-        let source = MediaSource::from(content.source.clone());
-        (source, Some(&content.info), false, true)
-    } else {
-        let MessageType::Image(content) = content.as_message()?.msgtype() else {
-            return None;
-        };
-        let captioned = content.caption().is_some();
-        let source = content.source.clone();
-        (source, content.info.as_deref(), captioned, false)
+/// The image of an image message or a sticker. `echo` says that it is a
+/// local echo.
+fn image(keys: &Keys, said: Said<'_>, echo: bool) -> Option<RowImage> {
+    let (source, info, captioned, sticker) = match said {
+        Said::Sticker(content) => {
+            let source = MediaSource::from(content.source.clone());
+            (source, Some(&content.info), false, true)
+        }
+        Said::Message(MessageType::Image(content)) => {
+            let captioned = content.caption().is_some();
+            let source = content.source.clone();
+            (source, content.info.as_deref(), captioned, false)
+        }
+        Said::Message(_) | Said::Nothing => return None,
     };
     let side = |side: Option<UInt>| u32::try_from(u64::from(side?)).ok().filter(|s| *s > 0);
     let bytes = info.and_then(|info| info.size).map(u64::from);
     let thumbnail = info.and_then(|info| info.thumbnail_info.as_deref());
     Some(RowImage {
         preview: keys.preview(PreviewFiles {
-            pending: event.is_local_echo() && unsent(&source),
+            pending: echo && unsent(&source),
             image: source,
             bytes,
             thumbnail: info.and_then(|info| info.thumbnail_source.clone()),
@@ -1873,9 +1969,8 @@ impl<'a> NamedFile<'a> {
 }
 
 /// The file of a media message or a sticker.
-fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
-    if let Some(sticker) = event.content().as_sticker() {
-        let content = sticker.content();
+fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
+    if let Said::Sticker(content) = said {
         let bytes = content.info.size.map(u64::from);
         return Some(RowFile {
             file: keys.file(SentFile {
@@ -1883,7 +1978,7 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
                 name: content.body.clone(),
                 bytes,
                 pending: false,
-                own: event.is_own(),
+                own: whose.own,
                 // Mostly a pack's and sent many times: looked at when it is
                 // asked for, and not fetched for it (D581).
                 picture: false,
@@ -1895,22 +1990,21 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
             text: TextClaim::Nothing,
         });
     }
-    let message = event.content().as_message()?;
-    let named = NamedFile::of(message.msgtype())?;
+    let message = said.message()?;
+    let named = NamedFile::of(message)?;
     let text = match named.kind {
         FileKind::File => text_claim(named.name, named.mime.unwrap_or_default()),
         _ => TextClaim::Nothing,
     };
-    let pending = event.is_local_echo() && unsent(named.source);
-    let sent = named.sent(event.is_own(), pending);
+    let pending = whose.echo && unsent(named.source);
+    let sent = named.sent(whose.own, pending);
     let key = if text == TextClaim::Nothing {
         keys.file(sent)
     } else {
         keys.text_file(sent)
     };
-    let event_time = event.timestamp().0.into();
-    if let Some(event) = event.event_id() {
-        keys.holds(event, key, event_time);
+    if let Some(event) = whose.event {
+        keys.holds(event, key, whose.time);
     }
     Some(RowFile {
         file: key,

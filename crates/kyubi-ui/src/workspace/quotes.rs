@@ -156,6 +156,8 @@ impl QuotesUi {
 /// What a quote says, on one line (D691).
 pub(super) fn words(reply: &ReplyPreview) -> String {
     let said = match reply.shown {
+        // Of a room that is only read, nobody looks for it (D731).
+        QuoteShown::Loading if reply.quoted.is_none() => "An older message, not loaded",
         QuoteShown::Loading => "Loading the message…",
         QuoteShown::Own | QuoteShown::Pooled => match &reply.text {
             Some(QuoteText::Said(text)) => {
@@ -224,7 +226,7 @@ impl Workspace {
             .child(crate::emoji::text(words(reply)));
         // What the device holds comes in a moment, and is not announced as
         // loading first.
-        let text = if reply.shown == QuoteShown::Loading {
+        let text = if reply.shown == QuoteShown::Loading && reply.quoted.is_some() {
             come_late(format!("quote-{p}-{row}-loading"), text)
         } else {
             text.into_any_element()

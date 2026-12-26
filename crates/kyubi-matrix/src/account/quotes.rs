@@ -51,6 +51,7 @@ use matrix_sdk::ruma::events::room::message::{
     RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::{
     AnyMessageLikeEventContent, AnySyncMessageLikeEvent, AnySyncTimelineEvent,
 };
@@ -116,11 +117,21 @@ impl QuoteText {
 
     /// What a message says; one that may hold a spoiler says that alone
     /// ([`quoted_text`]).
-    fn of_message(message: &MessageType) -> Self {
+    pub(super) fn of_message(message: &MessageType) -> Self {
         match message {
             MessageType::Location(_) => Self::Location,
             message => Self::said(quoted_text(message), Self::Wordless),
         }
+    }
+
+    /// What a sticker says.
+    pub(super) fn of_sticker(sticker: &StickerEventContent) -> Self {
+        Self::said(sticker.body.clone(), Self::Sticker)
+    }
+
+    /// What a poll says, given as the JSON of its event: its question.
+    pub(super) fn of_poll(json: &str) -> Self {
+        serde_json::from_str(json).map_or(Self::Wordless, |event| Self::of_event(&event))
     }
 
     /// What a loaded item says.
@@ -130,9 +141,7 @@ impl QuoteText {
         };
         match kind {
             MsgLikeKind::Message(message) => Self::of_message(message.msgtype()),
-            MsgLikeKind::Sticker(sticker) => {
-                Self::said(sticker.content().body.clone(), Self::Sticker)
-            }
+            MsgLikeKind::Sticker(sticker) => Self::of_sticker(sticker.content()),
             MsgLikeKind::Poll(poll) => Self::said(poll.results().question, Self::Wordless),
             MsgLikeKind::LiveLocation(_) => Self::Location,
             MsgLikeKind::Redacted | MsgLikeKind::UnableToDecrypt(_) | MsgLikeKind::Other(_) => {
@@ -147,9 +156,9 @@ impl QuoteText {
             return Self::Wordless;
         };
         if let AnySyncMessageLikeEvent::Sticker(sticker) = event {
-            return sticker.as_original().map_or(Self::Wordless, |sticker| {
-                Self::said(sticker.content.body.clone(), Self::Sticker)
-            });
+            return sticker
+                .as_original()
+                .map_or(Self::Wordless, |sticker| Self::of_sticker(&sticker.content));
         }
         match event.original_content() {
             Some(AnyMessageLikeEventContent::RoomMessage(message)) => match &message.relates_to {

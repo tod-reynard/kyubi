@@ -95,7 +95,7 @@ use super::heard::Heard;
 use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
-use super::knocking::{self, KnockCommand};
+use super::knocking::{self, KnockCommand, Place};
 use super::late;
 use super::levels::Levels;
 use super::linked::Linked;
@@ -128,6 +128,7 @@ use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::requests::{self, Answered, Requests, RoomRequests};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
+use super::room_preview::{self, PreviewCommand, PreviewOf, PreviewState, RoomPreviews};
 use super::room_settings::{
     Discarded, LookupFor, OwnPlace, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
     RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs, read_inputs_for,
@@ -837,6 +838,9 @@ pub enum Command {
     /// Follow what the account knows of a person, for the person panel, ask
     /// the homeserver more, or stop (`super::person`, D440, D441).
     Person(PersonCommand),
+    /// Read a room the account is not in, ask more of it, join it or stop
+    /// (`super::room_preview`, D730, D731).
+    RoomPreview(PreviewCommand),
     /// A search of the account's messages (`super::search`, D360, D361).
     Search(SearchCommand),
     /// Send a report to the account's homeserver (features-and-mscs.md,
@@ -1351,6 +1355,9 @@ pub enum AccountEvent {
     /// What the account knows of a followed person changed
     /// (`super::person`).
     Person(PersonEvent),
+    /// How a preview of a room the account is not in stands
+    /// (`super::room_preview`); its rows come as [`Self::Focused`].
+    RoomPreview(PreviewState),
     /// A search's results changed (`super::search`).
     Search(SearchEvent),
     /// An event-focused timeline's rows changed, or it could not open
@@ -1511,6 +1518,7 @@ pub struct KeyTable {
     threads: ThreadKeys,
     links: links::Links,
     found: Arc<std::sync::Mutex<search::Numbers>>,
+    previewed: Arc<std::sync::Mutex<room_preview::Previewed>>,
 }
 
 impl KeyTable {
@@ -1974,6 +1982,7 @@ pub async fn start_prepared(
         threads: ids,
         links,
         found,
+        previewed,
     } = table;
     links.look_up_with(acct, options.room_settings.clone());
     if let Some(own) = client.user_id() {
@@ -2418,6 +2427,9 @@ pub async fn start_prepared(
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
+    let room_previews =
+        RoomPreviews::new(client.clone(), keys.clone(), events.clone(), busy.clone())
+            .with_rooms(previewed);
     let people = People::new(
         client.clone(),
         keys.clone(),
@@ -2570,6 +2582,7 @@ pub async fn start_prepared(
             join_requests,
             room_infos,
             people,
+            room_previews,
             searches,
             index,
             focused,
@@ -2717,6 +2730,8 @@ struct Actor {
     room_infos: RoomInfos,
     /// The people the person panels follow.
     people: People,
+    /// The open previews of rooms the account is not in.
+    room_previews: RoomPreviews,
     /// The open searches.
     searches: Searches,
     /// What the searches look in.
@@ -3673,6 +3688,25 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 };
                 let _gone = done.send(answer);
             }
+            Command::RoomPreview(command) => match command {
+                PreviewCommand::Open { preview, of, done } => {
+                    let target = match of {
+                        PreviewOf::Link(href) => links::room_target(&href),
+                        PreviewOf::Child { browser, room } => {
+                            actor.hierarchies.target(&actor.keys, browser, room)
+                        }
+                        PreviewOf::Room(room) => {
+                            room_preview::target_of_room(&actor.client, &actor.keys, room).await
+                        }
+                        PreviewOf::Again => actor.room_previews.target(preview),
+                    };
+                    actor.room_previews.open(preview, target, done);
+                }
+                PreviewCommand::Show { preview } => actor.room_previews.show(preview),
+                PreviewCommand::Ask { preview, act } => actor.room_previews.ask(preview, act),
+                PreviewCommand::Join { preview, done } => actor.join_previewed(preview, done),
+                PreviewCommand::Close { preview } => actor.room_previews.close(preview),
+            },
             Command::Search(command) => match command {
                 SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
                 SearchCommand::Query {
@@ -3907,6 +3941,7 @@ async fn serve(mut actor: Actor) {
     actor.join_requests.stop();
     actor.room_infos.stop().await;
     actor.people.stop().await;
+    actor.room_previews.stop().await;
     actor.searches.stop().await;
     actor.focused.stop();
     actor.avatars.stop().await;
@@ -4421,9 +4456,16 @@ impl Actor {
         let place = match &command {
             KnockCommand::Look { place, .. } | KnockCommand::Ask { place, .. } => place,
         };
-        let target = knocking::target(&self.client, &self.keys, place, |browser, room| {
-            let (id, via) = self.hierarchies.child(&self.keys, browser, room).ok()?;
-            Some(knocking::Target { id: id.into(), via })
+        let target = knocking::target(&self.client, &self.keys, place, |place| match place {
+            Place::Child { browser, room } => {
+                let (id, via) = self.hierarchies.child(&self.keys, *browser, *room).ok()?;
+                Some(knocking::Target { id: id.into(), via })
+            }
+            Place::Preview(preview) => {
+                let room_preview::Target { id, via } = self.room_previews.target(*preview).ok()?;
+                Some(knocking::Target { id, via })
+            }
+            Place::Room(_) | Place::Link(_) => None,
         })
         .await;
         let client = self.client.clone();
@@ -4475,6 +4517,30 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 room_membership::rejoin(&client, &keys, room, done).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`PreviewCommand::Join`], on a task of its own as the asks above are.
+    fn join_previewed(
+        &mut self,
+        preview: u64,
+        done: oneshot::Sender<room_preview::PreviewOutcome<RoomKey>>,
+    ) {
+        let join = match self.room_previews.join(preview) {
+            Ok(join) => join,
+            Err(why) => {
+                let _answered = done.send(Err(why));
+                return;
+            }
+        };
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let _answered = done.send(join.await);
                 drop(busy);
             }
             .in_current_span(),

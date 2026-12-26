@@ -185,6 +185,8 @@ pub(crate) struct Kyubi {
     pub(crate) answered: Vec<kyubi_matrix::account::requests::Answered>,
     /// The pinned-events lists the actor sent, in order.
     pub(crate) pins: Vec<kyubi_matrix::account::pins::PinEvent>,
+    /// How each preview of a room stood, in order (D730).
+    pub(crate) previews: Vec<kyubi_matrix::account::room_preview::PreviewState>,
     /// The event-focused timelines' events, in order (D68).
     pub(crate) focused: Vec<kyubi_matrix::account::focused::FocusEvent>,
     /// Each room-scope settings answer, in order (D54).
@@ -332,6 +334,7 @@ impl Kyubi {
             requests: Vec::new(),
             answered: Vec::new(),
             pins: Vec::new(),
+            previews: Vec::new(),
             focused: Vec::new(),
             room_settings: Vec::new(),
         }
@@ -427,6 +430,7 @@ impl Kyubi {
                 }
                 AccountEvent::Threads(event) => self.threads.push(event),
                 AccountEvent::Pins(event) => self.pins.push(event),
+                AccountEvent::RoomPreview(state) => self.previews.push(state),
             }
         }
     }
