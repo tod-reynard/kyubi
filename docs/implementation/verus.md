@@ -84,10 +84,10 @@ helper in the shell crate that needed it. Kept sends (component 99) are
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s. What a file gives away (component 125) is
 `exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Quick reactions (component 165) are `quick_reactions`'s. Key badges
-(component 154) are in `keys`, in its `badges` module. The message a
-reply answers (component 139) is `replied`'s. Vim keys (component 123)
-are `vim`'s. Beyond the two crates,
+Key badges (component 154) are in `keys`, in its `badges` module. The
+message a reply answers (component 139) is `replied`'s. Vim keys
+(component 123) are `vim`'s. Long messages (component 135) are
+`long_message`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -113,6 +113,8 @@ Text files (component 124) are `text_file`'s.
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
+
+Quick reactions (component 165) are `quick_reactions`'s.
 
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
@@ -247,7 +249,7 @@ From
   (image packs), `PA-` (the palette's order), `AE-` (editing an
   account), `RX-` (reactions of one meaning; `RG-` is the registry's),
   `TB-` (the taskbar's icon). The ranges are in the
-  [summary table](../verification.md#summary).
+  [summary table](../verification.md#summary). `LM-` is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -271,10 +273,10 @@ From
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
+- **`QR-`** is the prefix of quick reactions (component 165).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
-- **`QR-`** is the prefix of quick reactions (component 165).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -1823,7 +1825,10 @@ Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
 Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
 without a click, and TF-12, which characters cannot hide. So is
-component 123 (Vim keys): VI-17, what reaches the clipboard.
+component 123 (Vim keys): VI-17, what reaches the clipboard. Component
+135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
+text goes, and that a file which would show what a spoiler hides is
+never sent unasked; and of LM-12 that such a text gives no caption.
 
 ### Checking a spec by mutating it
 

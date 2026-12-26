@@ -317,6 +317,16 @@ impl Quiet {
         let _sent = self.events.send(AccountEvent::Mutes(mutes));
     }
 
+    /// Whether a mute of the account or of `room` holds now.
+    pub(super) async fn holds(&self, room: &RoomId) -> bool {
+        let stored = self.stored.lock().await;
+        let mutes = [stored.account, stored.rooms.get(room).copied()];
+        let now = wall_clock();
+        mutes
+            .into_iter()
+            .any(|mute| mute_holds(mute.map(Mute::from), now))
+    }
+
     /// Sets or takes off a mute: writes it, then keeps it and tells the UI.
     /// Returns whether it was kept; where not, nothing changed.
     pub async fn mute(&self, room: Option<RoomKey>, mute: Option<Mute>) -> bool {
@@ -343,7 +353,11 @@ impl Quiet {
                 .is_ok(),
             None => false,
         };
-        tracing::info!(name: log_events::ACCOUNT_MUTES_KEPT, written);
+        log_events::ended!(
+            written, info | warn,
+            name: log_events::ACCOUNT_MUTES_KEPT,
+            written
+        );
         if written {
             self.tell(&next);
             *stored = next;

@@ -476,7 +476,9 @@ impl Workspace {
             )
             .child(self.render_typing(p, account, room))
             .children(self.render_emoji_picker(p, false))
-            .children(if self.reads_only(panel) {
+            .children(if self.is_out_of(panel) {
+                self.render_put_out("timeline", panel)
+            } else if self.reads_only(panel) {
                 Some(self.render_read_only("timeline", p, account))
             } else {
                 self.composers.get(&p).map(|state| {
@@ -570,12 +572,14 @@ impl Workspace {
             .child("Drop a file to attach it")
     }
 
-    /// The room as the account's lists hold it.
+    /// The room as the account's lists hold it, or as it was when the
+    /// account was put out of it (D438).
     pub(super) fn timeline_entry(model: &AccountModel, room: RoomKey) -> Option<&RoomEntry> {
         model
             .rooms
             .iter()
             .chain(model.tab_rooms.iter())
+            .chain(model.out.iter().map(|out| &out.room))
             .find(|e| e.room == room)
     }
 
@@ -1166,9 +1170,11 @@ impl Workspace {
                 ),
             );
         }
-        // It names the account the send goes out as.
-        if ui.send_confirm.is_some() {
-            let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        if let Some(long) = self.render_long_ask(p, &id) {
+            asked.push(long);
+        } else if ui.send_confirm.is_some() {
+            // It names the account the send goes out as.
             let text = Text::new(|reader| send_as::confirm_text(model.name(reader)));
             asked.push(self.ask_send(p, &id, text, model));
         }
