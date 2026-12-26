@@ -695,6 +695,7 @@ The composer has commands of its own, and a feature module adds more
 | `/paste` | send the text behind it as a file, or the clipboard's once it was looked at ([Long messages](ui-and-keyboard.md#long-messages)) | `-a`, `--as` (`md`, `txt` or another extension), `-c`, `--caption` |
 | `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
 | `/join` | join rooms by address, and open the room where there is one | `-r`, `--reason`, `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
+| `/knock` | ask to join a room that lets people in on request ([D740](architecture.md#decision-records)) | `-r`, `--reason` (or the reason at the end), `--via` (as for `/join`), `-y`, `--yes` |
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |

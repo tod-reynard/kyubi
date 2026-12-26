@@ -344,7 +344,7 @@ check = [
 
 [sdk-sync-stop]
 for = "matrix-sdk-ui's `SyncService::stop` always returning"
-holds_up = "kyubi asks again every 100 ms, and a test still hung on it twice"
+holds_up = "kyubi asks again every 100 ms and ends a slow account with its runtime"
 then = "read the stop in the release; if it is the same, set `after` to it"
 report = "not sent"
 check = [{ crate = "matrix-sdk-ui", after = "0.21.0" }]
@@ -415,8 +415,8 @@ check = [
 
 [wiremock-drop]
 for = "a wiremock that does not block a thread of tokio as a server is dropped"
-holds_up = "the tests drop each mock server on a thread of its own"
-then = "read `Drop` in the release; if it no longer uses `block_on`, drop the thread, or else set `after` to it"
+holds_up = "kyubi patches in a wiremock of its own for the tests (D337)"
+then = "read `Drop` in the release; if it no longer uses `block_on`, or does so without a budget, remove crates/wiremock and its patch, or else set `after` to it"
 report = "not sent"
 check = [{ crate = "wiremock", after = "0.6.5" }]
 
