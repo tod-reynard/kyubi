@@ -23,6 +23,8 @@ mod attachments;
 mod avatars;
 #[path = "../backup_refetch.rs"]
 mod backup_refetch;
+#[path = "../bot_buttons.rs"]
+mod bot_buttons;
 #[path = "../bots.rs"]
 mod bots;
 #[path = "../broadcast.rs"]

@@ -2078,6 +2078,8 @@ mod message_edit;
 /// (`view_tests/drafts.rs`).
 mod drafts;
 
+/// The buttons of bots under their messages (`buttons.rs`, `button_form.rs`).
+mod bot_buttons;
 /// The commands of a room's bots (`bot_commands.rs`, `to_bot.rs`).
 mod bot_commands;
 

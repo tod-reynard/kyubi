@@ -28,33 +28,33 @@ use tokio::sync::oneshot;
 
 use crate::actor_timelines::{Account, ROOM, STEP, create};
 
-const KNOWN: &str = "@helper:hs.test";
+pub(crate) const KNOWN: &str = "@helper:hs.test";
 const UNKNOWN: &str = "@keeper:hs.test";
 const GONE: &str = "@gone:hs.test";
 const ODD: &str = "@gate x:hs.test";
 const UNSTABLE: &str = "org.matrix.msc4391.command_description";
-const INVOCATION: &str = "org.matrix.msc4391.command";
-const HIDDEN: &str = "org.matrix.msc4391.command_invocation";
+pub(crate) const INVOCATION: &str = "org.matrix.msc4391.command";
+pub(crate) const HIDDEN: &str = "org.matrix.msc4391.command_invocation";
 
 /// The room, whose list says that one bot is joined, and what the requests
 /// for commands and for members are answered with.
 #[derive(Clone, Default)]
-struct Server(Arc<Mutex<Now>>);
+pub(crate) struct Server(Arc<Mutex<Now>>);
 
 /// What the server does next.
 #[derive(Default)]
-struct Now {
+pub(crate) struct Now {
     /// Which of the two requests is refused: that for the commands, and that
     /// for the members.
     refuses: [bool; 2],
     /// The next answer to the account's sync.
-    sync: Option<Value>,
+    pub(crate) sync: Option<Value>,
     /// What the bots describe, where it is not [`descriptions`].
     descriptions: Option<Vec<Value>>,
 }
 
 impl Server {
-    fn now(&self) -> std::sync::MutexGuard<'_, Now> {
+    pub(crate) fn now(&self) -> std::sync::MutexGuard<'_, Now> {
         self.0.lock().expect("one test")
     }
 }
@@ -206,7 +206,7 @@ async fn start(name: &str) -> Account {
     start_on(name, Server::default()).await
 }
 
-async fn start_on(name: &str, server: Server) -> Account {
+pub(crate) async fn start_on(name: &str, server: Server) -> Account {
     let mut account = Account::start_over(name, server, Options::default(), async |_| {}).await;
     account
         .server
@@ -368,7 +368,7 @@ async fn an_account_that_is_away_does_not_ask() {
 }
 
 /// The key of the person who wrote the room's message.
-fn helper(account: &Account) -> UserKey {
+pub(crate) fn helper(account: &Account) -> UserKey {
     let message = account.rows.iter().find_map(|row| match &row.content {
         RowContent::Message { body, .. } if body == "first" => row.sender.as_ref(),
         _ => None,
@@ -435,7 +435,7 @@ async fn send_command(
 
 /// The bodies of the requests that sent an event of `kind`, once `count`
 /// came.
-async fn sent(account: &Account, kind: &str, count: usize) -> Vec<Value> {
+pub(crate) async fn sent(account: &Account, kind: &str, count: usize) -> Vec<Value> {
     let part = format!("/send/{kind}/");
     let seen = async || {
         let requests = account.server.server().received_requests().await;
@@ -613,7 +613,7 @@ async fn a_command_that_names_nothing_is_not_sent() {
 
 /// Has the server give the account's sync `answer`, and waits until `met`
 /// holds of it.
-async fn synced(server: &Server, answer: Value, met: impl AsyncFn() -> bool) {
+pub(crate) async fn synced(server: &Server, answer: Value, met: impl AsyncFn() -> bool) {
     server.now().sync = Some(answer);
     tokio::time::timeout(STEP, async {
         while !met().await {

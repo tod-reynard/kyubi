@@ -105,6 +105,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["settings_editor::NextTarget", "settings_editor::PrevTarget"],
     ),
     (
+        "button_form::Choose",
+        "what a click on an offered value does; the keyboard goes through them",
+        &["button_form::NextChoice", "button_form::PreviousChoice"],
+    ),
+    (
         "broadcast::Press",
         "what a click on a row does; the keyboard acts on the selected row",
         &["broadcast::Toggle", "broadcast::Fold", "broadcast::Unfold"],

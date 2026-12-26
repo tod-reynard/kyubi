@@ -177,6 +177,8 @@ pub fn shown_whole(text: &str) -> String {
     let mut before = None;
     for c in text.chars() {
         match char_shown(c, before) {
+            // It ends a line for a terminal, and none that is drawn (B957).
+            CharShown::Itself if c == '\r' => shown.push_str(&char_name(c)),
             CharShown::Itself => shown.push(c),
             CharShown::Tab => shown.push_str("[tab]"),
             CharShown::Named => shown.push_str(&char_name(c)),
@@ -648,5 +650,173 @@ async fn waits(room: &Room, transaction: &TransactionId) -> Report {
     match room.send_queue().subscribe().await {
         Ok((echoes, _)) if !echoes.iter().any(is_it) => Report::Gone,
         _ => Report::Waits,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_core::bot_button::Press;
+    use kyubi_core::send::PrivacyRead;
+    use serde_json::{Value, json};
+
+    use super::{Allowed, BUTTONS, Buttons, Does, Icon, Style, Why, shown_whole};
+
+    const ALLOWED: Allowed = Allowed {
+        joined: true,
+        may_send: true,
+        read_only: PrivacyRead::Value(false),
+    };
+
+    fn event(buttons: &Value) -> Value {
+        json!({
+            "type": "m.room.message",
+            "event_id": "$ask:hs.test",
+            "content": { "msgtype": "m.text", "body": "ask", BUTTONS: buttons },
+        })
+    }
+
+    fn read(buttons: &Value) -> Option<Buttons> {
+        Buttons::read(Some(&event(buttons).to_string()), None, "@me:hs.test")
+    }
+
+    /// What a press on the only button of `button` does.
+    fn pressed(button: &Value) -> Press {
+        let buttons = read(&json!([button])).expect("a button");
+        buttons.drawn[0].1.press(&[], ALLOWED, true, false)
+    }
+
+    /// Buttons stand in the rows the bot asked for, in its order; one without
+    /// an ID or anything to show, or with an ID that was there before, is not
+    /// drawn.
+    #[test]
+    fn buttons_are_read_in_order() {
+        let shown = json!([
+            { "id": "a", "label": "One\ntwo", "row": 1, "style": "primary" },
+            { "id": "b", "icon": { "emoji": "\u{1f98a}" }, "row": 2, "style": "odd" },
+            { "id": "a", "label": "Again", "row": 2 },
+            { "label": "Nameless", "row": 2 },
+            { "id": "", "label": "Nameless", "row": 2 },
+            { "id": "c", "label": "\u{200b}", "row": 2 },
+            { "id": "d", "label": "Far", "row": 2, "style": "danger" },
+            { "id": "e", "icon": { "url": "mxc://hs.test/a" }, "row": 2 },
+        ]);
+        let buttons = read(&shown).expect("buttons");
+        let labels: Vec<_> = buttons
+            .drawn
+            .iter()
+            .map(|(_, button)| button.label.as_deref())
+            .collect();
+        assert_eq!(labels, [Some("One two"), None, Some("Far"), None]);
+        let rows: Vec<usize> = buttons.drawn.iter().map(|(row, _)| *row).collect();
+        assert_eq!(rows, [0, 1, 1, 1]);
+        let styles = [0, 1, 2].map(|at: usize| buttons.drawn[at].1.style);
+        assert_eq!(styles, [Style::Primary, Style::Neutral, Style::Danger]);
+        assert!(buttons.drawn[1].1.icon == Some(Icon::Emoji("\u{1f98a}".into())));
+        assert!(buttons.drawn[3].1.icon == Some(Icon::Picture));
+        assert_eq!(buttons.more, 0);
+        let mut odd = shown;
+        odd[5] = json!(7);
+        let buttons = read(&odd).expect("buttons");
+        assert!(
+            buttons.drawn.iter().all(|(row, _)| *row == 0),
+            "one has no row"
+        );
+        assert_eq!(read(&json!([])), None);
+        assert_eq!(read(&json!({ "id": "a", "label": "a" })), None);
+    }
+
+    /// Of more than are drawn it says how many there are.
+    #[test]
+    fn too_many_buttons_are_counted() {
+        let many: Vec<Value> = (0..53)
+            .map(|n| json!({ "id": n.to_string(), "label": "a" }))
+            .collect();
+        let buttons = read(&json!(many)).expect("buttons");
+        assert_eq!((buttons.drawn.len(), buttons.more), (50, 3));
+    }
+
+    /// The buttons of an edited message are those of its newest edit, none if
+    /// that has none.
+    #[test]
+    fn an_edit_replaces_the_buttons() {
+        let original = event(&json!([{ "id": "a", "label": "a" }])).to_string();
+        let edit = |new: Value| {
+            let mut edit = event(&json!([{ "id": "b", "label": "fallback" }]));
+            edit["event_id"] = json!("$edit:hs.test");
+            edit["content"]["m.new_content"] = new;
+            edit.to_string()
+        };
+        let new = edit(json!({ BUTTONS: [{ "id": "c", "label": "c" }] }));
+        let buttons = Buttons::read(Some(&original), Some(&new), "").expect("buttons");
+        assert_eq!(buttons.drawn[0].1.label.as_deref(), Some("c"));
+        assert_eq!(&*buttons.revision, "$edit:hs.test");
+        let none = edit(json!({ "body": "done" }));
+        assert_eq!(Buttons::read(Some(&original), Some(&none), ""), None);
+        let mut deleted = event(&json!([]));
+        deleted["content"] = json!({});
+        assert_eq!(Buttons::read(Some(&deleted.to_string()), None, ""), None);
+    }
+
+    /// Each kind of action does what it is for, and one that cannot be read,
+    /// or is for somebody else, says so.
+    #[test]
+    fn a_press_does_what_the_button_is_for() {
+        let with = |action: Value| json!({ "id": "a", "label": "a", "action": action });
+        let link = |url: &str| pressed(&with(json!({ "type": "link", "url": url })));
+        assert_eq!(link("https://example.org/a"), Press::Open);
+        assert_eq!(link("file:///etc/hosts"), Press::Off(Why::Address));
+        assert_eq!(link("javascript:alert(1)"), Press::Off(Why::Address));
+        let copy = |text: &str| pressed(&with(json!({ "type": "copy", "text": text })));
+        assert_eq!(copy("a"), Press::Copy);
+        for text in [String::new(), "a".repeat(4_001)] {
+            assert_eq!(copy(&text), Press::Off(Why::UnknownAction));
+        }
+        let command = json!({ "type": "command", "command": "a", "hide_invocation": true });
+        assert_eq!(
+            pressed(&with(command.clone())),
+            Press::Send { hidden: true }
+        );
+        let mut form = command.clone();
+        form["parameters"] = json!([
+            { "key": "a b", "schema": { "schema_type": "primitive", "type": "string" } },
+        ]);
+        assert_eq!(pressed(&with(form.clone())), Press::Form);
+        form["parameters"][0]["schema"]["type"] = json!("colour");
+        assert_eq!(pressed(&with(form)), Press::Off(Why::Unreadable));
+        assert_eq!(
+            pressed(&with(json!({ "type": "dance" }))),
+            Press::Off(Why::UnknownAction)
+        );
+        assert_eq!(pressed(&with(Value::Null)), Press::Off(Why::NoAction));
+        let mut named = with(command);
+        for (users, does) in [
+            (json!(["@me:hs.test"]), Press::Send { hidden: true }),
+            (json!(["@you:hs.test"]), Press::Off(Why::ForOthers)),
+            (json!([]), Press::Off(Why::ForOthers)),
+            (json!("@me:hs.test"), Press::Off(Why::ForOthers)),
+        ] {
+            named["target_users"] = users;
+            assert_eq!(pressed(&named), does);
+        }
+    }
+
+    /// A name with an identifier or a text goes into no debug output, and a
+    /// text to copy hides nothing.
+    #[test]
+    fn what_a_bot_wrote_is_shown_and_not_logged() {
+        let button = json!({
+            "id": "secret-id",
+            "label": "secret-label",
+            "action": { "type": "copy", "text": "secret-text" },
+        });
+        let buttons = read(&json!([button])).expect("a button");
+        let (_, only) = &buttons.drawn[0];
+        assert!(matches!(only.does, Does::Copy(_)));
+        let said = format!("{buttons:?} {only:?} {:?}", only.key());
+        assert!(!said.contains("secret"), "{said}");
+        assert_eq!(
+            shown_whole("a\u{202e}b\n\tc\r"),
+            "a[U+202E]b\n[tab]c[U+000D]"
+        );
     }
 }

@@ -204,12 +204,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Gives the keys to field `at` of panel `p`'s form.
+    /// Gives the keys to field `at` of panel `p`'s form, whose text is
+    /// selected, so that typing replaces it.
     fn focus_field(&self, p: u64, at: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
         let form = self.buttons.forms.get(&p);
         if let Some(field) = form.and_then(|form| form.fields.get(at)) {
             let handle = field.input.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
+            let input = field.input.clone();
+            input.update(cx, |state, cx| state.select_all(window, cx));
         }
     }
 
