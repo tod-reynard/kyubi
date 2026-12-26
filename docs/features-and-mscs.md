@@ -2567,6 +2567,10 @@ several. It defines no event type: every message is an ordinary
   ([verification.md §49](verification.md#49-sending-to-several-rooms)):
   which rooms a relation names, who may receive, what a tick does,
   whether to ask, and which send comes next.
+- **A room can be kept out** with `broadcast.keep_out`
+  ([D237](architecture.md#decision-records)): no message, file or
+  forward that goes to several rooms reaches it, through any account of
+  the profile.
 - **The sends** are `kyubi_matrix::account::broadcast`: one message to
   one room or thread through the account's send-as check and
   matrix-sdk's send queue, answered once the server has it or it has

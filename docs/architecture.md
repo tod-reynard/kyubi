@@ -6560,6 +6560,51 @@ D410's line that a message to several rooms calls nobody.
 Reason: the owner chose it. The rest keeps a message that is written
 once from notifying more people than its writer saw.
 
+### D237. A room can be kept out of messages to several rooms (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it on 2026-12-26: more useful than a room where such
+a message cannot be begun is one that none can ever reach.
+
+- **The setting.** `broadcast.keep_out`, off by default, for a room, a
+  space with the rooms in it, an account, a profile and everywhere, the
+  narrower one deciding. So a space can be kept out but for one room. On
+  is the safe value.
+- **What it covers.** Everything that sends one thing to several rooms:
+  a message (D132), a file (D232) and a forwarded message (D235). What
+  goes to that room alone is not touched: writing there, attaching a
+  file there, and forwarding to it without ticking anything.
+- **Such a room cannot be ticked, and its row says why.** `--group`,
+  `--shown`, `--open`, a tick on a space, an account or a tab group, and
+  a tick on every match of the filter pass over it. The picker names the
+  rooms that were passed over, and so do the question and, where nothing
+  is asked, the status bar once the message is sent.
+- **Its threads are out with it** (**proposed**), whatever a `[thread]`
+  block says: a message in a thread is a message in the room.
+- **It is the room that is kept out, not an account** (**proposed**). A
+  room that one account of the window's profile keeps out is out for all
+  of them, since the people in it are the same and would get the message
+  either way. Another profile's accounts are not asked (D134), and an
+  account that has not told of its rooms says nothing about them.
+- **The account refuses too.** Its actor reads the setting again before
+  each message of a broadcast, whatever the picker said, so a setting
+  that changed after the question counts. The room is then listed among
+  those not reached, with why, and is not offered to be tried again.
+  What was already handed to the room's queue still goes.
+- **Unread fails closed.** When the setting cannot be read the room is
+  kept out, as with [D350](#decision-records); that one can be tried
+  again.
+
+What the setting's value means, whom it keeps out and why a row cannot
+be ticked are the core's: BR-3, BR-19 and BR-20 of
+[component 49](verification.md#49-sending-to-several-rooms).
+
+Reason: a room with many people, or one with a customer in it, should
+not be one slip in a long list away from a message meant for others.
+Rejected: `composer.read_only` for this, which keeps the user from
+writing there at all; and a question for such rooms instead of a
+refusal, since a message to several rooms often asks already, and one
+more line in that question is easily missed.
+
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
 Chosen on 2026-12-22 for the profile switcher (D134;
