@@ -63,6 +63,11 @@ impl Config {
         std::fs::write(path, text).expect("the settings file");
     }
 
+    /// The configuration directory.
+    pub(super) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
     /// What `file` holds, or nothing.
     pub(super) fn read(&self, file: &str) -> String {
         std::fs::read_to_string(self.0.join(file)).unwrap_or_default()
@@ -970,6 +975,47 @@ fn requiring_tor_in_a_profile_behind_stops_its_accounts_alone(cx: &mut TestAppCo
     assert_eq!(in_window(&stage, cx).as_deref(), Some("default"));
 }
 
+/// So does the setting saved in a file by hand, in the same turn as the look
+/// that finds it, and what else the file changed is told beside it. A file
+/// that cannot be read stops nobody (D533).
+#[gpui::test]
+fn requiring_tor_in_a_saved_file_stops_its_accounts_alone(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let (behind, shown) = (Actor::new(false), Actor::new(false));
+    let (work, _) = connected(&stage, cx, "work", &[&behind]);
+    let (_home, _) = connected(&stage, cx, "default", &[&shown]);
+    cx.update(|_, cx| {
+        let mut settings = config.load();
+        for (actor, profile) in [(&behind, "work"), (&shown, "default")] {
+            settings.set_account(
+                &actor.acct().to_string(),
+                AccountInfo {
+                    profile: profile.into(),
+                    network: NetworkPolicy::Direct,
+                },
+            );
+        }
+        cx.set_global(SettingsGlobal(settings));
+    });
+    cx.run_until_parked();
+    let saved = |text: &str, cx: &mut VisualTestContext| {
+        config.write("profiles/work/settings.jsonc", text);
+        cx.update(|_, cx| crate::live_files::look_again(cx));
+        (behind.stops(), shown.stops())
+    };
+    assert_eq!(saved(r#"{ "network.require_tor": "#, cx), (0, 0));
+    let on = r#"{ "network.require_tor": true, "log.filter": 5 }"#;
+    assert_eq!(saved(on, cx), (1, 0));
+    cx.run_until_parked();
+    let said = status(&work, cx);
+    assert!(
+        said.starts_with(super::require_tor::TOR_DISCONNECTED),
+        "{said}"
+    );
+    assert!(said.contains("has a mistake in log.filter"), "{said}");
+}
+
 /// The layouts of the profile an account leaves keep its panels until it has
 /// moved, since a move that fails brings it back (D480).
 #[gpui::test]
@@ -1076,6 +1122,13 @@ fn a_quick_second_switch_keeps_the_window_hidden(cx: &mut TestAppContext) {
         stage.show("home", window, cx);
         assert!(stage.hides(), "no frame has been drawn since");
     });
+    // A settings file saved meanwhile lets nothing go.
+    let open = r#"{ "privacy.screen_capture.exclude": false, "log.filter": "debug" }"#;
+    config.write("profiles/home/settings.jsonc", open);
+    cx.update(|_, cx| crate::live_files::look_again(cx));
+    cx.run_until_parked();
+    assert!(stage.read_with(cx, |stage, _| stage.hides()));
+    assert_eq!(crate::capture::last_asked(), Some(true));
     no_saves(&seen.iter().collect::<Vec<_>>(), cx);
 }
 

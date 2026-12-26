@@ -45,6 +45,8 @@ enum Class {
     /// An account's call of `Room::decrypt_event` in its own client, for a
     /// replied-to message it fetched (D690).
     QuotedRead,
+    /// A test's look at whether an invented account got a message's key.
+    DevRead,
     /// The one upload of an attachment, under its `AttachmentPermit`
     /// (verification.md section 17, AT-7).
     AttachmentUpload,
@@ -61,6 +63,17 @@ enum Class {
     RoomLeave,
     /// A scripted peer's call of it, on the test homeserver.
     DevLeave,
+    /// The one call of `Client::knock`, under a `KnockPermit` that names the
+    /// room and the reason (D740, inventory row 63).
+    RoomKnock,
+    /// A scripted peer's call of it, on the test homeserver.
+    DevKnock,
+    /// Decodes or parses a file (D841, D850): the decoding process's own
+    /// code, a file the user sends, one kyubi wrote itself, or a test's.
+    Decoding,
+    /// The sockets a confined process tries to open, none of which it can
+    /// (D850).
+    TriedConfined,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -96,6 +109,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/key_pool.rs",
         "read_quoted",
         Class::QuotedRead,
+    ),
+    (
+        "crates/kyubi-matrix/tests/device_block.rs",
+        "reads",
+        Class::DevRead,
     ),
     (
         "crates/kyubi-matrix/src/account/attachments.rs",
@@ -183,6 +201,100 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::BlockingSleep,
     ),
     ("crates/kyubi-e2e-peer/src/lib.rs", "leave", Class::DevLeave),
+    (
+        "crates/kyubi-matrix/src/account/knocking.rs",
+        "send",
+        Class::RoomKnock,
+    ),
+    ("crates/kyubi-e2e-peer/src/lib.rs", "knock", Class::DevKnock),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "prepare_within",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "dimensions",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "png_header",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/avatar.rs",
+        "the_shorter_side_is_the_one_asked_for",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-media/src/item.rs", "new", Class::Decoding),
+    (
+        "crates/kyubi-media/src/process.rs",
+        "animated",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/process.rs",
+        "re_encode",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-media/src/sized.rs", "png", Class::Decoding),
+    (
+        "crates/kyubi-media/tests/it/main.rs",
+        "unknown",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-decoder/src/lib.rs", "decode", Class::Decoding),
+    (
+        "crates/kyubi-matrix/src/account/attachments.rs",
+        "picture",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/file_facts.rs",
+        "read",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/attachments.rs",
+        "a_picture_goes_out_re_encoded_with_its_own_size",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/attachments.rs",
+        "photo",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/media_on_disk.rs",
+        "rgba",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/avatars.rs",
+        "loaded",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/pasted.rs",
+        "a_screenshot_is_opaque_and_a_broken_one_refused",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-platform/src/confined.rs",
+        "reach",
+        Class::TriedConfined,
+    ),
+    (
+        "crates/kyubi-decoder/src/bin/hostile.rs",
+        "crate",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-decoder/tests/it/confinement.rs",
+        "ends",
+        Class::BlockingSleep,
+    ),
 ];
 
 /// Text that builds a client or opens an outgoing socket, and the only
@@ -211,13 +323,20 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
             "crates/kyubi-matrix/tests/adding.rs",
             "crates/kyubi-matrix/tests/require_tor.rs",
             "crates/kyubi-net/tests/loopback.rs",
+            // What a confined process tries and must fail at (D850).
+            "crates/kyubi-platform/src/confined.rs",
         ],
     ),
-    ("UdpSocket", &[]),
+    ("UdpSocket", &["crates/kyubi-platform/src/confined.rs"]),
     ("TcpSocket", &[]),
     ("lookup_host", &[]),
     ("to_socket_addrs", &[]),
 ];
+
+/// The tests' mock server, a copy of a published crate that opens sockets and
+/// builds clients in its examples (D337). No program that ships holds it, see
+/// [`the_mock_server_is_for_tests_alone`].
+const MOCK_SERVER: &str = "crates/wiremock/";
 
 /// Text that makes, writes or names a file, wherever the standard library
 /// or a crate of ours offers it.
@@ -253,6 +372,10 @@ const WRITERS: &[(&str, &str)] = &[
     ("crates/kyubi-e2e-peer/src/fixture.rs", "development tool"),
     ("crates/kyubi-e2e-peer/src/lib.rs", "development tool"),
     (
+        "crates/kyubi-matrix/src/account/message_index/table.rs",
+        "a file of one word at most that says rooms are read into the message index again",
+    ),
+    (
         "crates/kyubi-matrix/src/storage/account_settings.rs",
         "the locks beside sealed settings, which stay empty",
     ),
@@ -271,6 +394,10 @@ const WRITERS: &[(&str, &str)] = &[
     (
         "crates/kyubi-matrix/src/storage/sealed.rs",
         "sealed files: the registry, sessions, keys and window layouts",
+    ),
+    (
+        "crates/kyubi-platform/src/confined.rs",
+        "an empty file the decoding process tries to make, which must fail",
     ),
     (
         "crates/kyubi-platform/src/instance.rs",
@@ -321,8 +448,18 @@ const UNDER_PERMIT: &[(&str, &str)] = &[
         "crates/kyubi-matrix/src/account.rs",
     ),
     ("SqliteStoreConfig::", "crates/kyubi-matrix/src/account.rs"),
-    (".sqlite_store", "crates/kyubi-matrix/src/account.rs"),
+    // The store of what is fetched, opened with that key (D890: the stores are
+    // opened one by one, so that the message index stands before its own).
+    (
+        "SqliteMediaStore::open_with_config(&cached)",
+        "crates/kyubi-matrix/src/account.rs",
+    ),
+    ("SqliteMediaStore::", "crates/kyubi-matrix/src/account.rs"),
+    (".sqlite_store", NOWHERE),
 ];
+
+/// No file: what nothing calls.
+const NOWHERE: &str = "";
 
 /// How `kyubi-matrix` may fetch by the SDK's media calls: `false` keeps the
 /// SDK from putting the file into the store itself, unasked.
@@ -500,7 +637,7 @@ fn constructors_appear_only_at_sanctioned_sites() {
     let files = sources();
     let mut stray = Vec::new();
     for (path, text) in &files {
-        if path == "crates/kyubi-e2e/tests/inventory.rs" {
+        if path == "crates/kyubi-e2e/tests/inventory.rs" || path.starts_with(MOCK_SERVER) {
             continue;
         }
         for (token, allowed) in CONSTRUCTORS {
@@ -513,6 +650,34 @@ fn constructors_appear_only_at_sanctioned_sites() {
         stray.is_empty(),
         "client constructors or sockets outside the sanctioned sites: {stray:#?}"
     );
+}
+
+/// The mock server, and matrix-sdk's feature that brings it, are named among
+/// the dependencies of tests alone (D337).
+#[test]
+fn the_mock_server_is_for_tests_alone() {
+    let root = Path::new(ROOT);
+    let mut manifests = vec![root.join("Cargo.toml")];
+    for entry in std::fs::read_dir(root.join("crates")).expect("the crates") {
+        manifests.push(entry.expect("a crate").path().join("Cargo.toml"));
+    }
+    let mut for_tests = 0;
+    for manifest in manifests.iter().filter(|m| m.is_file()) {
+        let text = std::fs::read_to_string(manifest).expect("a readable manifest");
+        let mut section = "";
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                section = line;
+            } else if section.contains("dependencies")
+                && (line.starts_with("wiremock") || line.contains("\"testing\""))
+            {
+                let path = relative(manifest);
+                assert!(section.contains("dev-dependencies"), "{line} in {path}");
+                for_tests += 1;
+            }
+        }
+    }
+    assert!(for_tests > 0, "the feature has another name now");
 }
 
 /// A place that writes a file is known by name, so that no picture, preview

@@ -269,11 +269,13 @@ lint-canary:
     echo "lint canary: clippy rejected all 8 disallowed paths, as it must"
 
 # cargo-deny on both workspaces: advisories, bans, licences, sources. Errors
-# only: the duplicate-version warnings are reviewed with `just deny-dups`.
+# only: the duplicate-version warnings are reviewed with `just deny-dups`. Then
+# the vendored copies, whose advisories cargo-deny does not see.
 [doc("Check dependencies for advisories, bans, licences and sources")]
 deny:
     cargo deny --log-level error check
     cargo deny --log-level error --manifest-path tor/Cargo.toml check
+    uv run --no-project python scripts/patched-advisories.py
 
 # List the duplicate crate versions cargo-deny warns about, in both workspaces.
 [doc("List the crates present in more than one version")]
@@ -299,7 +301,9 @@ test:
         echo 'SKIPPED tier=insta-unreferenced reason=cargo-insta is not installed'
     fi
     cargo nextest run --workspace --locked --no-tests=pass --manifest-path tor/Cargo.toml
-    cargo test --doc --workspace --locked
+    # An explicit --doc runs the examples of a library with `doctest = false`
+    # too; upstream's in crates/wiremock need crates we don't have (D337).
+    cargo test --doc --workspace --exclude wiremock --locked
     cargo test --doc --workspace --locked --manifest-path tor/Cargo.toml
 
 # The GPUI view tests alone: the tests of kyubi-ui and the feature crates,

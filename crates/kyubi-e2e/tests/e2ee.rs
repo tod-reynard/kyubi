@@ -240,10 +240,12 @@ impl Account {
             facts_timer: None,
             own_users: None,
             linked: None,
+            index: None,
             restart_bounds: None,
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,
             halt: None,
+            decoder: kyubi_decoder::Decoder::in_process(),
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await
@@ -315,13 +317,17 @@ impl Account {
             | AccountEvent::Preview { .. }
             | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::OlderPhotos(_)
             | AccountEvent::ImagePacks { .. }
+            | AccountEvent::ReactionUses(_)
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Quotes { .. }
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
             | AccountEvent::Moderation(_)
+            | AccountEvent::Requests(_)
+            | AccountEvent::Answered(_)
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)

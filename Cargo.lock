@@ -4884,6 +4884,7 @@ dependencies = [
  "jiff 1.0.2",
  "kyubi-automation",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-feature-api",
  "kyubi-feature-broadcast",
  "kyubi-feature-pins",
@@ -4964,6 +4965,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyubi-decoder"
+version = "0.0.0"
+dependencies = [
+ "image",
+ "kyubi-core",
+ "kyubi-media",
+ "kyubi-platform",
+ "moxcms",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "kyubi-e2e"
 version = "0.0.0"
 dependencies = [
@@ -4972,6 +4986,7 @@ dependencies = [
  "eyeball-im",
  "getrandom 0.4.3",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-e2e-peer",
  "kyubi-feature-api",
  "kyubi-feature-polls",
@@ -5102,6 +5117,7 @@ version = "0.0.0"
 dependencies = [
  "apple-native-keyring-store",
  "argon2",
+ "async-trait",
  "blake3",
  "brotli-decompressor",
  "chacha20poly1305",
@@ -5116,6 +5132,7 @@ dependencies = [
  "insta",
  "keyring-core",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-media",
  "kyubi-net",
  "kyubi-platform",
@@ -5126,6 +5143,7 @@ dependencies = [
  "matrix-sdk-ui",
  "proptest",
  "ruma",
+ "rusqlite",
  "secrecy",
  "serde",
  "serde_json",
@@ -5148,6 +5166,7 @@ dependencies = [
  "img-parts",
  "kamadak-exif",
  "kyubi-core",
+ "kyubi-platform",
  "lofty",
  "lopdf",
  "moxcms",
@@ -5166,6 +5185,7 @@ dependencies = [
  "aws-lc-rs",
  "getrandom 0.4.3",
  "kyubi-core",
+ "kyubi-platform",
  "reqwest",
  "rustls",
  "rustls-platform-verifier",
@@ -5256,7 +5276,9 @@ dependencies = [
  "image",
  "insta",
  "jiff 1.0.2",
+ "jsonschema",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-feature-api",
  "kyubi-matrix",
  "kyubi-media",
@@ -5876,8 +5898,6 @@ dependencies = [
 [[package]]
 name = "matrix-sdk-crypto"
 version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "483296628813b33f61493e73ff80d9b8ea163fc1da04533b66d46664d16ae8de"
 dependencies = [
  "aes",
  "as_variant",
@@ -11684,8 +11704,6 @@ dependencies = [
 [[package]]
 name = "wiremock"
 version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08db1edfb05d9b3c1542e521aea074442088292f00b5f28e435c714a98f85031"
 dependencies = [
  "assert-json-diff",
  "base64 0.22.1",
@@ -11696,7 +11714,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "log",
- "once_cell",
  "regex",
  "serde",
  "serde_json",

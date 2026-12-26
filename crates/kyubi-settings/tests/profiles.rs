@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use kyubi_core::network::EnvFindings;
+use kyubi_core::settings::System;
 use kyubi_settings::groups::Timing;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Context, Options, Settings};
@@ -290,7 +291,7 @@ fn the_profile_kyubi_starts_with_follows_the_name_or_is_forgotten() {
     write(
         &dir,
         "settings.toml",
-        "# first\n[application]\nstart_profile = \"work\"\n\n[\"[os:linux]\".application]\nstart_profile = \"ask\"\n",
+        "# first\n[application]\nstart_profile = \"work\"\n\n[\"[os=linux]\".application]\nstart_profile = \"ask\"\n",
     );
     write(
         &dir,
@@ -313,6 +314,39 @@ fn the_profile_kyubi_starts_with_follows_the_name_or_is_forgotten() {
     settings.change_start("clients", None).expect("changed");
     assert!(!text(&dir, "settings.toml").contains("clients"));
     assert!(!text(&dir, "policy.jsonc").contains("clients"));
+}
+
+/// Each section that names a profile is changed where it stands, the plain
+/// one too where a block for this system sets the setting beside it.
+#[test]
+fn a_block_for_this_system_and_the_plain_values_are_each_changed() {
+    let dir = config("system");
+    let both = |start: &str, plain: &str, block: &str| {
+        format!(
+            "[application]\nstart_profile = {start}\n\n[privacy.timing]\napart = {plain}\n\n\
+             [\"[os=linux]\".application]\nstart_profile = {start}\n\n\
+             [\"[os=linux]\".privacy.timing]\napart = {block}\n"
+        )
+    };
+    let old = both(
+        "\"work\"",
+        "[[\"work\", \"home\"]]",
+        "[[\"work\", \"side\"]]",
+    );
+    write(&dir, "settings.toml", &old);
+    let mut settings = load(&dir);
+    settings.set_system(System::Linux);
+    settings.join_apart("work", "clients").expect("joins");
+    settings
+        .change_start("work", Some("clients"))
+        .expect("changed");
+    settings.leave_apart("work").expect("leaves");
+    let new = both(
+        "\"clients\"",
+        "[[\"clients\", \"home\"]]",
+        "[[\"clients\", \"side\"]]",
+    );
+    assert_eq!(text(&dir, "settings.toml"), new);
 }
 
 /// In the groups of profiles that never run together a new name is put

@@ -23,7 +23,7 @@ use crate::edit::{EditError, EditOp};
 use crate::read::{ReadFile, Section};
 use crate::schema::FileFormat;
 use crate::store::{FileId, Settings, SettingsError, valid_profile_name};
-use crate::write::{Edit, Target, WriteError, hash, read_text, write_atomic};
+use crate::write::{Edit, Target, WriteError, read_text, write_atomic};
 
 /// The setting that holds the groups of profiles that never run together.
 const APART: &str = "privacy.timing.apart";
@@ -195,8 +195,8 @@ impl Settings {
 
     /// Whether another profile's settings may be built on `name`'s: they say
     /// so (`extends`), or what they say could not be read. Both what Kyubi
-    /// read, which it uses until it starts again, and what the files say now
-    /// count.
+    /// holds, which it goes on using where a file cannot be read, and what the
+    /// files say now count.
     #[must_use]
     pub fn is_base(&self, name: &str) -> bool {
         let built =
@@ -253,7 +253,7 @@ impl Settings {
             return Err(WriteError::Conflict);
         }
         write_atomic(&path, &new)?;
-        self.record_write(&id, hash(&new))?;
+        self.record_write(&id)?;
         Ok(())
     }
 
@@ -320,7 +320,7 @@ impl Settings {
             }
         }
         for edit in edits {
-            self.write(&edit)?;
+            self.write_in_place(&edit)?;
         }
         Ok(())
     }
@@ -404,7 +404,7 @@ impl Settings {
             });
         }
         for edit in edits {
-            self.write(&edit)?;
+            self.write_in_place(&edit)?;
         }
         Ok(())
     }

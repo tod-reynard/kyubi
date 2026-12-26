@@ -52,6 +52,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::deed_dialog::actions as deed;
     use super::devices_sheet::actions as devices;
     use super::invites::actions as invite;
+    use super::knocking::actions::question as knock;
     use super::link_opener::actions as link;
     use super::manage::actions as manage;
     use super::members::actions as members;
@@ -77,10 +78,16 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(members::CancelStartDm),
         Box::new(person::StartChat),
         Box::new(person::CancelChat),
+        Box::new(person::BlockHere),
+        Box::new(person::BlockForAll),
+        Box::new(person::BlockForOthers),
+        Box::new(person::CancelBlock),
         Box::new(leave::Confirm),
         Box::new(leave::Cancel),
         Box::new(rooms::Confirm),
         Box::new(rooms::Cancel),
+        Box::new(super::tasks::actions::TogglePause::default()),
+        Box::new(super::tasks::actions::ToBackground),
         Box::new(link::Confirm),
         Box::new(link::Copy),
         Box::new(link::Cancel),
@@ -144,6 +151,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(acting::Confirm),
         Box::new(acting::WithoutHistory),
         Box::new(acting::Cancel),
+        Box::new(knock::Confirm),
+        Box::new(knock::Cancel),
         Box::new(manage::Save),
         Box::new(manage::Discard),
         Box::new(manage::Confirm),
@@ -254,6 +263,7 @@ impl Workspace {
             || self.paste_asking(self.layout.focused_panel())
             || self.member_chat_asking(panel)
             || self.person_chat_asking(panel)
+            || self.person_block_asking(panel)
             || self.focused_manager().is_some()
             || self.manage.panel(panel).is_some()
     }

@@ -59,9 +59,9 @@ use super::layouts::Preset;
 use super::session::{DEBOUNCE, FindAsk, FoundCounts, Restored};
 use super::session_file::{
     self, AxisFile, ChildFile, Contexts, Dismissals, Extra, FilterFile, GeometryFile, Homes, Id,
-    LinksFile, Loaded, NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError, RegionFile,
-    RegionName, RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile, VisibilityFile,
-    WindowFile, WindowStateFile, WindowsFile, unavailable_facts,
+    KeptTasks, LinksFile, Loaded, NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError,
+    RegionFile, RegionName, RegionsFile, SavedLayouts, SplitFile, TabsFile, TargetFile,
+    VisibilityFile, WindowFile, WindowStateFile, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{Held, ROOM_SETTINGS_VIEW, Saving};
 use super::stage_tests::{Config, connect, show, staged};
@@ -247,6 +247,7 @@ fn every_kind() -> WindowFile {
         }),
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        tasks: KeptTasks::default(),
         homes: Homes::default(),
     }
 }
@@ -664,6 +665,7 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 window: None,
                 layouts: SavedLayouts::default(),
                 dismissed: Dismissals::default(),
+                tasks: KeptTasks::default(),
                 homes: Homes::of(&HomeNetworks::restored(&homes)),
             },
         )
@@ -1319,6 +1321,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        tasks: KeptTasks::default(),
         homes: Homes::default(),
     };
     let restored = workspace.update_in(cx, |ws, window_, cx| {
@@ -1509,6 +1512,7 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        tasks: KeptTasks::default(),
         homes: Homes::default(),
     }
 }
@@ -2160,7 +2164,10 @@ impl Drop for Temp {
 }
 
 /// The first window of the file the manager reads now.
-fn read_back(runtime: &tokio::runtime::Runtime, manager: &Manager) -> Option<WindowFile> {
+pub(super) fn read_back(
+    runtime: &tokio::runtime::Runtime,
+    manager: &Manager,
+) -> Option<WindowFile> {
     match runtime.block_on(manager.load_window_layouts()).ok()? {
         WindowsRead::Read(bytes) => session_file::parse_profile(&bytes, None)
             .ok()

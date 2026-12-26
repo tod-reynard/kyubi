@@ -44,6 +44,10 @@ pub struct WorkspaceSnap {
     pub viewer: Option<ViewerSnap>,
     /// The question before people are acted on, while it is open (D470).
     pub acting: Option<crate::workspace::ActingSnap>,
+    /// The question before a request to join, while it is open (D740).
+    pub knock: Option<crate::workspace::KnockSnap>,
+    /// The requests to join that the accounts may answer (D742).
+    pub requests: Vec<crate::workspace::RequestsSnap>,
 }
 
 /// The open media viewer.
@@ -507,13 +511,17 @@ pub enum ModelSnap {
         /// How many reasons are shown why something was not saved.
         problems: usize,
     },
-    /// A search view (D360): the messages of one room, or of every room of
-    /// the account, that hold the query, newest first.
+    /// A search view (D360, D892): the messages of one room, of every room of
+    /// the account or of every account that hold the query, newest first.
     Search {
-        /// The account's position, from 1.
+        /// The position of the panel's account, from 1.
         account: usize,
         /// The account's label.
         account_label: String,
+        /// How far it looks: `room`, `account` or `all`.
+        scope: &'static str,
+        /// How many accounts are not searched, as they are paused or stopped.
+        left_out: usize,
         /// The room searched, by its interned key; none for every room.
         room: Option<u64>,
         /// That room's display name.
@@ -524,7 +532,10 @@ pub enum ModelSnap {
         state: &'static str,
         /// How many messages were found, shown or not.
         found: usize,
-        /// How many messages were looked through.
+        /// Whether there are exactly as many, or at most.
+        exact: bool,
+        /// How many messages were looked through; one that several accounts
+        /// have counts for each.
         looked: usize,
         /// How many could not be decrypted.
         unreadable: usize,
@@ -633,6 +644,10 @@ pub enum ModelSnap {
         rooms_note: Option<String>,
         /// The selected room's or space's number.
         selected: Option<u64>,
+        /// The selected device's number.
+        device: Option<u64>,
+        /// The question about a device.
+        block: Option<BlockAskSnap>,
         /// The question before a new direct chat.
         chat: Option<ChatAskSnap>,
         /// The open report dialog.
@@ -714,6 +729,8 @@ pub enum ModelSnap {
     },
     /// The inbox (D430).
     Inbox(crate::workspace::InboxSnap),
+    /// The background tasks (D680).
+    Tasks(crate::workspace::TasksSnap),
     /// The privacy dashboard (D590).
     Privacy(crate::workspace::PrivacySnap),
     /// A source panel: which row of which room it shows and how the row
@@ -879,6 +896,10 @@ pub struct MemberSnap {
 pub struct FoundSnap {
     /// The result's number.
     pub result: u64,
+    /// The positions of the accounts that found it, from 1.
+    pub accounts: Vec<usize>,
+    /// The position of the one it opens as.
+    pub opens_as: usize,
     /// The room's interned key.
     pub room: u64,
     /// The sender's display name, if they set one.
@@ -1371,12 +1392,46 @@ pub struct LongMessageSnap {
 /// A device of a person view. Its ID is not here (D92).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersonDeviceSnap {
+    /// The window's number for it, which `person::BlockDevice` takes.
+    pub device: u64,
     /// The name its owner gave it.
     pub name: Option<String>,
     /// Whether it can read what the account sends, by the reason's name.
     pub reads: &'static str,
     /// Whether it is the device kyubi runs as.
     pub this: bool,
+    /// What its button does: `block` or `unblock`.
+    pub button: Option<&'static str>,
+    /// The positions of the accounts that block it.
+    pub blocked_by: Vec<usize>,
+    /// Those that are blocking it or lifting its block.
+    pub blocking: Vec<usize>,
+    /// Those that could not.
+    pub block_failed: Vec<BlockFailedSnap>,
+}
+
+/// An account that could not block a device, or not lift its block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockFailedSnap {
+    /// Its position.
+    pub account: usize,
+    /// Why, by the reason's name.
+    pub why: &'static str,
+}
+
+/// A person view's question about a device (D444).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockAskSnap {
+    /// The device's number.
+    pub device: u64,
+    /// `block` or `unblock`.
+    pub act: &'static str,
+    /// The positions of the accounts it could be done for.
+    pub all: Vec<usize>,
+    /// Of the others for which the reverse could be done.
+    pub others: Vec<usize>,
+    /// The question's text.
+    pub text: String,
 }
 
 /// A room or a space of a person view, which the person and accounts of the
