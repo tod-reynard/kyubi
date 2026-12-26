@@ -103,6 +103,8 @@ mod notify_apart;
 mod own_accounts;
 #[path = "../own_member.rs"]
 mod own_member;
+#[path = "../own_member_properties.rs"]
+mod own_member_properties;
 #[path = "../pausing.rs"]
 mod pausing;
 #[path = "../permalink.rs"]
@@ -175,6 +177,8 @@ mod space_parent;
 mod spaces;
 #[path = "../storage.rs"]
 mod storage;
+#[path = "../sweep_properties.rs"]
+mod sweep_properties;
 #[path = "../sync_restart.rs"]
 mod sync_restart;
 #[path = "../texts.rs"]
