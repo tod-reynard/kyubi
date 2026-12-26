@@ -15280,6 +15280,52 @@ safe is where it runs and for how long, not trust in it. Three of its
 faults are reported (upstream wait `resvg-hostile-files`). Their fixes
 will not loosen the limits, since resvg does not bound its own work.
 
+### D964. Another tab gets the keys where the one before had them (accepted; the choices listed as proposed are proposed)
+
+Going to another tab put the keys on its messages, whatever had them
+before: whoever was writing in one room and stepped to the next typed
+into nothing, or ran the commands of bare keys. The owner asked on
+2026-12-26 that a tab switch gives the keys to the composer or keeps the
+focus of the view before in the new one.
+
+- **It keeps the place.** The composer hands them to the composer, the
+  messages to the messages, and the list at the side, of members or
+  threads, to the one the new tab shows, whichever it is.
+- **The composer is the fallback**, where nothing of a conversation had
+  the keys before, or the new tab has no list at its side. Where a tab
+  may not be written in, its messages have them.
+- **Every way to another tab does so**: a click on it, the keys that
+  step through tabs and those with a number, the list of places, and a
+  close, which shows another tab. A close of a tab behind the shown one
+  leaves the keys where they are, in an open field too.
+- **A tab between changes nothing** (**proposed**). From a composer
+  through the settings, or through a room that is read only, to a third
+  tab the keys are in that one's composer. In such a tab only going to
+  its list counts as something the user did. A tab that lacks only the
+  list is no such tab: its composer has the keys, and whoever goes on
+  from there may have written in it, so the next one has them in its
+  composer too.
+- **With Vim's keys the mode goes along** (**proposed**): from Insert or
+  Replace to Insert, from any other mode to Normal, and the fallback is
+  Normal, so that `g t` can be pressed again. The mode a composer was
+  left in counts only for a way back through panels
+  ([D494](#decision-records)).
+- **A question or dialog** that is open in the tab gone to has the keys,
+  as before.
+- **Not touched**: moving between splits, back and forward, and what
+  leads to a certain message or view, each of which says itself what has
+  the keys. A click on a message still goes to the messages
+  ([D200](#decision-records)).
+
+Which part gets the keys is `kyubi-core`'s
+([component 178](verification.md#178-the-keys-when-another-tab-is-shown)).
+
+Reason: what somebody does stays the same when they change the room, and
+the two kinds of keys do very different things: text typed on the
+messages runs commands. Always giving them to the composer was the other
+way the owner named; it would take whoever reads through tabs with bare
+keys out of the messages at each step.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

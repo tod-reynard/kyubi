@@ -157,6 +157,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [154. Key badges](#154-key-badges)
   - [157. The message index](#157-the-message-index)
   - [167. What an address says](#167-what-an-address-says)
+  - [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -293,6 +294,7 @@ attempt, successful or not, is recorded in
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
+| 178 | The keys when another tab is shown | `kyubi-core::tab_keys` | TK-1 to TK-6 | A tab that is a conversation gives the keys to a part it has: to the same part that had them in the tab before, to its composer where nothing had them or it has no such list, and to its messages where nobody may write; a tab between that is no conversation, or that has no composer, does not change what is carried; no key in a composer is a command without Vim's keys ([D964](architecture.md#decision-records)); specified and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -656,6 +658,7 @@ existing one:
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the window bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
 | Which log records count for the badge of the log's button, how many of them nobody has seen, what counts as seen, and whether the badge is loud | [151. The badge of the log's button](#151-the-badge-of-the-logs-button) | [D814](architecture.md#decision-records) |
+| Which part of a tab gets the keys when the user goes to it from another | [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown) | [D964](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | Whether a long message goes as a message or a file or is asked about; whether its content fits into an event; what "Remember my choice" writes and where; the kind, extension and caption of the file | [135. Long messages](#135-long-messages) | [D670](architecture.md#decision-records) |
@@ -42468,6 +42471,85 @@ registry needs a new freeze of AF-2, and no table depends on it.
 **Effort.** The ledger entry gives what the specification and the proof
 took.
 
+### 178. The keys when another tab is shown
+
+**Purpose.** Whoever goes to another tab finds the keys where they were
+in the tab before ([D964](architecture.md#decision-records)). Which part
+of the tab that is, is a choice over plain data, so under D15 the core
+makes it: `kyubi-core::tab_keys`, specified and proved on 2026-12-26.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum TabKeys { Typing, Commands, Messages, List }
+pub struct TabParts { pub messages: bool, pub composer: bool, pub list: bool }
+pub fn keys_given(left: Option<TabKeys>, modes: bool, tab: TabParts) -> (given: Option<TabKeys>);
+pub fn keys_left(now: Option<TabKeys>, before: Option<TabKeys>, tab: TabParts)
+    -> (left: Option<TabKeys>);
+```
+
+**The caller** is `kyubi-ui`'s `Workspace::changing_tab`, through which
+every way to another tab goes. It reads GPUI's focus, asks `keys_left`
+what the user comes with, shows the tab, and gives the keys to the part
+`keys_given` names.
+
+**What the specification assumes**, and does not check:
+
+- `messages` says that the tab shows a room or a thread, `composer` that
+  it has a composer the account may write in, and `list` that the list
+  of members or threads is drawn beside or over its messages.
+- `now` is the part that has GPUI's focus, `None` where a dialog or
+  nothing of the conversation has it. `Commands` is only given where a
+  composer is in a mode of Vim's other than Insert and Replace.
+- The caller asks `keys_given` only for another tab than the one that
+  was shown; one that stays keeps the keys where they are.
+- `before` is what `keys_left` answered when this tab was gone to, and
+  `None` where the user came to it another way.
+
+**Properties.**
+
+- TK-1. A conversation gives the keys to a part it has, and any other
+  tab names none, so that its own rule holds.
+- TK-2. The part that had the keys gets them, wherever the tab has it.
+- TK-3. Where nothing had them, or the tab lacks the list that had them,
+  the composer does; where nobody may write, the messages.
+- TK-4. The fallback in the composer is Normal with Vim's keys. Without
+  them no key in a composer is a command.
+- TK-5. What the user comes with is what has the keys now, but in a tab
+  that is no conversation or has no composer it is what they came to
+  that tab with, unless they went to its list.
+- TK-6. Whoever types goes through such a tab to a conversation and
+  types there, and whoever reads the messages reads on; going to a tab
+  of the same parts and back changes nothing. These are relations over
+  steps, `lemma_tk6_through_a_tab_without_it` and
+  `lemma_tk6_there_and_back`.
+
+The second statements of TK-1 to TK-5 are the literal clauses of the two
+functions. Both are total: neither has a precondition or panics.
+
+**Readings chosen**, where D964 is silent:
+
+1. **Messages in a tab without a composer** count as what the user came
+   with, not as a choice: the messages have the keys there because
+   nothing else can.
+2. **A list that the tab lacks** falls back to the composer and not to
+   the messages, as if nothing had the keys.
+3. **A tab with a composer and no list**, gone to from a list, is where
+   the user is now: the next tab gets the keys in its composer, also
+   where it has a list. Whoever went on from it may have written there.
+4. **Going to the list** of a tab without a composer is a choice, and
+   what the user came with is forgotten.
+5. **Replace counts as typing**, though the shell then goes to Insert.
+6. **A list is a list**: members and threads are one part.
+7. **Commands carried to a tab without Vim's keys** is typing; the
+   setting can change between two switches.
+
+**Not proved.** That every way to another tab goes through
+`changing_tab`, and that GPUI gives the focus where it is told to:
+`workspace/tab_focus_tests.rs` tries each way.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -42714,6 +42796,7 @@ island lands.
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
+| The keys when another tab is shown | `kyubi-ui` | Built 2026-12-26, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `workspace/tab_focus_tests.rs`, `the_rule_over_every_case`, every input of `keys_given` (80) and of `keys_left` (200) against D964's sentences written out as code of another form |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
