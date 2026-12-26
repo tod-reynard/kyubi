@@ -162,8 +162,10 @@ impl Workspace {
         panels
     }
 
-    /// What a pinned tab shows that has no avatar and no name beside it.
-    pub(super) fn tab_icon(&self, panel: PanelId) -> gpui::Div {
+    /// What the tab of `panel` leads with where it has no avatar: the icon of
+    /// the button that opens the same view, where there is one. Named after
+    /// `of` for the tests.
+    pub(super) fn tab_icon(&self, of: &str, panel: PanelId) -> gpui::Div {
         let sign = match self.panel_kind(panel) {
             PanelKind::View(kind) => match kind {
                 ViewKind::Start | ViewKind::Features => Icon::Kamon,
@@ -187,10 +189,11 @@ impl Workspace {
             PanelKind::RoomInfo(..) => Icon::Info,
             PanelKind::Timeline(..) | PanelKind::Event(..) | PanelKind::Kept(_) => Icon::Chat,
         };
+        let name = format!("{of}-icon");
         div()
             .flex_none()
             .child(icon(sign, 14.).text_color(self.tokens.text_muted))
-            .debug_selector(|| format!("tab-{}-icon", panel.raw()))
+            .debug_selector(|| name)
     }
 
     /// The docks that views belong in, and the pinned panels, for

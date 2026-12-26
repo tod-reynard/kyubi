@@ -276,3 +276,83 @@ fn a_narrow_group_has_a_short_button(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(700.), px(700.)));
     assert_eq!(width(cx), wide);
 }
+
+/// The room left free on the left and on the right in each tab of the
+/// focused group: from its edge to its avatar or icon, and from the end of
+/// its name to its other edge.
+fn free(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(Pixels, Pixels)> {
+    let tabs = tabs(workspace, cx);
+    let panels = panels(workspace, cx);
+    let ends = panels.into_iter().zip(tabs).map(|(p, tab)| {
+        let mut part = |which: &str| cx.debug_bounds(format!("tab-{p}-{which}").leak());
+        let sign = part("room").or_else(|| part("icon"));
+        let sign = sign.expect("a tab leads with an avatar or an icon");
+        let name = part("name").expect("a tab has its name");
+        assert!(sign.right() < name.left(), "{sign:?} {name:?}");
+        (sign.left() - tab.left(), tab.right() - name.right())
+    });
+    ends.collect()
+}
+
+/// A dock's tabs have each view's icon before its name, and as much room on
+/// the right as on the left (B993), whichever is shown and wherever the
+/// pointer is.
+#[gpui::test]
+fn a_docks_tabs_have_icons_and_even_room(cx: &mut TestAppContext) {
+    let (workspace, cx) = many(cx, 1, 1400.);
+    run(cx, crate::notify::actions::OpenInbox);
+    run(cx, actions::OpenLog);
+    let before = tabs(&workspace, cx);
+    assert!(before.len() > 1, "the log is not alone in its dock");
+    let even = |cx: &mut VisualTestContext| {
+        for (left, right) in free(&workspace, cx) {
+            // The line between two tabs is the tab's too.
+            let right = right - px(1.);
+            assert!((left - right).abs() <= px(1.), "{left:?} {right:?}");
+        }
+    };
+    even(cx);
+    for tab in &before {
+        cx.simulate_mouse_move(tab.center(), None, gpui::Modifiers::default());
+        cx.run_until_parked();
+        even(cx);
+        assert_eq!(tabs(&workspace, cx), before, "no tab moves");
+    }
+}
+
+/// A tab whose X is only there under the pointer has as much room at both
+/// ends too, and keeps its width when the X comes.
+#[gpui::test]
+fn a_narrow_tab_has_even_room_without_its_x(cx: &mut TestAppContext) {
+    overflow(cx, "shrink");
+    let (workspace, cx) = many(cx, 3, 1400.);
+    let before = tabs(&workspace, cx);
+    let (left, right) = free(&workspace, cx)[0];
+    assert!(
+        (left - (right - px(1.))).abs() <= px(1.),
+        "{left:?} {right:?}"
+    );
+    cx.simulate_mouse_move(before[0].center(), None, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(tabs(&workspace, cx), before, "no tab moves");
+}
+
+/// A view's tab in the centre leads with its icon, beside rooms' tabs with
+/// their avatars, and so does its line in the menu of all tabs.
+#[gpui::test]
+fn a_views_tab_leads_with_its_icon(cx: &mut TestAppContext) {
+    let (workspace, cx) = many(cx, 2, 1400.);
+    run(cx, actions::OpenAccountManager);
+    run(cx, actions::panel::KeepOpen { panel: None });
+    let view = workspace.read_with(cx, |ws, _| ws.layout.focused_panel().raw());
+    let row = panels(&workspace, cx);
+    assert!(row.len() > 2 && row.contains(&view), "{row:?}");
+    let mut has = |name: String| cx.debug_bounds(name.leak()).is_some();
+    for p in &row {
+        assert_eq!(has(format!("tab-{p}-icon")), *p == view);
+        assert_eq!(has(format!("tab-{p}-room")), *p != view);
+    }
+    press(cx, "P-t");
+    let listed = cx.debug_bounds(format!("menu-tab-{view}-icon").leak());
+    assert!(listed.is_some_and(|b| b.size.width > px(0.)));
+}

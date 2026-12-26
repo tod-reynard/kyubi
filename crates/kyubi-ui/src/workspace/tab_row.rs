@@ -356,8 +356,11 @@ impl Workspace {
         let named = format!("menu-tab-{}", panel.raw());
         let avatar = self.tab_avatars(panel, mixed, self.tokens.overlay);
         Listed {
-            // Kept free where a tab has none, so the names stand in line.
-            avatar: avatar.unwrap_or_else(|| div().flex_none().w(scaled(16.))),
+            // As wide as an avatar, so the names stand in line.
+            avatar: avatar.unwrap_or_else(|| {
+                let sign = self.tab_icon(&named, panel);
+                sign.w(scaled(16.)).flex().justify_center()
+            }),
             label: Self::with_marks(self.marked_title(panel), marks).into(),
             mark: self.tab_mark_of(&named, marks, self.panel_room(panel)),
         }

@@ -1065,6 +1065,10 @@ impl Workspace {
             // the end of its name, unless it is the one shown.
             let narrow = SharedString::from(format!("tab-{p}-over"));
             let over = shrinks && !shown && !pin;
+            // A dock's tabs carry no X: the dock is hidden, and a panel of it
+            // is closed by name, from its menu (D160). Nor does a pinned one.
+            let closes = dock.is_none() && !pin;
+            let crossed = closes && !over;
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
             let tab = tab
@@ -1105,7 +1109,9 @@ impl Workspace {
                 .group(narrow.clone())
                 .debug_selector(|| format!("tab-{p}"))
                 .pl(scaled(10.))
-                .pr(scaled(if pin { 10. } else { 6. }))
+                // As much room at both ends (B993): the X has some around
+                // its sign, and only a tab that ends in one counts on that.
+                .pr(scaled(if crossed { 6. } else { 10. }))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -1146,12 +1152,13 @@ impl Workspace {
                             .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
                     }
                 })
-                .children(avatar.or_else(|| bare.then(|| self.tab_icon(*panel))))
+                .child(avatar.unwrap_or_else(|| self.tab_icon(&format!("tab-{p}"), *panel)))
                 .children((!bare).then(|| {
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .debug_selector(|| format!("tab-{p}-name"))
                         .when(preview, gpui::Styled::italic)
                         .when_some(named, gpui::Styled::text_color)
                         .child(id_text(
@@ -1160,15 +1167,13 @@ impl Workspace {
                         ))
                 }))
                 .children(self.tab_mark_of(&format!("tab-{p}"), marks, room))
-                // A dock's tabs carry no X: the dock is hidden, and a panel of
-                // it is closed by name, from its menu (D160). Nor does a
-                // pinned one, whose sign stands there beside its name.
+                // Where another has its X.
                 .children((pin && !bare).then(|| {
                     icon(Icon::Pin, 11.)
                         .text_color(t.text_muted)
                         .debug_selector(|| format!("tab-{p}-pin"))
                 }))
-                .children((dock.is_none() && !pin).then(|| {
+                .children(closes.then(|| {
                     div()
                         .id(SharedString::from(format!("tab-close-{p}")))
                         .role(Role::Button)

@@ -16104,6 +16104,24 @@ messages runs commands. Always giving them to the composer was the other
 way the owner named; it would take whoever reads through tabs with bare
 keys out of the messages at each step.
 
+### D965. A view's tab leads with the view's icon (accepted; the size is proposed)
+
+The owner asked on 2026-12-26 for icons in the tabs, and for even room
+around a tab's name. A tab that belongs to a room, a person, a space or
+an account leads with that one's picture (D92, D496). Any other had only
+its name, unless it was pinned (D963).
+
+- **Every tab leads with a picture**: a view's with its icon, 14 px and
+  muted, shown or not, in the centre and in a dock alike. A tab whose
+  own picture is not known yet has its kind's icon until then.
+- **It is the icon of the button that opens the view** in the status bar
+  or the window bar, where there is one, so the two are told to be the
+  same thing at a glance.
+- **The list of all tabs** (D962) has it too, in the place of an avatar.
+- **A tab has as much room at its right end as at its left.** Only the X
+  stands closer to the edge, because it has room around its own sign.
+  Nothing about a tab's width depends on the pointer.
+
 ### D890. Kyubi keeps an encrypted index of messages, and fetches old ones once the user has said how far back (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-25 for a fast search over all past messages,

@@ -698,6 +698,16 @@ it (rule 5 above). It lives only in centre groups, so it never keeps a
 dock alive (invariant 9). The centre is never an empty tree
 ([D29](architecture.md#decision-records)).
 
+### What a tab leads with
+
+[D965](architecture.md#decision-records), built 2026-12-26. The tab of a
+room, a person or a space leads with its picture, and that of an
+account's search or verification with the account's
+([D496](architecture.md#decision-records)). Any other view's tab leads
+with the view's icon, the one of the button that opens it: the inbox,
+the log and the tasks in the bottom dock have the same signs in their
+tabs as in the status bar. The menu of all tabs shows the same.
+
 ### When tabs don't fit
 
 [D962](architecture.md#decision-records), built 2026-12-26. What the
@@ -718,9 +728,10 @@ Whichever it is:
   more", with what is unread in them: the number of mentions, or the
   dot. A tab that is cut counts, but not the one shown. The button is
   there only while there is something out of view.
-- **It lists every tab**, those in view too, each with its avatar, its
-  name and its mark, and the shown one chosen. `tab_group::ListTabs`
-  opens the same list by key, also where every tab fits.
+- **It lists every tab**, those in view too, each with its avatar or
+  icon, its name and its mark, and the shown one chosen.
+  `tab_group::ListTabs` opens the same list by key, also where every tab
+  fits.
 
 Which tabs are out of view, and whether the button is needed, is the
 core's to say
