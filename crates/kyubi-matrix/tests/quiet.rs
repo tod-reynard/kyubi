@@ -309,6 +309,12 @@ async fn account(server: &MatrixMockServer, rules: Value) -> (Client, Room) {
 /// own message is known as its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn rule_sets_are_read_as_what_they_mean() {
+    // Dropping a wiremock mock spins for ever once the task's cooperative
+    // budget is used up, as `push_rule_reasons` met it.
+    tokio::task::unconstrained(hold_rule_sets_to_their_meaning()).await;
+}
+
+async fn hold_rule_sets_to_their_meaning() {
     use PushRule::{AllOff, NoRule, Notice, Notifies, RoomMentionsOnly, RoomMuted, SenderMuted};
     let id = room().as_str();
     let cases = [

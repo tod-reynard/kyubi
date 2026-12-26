@@ -113,6 +113,10 @@ mod pausing;
 mod permalink;
 #[path = "../person.rs"]
 mod person;
+#[path = "../person_props.rs"]
+mod person_props;
+#[path = "../person_props_library.rs"]
+mod person_props_library;
 #[path = "../pins.rs"]
 mod pins;
 #[path = "../policy.rs"]
@@ -131,6 +135,8 @@ mod pool_own_answer;
 mod preview_rules;
 #[path = "../previews.rs"]
 mod previews;
+#[path = "../push_rule_reasons.rs"]
+mod push_rule_reasons;
 #[path = "../put_out.rs"]
 mod put_out;
 #[path = "../quiet.rs"]
