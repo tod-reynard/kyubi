@@ -134,6 +134,15 @@ fn an_edit_parses_from_its_new_content() {
 }
 
 #[test]
+fn the_view_says_whether_a_vote_may_name_several_answers() {
+    for (max, several) in [(1, false), (2, true), (9, true)] {
+        let json = unstable_start("org.matrix.msc3381.poll.disclosed", max);
+        let view = PollView::of_row(&row(None), &json).expect("a view");
+        assert_eq!(view.several, several, "{max}");
+    }
+}
+
+#[test]
 fn an_unknown_kind_is_unknown_and_garbage_is_none() {
     let s = parse_start(&unstable_start("org.example.kind", 1)).expect("parses");
     assert!(matches!(s.kind, PollKind::Unknown));

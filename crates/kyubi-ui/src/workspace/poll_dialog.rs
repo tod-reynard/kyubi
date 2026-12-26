@@ -382,6 +382,22 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A press on the dialog itself, beside its fields: the keys stay in it,
+    /// or go to the field that had them last. They never go to the messages
+    /// behind it, where what is typed next would run as keys.
+    fn keep_poll_keys(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(draft) = self.poll_dialogs.open(panel) else {
+            return;
+        };
+        let held = std::iter::once(&draft.question)
+            .chain(draft.answers.values())
+            .any(|field| field.input.read(cx).focus_handle(cx).is_focused(window));
+        if !held {
+            let at = draft.at;
+            self.focus_poll_field(panel, at, window, cx);
+        }
+    }
+
     /// Closes `panel`'s dialog and gives the keys back. The draft stays,
     /// unless it is dropped or holds nothing.
     fn close_poll_dialog(
@@ -761,8 +777,25 @@ impl Workspace {
         Some(
             self.question(Role::Dialog, &id, title.to_owned())
                 .key_context("PollDialog")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event, window, cx| {
+                        keep_focus(event, window, cx);
+                        this.keep_poll_keys(p, window, cx);
+                    }),
+                )
                 .w_full()
                 .max_w(scaled(560.))
+                // In a low panel a long list of answers gives way first, so
+                // that what is under it stays in sight; the rest is as tall
+                // as this at most. Then the whole dialog scrolls.
+                .map(|d| {
+                    if draft.form.rows().len() > 4 {
+                        d.min_h(scaled(370.))
+                    } else {
+                        d.flex_none()
+                    }
+                })
                 .gap(scaled(12.))
                 .child(self.render_poll_head(p, title, cx))
                 .child(self.render_poll_field("PollQuestion", &draft.question, None, cx))
@@ -841,14 +874,20 @@ impl Workspace {
         div()
             .key_context(context)
             .relative()
-            .flex_1()
+            .w_full()
             .min_w_0()
             .child(crate::a11y::field_border(input, t.divider))
-            .child(crate::a11y::field_target(field.named.id.clone(), handle))
+            .child(crate::a11y::field_target(
+                field.named.id.clone(),
+                handle.clone(),
+            ))
+            // The whole box is the field, the mark and the edges included.
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&handle, cx);
+            })
             .h(scaled(32.))
             .px(scaled(9.))
             .flex()
-            .flex_none()
             .items_center()
             .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
@@ -859,7 +898,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
-                    .child(Input::new(input)),
+                    .child(Input::new(input).appearance(false).px_0()),
             )
     }
 
@@ -884,6 +923,8 @@ impl Workspace {
         let at = rows
             .iter()
             .position(|row| draft.at == PollField::Answer(*row));
+        // With the last answer comes the empty field after it.
+        let shown = at.map(|at| if at + 2 == count { at + 1 } else { at });
         let id = dialog_id(p);
         let lines: Vec<AnyElement> = rows
             .iter()
@@ -894,10 +935,13 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(scaled(6.))
+            .min_h(scaled(if count > 4 { 76. } else { 0. }))
             .child(
                 scrolled(
                     format!("{id}-answers"),
-                    div().max_h(scaled(268.)),
+                    // Seven fields and a half: the cut one says that the list
+                    // goes on.
+                    div().min_h_0().max_h(scaled(282.)),
                     div()
                         .id(SharedString::from(format!("{id}-answers-area")))
                         .flex()
@@ -905,8 +949,10 @@ impl Workspace {
                         .gap(scaled(6.))
                         .children(lines),
                 )
-                .follow(at)
-                .turn(count),
+                .follow(shown)
+                // Every step between the fields shows the one it goes to,
+                // whatever was scrolled or resized since.
+                .turn(count * (count + 1) + at.map_or(0, |at| at + 1)),
             )
             .when(full, |d| {
                 d.child(self.question_note("That is as many answers as a poll can have"))
@@ -1110,6 +1156,7 @@ impl Workspace {
                     .id(SharedString::from(format!("{}.count", dialog_id(p))))
                     .role(Role::Status)
                     .aria_label(SharedString::from(format!("Each may choose {says}")))
+                    .debug_selector(|| format!("{}.count", dialog_id(p)))
                     .accessibility_id(format!("{}.count", dialog_id(p)))
                     .text_size(scaled(12.5))
                     .text_color(t.text_muted)

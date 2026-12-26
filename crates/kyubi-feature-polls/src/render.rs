@@ -109,6 +109,7 @@ pub fn draw(row: &TimelineRow, view: &PollView, kit: &dyn WidgetKit) -> gpui::An
             }),
             share,
             chosen: answer.mine,
+            several: view.several,
             action: (!view.closed).then(|| ButtonAction {
                 action: "polls::Vote",
                 args: Some(vote_args(row, &answer.id)),

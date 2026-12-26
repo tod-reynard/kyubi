@@ -9,7 +9,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui::{Entity, Focusable as _, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use gpui::{
+    Entity, Focusable as _, Modifiers, MouseButton, Pixels, Point, TestAppContext,
+    VisualTestContext,
+};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_feature_api::ModuleId;
 use kyubi_matrix::account::facts::ServerFactsData;
@@ -52,6 +55,8 @@ fn room(cx: &mut TestAppContext) -> (Entity<Workspace>, u64, Created, &mut Visua
         });
     });
     let (workspace, _, cx) = two(cx);
+    // A window tells its fields that they have the keys while it is active.
+    cx.update(|window, _| window.activate_window());
     press(cx, "shift-enter");
     offer(&workspace, cx);
     cx.dispatch_action(crate::accounts::FocusComposer);
@@ -111,6 +116,28 @@ fn drawn(cx: &mut VisualTestContext, end: &str) -> bool {
         crate::a11y::Pressables::drawn(window, cx)
             .iter()
             .any(|d| d.id.ends_with(end))
+    })
+}
+
+/// The middle of a part of the dialog of `panel` that no click presses.
+fn part(cx: &mut VisualTestContext, panel: u64, name: &str) -> Point<Pixels> {
+    let id = format!("kyubi.panel.timeline.{panel}.poll.{name}");
+    cx.debug_bounds(Box::leak(id.into_boxed_str()))
+        .expect("it is drawn")
+        .center()
+}
+
+/// How wide the field or button is whose ID ends with `end`.
+fn width(cx: &mut VisualTestContext, end: &str) -> Pixels {
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        crate::a11y::Pressables::drawn(window, cx)
+            .iter()
+            .find(|d| d.id.ends_with(end))
+            .expect("it is drawn")
+            .bounds
+            .size
+            .width
     })
 }
 
@@ -196,6 +223,10 @@ fn a_poll_is_written_with_the_keys_alone(cx: &mut TestAppContext) {
 fn a_poll_is_written_with_the_mouse_alone(cx: &mut TestAppContext) {
     let (workspace, panel, created, cx) = room(cx);
     click(cx, ".poll");
+    for field in [".poll.question", ".poll.answer_1", ".poll.answer_2"] {
+        let wide = width(cx, field);
+        assert!(wide > gpui::px(400.), "{field} is {wide} wide");
+    }
     // Sending what is not whole yet leads to what is missing.
     click(cx, ".poll.send");
     assert_eq!(
@@ -221,6 +252,14 @@ fn a_poll_is_written_with_the_mouse_alone(cx: &mut TestAppContext) {
     assert!(!drawn(cx, ".poll.more"), "already as many as there are");
     click(cx, ".poll.fewer");
     assert!(!drawn(cx, ".poll.fewer"), "never fewer than two");
+    // A press on the dialog beside its controls leaves the keys where they
+    // are, and brings them back from elsewhere.
+    let beside = part(cx, panel, "count");
+    cx.simulate_click(beside, Modifiers::default());
+    write(cx, "?");
+    cx.update(|window, cx| window.blur(cx));
+    cx.simulate_click(beside, Modifiers::default());
+    write(cx, "?");
     click(cx, ".poll.more");
     click(cx, ".poll.fewer");
     click(cx, ".poll.undisclosed");
@@ -228,7 +267,7 @@ fn a_poll_is_written_with_the_mouse_alone(cx: &mut TestAppContext) {
     click(cx, ".poll.send");
     assert_eq!(
         sent(&created),
-        [(texts(&["Pizza", "Cake", "Rice!"]), false, 2)]
+        [(texts(&["Pizza", "Cake", "Rice!??"]), false, 2)]
     );
     assert_eq!(snap(&workspace, panel, cx), None);
 }
@@ -296,12 +335,8 @@ fn the_keys_follow_an_answer_taken_out(cx: &mut TestAppContext) {
 fn an_answer_is_dragged_to_another_place(cx: &mut TestAppContext) {
     let (_, panel, created, cx) = room(cx);
     draft(cx, &["Pizza", "Soup", "Cake"]);
-    let handle = |cx: &mut VisualTestContext, n: usize| {
-        let id = format!("kyubi.panel.timeline.{panel}.poll.answer_{n}.move");
-        cx.debug_bounds(Box::leak(id.into_boxed_str()))
-            .expect("the handle is drawn")
-            .center()
-    };
+    let handle =
+        |cx: &mut VisualTestContext, n: usize| part(cx, panel, &format!("answer_{n}.move"));
     let (from, over, past) = (handle(cx, 3), handle(cx, 2), handle(cx, 1));
     let none = Modifiers::default();
     cx.simulate_mouse_down(from, MouseButton::Left, none);
@@ -325,8 +360,16 @@ fn an_answer_is_dragged_to_another_place(cx: &mut TestAppContext) {
 fn a_poll_takes_twenty_answers(cx: &mut TestAppContext) {
     let (workspace, panel, created, cx) = room(cx);
     draft(cx, &["A"; 19]);
-    // The twentieth is scrolled into sight for the keys.
-    assert!(!drawn(cx, ".poll.answer_20"));
+    // The field after the one that has the keys is in sight, the first is
+    // scrolled away.
+    assert!(drawn(cx, ".poll.answer_20"));
+    assert!(!drawn(cx, ".poll.answer_1"));
+    // In a low window the list gives way, not the button under it.
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(620.)));
+    cx.run_until_parked();
+    click(cx, ".poll.several");
+    press(cx, "alt-m");
+    assert!(drawn(cx, ".poll.send"));
     press(cx, "enter");
     assert!(drawn(cx, ".poll.answer_20"));
     write(cx, "B");

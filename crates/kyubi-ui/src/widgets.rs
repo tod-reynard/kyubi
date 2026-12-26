@@ -205,20 +205,23 @@ impl WidgetKit for RowKit {
             detail,
             share,
             chosen,
+            several,
             action,
         } = choice;
         let part = if part_ok(id) { id } else { "choice" };
         let mark = div()
             .flex_none()
             .size(scaled(11.))
-            .rounded_full()
+            .rounded(if several { scaled(3.) } else { scaled(5.5) })
             .border_1()
             .border_color(if chosen { t.accent } else { t.border })
             .when(chosen, |d| {
-                d.flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().size(scaled(5.)).rounded_full().bg(t.accent))
+                d.flex().items_center().justify_center().child(
+                    div()
+                        .size(scaled(5.))
+                        .rounded(if several { scaled(1.) } else { scaled(2.5) })
+                        .bg(t.accent),
+                )
             });
         let hover = t.border;
         div()
