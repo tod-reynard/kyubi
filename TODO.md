@@ -1361,12 +1361,6 @@ What M6 built is under Done. What is left of the rules in
       conversion. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
 
-- [ ] Ask before one of the user's accounts reaches another
-      ([D821](docs/architecture.md#decision-records), M6). *Problem:* an
-      invite to another account kyubi holds goes out without a word, and
-      a direct chat with one asks only the question every new chat asks,
-      so two accounts are linked on both homeservers by a slip.
-      *Intended outcome:* both ask each time, naming the two accounts
 - [ ] Animated pictures, component 145 (AM-1 to AM-11;
       [verification.md §145](docs/verification.md#145-animated-pictures),
       [D750, D751](docs/architecture.md#decision-records)): whether a
@@ -1386,6 +1380,12 @@ What M6 built is under Done. What is left of the rules in
       on the frozen spec's stubs and that row says so, and each
       surviving mutant is fixed or explained.
 
+- [ ] Ask before one of the user's accounts reaches another
+      ([D821](docs/architecture.md#decision-records), M6). *Problem:* an
+      invite to another account kyubi holds goes out without a word, and
+      a direct chat with one asks only the question every new chat asks,
+      so two accounts are linked on both homeservers by a slip.
+      *Intended outcome:* both ask each time, naming the two accounts
       and what their homeservers will see, whichever profile holds the
       other account. The rule is a core answer over the acting account,
       the user ID typed and the accounts held; the list of a

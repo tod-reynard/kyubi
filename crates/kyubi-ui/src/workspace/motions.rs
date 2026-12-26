@@ -38,10 +38,10 @@ use image::Frame;
 use kyubi_core::animation::{
     self as rules, AnimatedImages, ImageKind, Motion, MoveFacts, PicturePart, PlayFacts,
 };
+use kyubi_decoder::film::{Answer, Player, Which};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::previews::{PlayAnswer, PlayWant, PreviewKey};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
-use kyubi_media::animation::{Answer, Player, Which};
 use tokio::sync::{Notify, oneshot};
 
 use super::Workspace;

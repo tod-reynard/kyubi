@@ -481,7 +481,7 @@ impl Loader {
     async fn show(&self, avatar: AvatarKey, bytes: Arc<Vec<u8>>) -> Outcome {
         let made = self.pictures.picture(Kind::Avatar, SIDE, bytes).await;
         let small = match made {
-            Ok(small) => small,
+            Ok(made) => made.image,
             Err(NotDecoded::Refused) => return Outcome::Refused,
             Err(NotDecoded::Unavailable) => return Outcome::Failed,
         };

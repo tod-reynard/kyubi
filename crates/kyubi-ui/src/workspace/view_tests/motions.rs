@@ -14,6 +14,8 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, Rgba, RgbaImage};
 use kyubi_core::animation::ImageKind;
+use kyubi_decoder::Decoder;
+use kyubi_decoder::film::Opening;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::downloads::FileKey;
@@ -23,7 +25,6 @@ use kyubi_matrix::account::previews::{
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowFile, RowImage, TimelineRow};
 use kyubi_matrix::storage::AcctId;
-use kyubi_media::animation::Animation;
 use tokio::sync::oneshot;
 
 use super::super::Workspace;
@@ -85,9 +86,10 @@ fn gif(repeat: Option<Repeat>) -> Vec<u8> {
 }
 
 fn playing(repeat: Option<Repeat>) -> PlayAnswer {
-    let file = Animation::open(gif(repeat).into()).expect("a GIF opens");
-    let player = file.expect("it moves").play();
-    PlayAnswer::Playing(player.expect("a thread starts"))
+    match Decoder::in_process().film(&gif(repeat)) {
+        Ok(Opening::Plays(player)) => PlayAnswer::Playing(player),
+        _ => panic!("a GIF plays"),
+    }
 }
 
 /// The preview every image here shows.
@@ -103,6 +105,7 @@ fn image_row(key: u64, moves: Option<bool>, kind: ImageKind) -> TimelineRow {
             name: Arc::from("fox.gif"),
             bytes: Some(20_000),
             captioned: false,
+            text: kyubi_core::text_file::TextClaim::Nothing,
         });
         source.image = Some(RowImage {
             preview: PREVIEW,
@@ -413,10 +416,10 @@ fn never_waits_for_a_press(cx: &mut TestAppContext) {
     let want = shown.answer(playing(Some(Repeat::Infinite)));
     assert!(want.pressed);
     shown.until("plays");
-    shown.cx.simulate_keystrokes("g m");
+    shown.cx.simulate_keystrokes("g shift-p");
     shown.settle();
     assert_eq!(shown.motion(), Some("holds"));
-    shown.cx.simulate_keystrokes("g m");
+    shown.cx.simulate_keystrokes("g shift-p");
     shown.settle();
     shown.until("plays");
 }

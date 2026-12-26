@@ -36,6 +36,8 @@ fn it_shows_every_format_as_it_is() {
         ] {
             let here = decode(kind, side, &file).expect("the corpus decodes");
             let there = decoder.picture(kind, side, &file);
+            let moves = kind == Kind::Preview && name.starts_with("animated");
+            assert_eq!(here.moves, moves, "{name} as {kind:?}");
             assert!(there == Ok(here), "{name} as {kind:?}");
         }
     }
@@ -90,7 +92,7 @@ fn large_photos_are_shown_in_the_viewer() {
             .expect("a JPEG encodes");
         let shown = decoder
             .picture(Kind::Preview, VIEWER, &file)
-            .map(|image| image.dimensions());
+            .map(|decoded| decoded.image.dimensions());
         assert_eq!(shown, Ok((3072, VIEWER)), "{width} by {height}");
     }
 }
@@ -125,7 +127,7 @@ fn everyone_who_asks_gets_their_own() {
                 let file = corpus(name);
                 let here = decode(Kind::Avatar, 96, &file).expect("the corpus decodes");
                 let there = decoder.picture(Kind::Avatar, 96, &file);
-                let size = there.as_ref().map(image::RgbaImage::dimensions);
+                let size = there.as_ref().map(|decoded| decoded.image.dimensions());
                 assert!(there == Ok(here), "{name} came as {size:?}");
             });
         }

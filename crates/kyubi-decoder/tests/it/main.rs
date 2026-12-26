@@ -5,5 +5,6 @@
 
 mod client;
 mod confinement;
+mod film;
 mod log_events;
 mod pictures;

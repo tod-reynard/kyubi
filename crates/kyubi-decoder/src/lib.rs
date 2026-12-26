@@ -17,10 +17,15 @@
 #![forbid(unsafe_code)]
 
 mod client;
+pub mod film;
 pub mod log_events;
 pub mod wire;
 
+use std::sync::Arc;
+
 use image::RgbaImage;
+use kyubi_media::MediaError;
+use kyubi_media::animation::Film;
 
 pub use client::{Decoder, NotDecoded, Program};
 pub use wire::Kind;
@@ -34,6 +39,29 @@ pub const MEMORY: u64 = 768 * 1024 * 1024;
 /// until kyubi ends it, and an end where kyubi itself is gone.
 pub const PROCESSOR: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The argument that starts the program for an animation ([`film`]).
+pub const FILM: &str = "film";
+
+/// The memory the process of an animation may take: its file of up to 64 MiB,
+/// what laying the largest frames over each other takes, and the frame that
+/// is handed over. Many may play at once, so it is less than a picture's.
+pub const FILM_MEMORY: u64 = 384 * 1024 * 1024;
+
+/// The processor time the process of an animation may take. One that plays
+/// all day in the corner of a window needs less; one that a crafted file took
+/// over has an end.
+pub const FILM_PROCESSOR: std::time::Duration = std::time::Duration::from_hours(1);
+
+/// A picture that was decoded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decoded {
+    /// Its pixels.
+    pub image: RgbaImage,
+    /// Whether its file holds more pictures than this one. Said of a
+    /// [`Kind::Preview`] alone.
+    pub moves: bool,
+}
+
 /// Decodes `bytes` in this process. Only the decoding process calls this,
 /// and tests that have none.
 #[must_use]
@@ -41,11 +69,29 @@ pub const PROCESSOR: std::time::Duration = std::time::Duration::from_secs(30);
     clippy::disallowed_methods,
     reason = "the decoding process is where these run (D850)"
 )]
-pub fn decode(kind: Kind, side: u32, bytes: &[u8]) -> Option<RgbaImage> {
-    match kind {
+pub fn decode(kind: Kind, side: u32, bytes: &[u8]) -> Option<Decoded> {
+    let image = match kind {
         Kind::Avatar => kyubi_media::avatar::avatar(bytes, side),
         Kind::Thumbnail => kyubi_media::sized::picture(bytes, side),
         Kind::Preview => kyubi_media::sized::preview(bytes, side),
-    }
-    .ok()
+    };
+    Some(Decoded {
+        image: image.ok()?,
+        moves: kind == Kind::Preview && kyubi_media::animation::moves(bytes),
+    })
+}
+
+/// Opens `bytes` in this process as a file that plays: nothing where it
+/// stands still. Only the decoding process calls this, and tests that have
+/// none.
+///
+/// # Errors
+///
+/// As [`Film::open`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the decoding process is where this runs (D850)"
+)]
+pub fn film(bytes: Arc<[u8]>) -> Result<Option<Film>, MediaError> {
+    Film::open(bytes)
 }

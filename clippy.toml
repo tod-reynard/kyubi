@@ -35,6 +35,8 @@ disallowed-methods = [
   { path = "kyubi_media::sized::preview", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
   { path = "kyubi_media::decode::prepare", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
   { path = "kyubi_media::decode::dimensions", reason = "parses the file; a received picture goes through kyubi_decoder::Decoder (D841)" },
+  { path = "kyubi_media::animation::moves", reason = "parses the file; kyubi_decoder::Decoder says whether a picture moves (D841)" },
+  { path = "kyubi_media::animation::Film::open", reason = "decodes; an animation plays through kyubi_decoder::Decoder::film (D841)" },
   { path = "kyubi_media::traces::traces", reason = "parses the file's metadata (D841)" },
   { path = "image::load_from_memory", reason = "decodes without kyubi's limits, and outside the decoding process (D841)" },
   { path = "image::load_from_memory_with_format", reason = "decodes without kyubi's limits, and outside the decoding process (D841)" },

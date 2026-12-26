@@ -45,9 +45,7 @@ fuzz_target!(|data: &[u8]| {
     else {
         return;
     };
-    let Ok(Head {
-        size: Some((width, height)),
-    }) = Head::read(&mut written)
+    let Ok(Head::Picture { width, height, .. }) = Head::read(&mut written)
     else {
         return;
     };

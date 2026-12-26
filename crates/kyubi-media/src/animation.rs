@@ -5,28 +5,25 @@
 //! ([D751](../../../docs/architecture.md#decision-records)).
 //!
 //! The file is a stranger's, and it says how many frames there are, how
-//! large and how fast. So nothing here runs ahead: a [`Player`] decodes a
-//! frame when it is asked for one and then waits, however many the file
-//! holds. Each player has a thread of its own, since a decoder keeps its
-//! place in the file and may not move between threads; all of them take
-//! turns at decoding ([`TURN`]), so together they use one processor core at
-//! most. The core says how large a picture may be and how long a frame
-//! lasts (`kyubi_core::animation`, AM-6 and AM-7).
+//! large and how fast. So this runs in the decoding process alone (D841),
+//! one process for each file that plays, and nothing here runs ahead: a
+//! [`Film`] decodes a frame when it is asked for one, however many the file
+//! holds. The core says how large a picture may be (`kyubi_core::animation`,
+//! AM-7).
 //!
 //! Every frame comes out whole: `image` lays the part a frame changes over
 //! the ones before it. It is then shrunk to the size it is drawn at, so that
 //! the GPU does not have to (D143).
 
 use std::io::Cursor;
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use image::codecs::gif::GifDecoder;
 use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::metadata::{LoopCount, Orientation};
 use image::{AnimationDecoder, Delay, DynamicImage, Frames, ImageDecoder, RgbaImage};
-use kyubi_core::animation::{admitted, cost, frame_time};
+use kyubi_core::animation::admitted;
 
 use crate::MediaError;
 use crate::decode::{Bounds, ImageFormat, MAX_PNG_EXTRA, dimensions, to_srgb};
@@ -43,24 +40,29 @@ const BOUNDS: Bounds = Bounds {
     alloc: 160 * 1024 * 1024,
 };
 
-/// Whoever decodes a frame holds this, so one frame is decoded at a time in
-/// the whole process.
-static TURN: Mutex<()> = Mutex::new(());
-
 /// Whether the file in `bytes` holds more than one picture, by its headers.
 #[must_use]
 pub fn moves(bytes: &[u8]) -> bool {
     animated(sniff(bytes).mime, bytes)
 }
 
-/// A file that holds more than one picture, opened and not yet decoded.
-pub struct Animation {
+/// A file that holds more than one picture. It decodes a frame each time it
+/// is asked, and keeps the last one.
+pub struct Film {
     bytes: Arc<[u8]>,
     format: ImageFormat,
     size: (u32, u32),
+    round: Option<Round>,
+    /// The rounds that were begun.
+    begun: u32,
+    /// The frames shown of the round at hand.
+    shown: u32,
+    /// The last frame, at its own size and in the file's own colours, and
+    /// how long the file says it lasts.
+    last: Option<(RgbaImage, u32)>,
 }
 
-impl Animation {
+impl Film {
     /// Opens `bytes`: `None` for an image that stands still. Only the headers
     /// are read, and of a GIF where its pictures lie.
     ///
@@ -83,6 +85,10 @@ impl Animation {
             bytes,
             format,
             size,
+            round: None,
+            begun: 0,
+            shown: 0,
+            last: None,
         }))
     }
 
@@ -92,20 +98,22 @@ impl Animation {
         self.size
     }
 
-    /// Starts a thread that decodes its frames as they are asked for.
-    ///
-    /// # Errors
-    ///
-    /// [`MediaError::Decode`] when the system starts no thread.
-    pub fn play(self) -> Result<Player, MediaError> {
-        let size = self.size;
-        let file = u64::try_from(self.bytes.len()).unwrap_or(u64::MAX);
-        let (asks, asked) = channel();
-        std::thread::Builder::new()
-            .name("animation".to_owned())
-            .spawn(move || Reel::new(self).run(&asked))
-            .map_err(|_thread| MediaError::Decode)?;
-        Ok(Player { asks, size, file })
+    /// The frame `which` of `width` by `height` pixels, or the file's own
+    /// size where that is smaller: nothing is scaled up here.
+    pub fn frame(&mut self, which: Which, (width, height): (u32, u32)) -> Answer {
+        let size = (
+            width.clamp(1, self.size.0.max(1)),
+            height.clamp(1, self.size.1.max(1)),
+        );
+        let step = match which {
+            Which::Again if self.last.is_some() => Step::Frame,
+            Which::Again | Which::Next => self.step(),
+        };
+        match step {
+            Step::Frame => self.drawn(size).map_or(Answer::Failed, Answer::Frame),
+            Step::Ended => Answer::Ended,
+            Step::Failed => Answer::Failed,
+        }
     }
 
     /// A decoder at the file's first frame.
@@ -126,11 +134,80 @@ impl Animation {
             ImageFormat::Jpeg => Err(MediaError::Decode),
         }
     }
+
+    /// Moves to the next frame, over the file's end to its start at most
+    /// once. A frame that cannot be decoded ends its round, so that a file cut
+    /// short goes round with what it has.
+    fn step(&mut self) -> Step {
+        for _ in 0..2 {
+            if self.round.is_none() {
+                let Ok(round) = self.reel() else {
+                    return Step::Failed;
+                };
+                self.round = Some(round);
+                self.begun = self.begun.saturating_add(1);
+                self.shown = 0;
+            }
+            let Some(round) = self.round.as_mut() else {
+                return Step::Failed;
+            };
+            if let Some(Ok(frame)) = round.frames.next() {
+                let stated_ms = milliseconds(frame.delay());
+                self.last = Some((frame.into_buffer(), stated_ms));
+                self.shown = self.shown.saturating_add(1);
+                return Step::Frame;
+            }
+            match self.shown {
+                0 => return Step::Failed,
+                // One frame is no movement, however often it is shown.
+                1 => return Step::Ended,
+                _ => {}
+            }
+            if round.rounds.is_some_and(|rounds| self.begun >= rounds) {
+                return Step::Ended;
+            }
+            self.round = None;
+        }
+        Step::Failed
+    }
+
+    /// The last frame, turned, in sRGB and of `size` pixels.
+    fn drawn(&self, (width, height): (u32, u32)) -> Option<Shown> {
+        let (pixels, stated_ms) = self.last.as_ref()?;
+        let about = &self.round.as_ref()?.about;
+        let on_its_side = matches!(
+            about.turned,
+            Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH
+        );
+        let (width, height) = if on_its_side {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        let small = shrunk(pixels.clone(), width, height, DRAWN);
+        let mut image = DynamicImage::ImageRgba8(small);
+        image.apply_orientation(about.turned);
+        if let Some(icc) = &about.icc {
+            // As a still image with such a profile, it is not shown at all.
+            image = to_srgb(&image, icc).ok()?;
+        }
+        let mut bgra = image.into_rgba8();
+        for pixel in bgra.pixels_mut() {
+            pixel.0.swap(0, 2);
+        }
+        Some(Shown {
+            bgra,
+            stated_ms: *stated_ms,
+        })
+    }
 }
 
-impl std::fmt::Debug for Animation {
+impl std::fmt::Debug for Film {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Animation")
+        f.debug_struct("Film")
             .field("format", &self.format)
             .field("size", &self.size)
             .finish_non_exhaustive()
@@ -185,11 +262,12 @@ where
 pub struct Shown {
     /// Its pixels, blue first as GPUI takes them.
     pub bgra: RgbaImage,
-    /// How many milliseconds it is shown (AM-6).
-    pub lasts: u32,
+    /// How many milliseconds the file says it lasts. How long it is shown is
+    /// the core's to say (`frame_time`, AM-6).
+    pub stated_ms: u32,
 }
 
-/// What a [`Player`] answers.
+/// What a [`Film`] answers.
 pub enum Answer {
     /// The frame that was asked for.
     Frame(Shown),
@@ -209,186 +287,11 @@ pub enum Which {
     Again,
 }
 
-struct Ask {
-    which: Which,
-    size: (u32, u32),
-    done: Box<dyn FnOnce(Answer) + Send>,
-}
-
-/// An animation that decodes a frame each time it is asked. Dropping it ends
-/// its thread and frees what it holds, after the frame at hand.
-pub struct Player {
-    asks: Sender<Ask>,
-    size: (u32, u32),
-    file: u64,
-}
-
-impl std::fmt::Debug for Player {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Player")
-            .field("size", &self.size)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Player {
-    /// The width and height of its pictures.
-    #[must_use]
-    pub const fn size(&self) -> (u32, u32) {
-        self.size
-    }
-
-    /// The bytes it is counted at in its window's limit: its pictures as the
-    /// core counts them (AM-7), and its file, which it keeps in memory.
-    #[must_use]
-    pub fn holds(&self) -> u64 {
-        cost(self.size.0, self.size.1).saturating_add(self.file)
-    }
-
-    /// Asks for a frame of `width` by `height` pixels, or its own size where
-    /// that is smaller: nothing is scaled up here. `done` is called on the
-    /// animation's own thread. It is dropped uncalled if that thread is gone.
-    pub fn ask(
-        &self,
-        which: Which,
-        (width, height): (u32, u32),
-        done: impl FnOnce(Answer) + Send + 'static,
-    ) {
-        let size = (
-            width.clamp(1, self.size.0.max(1)),
-            height.clamp(1, self.size.1.max(1)),
-        );
-        let ask = Ask {
-            which,
-            size,
-            done: Box::new(done),
-        };
-        // A thread that is gone drops the ask, and `done` with it.
-        drop(self.asks.send(ask));
-    }
-}
-
-/// The state of an animation's thread.
-struct Reel {
-    file: Animation,
-    round: Option<Round>,
-    /// The rounds that were begun.
-    begun: u32,
-    /// The frames shown of the round at hand.
-    shown: u32,
-    /// The last frame, at its own size and in the file's own colours, and
-    /// how long it lasts.
-    last: Option<(RgbaImage, u32)>,
-}
-
 /// What the file gives next.
 enum Step {
     Frame,
     Ended,
     Failed,
-}
-
-impl Reel {
-    const fn new(file: Animation) -> Self {
-        Self {
-            file,
-            round: None,
-            begun: 0,
-            shown: 0,
-            last: None,
-        }
-    }
-
-    fn run(mut self, asked: &Receiver<Ask>) {
-        while let Ok(ask) = asked.recv() {
-            // A decoder that panicked left nothing in the lock to be wrong.
-            let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-            let answer = self.answer(ask.which, ask.size);
-            drop(turn);
-            (ask.done)(answer);
-        }
-    }
-
-    fn answer(&mut self, which: Which, size: (u32, u32)) -> Answer {
-        let step = match which {
-            Which::Again if self.last.is_some() => Step::Frame,
-            Which::Again | Which::Next => self.step(),
-        };
-        match step {
-            Step::Frame => self.drawn(size).map_or(Answer::Failed, Answer::Frame),
-            Step::Ended => Answer::Ended,
-            Step::Failed => Answer::Failed,
-        }
-    }
-
-    /// Moves to the next frame, over the file's end to its start at most
-    /// once. A frame that cannot be decoded ends its round, so that a file cut
-    /// short goes round with what it has.
-    fn step(&mut self) -> Step {
-        for _ in 0..2 {
-            if self.round.is_none() {
-                let Ok(round) = self.file.reel() else {
-                    return Step::Failed;
-                };
-                self.round = Some(round);
-                self.begun = self.begun.saturating_add(1);
-                self.shown = 0;
-            }
-            let Some(round) = self.round.as_mut() else {
-                return Step::Failed;
-            };
-            if let Some(Ok(frame)) = round.frames.next() {
-                let lasts = frame_time(milliseconds(frame.delay()));
-                self.last = Some((frame.into_buffer(), lasts));
-                self.shown = self.shown.saturating_add(1);
-                return Step::Frame;
-            }
-            match self.shown {
-                0 => return Step::Failed,
-                // One frame is no movement, however often it is shown.
-                1 => return Step::Ended,
-                _ => {}
-            }
-            if round.rounds.is_some_and(|rounds| self.begun >= rounds) {
-                return Step::Ended;
-            }
-            self.round = None;
-        }
-        Step::Failed
-    }
-
-    /// The last frame, turned, in sRGB and of `size` pixels.
-    fn drawn(&self, (width, height): (u32, u32)) -> Option<Shown> {
-        let (pixels, lasts) = self.last.as_ref()?;
-        let about = &self.round.as_ref()?.about;
-        let on_its_side = matches!(
-            about.turned,
-            Orientation::Rotate90
-                | Orientation::Rotate270
-                | Orientation::Rotate90FlipH
-                | Orientation::Rotate270FlipH
-        );
-        let (width, height) = if on_its_side {
-            (height, width)
-        } else {
-            (width, height)
-        };
-        let small = shrunk(pixels.clone(), width, height, DRAWN);
-        let mut image = DynamicImage::ImageRgba8(small);
-        image.apply_orientation(about.turned);
-        if let Some(icc) = &about.icc {
-            // As a still image with such a profile, it is not shown at all.
-            image = to_srgb(&image, icc).ok()?;
-        }
-        let mut bgra = image.into_rgba8();
-        for pixel in bgra.pixels_mut() {
-            pixel.0.swap(0, 2);
-        }
-        Some(Shown {
-            bgra,
-            lasts: *lasts,
-        })
-    }
 }
 
 /// `delay` in milliseconds, rounded up: a time just over the shortest the

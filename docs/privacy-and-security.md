@@ -3322,7 +3322,9 @@ in encrypted rooms and in others.
    sandboxed on Windows, Linux and macOS. Every file gets a new process,
    which ends with its answer, because a process that is broken into
    sees whatever else it decodes
-   ([D850](architecture.md#decision-records)). Decoding runs on the CPU,
+   ([D850](architecture.md#decision-records)). That of an animation goes
+   on answering for frames of that one file until it is closed
+   ([D752](architecture.md#decision-records)). Decoding runs on the CPU,
    which keeps the graphics driver out of the sandbox. Where that
    process cannot be started or locked down, the file is shown as a file
    and not decoded.
@@ -3366,10 +3368,12 @@ second is a matter for
 - Rule 4 holds for whole files: a file that does not have its hash is
   not shown, kept, saved or sent on. Nothing streams yet.
 - Rule 2 holds for pictures: avatars, previews, the viewer, stickers and
-  thumbnails, as JPEG, PNG, GIF or WebP. Where `kyubi-decoder` is
-  missing or cannot be confined, no received picture is shown.
-  `clippy.toml` refuses the decoders everywhere else. The confinement
-  was tested on Linux and Windows; the test for macOS has not run.
+  thumbnails, as JPEG, PNG, GIF or WebP, and since 2026-12-26 for the
+  frames of animated ones, which are never written anywhere. Where
+  `kyubi-decoder` is missing or cannot be confined, no received picture
+  is shown. `clippy.toml` refuses the decoders everywhere else. The
+  confinement was tested on Linux and Windows; the test for macOS has
+  not run.
 - One reader is outside it: what a received file gives away
   ([D580](architecture.md#decision-records)) is read from its metadata
   in the main process, and only the kinds of what was found are shown

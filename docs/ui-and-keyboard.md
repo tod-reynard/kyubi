@@ -2741,7 +2741,6 @@ rooms are a tree.
 `space o r` opens or focuses the navigator (`workspace::OpenNavigator`),
 and `space n r` reveals the room in view in it, from any panel
 (`navigator::RevealFocused`). From any panel too, `space n m` shows the
-| `g m` | play the message's animated image, or pause it (`timeline::PlayImage`, D750; also its badge) | yes |
 direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
 in the next order (`navigator::NextSort`), `space n u` takes the shown
 space's own order away (`navigator::UseUsualOrder`), `space n v` changes
@@ -3308,6 +3307,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
 | `g o` | go to the message this one answers (`timeline::GoToReplied`, D521; also a click on the quote over it); one that is not loaded opens in an event panel (D68) | yes |
 | `g m` | show what the message's file gives away, such as where a picture was taken, or hide it again (`media::ShowDetails`, D580; [Metadata of files](#metadata-of-files)). This key and the next two hold in a thread panel and an event panel too | yes |
+| `g shift-p` | play the message's animated image, or pause it (`timeline::PlayImage`, D750; also its badge) | yes |
 | `g shift-m` | hide the warning about a file of the user's own until kyubi quits (`media::HideWarning`, D581) | yes |
 | `g w` | with the details open, write to the sender about them: a draft in the direct chat (`media::TellSender`, D581) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
@@ -5481,10 +5481,10 @@ the [media viewer](#media-viewer), which fetches the image itself.
   two accounts show one room, both fetch its images; that only the
   focused panel's account does so by itself is decided and not built
   ([Q481](open-questions.md#for-the-user)). The actor decodes the image
-  (jpeg, png, gif or webp, the still picture alone) in the decoding process,
-  shrinks it to at most 640 pixels a side and hands the window its
-  pixels. No bytes from a server or a sender reach GPUI. A file is kept
-  in the account's media cache once it proved to be an image, a
+  (jpeg, png, gif or webp, the still picture alone) in the decoding
+  process, shrinks it to at most 640 pixels a side and hands the window
+  its pixels. No bytes from a server or a sender reach GPUI. A file is
+  kept in the account's media cache once it proved to be an image, a
   decrypted one under a hash of its keys, so no other message is drawn
   from it.
 - **Its size.** It is drawn at the size the event declares, shrunk to
@@ -5520,8 +5520,8 @@ decrypt. A spoiler mark on an image is not read
 
 ### Animated pictures
 
-*Built (2026-12-23, [D750, D751](architecture.md#decision-records)).* An
-animated GIF, WebP or APNG plays in its place: as the image of a
+*Built (2026-12-26, [D750 to D752](architecture.md#decision-records)).*
+An animated GIF, WebP or APNG plays in its place: as the image of a
 message, as a sticker, as a custom emoji in a text, on a reaction or in
 a picker, in the attachment review and in the
 [media viewer](#media-viewer). Avatars and a person's picture stand
@@ -5534,12 +5534,12 @@ still, but in the viewer.
   is anywhere on that text. The viewer plays whatever the setting is.
 - **Playing and pausing by hand.** A picture that stands still and is
   known to move has a badge, *GIF*, in its corner. A click on it, or
-  `g m` for the selected message, plays the picture; the message's menu
-  and the palette hold the same. `g m` again pauses it. One that would
-  play on without the pointer shows a pause button while the pointer is
-  on it. In the viewer it is `p` or `alt-p` and a button in the head, in
-  the attachment review the badge and `alt-p`. What was pressed counts
-  until the picture leaves the screen.
+  `g shift-p` for the selected message, plays the picture; the message's
+  menu and the palette hold the same. `g shift-p` again pauses it. One
+  that would play on without the pointer shows a pause button while the
+  pointer is on it. In the viewer it is `p` or `alt-p` and a button in
+  the head, in the attachment review the badge and `alt-p`. What was
+  pressed counts until the picture leaves the screen.
 - **What stops it.** The pointer leaving it brings the still picture
   back. In a window that is not active, or under the viewer, it holds
   its frame. Off the screen it is closed. A file that names how often it
@@ -5863,8 +5863,8 @@ The other keys are the viewer's, but those of the zoom.
 Not built: a search in the file, text in other encodings than UTF-8 and
 UTF-16, and selecting by key.
 
-Not built for the viewer as a whole: videos and sounds, a
-room's media apart from its messages, and a strip of thumbnails.
+Not built for the viewer as a whole: videos and sounds, a room's media
+apart from its messages, and a strip of thumbnails.
 
 ### Keyboard selection and focusable rows
 

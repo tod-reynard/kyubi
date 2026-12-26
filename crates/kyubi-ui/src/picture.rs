@@ -517,7 +517,7 @@ async fn decoded(decoder: &Decoder, bytes: &Arc<[u8]>, cx: &AsyncApp) -> Option<
             .background_executor()
             .spawn(async move { decoder.picture(Kind::Thumbnail, THUMBNAIL_SIDE, &source) });
         match decoding.await {
-            Ok(pixels) => return Some(Thumbnail::Decoded(Rc::new(Picture::new(pixels)))),
+            Ok(made) => return Some(Thumbnail::Decoded(Rc::new(Picture::new(made.image)))),
             Err(NotDecoded::Refused) => return Some(Thumbnail::Failed),
             Err(NotDecoded::Unavailable) => {
                 cx.background_executor().timer(waits.next()?).await;

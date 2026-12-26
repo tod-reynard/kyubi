@@ -1166,7 +1166,6 @@ now. For `network.*`, `privacy.*`, `notifications.*`, `appearance.*`,
 [privacy-and-security.md](privacy-and-security.md#defaults),
 [ui-and-keyboard.md](ui-and-keyboard.md) and
 [accounts-and-crypto.md](accounts-and-crypto.md#settings-introduced-here)
-| `timeline.animated_images` | `always`, **`hover`**, `never` | room | replace | [D750](architecture.md#decision-records); while a room's value has not been read nothing plays there unasked |
 define, under the canonical names those documents use. Some keys are
 named here first and the sibling documents are to adopt them:
 
@@ -1281,6 +1280,7 @@ security-ordered, with the safe end first.
 | `timeline.show_membership_events` | **`true`**, `false` | room | replace | |
 | `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden` | room | deep-merge | |
 | `timeline.unsupported_events` | **`show`**, `stub`, `hide` | room | replace | the generic fallback renderer of [features-and-mscs.md](features-and-mscs.md) |
+| `timeline.animated_images` | `always`, **`hover`**, `never` | room | replace | [D750](architecture.md#decision-records); while a room's value has not been read nothing plays there unasked |
 | `timeline.quick_reactions` | list of emoji or their names, default 👍 ❤️ 👎 | room | replace | [D515](architecture.md#decision-records): the reactions in a message's menu and under an image; `QuickReact` sends the nth; the first eight count |
 | `timeline.most_used_reactions` | integer, 0 to 6, default 3 | room | replace | [D515, D516](architecture.md#decision-records): how many of the most used stand behind them; 0 counts nothing, and for an account deletes its counts |
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |

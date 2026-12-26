@@ -250,10 +250,6 @@ icons! {
     Globe => "lucide/globe",
     /// A warning triangle.
     Warning => "lucide/triangle-alert",
-    /// A triangle to the right: play.
-    Play => "lucide/play",
-    /// Two bars: pause.
-    Pause => "lucide/pause",
     /// Three dots in a row: what there is no room for.
     More => "lucide/ellipsis",
     /// A cross.

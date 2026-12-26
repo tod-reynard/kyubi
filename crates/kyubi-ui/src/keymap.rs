@@ -908,7 +908,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // Play or pause the selected message's animated image
     // (ui-and-keyboard.md, Animated pictures, D750).
     rows.push(bare(
-        "g m",
+        "g shift-p",
         crate::workspace::motion_actions::PlayImage::default(),
         MESSAGES,
     ));
@@ -1866,8 +1866,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare(
                 "v",
                 inbox::SplitSelected {
-        bare("p", viewer::PlayPause, VIEWER),
-        all("alt-p", viewer::PlayPause, VIEWER),
                     direction: inbox::SplitArg::Right,
                 },
                 IN,
@@ -2023,6 +2021,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         all("secondary-i", viewer::ShowDetails, VIEWER),
         bare("m", viewer::ShowDetails, VIEWER),
         all("f5", viewer::Retry, VIEWER),
+        bare("p", viewer::PlayPause, VIEWER),
+        all("alt-p", viewer::PlayPause, VIEWER),
         bare("r", accounts::PickReaction, VIEWER),
         vim("shift-r", accounts::Reply, VIEWER),
         bare("q", viewer::Close, VIEWER),

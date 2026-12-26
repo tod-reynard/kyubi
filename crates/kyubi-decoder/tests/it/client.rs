@@ -21,7 +21,7 @@ fn hostile(mode: &str) -> Decoder {
 fn ask(decoder: &Decoder, file: &'static str) -> Result<(u32, u32), NotDecoded> {
     decoder
         .picture(Kind::Preview, 64, file.as_bytes())
-        .map(|image| image.dimensions())
+        .map(|decoded| decoded.image.dimensions())
 }
 
 /// A lie or an end is no picture, and the next file has its answer.

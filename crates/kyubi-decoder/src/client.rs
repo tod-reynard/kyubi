@@ -21,7 +21,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use image::RgbaImage;
 use kyubi_core::decoding::{
     Again, DecodePermit, MOST_IN_HAND, NextStep, ProcessReport, Request, Starts, Unanswered, Unfit,
     after_unanswered, request, request_again, started, wait_ms,
@@ -29,7 +28,7 @@ use kyubi_core::decoding::{
 use kyubi_platform::{Confined, spawn_confined};
 
 use crate::wire::{Head, Hello, Kind, Question, read_pixels};
-use crate::{MEMORY, log_events};
+use crate::{Decoded, FILM, FILM_MEMORY, MEMORY, log_events};
 
 /// How long a process may take from its start to its report.
 const TO_REPORT: Duration = Duration::from_secs(10);
@@ -55,7 +54,7 @@ pub struct Program {
     path: PathBuf,
     args: Vec<OsString>,
     /// Instead of [`Kind::limit`].
-    limit: Option<Duration>,
+    pub(crate) limit: Option<Duration>,
 }
 
 impl Program {
@@ -101,11 +100,11 @@ impl Program {
 /// share the limit on how many are decoded at once.
 #[derive(Clone, Default)]
 pub struct Decoder {
-    way: Way,
+    pub(crate) way: Way,
 }
 
 #[derive(Clone, Default)]
-enum Way {
+pub(crate) enum Way {
     /// No picture is decoded.
     #[default]
     Absent,
@@ -159,7 +158,7 @@ impl Decoder {
     /// # Errors
     ///
     /// [`NotDecoded`].
-    pub fn picture(&self, kind: Kind, side: u32, bytes: &[u8]) -> Result<RgbaImage, NotDecoded> {
+    pub fn picture(&self, kind: Kind, side: u32, bytes: &[u8]) -> Result<Decoded, NotDecoded> {
         match &self.way {
             Way::Absent => Err(NotDecoded::Unavailable),
             Way::Processes(shared) => shared.picture(kind, side, bytes),
@@ -169,8 +168,17 @@ impl Decoder {
     }
 }
 
-struct Shared {
-    program: Program,
+/// What a process is started for.
+#[derive(Clone, Copy)]
+pub(crate) enum Work {
+    /// One picture.
+    Picture,
+    /// An animation, for as long as it plays.
+    Film,
+}
+
+pub(crate) struct Shared {
+    pub(crate) program: Program,
     since: Instant,
     /// How many files are handed over at the moment.
     in_hand: Mutex<u32>,
@@ -187,7 +195,7 @@ struct State {
 }
 
 /// One place among what is handed over, until it is dropped.
-struct Hand<'a>(&'a Shared);
+pub(crate) struct Hand<'a>(&'a Shared);
 
 impl Drop for Hand<'_> {
     fn drop(&mut self) {
@@ -200,16 +208,16 @@ impl Drop for Hand<'_> {
 
 /// A process that may be handed one file, with the permit for it. Dropping
 /// it ends the process.
-struct Fit {
-    permit: DecodePermit,
-    process: Process,
+pub(crate) struct Fit {
+    pub(crate) permit: DecodePermit,
+    pub(crate) process: Process,
 }
 
-struct Process {
+pub(crate) struct Process {
     /// Shared with the watch over how long it takes.
-    confined: Arc<Mutex<Confined>>,
-    input: PipeWriter,
-    output: PipeReader,
+    pub(crate) confined: Arc<Mutex<Confined>>,
+    pub(crate) input: PipeWriter,
+    pub(crate) output: PipeReader,
 }
 
 impl Drop for Process {
@@ -219,9 +227,16 @@ impl Drop for Process {
 }
 
 impl Process {
-    fn start(program: &Program) -> io::Result<Self> {
-        let args: Vec<&OsStr> = program.args.iter().map(OsString::as_os_str).collect();
-        let (confined, pipes) = spawn_confined(&program.path, &args, MEMORY)?;
+    fn start(program: &Program, work: Work) -> io::Result<Self> {
+        let mut args: Vec<&OsStr> = program.args.iter().map(OsString::as_os_str).collect();
+        let memory = match work {
+            Work::Picture => MEMORY,
+            Work::Film => {
+                args.push(FILM.as_ref());
+                FILM_MEMORY
+            }
+        };
+        let (confined, pipes) = spawn_confined(&program.path, &args, memory)?;
         Ok(Self {
             confined: Arc::new(Mutex::new(confined)),
             input: pipes.input,
@@ -277,7 +292,7 @@ impl Shared {
         kind: Kind,
         side: u32,
         bytes: &[u8],
-    ) -> Result<RgbaImage, NotDecoded> {
+    ) -> Result<Decoded, NotDecoded> {
         let _hand = self.hand();
         let mut again = None;
         loop {
@@ -292,7 +307,7 @@ impl Shared {
     }
 
     /// Waits until fewer files are handed over than may be at once.
-    fn hand(&self) -> Hand<'_> {
+    pub(crate) fn hand(&self) -> Hand<'_> {
         let mut in_hand = self
             .one_less
             .wait_while(lock(&self.in_hand), |in_hand| *in_hand >= MOST_IN_HAND)
@@ -309,7 +324,7 @@ impl Shared {
         side: u32,
         bytes: &[u8],
         again: Option<Again>,
-    ) -> Result<Result<RgbaImage, (Unanswered, Request)>, NotDecoded> {
+    ) -> Result<Result<Decoded, (Unanswered, Request)>, NotDecoded> {
         let Fit {
             permit,
             mut process,
@@ -327,9 +342,16 @@ impl Shared {
         let exchange = |input: &mut PipeWriter, output: &mut PipeReader| {
             question.write(input)?;
             input.write_all(bytes)?;
-            match Head::read(output)?.size {
-                Some((width, height)) => read_pixels(output, &request, width, height).map(Some),
-                None => Ok(None),
+            match Head::read(output)? {
+                Head::Picture {
+                    width,
+                    height,
+                    moves,
+                } => {
+                    let image = read_pixels(output, &request, width, height)?;
+                    Ok(Some(Decoded { image, moves }))
+                }
+                Head::Refused => Ok(None),
             }
         };
         // Kyubi's own lack of a thread or of memory says nothing of the
@@ -338,7 +360,7 @@ impl Shared {
             .within(self.program.limit.unwrap_or_else(|| kind.limit()), exchange)
             .map_err(|_no_watch| NotDecoded::Unavailable)?;
         let (why, reason) = match answer {
-            Ok(Some(image)) => return Ok(Ok(image)),
+            Ok(Some(decoded)) => return Ok(Ok(decoded)),
             Ok(None) => (Unanswered::Refused, None),
             Err(e) if e.kind() == io::ErrorKind::OutOfMemory => {
                 return Err(NotDecoded::Unavailable);
@@ -367,17 +389,17 @@ impl Shared {
         match ready {
             // One that ended while it waited has not had the file.
             Some(fit) if lock(&fit.process.confined).runs() => Ok(fit),
-            _ => self.start().ok_or(NotDecoded::Unavailable),
+            _ => self.start(Work::Picture).ok_or(NotDecoded::Unavailable),
         }
     }
 
     /// Starts a process and has it judged, if it is time for one.
-    fn start(&self) -> Option<Fit> {
+    pub(crate) fn start(&self, work: Work) -> Option<Fit> {
         if wait_ms(lock(&self.state).starts, self.now_ms()) > 0 {
             return None;
         }
         let from = Instant::now();
-        let mut new = Process::start(&self.program);
+        let mut new = Process::start(&self.program, work);
         let report = new.as_mut().ok().and_then(Process::report);
         let (permit, failures) = {
             let mut state = lock(&self.state);
@@ -424,7 +446,9 @@ fn keep_ready(shared: &Weak<Shared>, taken: &mpsc::Receiver<()>) {
             if lock(&shared.state).ready.len() >= MOST_IN_HAND as usize {
                 break;
             }
-            let Some(fit) = shared.start() else { break };
+            let Some(fit) = shared.start(Work::Picture) else {
+                break;
+            };
             lock(&shared.state).ready.push(fit);
         }
     }
@@ -437,6 +461,6 @@ fn keep_ready(shared: &Weak<Shared>, taken: &mpsc::Receiver<()>) {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use image::RgbaImage;
 use kyubi_core::decoding::MOST_IN_HAND;
-use kyubi_decoder::{Decoder, Kind, NotDecoded};
+use kyubi_decoder::film::Opening;
+use kyubi_decoder::{Decoded, Decoder, Kind, NotDecoded};
 use tokio::sync::Semaphore;
 
 /// As many files as the decoder takes at once, over all accounts. Further
@@ -46,7 +46,22 @@ impl Pictures {
         kind: Kind,
         side: u32,
         bytes: Arc<Vec<u8>>,
-    ) -> Result<RgbaImage, NotDecoded> {
+    ) -> Result<Decoded, NotDecoded> {
+        self.asked(move |decoder| decoder.picture(kind, side, &bytes))
+            .await
+    }
+
+    /// The file in `bytes` opened as one that plays. That waits as a picture
+    /// does; what plays then takes no place among them (D752).
+    pub(super) async fn film(&self, bytes: Arc<Vec<u8>>) -> Result<Opening, NotDecoded> {
+        self.asked(move |decoder| decoder.film(&bytes)).await
+    }
+
+    /// Runs `ask` on a blocking thread once it is this account's turn.
+    async fn asked<T: Send + 'static>(
+        &self,
+        ask: impl FnOnce(Decoder) -> Result<T, NotDecoded> + Send + 'static,
+    ) -> Result<T, NotDecoded> {
         let own = Arc::clone(&self.own).acquire_owned().await;
         let (Ok(own), Ok(turn)) = (own, AT_ONCE.acquire().await) else {
             return Err(NotDecoded::Unavailable);
@@ -56,7 +71,7 @@ impl Pictures {
         // ended.
         tokio::task::spawn_blocking(move || {
             let _turns = (own, turn);
-            decoder.picture(kind, side, &bytes)
+            ask(decoder)
         })
         .await
         .unwrap_or(Err(NotDecoded::Unavailable))

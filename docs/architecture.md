@@ -14097,11 +14097,11 @@ then each showed its first frame.
   emoji is too small to aim at, so those in a text play while the
   pointer is on that text (**proposed**).
 - **Play and pause.** The badge is a button, and `timeline::PlayImage`
-  (`g m`) does the same to the selected message's image. What was
+  (`g shift-p`) does the same to the selected message's image. What was
   pressed counts over the setting for as long as the picture is on
   screen. With `never` this is the only way to play one in the timeline.
-  In the viewer it is `space` and a button. A picture that plays and
-  would go on without the pointer has a button that pauses it, while the
+  In the viewer it is `p` and a button. A picture that plays and would
+  go on without the pointer has a button that pauses it, while the
   pointer is on it. The message's menu holds the same action for a
   picture that may move and has no badge (**proposed**).
 - **The badge** says `GIF` whatever the format is, since that is what
@@ -14156,12 +14156,12 @@ A homeserver's thumbnail stands still, so playing needs the file itself.
   this time, where the thumbnail said only that it was on screen. No new
   host and no new kind of request: inventory row 3 in
   [privacy-and-security.md](privacy-and-security.md).
-- **One frame ahead.** Each animation that plays has a thread of its
-  own, which decodes a frame only when it is asked for one, shrinks it
-  to the size it is drawn at and hands over pixels. The next frame is
-  asked for once the last was painted, so what is not painted decodes
-  nothing. All of them take turns: together they use one processor core
-  at most.
+- **Nothing ahead.** A frame is decoded only when it is asked for, in a
+  process of the animation's own (D752), and comes back as pixels of the
+  size it is drawn at. The next one is asked for once the last was
+  painted, so what is not painted decodes nothing. Two are decoded at
+  once in all of kyubi, so all that plays uses two processor cores at
+  most (**proposed**).
 - **Limits** (**proposed**). A picture of more than 3840 × 2160 pixels,
   by its file and not by its event, does not play. At most 64 are open
   at once in a window, holding at most 256 MiB, counted as three
@@ -14176,6 +14176,43 @@ A homeserver's thumbnail stands still, so playing needs the file itself.
 Reason: the file is a stranger's. It decides how many frames there are,
 how large and how fast, and none of the three may cost more than the
 limits say.
+
+### D752. An animation that plays has a decoding process of its own until it is closed (accepted; the choices listed as proposed are proposed)
+
+D841 has all received media decoded in the locked-down process, and D850
+gives each picture one that ends with its answer. An animation gives an
+answer for each of its frames, so its process stays.
+
+- **The same program and the same confinement** (D850), started for this
+  one file and never taken from those that wait ready. It is handed the
+  file once, under one permit, and after that gets nothing but which
+  frame of it is wanted, the next one or the last one again, and in
+  which size.
+- **What it answers is hostile too.** The size it opens the file with is
+  put to the core before anything is asked of it. The answer to a frame
+  has a status, a time and pixels. It names no size: kyubi reads as many
+  bytes as the size it asked for has. How long a frame is shown is the
+  core's to say, from the time the process gives. Anything else, an end,
+  or a frame that takes over 4 seconds (**proposed**) ends the process.
+- **It is not started again** when it ends, unlike a picture's. Frames
+  may have been shown by then, and it would jump back to the first. The
+  last frame stays until the picture is asked for anew.
+- **Limits** (**proposed**): 384 MiB of memory, half of a picture's,
+  since many may play at once, and an hour of the processor's time.
+  Opening one takes one of the three places of the decoding processes
+  and may last 8 seconds; playing it takes none. How many play is
+  D751's.
+- **Whether a picture moves** is said by its decoding process too, with
+  its pixels. Kyubi's own process reads nothing of the file.
+- **Closing it ends the process at once**, in the middle of a frame too:
+  when the picture leaves the screen, when the pointer leaves it, and
+  when the viewer closes.
+
+Several animations in one process were considered. One crafted file
+could then read the others and end them, which is what D850 gave up on.
+
+Reason: the owner's rule, that what somebody sent is decoded where it
+finds nothing. The file of an animation is no better than another.
 
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 

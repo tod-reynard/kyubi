@@ -154,8 +154,8 @@ byte budget, least recently drawn first out, and drops a panel's images
 when it closes (settling Q59 on the way). Animated GIF and WebP draw
 their first frame and play while the row is selected or hovered, as
 Nheko's "animate on hover"; a setting may make them always play. *Built
-2026-12-23, with APNG beside them
-([D750, D751](../architecture.md#decision-records)).*
+2026-12-26, with APNG beside them
+([D750 to D752](../architecture.md#decision-records)).*
 
 **Remote servers.** `own_server` comes from the item's `mxc://` server
 name (`own_media_server`), so `privacy.media.autoload_other_servers`

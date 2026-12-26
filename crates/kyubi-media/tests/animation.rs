@@ -6,15 +6,12 @@
 //! around `image`'s own lossless frames, so what each holds is known.
 
 use std::io::Cursor;
-use std::sync::Arc;
-use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::Duration;
 
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::codecs::webp::WebPEncoder;
 use image::{Delay, ExtendedColorType, Frame, ImageEncoder, ImageFormat, Rgba, RgbaImage};
 use kyubi_media::MediaError;
-use kyubi_media::animation::{Animation, Answer, Player, Which};
+use kyubi_media::animation::{Answer, Film, Which};
 
 const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
 const GREEN: Rgba<u8> = Rgba([0, 255, 0, 255]);
@@ -160,31 +157,19 @@ fn webp(size: (u32, u32), colours: &[Rgba<u8>], ms: u32, plays: u16) -> Vec<u8> 
     riff_chunk(*b"RIFF", &body)
 }
 
-fn open(bytes: Vec<u8>) -> Player {
-    Animation::open(bytes.into())
+fn open(bytes: Vec<u8>) -> Film {
+    Film::open(bytes.into())
         .expect("the file opens")
         .expect("the file moves")
-        .play()
-        .expect("a thread starts")
-}
-
-fn answer(player: &Player, which: Which, size: (u32, u32)) -> Answer {
-    let (done, answered) = channel();
-    player.ask(which, size, move |answer| {
-        done.send(answer).expect("the test waits");
-    });
-    answered
-        .recv_timeout(Duration::from_secs(60))
-        .expect("the player answers")
 }
 
 /// The colour of the next frame's first pixel, red first, and its time.
 /// `None` once the file has ended.
-fn next(player: &Player) -> Option<([u8; 4], u32)> {
-    match answer(player, Which::Next, (4096, 4096)) {
+fn next(film: &mut Film) -> Option<([u8; 4], u32)> {
+    match film.frame(Which::Next, (4096, 4096)) {
         Answer::Frame(frame) => {
             let [blue, green, red, alpha] = frame.bgra.get_pixel(0, 0).0;
-            Some(([red, green, blue, alpha], frame.lasts))
+            Some(([red, green, blue, alpha], frame.stated_ms))
         }
         other => {
             assert!(matches!(other, Answer::Ended), "the file plays");
@@ -204,11 +189,15 @@ fn each_format_plays_and_goes_round() {
         ("apng", apng((8, 6), RED, &colours, (1, 25), 0), 40),
     ];
     for (name, file, ms) in files {
-        let player = open(file);
-        assert_eq!(player.size(), (8, 6), "{name}");
+        let mut film = open(file);
+        assert_eq!(film.size(), (8, 6), "{name}");
         for round in 0..3 {
             for colour in colours {
-                assert_eq!(next(&player), Some((colour.0, ms)), "{name}, round {round}");
+                assert_eq!(
+                    next(&mut film),
+                    Some((colour.0, ms)),
+                    "{name}, round {round}"
+                );
             }
         }
     }
@@ -223,14 +212,14 @@ fn a_file_ends_after_its_rounds() {
         ("apng", apng((8, 8), BLUE, &[RED, GREEN], (1, 25), 2)),
     ];
     for (name, file) in files {
-        let player = open(file);
+        let mut film = open(file);
         for colour in [RED, GREEN, RED, GREEN] {
-            assert_eq!(next(&player).map(|f| f.0), Some(colour.0), "{name}");
+            assert_eq!(next(&mut film).map(|f| f.0), Some(colour.0), "{name}");
         }
         for _ in 0..3 {
-            assert_eq!(next(&player), None, "{name}");
+            assert_eq!(next(&mut film), None, "{name}");
         }
-        let Answer::Frame(frame) = answer(&player, Which::Again, (4, 4)) else {
+        let Answer::Frame(frame) = film.frame(Which::Again, (4, 4)) else {
             panic!("{name}: the last frame is kept");
         };
         assert_eq!(frame.bgra.dimensions(), (4, 4));
@@ -241,29 +230,30 @@ fn a_file_ends_after_its_rounds() {
 /// An APNG's still picture is not one of its frames unless it says so.
 #[test]
 fn an_apngs_still_is_not_played() {
-    let player = open(apng((4, 4), BLUE, &[RED, GREEN], (0, 0), 0));
+    let mut film = open(apng((4, 4), BLUE, &[RED, GREEN], (0, 0), 0));
     for colour in [RED, GREEN, RED] {
-        assert_eq!(next(&player), Some((colour.0, 100)));
+        assert_eq!(next(&mut film), Some((colour.0, 0)));
     }
 }
 
-/// A frame of no length lasts as long as in a browser.
+/// The file's own time is passed on, rounded up: how long the frame is shown
+/// is the core's to say (AM-6).
 #[test]
-fn a_frame_of_no_length_does_not_spin() {
-    let player = open(gif((4, 4), &[RED, GREEN], 0, Some(Repeat::Infinite)));
-    assert_eq!(next(&player), Some((RED.0, 100)));
-    assert_eq!(next(&player), Some((GREEN.0, 100)));
+fn a_frames_time_is_the_files() {
+    let mut film = open(gif((4, 4), &[RED, GREEN], 0, Some(Repeat::Infinite)));
+    assert_eq!(next(&mut film), Some((RED.0, 0)));
+    assert_eq!(next(&mut film), Some((GREEN.0, 0)));
     // Just over the shortest time a browser keeps: 10.5 milliseconds.
-    let player = open(apng((4, 4), RED, &[RED, GREEN], (21, 2000), 0));
-    assert_eq!(next(&player), Some((RED.0, 20)));
+    let mut film = open(apng((4, 4), RED, &[RED, GREEN], (21, 2000), 0));
+    assert_eq!(next(&mut film), Some((RED.0, 11)));
 }
 
 /// A frame comes in the size asked for, and never larger than the file's.
 #[test]
 fn a_frame_is_shrunk_and_never_grown() {
-    let player = open(gif((40, 20), &[RED, GREEN], 50, None));
+    let mut film = open(gif((40, 20), &[RED, GREEN], 50, None));
     for (asked, given) in [((10, 5), (10, 5)), ((400, 200), (40, 20)), ((0, 0), (1, 1))] {
-        let Answer::Frame(frame) = answer(&player, Which::Next, asked) else {
+        let Answer::Frame(frame) = film.frame(Which::Next, asked) else {
             panic!("the file plays");
         };
         assert_eq!(frame.bgra.dimensions(), given);
@@ -282,13 +272,10 @@ fn a_still_image_is_no_animation() {
         .write_to(&mut png, ImageFormat::Png)
         .expect("a PNG encodes");
     for file in [still, png.into_inner(), gif((4, 4), &[RED], 50, None)] {
-        assert!(Animation::open(file.into()).expect("it opens").is_none());
+        assert!(Film::open(file.into()).expect("it opens").is_none());
     }
     for bytes in [&b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..], b""] {
-        assert_eq!(
-            Animation::open(bytes.into()).err(),
-            Some(MediaError::Decode)
-        );
+        assert_eq!(Film::open(bytes.into()).err(), Some(MediaError::Decode));
     }
 }
 
@@ -300,11 +287,11 @@ fn a_picture_too_large_is_refused() {
     // The GIF's canvas, after its signature: 3841 by 2160.
     file[6..10].copy_from_slice(&[0x01, 0x0f, 0x70, 0x08]);
     assert_eq!(
-        Animation::open(file.clone().into()).err(),
+        Film::open(file.clone().into()).err(),
         Some(MediaError::Size)
     );
     file[6..10].copy_from_slice(&[0x00, 0x0f, 0x70, 0x08]);
-    let opened = Animation::open(file.into()).expect("the largest size opens");
+    let opened = Film::open(file.into()).expect("the largest size opens");
     assert_eq!(opened.map(|a| a.size()), Some((3840, 2160)));
 }
 
@@ -317,17 +304,17 @@ fn a_file_cut_short_plays_what_it_has() {
     let whole = of(&[RED, GREEN, BLUE]);
     // Each frame is as long as the next, and the end of the file 12 bytes.
     let frame = of(&[RED, GREEN]).len() - of(&[RED]).len();
-    let player = open(whole[..whole.len() - 12 - frame / 2].to_vec());
+    let mut film = open(whole[..whole.len() - 12 - frame / 2].to_vec());
     for colour in [RED, GREEN, RED, GREEN, RED] {
-        assert_eq!(next(&player).map(|f| f.0), Some(colour.0));
+        assert_eq!(next(&mut film).map(|f| f.0), Some(colour.0));
     }
-    let player = open(whole[..whole.len() - 12 - frame - frame / 2].to_vec());
-    assert_eq!(next(&player).map(|f| f.0), Some(RED.0));
-    assert_eq!(next(&player), None);
+    let mut film = open(whole[..whole.len() - 12 - frame - frame / 2].to_vec());
+    assert_eq!(next(&mut film).map(|f| f.0), Some(RED.0));
+    assert_eq!(next(&mut film), None);
 
     let mut cut = gif((8, 8), &[RED, GREEN], 50, None);
     cut.truncate(cut.len() - 4);
-    assert!(Animation::open(cut.into()).expect("it opens").is_none());
+    assert!(Film::open(cut.into()).expect("it opens").is_none());
 }
 
 /// Every cut and many single wrong bytes of each format end in an answer:
@@ -340,12 +327,11 @@ fn broken_files_answer() {
         apng((8, 6), BLUE, &[RED, GREEN], (1, 20), 0),
     ];
     let tried = |bytes: Vec<u8>| {
-        let Ok(Some(animation)) = Animation::open(bytes.into()) else {
+        let Ok(Some(mut film)) = Film::open(bytes.into()) else {
             return;
         };
-        let player = animation.play().expect("a thread starts");
         for _ in 0..4 {
-            if !matches!(answer(&player, Which::Next, (8, 6)), Answer::Frame(_)) {
+            if !matches!(film.frame(Which::Next, (8, 6)), Answer::Frame(_)) {
                 break;
             }
         }
@@ -360,30 +346,4 @@ fn broken_files_answer() {
             }
         }
     }
-}
-
-/// A player that is dropped lets go of its file.
-#[test]
-fn a_dropped_player_ends() {
-    let bytes: Arc<[u8]> = gif((8, 8), &[RED, GREEN], 50, None).into();
-    let held = Arc::downgrade(&bytes);
-    let player = Animation::open(bytes)
-        .expect("the file opens")
-        .expect("the file moves")
-        .play()
-        .expect("a thread starts");
-    assert_eq!(next(&player).map(|f| f.0), Some(RED.0));
-    assert!(held.upgrade().is_some());
-    drop(player);
-    let (_wait, never) = channel::<()>();
-    for _ in 0..600 {
-        if held.upgrade().is_none() {
-            return;
-        }
-        assert_eq!(
-            never.recv_timeout(Duration::from_millis(100)),
-            Err(RecvTimeoutError::Timeout)
-        );
-    }
-    panic!("the thread still holds the file");
 }

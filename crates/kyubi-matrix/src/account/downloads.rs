@@ -29,7 +29,6 @@ use std::time::Duration;
 
 use kyubi_core::attachment::saved_name;
 use kyubi_core::egress::MediaKind;
-use kyubi_media::animation::moves;
 use kyubi_core::received::{
     FileRefusal, FileUse, ReceivedImage, WholeFetch, image_fetch, image_kept,
 };

@@ -14,11 +14,12 @@
     reason = "a stand-in for a process that hangs"
 )]
 
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _, StdinLock, Write as _};
 use std::time::Duration;
 
 use kyubi_core::decoding::PROTOCOL;
-use kyubi_decoder::wire::{Head, Hello, Question};
+use kyubi_decoder::FILM;
+use kyubi_decoder::wire::{FilmOpened, FrameHead, FrameQuestion, Head, Hello, Question};
 
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
@@ -34,6 +35,10 @@ fn main() {
     let _closed = hello.write(&mut io::stdout().lock());
     let mut input = io::stdin().lock();
     let mut file = String::new();
+    if std::env::args().any(|arg| arg == FILM) {
+        let _closed = plays(&mut input);
+        return;
+    }
     if let Ok(question) = Question::read(&mut input)
         && input.take(question.bytes).read_to_string(&mut file).is_ok()
     {
@@ -43,9 +48,14 @@ fn main() {
 
 fn act(side: u32, file: &str) {
     let pixel = [1, 2, 3, 255];
-    let send = |size, pixels: &[u8]| {
+    let send = |size: Option<(u32, u32)>, pixels: &[u8]| {
         let mut out = io::stdout().lock();
-        let _closed = Head { size }.write(&mut out);
+        let head = size.map_or(Head::Refused, |(width, height)| Head::Picture {
+            width,
+            height,
+            moves: false,
+        });
+        let _closed = head.write(&mut out);
         let _closed = out.write_all(pixels);
         let _closed = out.flush();
     };
@@ -71,4 +81,65 @@ fn act(side: u32, file: &str) {
         // Everything else, "end" among them, ends without an answer.
         _ => {}
     }
+}
+
+/// Plays the animation whose file says what to do, in two words: what it is
+/// opened as, and what comes of its second frame.
+fn plays(input: &mut StdinLock<'_>) -> io::Result<()> {
+    let mut len = [0; 8];
+    input.read_exact(&mut len)?;
+    let mut file = String::new();
+    input
+        .by_ref()
+        .take(u64::from_le_bytes(len))
+        .read_to_string(&mut file)?;
+    let (opens, second) = file.split_once(' ').unwrap_or((&file, "fine"));
+    let mut out = io::stdout().lock();
+    let of = |width, height| FilmOpened::Plays { width, height };
+    match opens {
+        "fine" => of(4, 2),
+        "still" => FilmOpened::Still,
+        "refuse" => FilmOpened::Refused,
+        "large" => FilmOpened::TooLarge,
+        // Sizes that no animation may have.
+        "nothing" => of(0, 4),
+        "endless" => of(u32::MAX, u32::MAX),
+        "many" => of(3841, 2160),
+        "long" => of(8193, 1),
+        "hang" => {
+            std::thread::sleep(Duration::from_secs(600));
+            return Ok(());
+        }
+        "babble" => return out.write_all(&[9; 64]),
+        _ => return Ok(()),
+    }
+    .write(&mut out)?;
+    out.flush()?;
+    let frame = |out: &mut io::StdoutLock<'_>, asked: FrameQuestion, stated_ms| {
+        FrameHead::Frame { stated_ms }.write(out)?;
+        out.write_all(&[7; 4].repeat((asked.width * asked.height) as usize))
+    };
+    let mut asked_before = 0;
+    while let Some(asked) = FrameQuestion::read(input)? {
+        asked_before += 1;
+        if asked_before != 2 {
+            frame(&mut out, asked, 0)?;
+            out.flush()?;
+            continue;
+        }
+        match second {
+            "fine" => frame(&mut out, asked, u32::MAX)?,
+            "ended" => FrameHead::Ended.write(&mut out)?,
+            "failed" => FrameHead::Failed.write(&mut out)?,
+            "short" => {
+                FrameHead::Frame { stated_ms: 40 }.write(&mut out)?;
+                return out.write_all(&[7; 4]);
+            }
+            "babble" => out.write_all(&[9; 64])?,
+            "hang" => std::thread::sleep(Duration::from_secs(600)),
+            _ => return Ok(()),
+        }
+        out.flush()?;
+    }
+    Ok(())
 }

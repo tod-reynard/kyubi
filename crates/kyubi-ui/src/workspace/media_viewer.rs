@@ -216,8 +216,6 @@ impl Shown {
     }
 
     /// The page of a text file, where one is shown.
-    /// The window's pictures that move, the one shown here among them.
-    motions: Rc<Motions>,
     pub(super) fn page(&self) -> Option<&Page> {
         match self {
             Self::Text(page) => Some(page),
@@ -268,6 +266,8 @@ struct Press {
 /// The open media viewer.
 pub(crate) struct MediaViewer {
     pub(super) workspace: WeakEntity<Workspace>,
+    /// The window's pictures that move, the one shown here among them.
+    motions: Rc<Motions>,
     /// The panel whose messages it shows, and its account and room.
     pub(super) panel: PanelId,
     pub(super) place: (usize, RoomKey),
@@ -1564,7 +1564,6 @@ impl MediaViewer {
             .w(scaled(44.))
             .text_center()
             .text_size(scaled(12.))
-            .children(play)
             .text_color(t.text_muted)
             .child(scale.map_or_else(String::new, |s| format!("{} %", s.div_ceil(10))));
             let (out, closer) = (Box::new(actions::ZoomOut), Box::new(actions::ZoomIn));
@@ -1610,6 +1609,7 @@ impl MediaViewer {
             .bg(t.overlay)
             .children(of_message)
             .children(count.map(muted))
+            .children(play)
             .children(of_text)
             .children(sizes)
             .children(save)
