@@ -15,7 +15,7 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement, Pixels, Point, Styled as _, Window, canvas, deferred, div,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _, px, relative,
 };
 use kyubi_settings::theme::Token;
 
@@ -177,36 +177,32 @@ impl Workspace {
             .absolute()
             .top_0()
             .map(|d| if right { d.right_0() } else { d.left_0() })
+            .px(scaled(6.))
+            .py(spaced(2.))
+            .whitespace_nowrap()
+            .rounded(RADIUS_CONTROL)
+            .border(OUTLINE)
+            .border_color(t.border)
+            .bg(t.surface)
+            .text_color(t.text)
+            .text_size(scaled(12.))
             .child(crate::paint::overlay_mark())
-            .child(
-                div()
-                    .px(scaled(6.))
-                    .py(spaced(2.))
-                    .whitespace_nowrap()
-                    .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
-                    .border_color(t.border)
-                    .bg(t.surface)
-                    .text_color(t.text)
-                    .text_size(scaled(12.))
-                    .child(verdict::name(token)),
-            );
-        let line = div()
-            .absolute()
-            .inset_0()
-            .border(px(2.))
-            .border_dashed()
-            .border_color(t.focus_ring);
-        // The marks lie beside the lines and not within them, so that they
-        // hold the lines too.
+            .child(verdict::name(token));
+        // Four bars and no border: the paint-order check cannot tell a
+        // border around a thing from that thing's own, whose place is under
+        // what it holds.
+        let bar = || div().absolute().bg(t.focus_ring);
+        let (thick, long) = (px(2.), relative(1.));
         let frame = div()
             .absolute()
             .left(bounds.left())
             .top(bounds.top())
             .w(bounds.size.width)
             .h(bounds.size.height)
-            .child(crate::paint::overlay_mark())
-            .child(line)
+            .child(bar().top_0().left_0().w(long).h(thick))
+            .child(bar().bottom_0().left_0().w(long).h(thick))
+            .child(bar().top_0().left_0().w(thick).h(long))
+            .child(bar().top_0().right_0().w(thick).h(long))
             .child(name);
         Some(deferred(frame).with_priority(100).into_any_element())
     }
