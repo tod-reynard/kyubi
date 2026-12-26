@@ -50,6 +50,10 @@ pub(super) struct Sound {
     place: (usize, RoomKey, FileKey),
     /// None until the account has begun to fetch it.
     page: Option<Page>,
+    /// Whether it is to stand once it has.
+    paused: bool,
+    /// Where it goes on then, if not at its start.
+    resume: Option<u64>,
     _task: Task<()>,
 }
 
@@ -61,6 +65,7 @@ impl Sound {
 
     /// Pauses it.
     pub(super) fn pause(&mut self) {
+        self.paused = true;
         if let Some(page) = &mut self.page {
             page.pause();
         }
@@ -84,13 +89,21 @@ impl Workspace {
         let Some(place) = found else {
             return;
         };
+        let mut resume = None;
         if let Some(sound) = self.media.sound.as_mut().filter(|s| s.place == place) {
             sound.panel = panel;
-            if let Some(page) = &sound.page {
-                page.toggle();
-                self.look_at_sound(window, cx);
+            resume = sound.page.as_ref().and_then(Page::cut_short);
+            if resume.is_none() {
+                if let Some(page) = &sound.page {
+                    page.toggle();
+                    self.look_at_sound(window, cx);
+                } else {
+                    sound.paused = !sound.paused;
+                    self.data_revision += 1;
+                    cx.notify();
+                }
+                return;
             }
-            return;
         }
         let (account, room, file) = place;
         let (done, answer) = oneshot::channel();
@@ -113,6 +126,8 @@ impl Workspace {
             panel,
             place,
             page: None,
+            paused: false,
+            resume,
             _task: task,
         });
         self.data_revision += 1;
@@ -159,18 +174,41 @@ impl Workspace {
         }
         if let Some(sound) = &mut self.media.sound {
             sound.page = page;
+            if let (Some(page), Some(at)) = (&sound.page, sound.resume.take()) {
+                page.resume(at);
+            }
+            if sound.paused {
+                sound.pause();
+            }
+        }
+    }
+
+    /// Lets go of the sound once its panel shows another room, also of one
+    /// that is paused or over. Called with each frame.
+    pub(super) fn reconcile_sound(&mut self) {
+        if !self.sound_is_here() {
+            self.media.sound = None;
+        }
+    }
+
+    /// Whether there is no sound, or its panel shows the room it is from.
+    fn sound_is_here(&self) -> bool {
+        self.media.sound.as_ref().is_none_or(|sound| {
+            self.message_rows(sound.panel)
+                .is_some_and(|(account, room, _)| (account, room) == (sound.place.0, sound.place.1))
+        })
+    }
+
+    /// Nobody sees this workspace any more: its sound stands.
+    pub(super) fn pause_sound(&mut self) {
+        if let Some(sound) = &mut self.media.sound {
+            sound.pause();
         }
     }
 
     /// Takes over how far the sound is. Whether it moves by itself.
     fn look_at_sound(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
-        let Some(sound) = &self.media.sound else {
-            return false;
-        };
-        let here = self
-            .message_rows(sound.panel)
-            .is_some_and(|(account, room, _)| (account, room) == (sound.place.0, sound.place.1));
-        if !here {
+        if !self.sound_is_here() {
             // Dropped here, it would take this very look with it.
             let gone = self.media.sound.take();
             cx.defer(move |_| drop(gone));
@@ -225,7 +263,8 @@ impl Workspace {
     /// How the sound at `place` is doing, if it is the one played last.
     pub(super) fn sound_state(&self, place: (usize, RoomKey, FileKey)) -> Option<&'static str> {
         let sound = self.media.sound.as_ref().filter(|s| s.place == place)?;
-        Some(sound.page.as_ref().map_or("waiting", Page::name))
+        let waits = if sound.paused { "paused" } else { "waiting" };
+        Some(sound.page.as_ref().map_or(waits, Page::name))
     }
 
     /// The card of a sound: play or pause, its name and size, and a bar with
@@ -246,14 +285,15 @@ impl Workspace {
         let place = (account, room, file.file);
         let sound = self.media.sound.as_ref().filter(|s| s.place == place);
         let page = sound.and_then(|s| s.page.as_ref());
-        let plays = sound.is_some_and(|s| s.page.as_ref().is_none_or(Page::goes_on));
+        let plays = sound.is_some_and(|s| s.page.as_ref().map_or(!s.paused, Page::goes_on));
         let declared = file.length.map(|ms| ms.saturating_mul(1000));
         let (at, length) = page.map_or((0, declared), |page| {
             let (at, length) = page.time();
             (at * 1000, length.map(|ms| ms * 1000).or(declared))
         });
         let time = said_time(at, length);
-        let size = file.bytes.map(in_words);
+        let arrived = page.and_then(Page::only_part);
+        let size = arrived.or_else(|| file.bytes.map(in_words));
         let label = [
             Some(file.name.to_string()),
             size.clone(),

@@ -275,7 +275,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
-| 168 | The playing process | `kyubi-core::playing` | VP-1 to VP-27 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer; of a file that is still being fetched it gets what is there, and nothing more once the whole was found altered, and only one that is whole and has its hash counts as such for anything else; the file is where its sound is, never past what is there ([D841, D851](architecture.md#decision-records)); specified and proved 2026-12-26; VP-1 to VP-18 audited the same day |
+| 168 | The playing process | `kyubi-core::playing` | VP-1 to VP-28 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer; of a file that is still being fetched it gets what is there, and nothing more once the whole was found altered, and only one that is whole and has its hash counts as such for anything else; the file is where its sound is, never past what is there ([D841, D851](architecture.md#decision-records)); specified and proved 2026-12-26; VP-1 to VP-18 audited the same day |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -599,7 +599,7 @@ existing one:
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
-| What `enter` or `o` does on a message: the viewer, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
+| What `enter` or `o` does on a message: the viewer, the sound in the message, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
 | Whether the bytes of a received file may be kept in the account's store, saved, opened in another program or sent on, and the `FilePermit`; which reason is given against it | [97. Received files](#97-received-files), RF-12 to RF-17 | [D841, D637, D300](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
@@ -27453,8 +27453,8 @@ pub fn image_fetch(image: &ReceivedImage) -> (answer: WholeFetch)
 pub fn image_kept(body: u64) -> (kept: bool)
         ensures kept == spec_image_kept(body), kept <==> body <= 67_108_864;
 
-pub enum MessageFile { None, Image, Text, Other }
-pub enum Opens { Viewer, Save, Link, Nothing }
+pub enum MessageFile { None, Image, Video, Sound, Text, Other }
+pub enum Opens { Viewer, Play, Save, Link, Nothing }
 pub fn message_opens(file: MessageFile, links: bool) -> (opens: Opens)
     ensures opens == spec_message_opens(file, links), /* and each answer's condition, exactly */;
 
@@ -27489,17 +27489,19 @@ planned is the account's actor, for the viewer's fetch, in the same
 change (D301).
 
 The other three are for `kyubi-ui`, in the same change. `file` is the
-kind of the message: `Image` for an image message, `Text` for a file
-message whose name and declared type claim it to be text or Markdown
-(`text_claim`, [component 124](#124-text-files)), `Other` for a video,
-an audio and any other file message, `None` for any other. `links` is
-whether the message has a link that `o` would open. `shown` is the scale
-the image has on screen now and `fit` the scale at which it is fitted to
-the window, both in thousandths of a device pixel for each image pixel,
-measured in floating point and rounded to the nearest whole number, of
-the same picture and in the same window. The shell never enlarges an
-image to fit it, so its `fit` is at most 1000; the core does not rely on
-that.
+kind of the message: `Image` for an image message; `Video` for a video
+message and `Sound` for an audio one; `Text` for a file message whose
+name and declared type claim it to be text or Markdown (`text_claim`,
+[component 124](#124-text-files)); of the other file messages `Video` or
+`Sound` where they claim that (`play_claim`, VP-23 of
+[component 168](#168-the-playing-process)) and `Other` where they claim
+nothing; `None` for any other message. `links` is whether the message
+has a link that `o` would open. `shown` is the scale the image has on
+screen now and `fit` the scale at which it is fitted to the window, both
+in thousandths of a device pixel for each image pixel, measured in
+floating point and rounded to the nearest whole number, of the same
+picture and in the same window. The shell never enlarges an image to fit
+it, so its `fit` is at most 1000; the core does not rely on that.
 
 For a permit the shell supplies what it knows of the bytes it holds.
 `acct` is the account whose file it is, and `file` a key that names one
@@ -38737,7 +38739,9 @@ pub fn asks(waiting: &Waiting) -> (r: bool);
 pub fn goes_silent(waiting: &Waiting) -> (r: bool);
 pub fn is_done(waiting: &Waiting) -> (r: bool);
 pub fn is_short(waiting: &Waiting, shown: bool) -> (r: bool);
-pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>) -> (r: u64);
+pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>, failed: u32) -> (r: u64);
+pub enum WayBack { GoesOn, To { at: u64 }, Ends }
+pub fn way_back(placed: bool, refused: u64, asked: bool, last: u64) -> (r: WayBack);
 pub struct Piece { pub from: u64, pub end: u64 }
 pub enum Played { Sound { skip: u64, len: u64 }, Late, Silence { len: u64 }, Nothing }
 pub fn plays(at: u64, next: Option<Piece>, silent: bool, until: u64, room: u64) -> (r: Played);
@@ -38828,7 +38832,8 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   ([Q1142](open-questions.md#for-the-user)). Second statements: the
   literal clauses of `new` and `came`, and the values above.
 
-- VP-14. Totality, of all functions of `arriving` and `clock`.
+- VP-14. Totality, of all functions of `arriving` and `clock`, and of
+  those that VP-24, VP-25 and VP-28 name.
 
 - VP-15. Where the file is. As far on as the time that went by while it
   ran, never past what there is to see or hear, so that it stands while
@@ -38845,10 +38850,13 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
 
 - VP-17. How far ahead the process works. It is asked for more while
   fewer than four pictures or less than half a second of sound wait, and
-  not once 128 MiB of pictures or 30 seconds of sound do, nor after the
-  file's end. Where no sound waits, and either the file is over or so
-  many pictures wait, it goes on in silence. It is done once it is over
-  and nothing waits. Second statement: the tests.
+  not once 128 MiB of pictures, 1024 pictures or 30 seconds of sound do,
+  nor after the file's end. The limit on their number holds a process
+  that sends pictures of one pixel without end, which cost kyubi more
+  than their bytes. Where no sound waits, and either the file is over or
+  as many pictures wait as may, it goes on in silence. It is done once
+  it is over and nothing waits. Second statements: the literal clause of
+  `asks`, `lemma_vp17_it_never_waits_for_nothing`, and the tests.
 
 - VP-18. Where a key leads. Exactly so far from here, and never before
   the start or past the end; a digit to its tenth. Second statement:
@@ -38869,10 +38877,12 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   anything new; not again after a refusal, nor after a second new access
   token. Between two there is a pause of 1, 2, 4 and then 8 seconds,
   which starts anew once something came, and which a busy server can
-  make longer, up to a minute. A server's own errors and time-outs pass;
-  every other answer but the file itself is a refusal. Second
-  statements: the literal clauses of `judged` and
-  `lemma_vp20_waits_in_values`.
+  make longer, up to a minute. What was given up stays given up,
+  whatever comes later. A server's own errors and time-outs pass; every
+  other answer but the file itself is a refusal. Second statements: the
+  literal clauses of `judged` and `after`, `lemma_vp20_ten_in_all` and
+  `lemma_vp20_given_up_stays_so` over every run of answers,
+  `lemma_vp20_runs_in_values` and `lemma_vp20_waits_in_values`.
 
 - VP-21. Where the cipher stands at a byte of the file: in the block of
   16 bytes that holds it, counted on from the file's first block, from
@@ -38885,26 +38895,41 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
 - VP-23. Whether a plain file claims to be a video or a sound. By its
   declared type first, which begins with `video/` or `audio/` in any
   case; otherwise by what stands behind the last full stop of its name,
-  among 29 endings of videos and 24 of sounds. `ts` is no video's
-  ending, since it is TypeScript's. A claim decides only what a press
-  does: what the file is, the process finds out. Second statement: the
-  tests in `kyubi-ui/tests/core/playing.rs`.
+  among 29 endings of videos and 24 of sounds (`spec_video_extension`
+  and `spec_sound_extension` list them; the tests repeat the list). A
+  claim decides which card the message has and what a press does: what
+  the file is, the process finds out. Second statement: the tests in
+  `kyubi-ui/tests/core/playing.rs`.
 
 - VP-24. Where a step back leads. To the picture that was on screen
   before, where that is known; otherwise as far back as the next one is
-  ahead, or a 25th of a second. Never before the start. Second
-  statement: the literal clauses, and the tests of `kyubi-player`.
+  ahead, or a 25th of a second. Where such a step led to the same
+  picture again, as in a file whose pictures stand for long, the next
+  goes twice as far, and so on up to 4096 times. Never before the start.
+  Second statements: the literal clauses, `lemma_vp24_steps_in_values`,
+  and the tests of `kyubi-player`.
 
-- VP-25. When the user is told that a file loads: while more may come
-  and what is to be seen or heard next is not there. Second statement:
-  the tests of `kyubi-player`.
+- VP-25. When the user is told that a file loads: only while the process
+  is asked for more, and then when the file can't go on with what waits,
+  or nothing of the place was seen yet. So never while a file plays on
+  whose sound or whose pictures have ended before the other. Second
+  statements: `lemma_vp25_loading_in_cases`, and the tests of
+  `kyubi-player`.
 
 - VP-26. How large a video is drawn. As large as its room holds, in its
   own shape, cut to whole device pixels, and nothing of either side
   gone. Second statement: `lemma_vp26_sizes_in_values`, and the tests.
 
 - VP-27. Which moment a press on a bar means: as far into the file as
-  the press is along the bar. Second statement: the tests.
+  the press is along the bar. The bar of the volume asks the same, with
+  a hundred for the file's length. Second statement: the tests.
+
+- VP-28. What a jump that fails costs. Nothing: the file goes on from
+  where it was. A process that was called off just before doesn't know
+  where that is, and is sent back to the last moment it gave something
+  from, then to the start; the file is given up only when it can't go
+  there either. Second statements: the literal clauses of `way_back`,
+  and the test of `kyubi-player` with a process that refuses.
 
 **Readings chosen**, where D851 is silent or leaves room:
 
@@ -38932,12 +38957,27 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   files should play as far as they can. An altered one stops.
 - **A second answer is not compared with the first.** The hash covers
   what was kept, whichever answer it came with.
+- **`.ts` is no video's ending**, since it is TypeScript's, which a chat
+  about programs is full of, and what claims to be text is asked first.
+  `.mts` and `.dts` stay a video's and a sound's: camcorders write the
+  one, and the TypeScript and device tree files of the same endings are
+  rare. One of those opens as a file that can't be played, and can be
+  saved.
+- **A 502 passes like other errors of a server.** The specification has
+  it for a file that is too large to be served, but a proxy in front of
+  a server says it too while the server restarts. A file that is really
+  too large there is asked for five times and then not fetched.
 - **A file that ended its player is not tried again by itself.** D850
   asks for a picture once more, since nobody sees that it failed. Here
   the user does, and presses play again if they want to.
 
 **Not proved.**
 
+- What no property here says and tests alone hold: that a file which is
+  only stepped to is not fetched (D854), that a press on play starts one
+  anew that is over, that a window plays one sound at a time and none of
+  a profile that isn't shown, the steps of the volume, and the 0.3
+  seconds before a file is said to load.
 - That the process's report is true, and what it can reach: see
   [the decoding process](#153-the-decoding-process).
 - That the shell keeps and sends the very bytes that VP-10 and VP-12

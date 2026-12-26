@@ -29,7 +29,7 @@ impl Source for Whole {
     }
 
     fn standing(&self) -> Standing {
-        Standing::Settled
+        Standing::Whole
     }
 
     fn wait(&self, _most: Duration) {}

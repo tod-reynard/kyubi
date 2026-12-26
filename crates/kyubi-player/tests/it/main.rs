@@ -6,6 +6,7 @@
 #[cfg(ffmpeg)]
 mod files;
 mod hostile;
+mod hostile_play;
 mod log_events;
 #[cfg(ffmpeg)]
 mod playback;

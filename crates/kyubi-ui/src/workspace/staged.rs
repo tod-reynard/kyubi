@@ -149,8 +149,8 @@ impl Workspace {
     }
 
     /// Another workspace takes the window. What was open over this one
-    /// closes, its typing notice ends, and its layout is saved with the
-    /// window's place as it is now.
+    /// closes, its typing notice ends, its sound is paused, and its layout is
+    /// saved with the window's place as it is now.
     pub(crate) fn step_back(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.see_window(window, cx);
         self.end_presence();
@@ -162,6 +162,8 @@ impl Workspace {
         self.emoji_picker = None;
         self.layout_list = None;
         self.layout_list_back = None;
+        self.viewer = None;
+        self.pause_sound();
         drop(self.save_now(cx));
         self.quotes.step_back();
         self.shown = false;
@@ -179,6 +181,8 @@ impl Workspace {
         // they no longer answer must not read as gone from the layout.
         self.session.saving = super::session_plan::Saving::Off;
         self.rests.leave();
+        self.viewer = None;
+        self.media.sound = None;
         self.accounts
             .iter()
             .filter(|a| !a.removed)

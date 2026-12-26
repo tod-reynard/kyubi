@@ -55,8 +55,8 @@ pub struct ViewerSnap {
     /// a person view.
     pub row: Option<u64>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` or `failed`; of a
-    /// video `ready`, `playing`, `paused`, `waiting` or `done` in place of
-    /// `shown`.
+    /// video `ready`, `playing`, `paused`, `waiting`, `done` or `cut_short`,
+    /// where the rest of it didn't come, in place of `shown`.
     pub image: &'static str,
     /// What a text file is shown as: `text`, or for a Markdown file
     /// `document` or `source`; none for an image, and until it is there.

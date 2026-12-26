@@ -125,7 +125,8 @@ impl Source for Streamed {
     fn standing(&self) -> Standing {
         match self.arrived.state().arriving.state() {
             Loading::Coming => Standing::Coming,
-            Loading::Whole | Loading::Lost => Standing::Settled,
+            Loading::Whole => Standing::Whole,
+            Loading::Lost => Standing::Lost,
             Loading::Altered => Standing::Refused(NotPlayed::Altered),
             Loading::TooLarge => Standing::Refused(NotPlayed::TooLarge),
         }

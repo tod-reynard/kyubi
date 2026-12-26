@@ -139,6 +139,24 @@ impl Tries {
         ||| !gained && self.failed() + 1 >= 5
     }
 
+    /// VP-20. What is counted after an answer that failed. What is given up
+    /// counts as asked for as often as may be, so that it stays given up.
+    pub closed spec fn spec_next(self, trouble: Trouble, gained: bool) -> Tries {
+        if self.spec_ends(trouble, gained) {
+            Tries { all: MOST_TRIES, ..self }
+        } else {
+            Tries {
+                all: (self.all + 1) as u8,
+                failed: if gained {
+                    1
+                } else {
+                    (self.failed + 1) as u8
+                },
+                refreshed: self.refreshed || trouble == Trouble::Token,
+            }
+        }
+    }
+
     /// Nothing was asked yet.
     pub fn none() -> (r: Tries)
         ensures
@@ -155,7 +173,8 @@ impl Tries {
     /// - VP-20: at most ten answers, and at most five in a row that give
     ///   nothing new; none after a server refused the file, or a second new
     ///   token. Between two there is a pause, which grows while nothing comes,
-    ///   and which a server can make longer, up to a minute.
+    ///   and which a server can make longer, up to a minute. What was given up
+    ///   stays so.
     /// - VP-22: no precondition, never panics, never overflows.
     pub fn after(&mut self, trouble: Trouble, gained: bool) -> (r: Then)
         ensures
@@ -183,18 +202,23 @@ impl Tries {
                     wait as int
                 })
             },
-            old(self).all() < 10 ==> final(self).all() == old(self).all() + 1,
-            old(self).all() < 10 ==> final(self).failed() == (if gained {
-                1
-            } else {
-                old(self).failed() + 1
-            }),
-            final(self).refreshed() == (old(self).refreshed() || r == Then::Refresh),
+            *final(self) == old(self).spec_next(trouble, gained),
+            // In literal terms: ten are all there ever are.
+            r == Then::GiveUp ==> final(self).all() == 10,
+            r != Then::GiveUp ==> final(self).all() == old(self).all() + 1 && final(self).all()
+                < 10,
     {
         proof {
             use_type_invariant(&*self);
         }
-        if self.all >= MOST_TRIES {
+        let gives_up = self.all >= MOST_TRIES - 1 || !gained && self.failed >= MOST_FAILED - 1
+            || match trouble {
+            Trouble::Refused => true,
+            Trouble::Token => self.refreshed,
+            _ => false,
+        };
+        if gives_up {
+            self.all = MOST_TRIES;
             return Then::GiveUp;
         }
         let all = self.all + 1;
@@ -204,9 +228,6 @@ impl Tries {
             self.failed + 1
         };
         *self = Tries { all, failed, refreshed: self.refreshed };
-        if all >= MOST_TRIES || failed >= MOST_FAILED && !gained {
-            return Then::GiveUp;
-        }
         let least: u64 = match failed {
             0 | 1 => 1_000,
             2 => 2_000,
@@ -215,9 +236,7 @@ impl Tries {
         };
         match trouble {
             Trouble::Refused => Then::GiveUp,
-            Trouble::Token => if self.refreshed {
-                Then::GiveUp
-            } else {
+            Trouble::Token => {
                 *self = Tries { all, failed, refreshed: true };
                 Then::Refresh
             },
@@ -288,6 +307,82 @@ pub proof fn lemma_vp20_waits_in_values()
         spec_wait_ms(1) + spec_wait_ms(2) + spec_wait_ms(3) + spec_wait_ms(4) == 15_000,
         9 * spec_wait_ms(1) == 9_000,
 {
+}
+
+/// VP-20. How many answers in a row, of a run of answers that failed, were
+/// followed by another question.
+pub open spec fn spec_asked_again(tries: Tries, run: Seq<(Trouble, bool)>) -> nat
+    decreases run.len(),
+{
+    if run.len() == 0 {
+        0
+    } else {
+        let next = tries.spec_next(run[0].0, run[0].1);
+        (if tries.spec_ends(run[0].0, run[0].1) {
+            0nat
+        } else {
+            1nat
+        }) + spec_asked_again(next, run.skip(1))
+    }
+}
+
+/// VP-20. However many answers fail and in whatever way, a file is asked for
+/// again at most nine times, so at most ten times in all.
+pub proof fn lemma_vp20_ten_in_all(tries: Tries, run: Seq<(Trouble, bool)>)
+    requires
+        tries.fits(),
+    ensures
+        spec_asked_again(tries, run) + tries.all() <= 9 || spec_asked_again(tries, run) == 0,
+    decreases run.len(),
+{
+    if run.len() > 0 {
+        let next = tries.spec_next(run[0].0, run[0].1);
+        lemma_vp20_ten_in_all(next, run.skip(1));
+    }
+}
+
+/// VP-20. Nothing is asked for once more after it was given up, even where the
+/// next answer would have been no refusal.
+pub proof fn lemma_vp20_given_up_stays_so(
+    tries: Tries,
+    trouble: Trouble,
+    gained: bool,
+    later: Seq<(Trouble, bool)>,
+)
+    requires
+        tries.fits(),
+        tries.spec_ends(trouble, gained),
+    ensures
+        spec_asked_again(tries.spec_next(trouble, gained), later) == 0,
+    decreases later.len(),
+{
+    let next = tries.spec_next(trouble, gained);
+    if later.len() > 0 {
+        lemma_vp20_given_up_stays_so(next, later[0].0, later[0].1, later.skip(1));
+    }
+}
+
+/// VP-20. In values: a refusal, an answer without anything new five times in a
+/// row, and a second new token each end it, and something new in between starts
+/// the row anew.
+pub proof fn lemma_vp20_runs_in_values(t: Tries)
+    requires
+        t.fits() && t.all() == 0 && t.failed() == 0 && !t.refreshed(),
+    ensures
+        spec_asked_again(t, seq![(Trouble::Refused, true), (Trouble::Broke, true)]) == 0,
+        spec_asked_again(
+            t,
+            seq![
+                (Trouble::Token, false),
+                (Trouble::Broke, true),
+                (Trouble::Token, true),
+                (Trouble::Broke, true),
+            ],
+        ) == 2,
+        spec_asked_again(t, Seq::new(20, |i: int| (Trouble::Broke, false))) == 4,
+        spec_asked_again(t, Seq::new(20, |i: int| (Trouble::Broke, true))) == 9,
+{
+    reveal_with_fuel(spec_asked_again, 21);
 }
 
 } // verus!

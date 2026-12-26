@@ -5,7 +5,7 @@
 //!
 //! Part of component 168 of
 //! [verification.md](../../../../docs/verification.md), "The playing process",
-//! properties VP-14 to VP-19, for
+//! properties VP-14 to VP-19, VP-24, VP-25 and VP-28, for
 //! [video-playback.md](../../../../docs/plans/video-playback.md#picture-sound-and-time).
 //! Moments of the file and of the system's clock are in microseconds, each
 //! from a start of its own. The shell holds the pictures and the sound that the
@@ -19,7 +19,9 @@
 //! - [`asks`] whether to ask the process for more, [`goes_silent`] whether to go
 //!   on without sound, and [`is_done`] whether the file is over.
 //! - [`plays`] what the sound card gets each time it has room.
-//! - [`jump`] and [`tenth`] where a key leads.
+//! - [`jump`] and [`tenth`] where a key leads, [`picture_before`] where a step
+//!   back does, and [`way_back`] where to go after a jump that failed.
+//! - [`is_short`] whether to say that the file loads.
 use vstd::prelude::*;
 
 verus! {
@@ -30,6 +32,10 @@ pub const ENOUGH_PICTURES: usize = 4;
 /// VP-17. No more pictures are asked for once those that wait have so many
 /// bytes: 128 MiB.
 pub const MOST_WAITING_BYTES: u64 = 134_217_728;
+
+/// VP-17. No more pictures are asked for once so many wait, however small they
+/// are: each costs kyubi more than its bytes.
+pub const MOST_WAITING_PICTURES: usize = 1024;
 
 /// VP-17. So much waiting sound is enough: half a second.
 pub const ENOUGH_SOUND: u64 = 500_000;
@@ -350,6 +356,19 @@ pub open spec fn spec_sound_enough(w: Waiting) -> bool {
     !w.audio || w.sound >= 500_000
 }
 
+/// VP-17. Whether as many pictures wait as may.
+pub open spec fn spec_pictures_most(w: Waiting) -> bool {
+    w.pictures >= 1_024 || w.picture_bytes >= 134_217_728
+}
+
+/// VP-17. Whether the process is asked for more.
+pub open spec fn spec_asks(w: Waiting) -> bool {
+    &&& !w.over
+    &&& !(spec_pictures_enough(w) && spec_sound_enough(w))
+    &&& !spec_pictures_most(w)
+    &&& w.sound < 30_000_000
+}
+
 /// Decides whether the process is asked for more. It gives pictures and sound
 /// in the order of their moments, so that wanting one brings both.
 ///
@@ -358,17 +377,21 @@ pub open spec fn spec_sound_enough(w: Waiting) -> bool {
 /// - VP-14: no precondition, never panics.
 pub fn asks(waiting: &Waiting) -> (r: bool)
     ensures
-        r <==> {
-            &&& !waiting.over
-            &&& !(spec_pictures_enough(*waiting) && spec_sound_enough(*waiting))
-            &&& waiting.picture_bytes < 134_217_728
-            &&& waiting.sound < 30_000_000
-        },
+        r <==> spec_asks(*waiting),
+        // In literal terms: what kyubi holds of a process that lies has an end.
+        r ==> waiting.pictures < 1_024 && waiting.picture_bytes < 134_217_728 && waiting.sound
+            < 30_000_000,
 {
     let short = waiting.video && waiting.pictures < ENOUGH_PICTURES || waiting.audio
         && waiting.sound < ENOUGH_SOUND;
-    short && !waiting.over && waiting.picture_bytes < MOST_WAITING_BYTES && waiting.sound
-        < MOST_WAITING_SOUND
+    short && !waiting.over && !as_many_as_may(waiting) && waiting.sound < MOST_WAITING_SOUND
+}
+
+fn as_many_as_may(waiting: &Waiting) -> (r: bool)
+    ensures
+        r <==> spec_pictures_most(*waiting),
+{
+    waiting.pictures >= MOST_WAITING_PICTURES || waiting.picture_bytes >= MOST_WAITING_BYTES
 }
 
 /// Decides whether the file goes on although no sound for it waits.
@@ -379,9 +402,19 @@ pub fn asks(waiting: &Waiting) -> (r: bool)
 /// - VP-14: no precondition, never panics.
 pub fn goes_silent(waiting: &Waiting) -> (r: bool)
     ensures
-        r <==> waiting.sound == 0 && (waiting.over || waiting.picture_bytes >= 134_217_728),
+        r <==> waiting.sound == 0 && (waiting.over || spec_pictures_most(*waiting)),
 {
-    waiting.sound == 0 && (waiting.over || waiting.picture_bytes >= MOST_WAITING_BYTES)
+    waiting.sound == 0 && (waiting.over || as_many_as_may(waiting))
+}
+
+/// VP-17. A file whose sound is heard never waits for ever: where no sound is
+/// there, either more is asked for or it goes on in silence.
+pub proof fn lemma_vp17_it_never_waits_for_nothing(w: Waiting)
+    requires
+        w.audio && w.sound == 0 && !w.over,
+    ensures
+        spec_asks(w) || spec_pictures_most(w),
+{
 }
 
 /// Whether nothing of the file is left to see or hear.
@@ -640,24 +673,51 @@ pub const USUAL_GAP: u64 = 40_000;
 /// one: a second.
 pub const MOST_GAP: u64 = 1_000_000;
 
+/// VP-24. How often in a row the way back is doubled at most.
+pub const MOST_DOUBLED: u32 = 12;
+
+/// VP-24. How far back a step goes that has nothing else to go by.
+pub open spec fn spec_gap(at: u64, after: Option<u64>, failed: int) -> int {
+    let next = if after is Some && at < after->0 <= at + 1_000_000 {
+        after->0 - at
+    } else {
+        40_000
+    };
+    if failed <= 0 {
+        next
+    } else {
+        (if next < 40_000 {
+            40_000
+        } else {
+            next
+        }) * vstd::arithmetic::power2::pow2(
+            (if failed > 12 {
+                12
+            } else {
+                failed
+            }) as nat,
+        )
+    }
+}
+
 /// Where the picture before the one at the moment `at` is. `before` is the
 /// moment of the picture that was on screen before it, and `after` that of the
-/// next that waits, where they are known.
+/// next that waits, where they are known. `failed` says how many steps back in
+/// a row have led from this picture to itself: the first picture from the place
+/// they went to on was this one again, which happens in a file whose pictures
+/// stand for long.
 ///
 /// - VP-24: where `before` is earlier than `at`, there. Otherwise as far back
 ///   as the next picture is ahead, or a 25th of a second where there is none or
-///   it is more than a second away. Never before the start.
-/// - VP-14: no precondition, never panics.
-pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>) -> (r: u64)
+///   it is more than a second away; and twice as far for each step that led
+///   nowhere. Never before the start.
+/// - VP-14: no precondition, never panics, never overflows.
+pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>, failed: u32) -> (r: u64)
     ensures
         before is Some && before->0 < at ==> r == before->0,
-        !(before is Some && before->0 < at) ==> {
-            let gap = if after is Some && at < after->0 <= at + 1_000_000 {
-                after->0 - at
-            } else {
-                40_000
-            };
-            r == if gap <= at {
+        !(before is Some && before->0 < at) ==> r as int == {
+            let gap = spec_gap(at, after, failed as int);
+            if gap <= at {
                 at - gap
             } else {
                 0
@@ -665,34 +725,208 @@ pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>) -> (r: u
         },
         at > 0 ==> r < at,
 {
+    proof {
+        vstd::arithmetic::power2::lemma2_to64();
+    }
     match before {
         Some(before) if before < at => return before,
         _ => {},
     }
-    let gap = match after {
+    let mut gap = match after {
         Some(after) if after > at && after - at <= MOST_GAP => after - at,
         _ => USUAL_GAP,
     };
+    if failed > 0 {
+        if gap < USUAL_GAP {
+            gap = USUAL_GAP;
+        }
+        let ghost least = gap;
+        let doubled = if failed > MOST_DOUBLED {
+            MOST_DOUBLED
+        } else {
+            failed
+        };
+        let mut i = 0;
+        while i < doubled
+            invariant
+                i <= doubled <= 12,
+                40_000 <= least <= 1_000_000,
+                gap == least * vstd::arithmetic::power2::pow2(i as nat),
+                gap <= 1_000_000 * 4_096,
+            decreases doubled - i,
+        {
+            proof {
+                vstd::arithmetic::power2::lemma2_to64();
+                vstd::arithmetic::power2::lemma_pow2_unfold((i + 1) as nat);
+                vstd::arithmetic::power2::lemma_pow2_strictly_increases(i as nat, 12);
+                lemma_twice(least as int, i as nat);
+            }
+            gap *= 2;
+            i += 1;
+        }
+        proof {
+            lemma_no_nearer(least as int, doubled as nat);
+        }
+    }
     at.saturating_sub(gap)
 }
 
-/// Decides whether the file waits for its bytes or its process: it is to go on
-/// from here and can't. `shown` says whether something of this place is on
-/// screen.
+proof fn lemma_no_nearer(least: int, i: nat)
+    requires
+        0 <= least,
+    ensures
+        least * vstd::arithmetic::power2::pow2(i) >= least,
+{
+    vstd::arithmetic::power2::lemma_pow2_pos(i);
+    let p = vstd::arithmetic::power2::pow2(i) as int;
+    assert(least * p >= least) by (nonlinear_arith)
+        requires
+            0 <= least,
+            p >= 1,
+    ;
+}
+
+proof fn lemma_twice(least: int, i: nat)
+    requires
+        0 <= least <= 1_000_000,
+        i < 12,
+    ensures
+        least * vstd::arithmetic::power2::pow2(i + 1) == 2 * (least
+            * vstd::arithmetic::power2::pow2(i)),
+        2 * (least * vstd::arithmetic::power2::pow2(i)) <= 1_000_000 * 4_096,
+{
+    use vstd::arithmetic::power2::{
+        lemma2_to64,
+        lemma_pow2_strictly_increases,
+        lemma_pow2_unfold,
+        pow2,
+    };
+    lemma2_to64();
+    lemma_pow2_unfold(i + 1);
+    if i < 11 {
+        lemma_pow2_strictly_increases(i, 11);
+    }
+    let p = pow2(i) as int;
+    assert(least * (2 * p) == 2 * (least * p)) by (nonlinear_arith);
+    assert(least * p <= 1_000_000 * 2_048) by (nonlinear_arith)
+        requires
+            0 <= least <= 1_000_000,
+            0 <= p <= 2_048,
+    ;
+}
+
+/// VP-24. Steps back in values, from a picture at one minute: by the next
+/// picture's distance, by a 25th of a second where that is unknown or odd, then
+/// twice, four times and in the end 4096 times as far.
+pub proof fn lemma_vp24_steps_in_values()
+    ensures
+        spec_gap(60_000_000, Some(60_100_000), 0) == 100_000,
+        spec_gap(60_000_000, Some(60_100_000), 1) == 200_000,
+        spec_gap(60_000_000, Some(60_100_000), 2) == 400_000,
+        spec_gap(60_000_000, Some(62_000_000), 0) == 40_000,
+        spec_gap(60_000_000, None, 0) == 40_000,
+        spec_gap(60_000_000, None, 1) == 80_000,
+        spec_gap(60_000_000, None, 12) == 163_840_000,
+        spec_gap(60_000_000, None, 4_000_000) == 163_840_000,
+        spec_gap(60_000_000, Some(60_001_000), 0) == 1_000,
+        spec_gap(60_000_000, Some(60_001_000), 1) == 80_000,
+{
+    vstd::arithmetic::power2::lemma2_to64();
+}
+
+/// Where the file goes after a jump that its process could not make.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WayBack {
+    /// Nowhere: the process still is where it was, and goes on from there.
+    GoesOn,
+    /// To this moment, by another jump.
+    To {
+        /// The moment.
+        at: u64,
+    },
+    /// The file plays no farther.
+    Ends,
+}
+
+/// Decides what follows once the process said that it can't go to `refused`.
+/// `placed` is whether its place was known before, which it isn't after a
+/// question that was called off, and `last` the moment of the last thing it
+/// gave. `asked` says that somebody wanted to go there, and that it isn't
+/// itself a way back.
 ///
-/// - VP-25: while more may come, exactly when no picture waits of a file with
-///   pictures, or no sound of one that is heard, or nothing of this place was
-///   seen yet.
+/// - VP-28: a jump that fails costs nothing: the file goes on from where it
+///   was. Where the process doesn't know that any more, it is sent back to the
+///   last moment it gave something from, then to the start, and only then is
+///   the file given up.
+/// - VP-14: no precondition, never panics.
+pub fn way_back(placed: bool, refused: u64, asked: bool, last: u64) -> (r: WayBack)
+    ensures
+        r == WayBack::GoesOn <==> placed,
+        !placed && asked && refused != last ==> r == (WayBack::To { at: last }),
+        !placed && !(asked && refused != last) && refused != 0 ==> r == (WayBack::To { at: 0 }),
+        // It ends: only the start itself has nothing after it, and a way back
+        // to anywhere else is followed by the start.
+        r == WayBack::Ends <==> !placed && refused == 0 && (!asked || last == 0),
+        !asked && r is To ==> r == (WayBack::To { at: 0 }) && refused != 0,
+{
+    if placed {
+        WayBack::GoesOn
+    } else if asked && refused != last {
+        WayBack::To { at: last }
+    } else if refused != 0 {
+        WayBack::To { at: 0 }
+    } else {
+        WayBack::Ends
+    }
+}
+
+/// VP-25. Whether a file that runs goes on with what waits: the sound card has
+/// something to play or may be silent, or, where no card leads, a picture
+/// waits.
+pub open spec fn spec_goes_on(w: Waiting) -> bool {
+    if w.audio {
+        w.sound > 0 || w.over || spec_pictures_most(w)
+    } else {
+        w.pictures > 0
+    }
+}
+
+/// Decides whether the user is told that the file loads. `shown` says whether
+/// something of this place is on screen.
+///
+/// - VP-25: only while the process is asked for more, and then exactly when the
+///   file can't go on with what waits, or nothing of this place was seen yet of
+///   a file with pictures.
 /// - VP-14: no precondition, never panics.
 pub fn is_short(waiting: &Waiting, shown: bool) -> (r: bool)
     ensures
-        r <==> !waiting.over && {
-            ||| waiting.video && (waiting.pictures == 0 || !shown)
-            ||| waiting.audio && waiting.sound == 0
+        r <==> {
+            &&& spec_asks(*waiting)
+            &&& !spec_goes_on(*waiting) || waiting.video && !shown
         },
 {
-    !waiting.over && (waiting.video && (waiting.pictures == 0 || !shown) || waiting.audio
-        && waiting.sound == 0)
+    let goes_on = if waiting.audio {
+        waiting.sound > 0 || goes_silent(waiting)
+    } else {
+        waiting.pictures > 0
+    };
+    asks(waiting) && (!goes_on || waiting.video && !shown)
+}
+
+/// VP-25. When a file loads, in cases. Each has pictures and sound that is
+/// heard, and is not over: it plays without a word where the sound waits though
+/// the pictures have ended, and where the sound has ended and as many pictures
+/// wait as may; it loads where nothing waits.
+pub proof fn lemma_vp25_loading_in_cases(w: Waiting)
+    requires
+        w.video && w.audio && !w.over,
+    ensures
+        w.pictures == 0 && w.sound > 0 ==> spec_goes_on(w),
+        w.sound == 0 && w.picture_bytes == 134_217_728 ==> spec_goes_on(w),
+        w.sound == 0 && w.pictures == 1_024 ==> spec_goes_on(w),
+        w.sound == 0 && w.pictures == 3 && w.picture_bytes == 48 ==> !spec_goes_on(w),
+        w.sound == 0 && w.pictures == 0 && w.picture_bytes == 0 ==> !spec_goes_on(w),
+{
 }
 
 } // verus!

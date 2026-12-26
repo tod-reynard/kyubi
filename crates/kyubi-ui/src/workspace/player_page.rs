@@ -125,6 +125,8 @@ struct Drawn {
     loads: bool,
     /// How much is here, in hundred thousands of bytes.
     here: u64,
+    /// Whether the rest of it doesn't come.
+    lost: bool,
     failed: Option<NotPlayed>,
 }
 
@@ -317,6 +319,12 @@ impl Page {
             }
             news = true;
         }
+        if let Some(NotPlayed::Altered | NotPlayed::TooLarge) = shown.failed
+            && let Some(old) = self.picture.take()
+        {
+            // Nothing of it is to be seen any more.
+            let _gone = window.drop_image(old);
+        }
         if shown.waits && shown.failed.is_none() {
             self.stands.get_or_insert_with(Instant::now);
         } else {
@@ -334,6 +342,7 @@ impl Page {
             done: shown.done,
             loads: self.stands.is_some_and(|from| from.elapsed() >= PATIENCE),
             here: (self.here)() / 100_000,
+            lost: shown.lost,
             failed: shown.failed,
         };
         news |= drawn != self.drawn;
@@ -343,7 +352,7 @@ impl Page {
 
     /// Whether something may change without a word from the player.
     pub(super) fn moves(&self) -> bool {
-        let loads = self.size.is_some_and(|size| (self.here)() < size);
+        let loads = !self.drawn.lost && self.size.is_some_and(|size| (self.here)() < size);
         self.drawn.failed.is_none()
             && (self.drawn.plays && !self.drawn.done || self.stands.is_some() || loads)
     }
@@ -351,6 +360,24 @@ impl Page {
     /// Why nothing more comes, if something went wrong.
     pub(super) const fn failed(&self) -> Option<NotPlayed> {
         self.drawn.failed
+    }
+
+    /// Where to go on once it is fetched again, if it ended before its end
+    /// because the rest didn't come.
+    pub(super) fn cut_short(&self) -> Option<u64> {
+        (self.drawn.done && self.drawn.lost && self.drawn.failed.is_none()).then_some(self.position)
+    }
+
+    /// How much of it came, if no more does.
+    pub(super) fn only_part(&self) -> Option<String> {
+        let size = self.size.filter(|_| self.drawn.lost)?;
+        let here = in_words((self.here)());
+        Some(format!("Only {here} of {} arrived", in_words(size)))
+    }
+
+    /// Goes to a moment, where one that was cut short had ended.
+    pub(super) fn resume(&self, at: u64) {
+        self.playback.jump_to(at);
     }
 
     /// Whether it has no picture yet and may still get one.
@@ -364,6 +391,11 @@ impl Page {
             Drawn {
                 failed: Some(_), ..
             } => "failed",
+            Drawn {
+                done: true,
+                lost: true,
+                ..
+            } => "cut_short",
             Drawn { done: true, .. } => "done",
             Drawn { loads: true, .. } => "waiting",
             Drawn { plays: true, .. } => "playing",
@@ -503,9 +535,16 @@ impl MediaViewer {
 
     /// Does `what` to the video. One that has not been asked for yet starts.
     pub(super) fn play(&mut self, what: Play, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if matches!(self.shown, Shown::Poster) && what == Play::Toggle {
-            self.start(window, cx);
-            return;
+        if what == Play::Toggle {
+            let from = match &self.shown {
+                Shown::Poster => Some(None),
+                Shown::Video(page) => page.cut_short().map(Some),
+                _ => None,
+            };
+            if let Some(from) = from {
+                self.start(from, window, cx);
+                return;
+            }
         }
         let volume = match what {
             Play::Volume { louder: true } => Some(self.volume(cx).by(LOUDER)),
@@ -713,11 +752,12 @@ impl MediaViewer {
             .aria_max_numeric_value(100.)
             .accessibility_id("kyubi.media_viewer.volume");
         let loading = page.size.filter(|size| here < *size).map(|size| {
+            let coming = || format!("{} of {} here", in_words(here), in_words(size));
             div()
                 .flex_none()
                 .text_size(scaled(12.))
                 .text_color(t.text_muted)
-                .child(format!("{} of {} here", in_words(here), in_words(size)))
+                .child(page.only_part().unwrap_or_else(coming))
         });
         Some(
             div()
@@ -886,6 +926,11 @@ impl Page {
     fn render_words(&self, t: &Tokens, focus: &FocusHandle) -> Option<AnyElement> {
         if let Some(why) = self.drawn.failed {
             let (first, then) = words(why);
+            return Some(said(first, Some(then.to_owned()), t).into_any_element());
+        }
+        if self.cut_short().is_some() {
+            let then = "Press play to fetch it again and go on from here.";
+            let first = "The rest of this video didn't arrive";
             return Some(said(first, Some(then.to_owned()), t).into_any_element());
         }
         if !self.drawn.loads {

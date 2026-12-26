@@ -3923,6 +3923,7 @@ impl Render for Workspace {
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
+        self.reconcile_sound();
         self.reconcile_navigator(window, cx);
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);

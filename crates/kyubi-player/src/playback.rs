@@ -16,24 +16,31 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kyubi_core::playing::clock::{
-    Clock, MOST_GAP, Piece, Played, Waiting, asks, due, goes_silent, is_done, is_short, jump,
-    picture_before, plays, sound_at, tenth, time_of,
+    Clock, Piece, Played, Waiting, WayBack, asks, due, goes_silent, is_done, is_short, jump,
+    picture_before, plays, sound_at, tenth, time_of, way_back,
 };
 
-use crate::client::{Bytes, Given, Jumped, Next, NotPlayed, Picture, Player, Players, Sound};
+use crate::client::{
+    Bytes, Ender, Given, Jumped, Next, NotPlayed, Picture, Player, Players, Sound,
+};
 use crate::wire::{About, CHANNELS, Size};
 
 /// How long a wait for bytes lasts before it is looked at whether anybody
 /// still wants them.
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
+/// How long the speakers may take to open. After that the file plays without
+/// them, since a sound server that hangs must not keep its pictures back.
+const SPEAKERS_OPEN: Duration = Duration::from_secs(3);
 
 /// What has become of a file that is fetched while it plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
     /// More of it may come.
     Coming,
-    /// Nothing changes about it any more.
-    Settled,
+    /// All of it is there, and nothing changes about it any more.
+    Whole,
+    /// No more of it comes, though there would be more. What is there goes on.
+    Lost,
     /// Nothing of it is given any more, and what waits to be seen of it is not
     /// shown either.
     Refused(NotPlayed),
@@ -88,6 +95,8 @@ pub struct Shown {
     pub waits: bool,
     /// What is known of the file, once it is open.
     pub about: Option<About>,
+    /// Whether the rest of the file doesn't come, so that it ends early.
+    pub lost: bool,
     /// Why nothing more comes, if something went wrong.
     pub failed: Option<NotPlayed>,
 }
@@ -124,6 +133,8 @@ struct State {
     jump: Option<u64>,
     /// The place is the one the next thing comes from.
     lost: bool,
+    /// The moment of the last thing that came.
+    last: u64,
     failed: Option<NotPlayed>,
     closed: bool,
 }
@@ -177,6 +188,7 @@ impl State {
             over: false,
             jump: None,
             lost: false,
+            last: 0,
             failed: None,
             closed: false,
         }
@@ -217,20 +229,27 @@ impl State {
             (from, tries) if from == at => (at, tries.saturating_add(1)),
             _ => (at, 0),
         };
-        // A step to where no picture begins leads to the same one again, so
-        // the next goes twice as far.
-        let gap = self.pictures.front().map_or(0, |p| moment(p.at));
-        let gap = gap
-            .saturating_sub(at)
-            .max(u64::from(self.stuck.1 > 0) * 40_000);
-        let gap = gap.saturating_mul(1 << self.stuck.1.min(5)).min(MOST_GAP);
-        let after = at.saturating_add(gap);
-        picture_before(at, self.seen.back().copied(), Some(after))
+        let after = self.pictures.front().map(|p| moment(p.at));
+        picture_before(at, self.seen.back().copied(), after, self.stuck.1)
     }
 
     /// The moment of the last picture that waits.
     fn until(&self) -> u64 {
         self.pictures.back().map_or(0, |p| moment(p.at))
+    }
+
+    /// Nothing more comes of the file. One that is not what was sent, or is too
+    /// large, is not seen or heard any more either.
+    fn fail(&mut self, why: NotPlayed) {
+        if self.failed.is_some() {
+            return;
+        }
+        self.failed = Some(why);
+        if matches!(why, NotPlayed::Altered | NotPlayed::TooLarge) {
+            self.fresh = None;
+            self.forget();
+        }
+        self.over = true;
     }
 
     fn forget(&mut self) {
@@ -277,8 +296,11 @@ impl State {
             // Only a jump makes that, which comes next.
             Next::Interrupted => return,
         }
+        if !self.over {
+            self.last = moment(at);
+        }
         if std::mem::take(&mut self.lost) {
-            self.placed(u64::try_from(at).unwrap_or(0), now);
+            self.placed(moment(at), now);
         }
         if !self.hears() {
             self.clock.there(self.until(), now);
@@ -370,6 +392,9 @@ fn index(count: u64) -> usize {
 }
 
 struct Shared {
+    source: Arc<dyn Source>,
+    /// Ends the process.
+    ender: Ender,
     state: Mutex<State>,
     /// Something changed that the thread waits for.
     wake: Condvar,
@@ -377,6 +402,26 @@ struct Shared {
 }
 
 impl Shared {
+    fn new(source: Arc<dyn Source>, state: State) -> Arc<Self> {
+        Arc::new(Self {
+            source,
+            ender: Ender::default(),
+            state: Mutex::new(state),
+            wake: Condvar::new(),
+            since: Instant::now(),
+        })
+    }
+
+    /// What there is of the file, for one who takes from it. It can turn out
+    /// altered while its process works, and nothing more is taken then.
+    fn checked(&self) -> MutexGuard<'_, State> {
+        let mut state = self.state();
+        if let Standing::Refused(why) = self.source.standing() {
+            state.fail(why);
+        }
+        state
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -410,7 +455,7 @@ impl Feed {
     pub fn fill(&self, out: &mut [f32], behind: Duration) {
         let behind = u64::try_from(behind.as_micros()).unwrap_or(u64::MAX);
         let now = self.0.now();
-        let mut state = self.0.state();
+        let mut state = self.0.checked();
         state.fill(out, behind, now);
         // Nobody may look, as at a window that is hidden, and pictures that
         // pile up would leave no room for sound.
@@ -419,16 +464,19 @@ impl Feed {
         self.0.wake.notify_all();
     }
 
-    /// The card is gone: the file goes on without it.
+    /// The card is gone: the file goes on without it. A system can say so long
+    /// after the file ended, and nothing changes then.
     pub fn gone(&self) {
         let now = self.0.now();
-        let mut state = self.0.state();
+        let mut state = self.0.checked();
+        if state.closed || state.failed.is_some() {
+            return;
+        }
         state.card = false;
         state.sounds.clear();
         state.waiting_sound = 0;
         if state.about.is_some_and(|a| a.picture.is_none()) {
-            state.failed = Some(NotPlayed::NoSpeakers);
-            state.over = true;
+            state.fail(NotPlayed::NoSpeakers);
         }
         let until = state.until();
         state.clock.there(until, now);
@@ -438,20 +486,21 @@ impl Feed {
 }
 
 /// The bytes of a source for the process, until nobody waits for them.
-struct Reading {
-    source: Arc<dyn Source>,
-    shared: Arc<Shared>,
-}
+struct Reading(Arc<Shared>);
 
 impl Bytes for Reading {
     fn give(&mut self, at: u64, most: u32) -> Given {
+        let Self(shared) = self;
         loop {
-            match self.source.part(at, most) {
+            if shared.state().closed {
+                return Given::Interrupted;
+            }
+            match shared.source.part(at, most) {
                 Part::Bytes(bytes) => return Given::Bytes(bytes),
                 Part::NoMore => return Given::NoMore,
                 Part::Never => return Given::Interrupted,
-                Part::Later if self.shared.called_off() => return Given::Interrupted,
-                Part::Later => self.source.wait(LOOK_AGAIN),
+                Part::Later if shared.called_off() => return Given::Interrupted,
+                Part::Later => shared.source.wait(LOOK_AGAIN),
             }
         }
     }
@@ -480,24 +529,12 @@ impl Playback {
         speakers: Speakers,
         changed: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State::new(fit)),
-            wake: Condvar::new(),
-            since: Instant::now(),
-        });
+        let shared = Shared::new(source, State::new(fit));
         let playback = Self(Arc::clone(&shared));
         std::thread::Builder::new()
             .name("playing".to_owned())
             .spawn(move || {
-                if let Err(failed) = play(&players, &source, &shared, speakers, &changed) {
-                    let mut state = shared.state();
-                    state.failed = Some(failed);
-                    if matches!(failed, NotPlayed::Altered | NotPlayed::TooLarge) {
-                        state.fresh = None;
-                        state.forget();
-                    }
-                    state.over = true;
-                }
+                play(&players, &shared, speakers, &changed);
                 changed();
             })?;
         Ok(playback)
@@ -509,6 +546,13 @@ impl Playback {
     #[cfg(feature = "scripted")]
     #[must_use]
     pub fn scripted(about: About, pictures: Vec<Picture>) -> Self {
+        Self::scripted_part(about, pictures, Standing::Whole)
+    }
+
+    /// The same of a file of which `standing` says whether it is whole.
+    #[cfg(feature = "scripted")]
+    #[must_use]
+    pub fn scripted_part(about: About, pictures: Vec<Picture>, standing: Standing) -> Self {
         let mut state = State::new(about.picture.unwrap_or(Size {
             width: 2,
             height: 2,
@@ -518,11 +562,7 @@ impl Playback {
             state.came(Next::Picture(picture), 0);
         }
         state.came(Next::End, 0);
-        Self(Arc::new(Shared {
-            state: Mutex::new(state),
-            wake: Condvar::new(),
-            since: Instant::now(),
-        }))
+        Self(Shared::new(Arc::new(Nothing(standing)), state))
     }
 
     /// The same of one that ended with `why`.
@@ -533,20 +573,15 @@ impl Playback {
             width: 2,
             height: 2,
         });
-        state.failed = Some(why);
-        state.over = true;
-        Self(Arc::new(Shared {
-            state: Mutex::new(state),
-            wake: Condvar::new(),
-            since: Instant::now(),
-        }))
+        state.fail(why);
+        Self(Shared::new(Arc::new(Nothing(Standing::Whole)), state))
     }
 
     /// What there is to show now.
     #[must_use]
     pub fn shown(&self) -> Shown {
         let now = self.0.now();
-        let mut state = self.0.state();
+        let mut state = self.0.checked();
         state.show(now);
         let shown = Shown {
             picture: state.fresh.take(),
@@ -556,6 +591,7 @@ impl Playback {
             waits: state.failed.is_none()
                 && (state.about.is_none() || is_short(&state.waiting(), state.shown)),
             about: state.about,
+            lost: self.0.source.standing() == Standing::Lost,
             failed: state.failed,
         };
         drop(state);
@@ -647,7 +683,29 @@ impl Drop for Playback {
     fn drop(&mut self) {
         self.0.state().closed = true;
         self.0.wake.notify_all();
+        self.0.ender.end();
     }
+}
+
+/// The bytes of a file without a process.
+#[cfg(feature = "scripted")]
+struct Nothing(Standing);
+
+#[cfg(feature = "scripted")]
+impl Source for Nothing {
+    fn size(&self) -> Option<u64> {
+        None
+    }
+
+    fn part(&self, _at: u64, _most: u32) -> Part {
+        Part::Never
+    }
+
+    fn standing(&self) -> Standing {
+        self.0
+    }
+
+    fn wait(&self, _most: Duration) {}
 }
 
 /// What the thread does next.
@@ -658,25 +716,20 @@ enum Turn {
     Refused(NotPlayed),
 }
 
-/// Why the file plays no farther, where `why` is all that its process knows.
-fn refused(source: &dyn Source, why: NotPlayed) -> NotPlayed {
-    match source.standing() {
-        Standing::Refused(why) => why,
-        Standing::Coming | Standing::Settled => why,
-    }
-}
-
 /// Waits until there is something to do.
-fn turn(shared: &Shared, source: &dyn Source) -> Turn {
+fn turn(shared: &Shared) -> Turn {
     let mut state = shared.state();
     loop {
         if state.closed {
             return Turn::Stop;
         }
         // It can turn out altered while the process wants nothing of it.
-        let standing = source.standing();
+        let standing = shared.source.standing();
         if let Standing::Refused(why) = standing {
             return Turn::Refused(why);
+        }
+        if state.failed.is_some() {
+            return Turn::Stop;
         }
         if let Some(to) = state.jump.take() {
             return Turn::Jump(to);
@@ -695,22 +748,57 @@ fn turn(shared: &Shared, source: &dyn Source) -> Turn {
 }
 
 /// Plays the file until nobody wants it any more.
-fn play(
+fn play(players: &Players, shared: &Arc<Shared>, speakers: Speakers, changed: &dyn Fn()) {
+    let mut card = None;
+    if let Err(why) = plays_on(players, shared, speakers, &mut card, changed) {
+        // The process knows less of the file than what fetches it.
+        let why = match shared.source.standing() {
+            Standing::Refused(why) => why,
+            Standing::Coming | Standing::Whole | Standing::Lost => why,
+        };
+        shared.state().fail(why);
+    }
+    // Only now, since a card that is gone says so.
+    drop(card);
+}
+
+/// What the speakers' opening gives, to be kept while the file plays.
+type Card = Option<Box<dyn std::any::Any + Send>>;
+
+/// Opens the speakers, as long as somebody waits for the file and they take no
+/// longer than they may. Those that open too late close again.
+fn open_speakers(shared: &Arc<Shared>, speakers: Speakers) -> Card {
+    let feed = Feed(Arc::clone(shared));
+    let (opened, card) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("speakers".to_owned())
+        .spawn(move || {
+            let _nobody_waits = opened.send(speakers(feed));
+        })
+        .ok()?;
+    let from = Instant::now();
+    while from.elapsed() < SPEAKERS_OPEN && !shared.state().closed {
+        match card.recv_timeout(LOOK_AGAIN) {
+            Ok(card) => return card,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+    None
+}
+
+fn plays_on(
     players: &Players,
-    source: &Arc<dyn Source>,
     shared: &Arc<Shared>,
     speakers: Speakers,
+    card: &mut Card,
     changed: &dyn Fn(),
 ) -> Result<(), NotPlayed> {
-    let size = source.size();
-    let reading = Reading {
-        source: Arc::clone(source),
-        shared: Arc::clone(shared),
-    };
-    let refused = |why| refused(&**source, why);
-    let (mut player, about) = open(players, reading, size, shared).map_err(refused)?;
-    let card = about.sound.then(|| speakers(Feed(Arc::clone(shared))));
-    let card = card.flatten();
+    let reading = Box::new(Reading(Arc::clone(shared)));
+    let (mut player, about) = players.open_until(&shared.ender, reading, shared.source.size())?;
+    if about.sound {
+        *card = open_speakers(shared, speakers);
+    }
     if card.is_none() && about.picture.is_none() {
         return Err(NotPlayed::NoSpeakers);
     }
@@ -720,30 +808,38 @@ fn play(
     state.about = Some(about);
     drop(state);
     changed();
+    // Whether the process knows where it is in the file.
+    let mut placed = true;
     loop {
-        match turn(shared, &**source) {
+        match turn(shared) {
             Turn::Stop => return Ok(()),
             Turn::Refused(why) => return Err(why),
             Turn::Jump(to) => {
-                let jumped = player.seek(to).map_err(refused)?;
+                let jumped = go(&mut player, to, &mut placed, shared)?;
                 let mut state = shared.state();
                 if state.jump.is_none() && !state.closed {
-                    if jumped == Jumped::Interrupted {
-                        return Err(refused(NotPlayed::Refused));
+                    match jumped {
+                        // Its bytes are not given any more.
+                        Jumped::Interrupted => return Err(NotPlayed::Refused),
+                        Jumped::Nowhere => state.lost = true,
+                        Jumped::There => {}
                     }
-                    state.lost = jumped == Jumped::Nowhere;
                 }
             }
             Turn::Next(fit) => {
-                let next = player.next(fit).map_err(refused)?;
+                let next = player.next(fit)?;
+                placed &= next != Next::Interrupted;
                 let now = shared.now();
                 let mut state = shared.state();
                 if state.jump.is_none() && !state.closed {
                     if next == Next::Interrupted {
-                        // Its bytes are not given any more.
-                        return Err(refused(NotPlayed::Refused));
+                        return Err(NotPlayed::Refused);
                     }
-                    state.came(next, now);
+                    // What it sent is not taken from one that was given up
+                    // meanwhile.
+                    if state.failed.is_none() {
+                        state.came(next, now);
+                    }
                 }
             }
         }
@@ -751,19 +847,37 @@ fn play(
     }
 }
 
-/// Opens the file. A jump meanwhile waits, and a file that is closed opens
-/// nothing.
-fn open(
-    players: &Players,
-    reading: Reading,
-    size: Option<u64>,
+/// Goes to a moment, or back to a place that the process can go on from.
+/// `Nowhere` says that the file is not where it was asked for.
+fn go(
+    player: &mut Player,
+    to: u64,
+    placed: &mut bool,
     shared: &Shared,
-) -> Result<(Player, About), NotPlayed> {
-    let opened = players.open(Box::new(reading), size);
-    if shared.state().closed {
-        return Err(NotPlayed::Unavailable);
+) -> Result<Jumped, NotPlayed> {
+    let last = shared.state().last;
+    let (mut at, mut asked) = (to, true);
+    loop {
+        match player.seek(at)? {
+            Jumped::Interrupted => {
+                *placed = false;
+                return Ok(Jumped::Interrupted);
+            }
+            Jumped::There => {
+                *placed = true;
+                return Ok(if asked {
+                    Jumped::There
+                } else {
+                    Jumped::Nowhere
+                });
+            }
+            Jumped::Nowhere => match way_back(*placed, at, asked, last) {
+                WayBack::GoesOn => return Ok(Jumped::Nowhere),
+                WayBack::To { at: back } => (at, asked) = (back, false),
+                WayBack::Ends => return Err(NotPlayed::Refused),
+            },
+        }
     }
-    opened
 }
 
 #[cfg(test)]
@@ -882,6 +996,23 @@ mod tests {
         assert_eq!(out[0].to_bits(), 0.2_f32.to_bits());
         assert_eq!(state.clock.position(10_000), SECOND + 10_000);
         assert_eq!(state.waiting_sound, 490 * 48);
+    }
+
+    /// However small its pictures are, no more than so many wait of a file whose
+    /// sound never comes, which then goes on without it.
+    #[test]
+    fn only_so_many_pictures_wait() {
+        let mut state = state(true);
+        let mut taken = 0;
+        while asks(&state.waiting()) {
+            state.came(picture(taken * 1000), 0);
+            taken += 1;
+            assert!(taken <= 1024);
+        }
+        assert_eq!(taken, 1024);
+        let mut out = [0.0; 480 * CHANNELS];
+        state.fill(&mut out, 0, 0);
+        assert_eq!(state.clock.position(5_000), 5_000);
     }
 
     /// The card says how far it is behind, and the pictures follow what is

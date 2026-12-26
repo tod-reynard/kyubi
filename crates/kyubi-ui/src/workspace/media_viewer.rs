@@ -346,6 +346,8 @@ pub(crate) struct MediaViewer {
     pub(super) focus: FocusHandle,
     /// What had the focus when the viewer opened, and gets it back.
     back: Option<FocusHandle>,
+    /// Where the video that is asked for goes on, if not at its start.
+    resume: Option<u64>,
     /// Waits for the image. Dropped, it ends the fetch.
     loading: Task<()>,
     _watch: Subscription,
@@ -466,6 +468,7 @@ impl Workspace {
                 scrolled: 0.,
                 focus: cx.focus_handle(),
                 back: window.focused(cx),
+                resume: None,
                 loading: Task::ready(()),
                 _watch: watch,
             };
@@ -783,6 +786,7 @@ impl MediaViewer {
     /// Shows the file at `at`, which `answer` brings.
     fn show(&mut self, at: At, answer: Asked, window: &Window, cx: &mut Context<'_, Self>) {
         self.at = at;
+        self.resume = None;
         self.shown = Shown::Loading;
         self.zoom = ViewZoom::Fit;
         self.offset = (0., 0.);
@@ -855,11 +859,15 @@ impl MediaViewer {
                 None => Err(NotFetched::Failed),
             };
             let _closed = this.update_in(cx, |this, window, cx| {
+                let resume = this.resume.take();
                 this.shown = match answer {
                     Ok(streamed) => {
                         let volume = this.volume(cx);
                         player_page::Page::start(streamed, this.stage.get(), volume, window, cx)
                             .map_or(Shown::Unplayable(NotPlayed::Unavailable), |page| {
+                                if let Some(at) = resume {
+                                    page.resume(at);
+                                }
                                 Shown::Video(Box::new(page))
                             })
                     }
@@ -872,12 +880,19 @@ impl MediaViewer {
         cx.notify();
     }
 
-    /// Asks for the video that is shown and not there yet, and plays it.
-    pub(super) fn start(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+    /// Asks for the video that is shown, and plays it from its start or from
+    /// `resume`.
+    pub(super) fn start(
+        &mut self,
+        resume: Option<u64>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let (place, at) = (self.place, self.at);
         let asked = self.workspace.update(cx, |ws, _| ws.ask_whole(place, at));
         if let Ok(answer) = asked {
             self.show(at, answer, window, cx);
+            self.resume = resume;
             self.tell(cx);
         }
     }
@@ -1058,7 +1073,7 @@ impl MediaViewer {
 
     fn retry(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         if matches!(self.shown, Shown::Failed) {
-            self.start(window, cx);
+            self.start(None, window, cx);
         }
     }
 

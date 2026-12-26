@@ -9934,6 +9934,27 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `player::the_picture_of_a_video_plays_it`.
 - **Fixed by**: this entry's commit.
 
+### B869. 2026-12-26, a hostile file fills kyubi's memory with tiny pictures
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-core::playing::clock`, `asks` (VP-17), verified,
+  with a rule too weak.
+- **What goes wrong**: how many pictures may wait was limited by their
+  bytes alone. A player that its file took over could send pictures of
+  one pixel without end and claim a sound that never comes: each costs
+  kyubi some 100 bytes beside its four, so 128 MiB of them are several
+  gigabytes, and each look at them copied all their moments.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: the player's side fuzzed
+  ([F](#checks-the-entries-call-for)) as a whole `Playback`, judged by
+  kyubi's memory, not only the reading of one answer.
+- **Regression test**:
+  `hostile_play::tiny_pictures_without_end_are_not_all_taken` and
+  `only_so_many_pictures_wait`.
+- **Fixed by**: this entry's commit.
+
 ### B880. 2026-12-23, a key file with a passphrase given up stays for good
 
 - **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
@@ -10321,3 +10342,168 @@ found is answered under I or V, which would have come before it.
   `the_bars_field_covers_nothing_in_a_narrow_window` at 640 pixels, with
   the new button.
 - **Fixed by**: this entry's commit: the shadow is taken off first.
+
+### B1120. 2026-12-26, "This video was altered" is replaced by "no speakers"
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-player`'s `playback.rs`, `Feed::gone`, unverified
+  shell.
+- **What goes wrong**: the sound server lets go of the card some time
+  after the file ended, which said "the card is gone". For a sound that
+  had been stopped because it was altered, the reason was then
+  overwritten, and the user was told that the computer has no speakers.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the card's thread and the
+  player's, judged by: the first failure stays.
+- **Regression test**:
+  `hostile_play::a_card_that_goes_late_does_not_hide_that_the_file_was_altered`.
+- **Fixed by**: this entry's commit.
+
+### B1121. 2026-12-26, a sound that still loads can't be paused and plays over a video
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-ui`'s `workspace/sounds.rs`, unverified shell.
+- **What goes wrong**: until the account had begun to fetch it, a sound
+  had nothing to pause: the second press did nothing, and opening a
+  video in between let both be heard.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with files that arrive late,
+  judged by: at most one file of a window plays.
+- **Regression test**:
+  `player::a_sound_that_comes_after_a_video_was_opened_is_paused`.
+- **Fixed by**: this entry's commit.
+
+### B1122. 2026-12-26, a jump while a video loads can call it damaged
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-player`'s `playback.rs`, unverified shell; the rule
+  is in the core now (VP-28).
+- **What goes wrong**: a jump calls off the question that waits for
+  bytes, after which the process doesn't know where it is in the file.
+  If it then could not go to the new place either, nothing sent it
+  anywhere, the next question was refused, and the file was given up as
+  damaged.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: random answers of a stand-in for the
+  process ([F](#checks-the-entries-call-for)), judged by: a file whose
+  process still answers plays on.
+- **Regression test**:
+  `hostile_play::a_jump_that_fails_after_one_was_called_off_costs_nothing`.
+- **Fixed by**: this entry's commit.
+
+### B1123. 2026-12-26, a paused sound outlives its room
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-ui`'s `workspace/sounds.rs`, unverified shell.
+- **What goes wrong**: whether its panel still shows its room was looked
+  at only when the sound moved. One that was paused or over kept its
+  process, its bytes and its keys until another was played.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by: nothing of a room that
+  no panel shows is held.
+- **Regression test**: `player::a_sound_goes_with_its_room`.
+- **Fixed by**: this entry's commit.
+
+### B1124. 2026-12-26, a video plays on in a profile that is not shown
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-ui`'s `workspace/staged.rs`, unverified shell.
+- **What goes wrong**: switching to another profile, or disconnecting
+  one, left its video and its sound playing: heard in the other profile,
+  and seen by nobody.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over two profiles, judged by: a
+  workspace that isn't shown draws nothing and is heard by nobody.
+- **Regression test**:
+  `player::nothing_plays_in_a_profile_that_is_not_shown`.
+- **Fixed by**: this entry's commit.
+
+### B1125. 2026-12-26, closing a video leaves its process at work
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-player`'s `playback.rs` and `client.rs`, unverified
+  shell.
+- **What goes wrong**: closing one only told the thread, which hears it
+  once the process has answered: up to ten seconds later. Until then the
+  process went on, and what it asked for was still handed to it. A sound
+  server that didn't answer held the thread for good, and kept a video's
+  pictures back.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)): a drop at every point of an
+  exchange, judged by: the process is gone at once.
+- **Regression test**:
+  `hostile_play::a_file_that_is_closed_ends_a_process_that_works` and
+  `hostile_play::speakers_that_hang_do_not_keep_the_pictures_back`.
+- **Fixed by**: this entry's commit.
+
+### B1126. 2026-12-26, a video whose rest never arrives counts as played
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-matrix`'s `streams.rs` and `kyubi-ui`'s
+  `workspace/player_page.rs`, unverified shell.
+- **What goes wrong**: a file whose connection broke for good played to
+  the end of what was here and then stood there as one that is over.
+  Nothing said that most of it was missing or offered to fetch it. The
+  page also went on drawing itself for bytes that never came.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: a faulty network
+  ([N](#checks-the-entries-call-for)) under a video that plays, judged
+  by: a file that is not whole is never said to be over.
+- **Regression test**:
+  `player::a_file_that_ends_early_is_fetched_again`.
+- **Fixed by**: this entry's commit.
+
+### B1127. 2026-12-26, an altered video is seen and heard for a while longer
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-player`'s `playback.rs`, unverified shell.
+- **What goes wrong**: that the hash was wrong was looked at between two
+  questions. While the process worked on one, up to ten seconds, what
+  was waiting went on being shown and heard, and the last picture stayed
+  under the warning.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the fetch's end and the player,
+  judged by: nothing is given out after the refusal.
+- **Regression test**:
+  `hostile_play::an_altered_file_stops_while_its_process_works`.
+- **Fixed by**: this entry's commit.
+
+### B1128. 2026-12-26, a video is said to load while it plays
+
+- **Found by**: the verus-auditor (Claude Fable 5.2), reading the frozen
+  spec.
+- **Where**: `kyubi-core::playing::clock`, `is_short` (VP-25), verified,
+  with a wrong rule.
+- **What goes wrong**: where the sound of a file ends before its
+  pictures, or its pictures before its sound, one of the two is missing
+  for good, and the file plays on with the other. The rule asked only
+  whether something was missing, and laid "Loading" over it.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) with tracks of different lengths,
+  judged by: a file whose time goes on isn't loading.
+- **Regression test**: `lemma_vp25_loading_in_cases`.
+- **Fixed by**: this entry's commit.

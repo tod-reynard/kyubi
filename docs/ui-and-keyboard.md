@@ -5213,7 +5213,9 @@ timeline, a thread panel and an event panel.
   its name and its size; without one it has a card. Both open it in the
   viewer. [A sound plays where it is](#sounds-in-messages). An image
   shows its preview, with *Save* among the message's buttons and in its
-  menu. The name and the size are the sender's words and decide nothing.
+  menu. The size is the sender's word and decides nothing. The name, or
+  the declared type, only says which card a plain file gets: `lake.mkv`
+  that was sent as a file is offered as a video.
 - **Saving.** `media::Save` (`s`, `secondary-s`, the button, *Save file*
   in the menu and in the palette, and the same in the media viewer). The
   account's actor fetches the file whole and decrypts it. Then the
@@ -5244,13 +5246,17 @@ button to play, a bar and the time. The button, `o`, and `enter` in the
 `standard` preset play it, pause it and go on (`media::Open`). A press
 on the bar jumps, and `shift-left` and `shift-right` go 5 seconds back
 and on (`media::JumpInSound`), from any message. One sound plays at a
-time in a window. It ends when its panel shows another room, and pauses
-when a video is opened. It is played by the process, and under the
-rules, that [a video](#videos-in-the-viewer) is, and fetched only when
-it is played.
+time in a window. It ends when its panel shows another room or closes,
+and pauses when a video is opened or the window shows another profile.
+It is played by the process, and under the rules, that
+[a video](#videos-in-the-viewer) is, and fetched only when it is played.
 
-The snapshot's `rich.file` says `playing`, `paused`, `waiting` or `done`
-of it in place of `here`.
+Where the rest of it doesn't arrive, it plays what is here, the card
+says how much that is, and playing it again fetches it anew and goes on
+from there.
+
+The snapshot's `rich.file` says `playing`, `paused`, `waiting`, `done`
+or `cut_short` of it in place of `here`.
 
 Not built: opening a saved file with another program, a list of
 transfers with their progress, and saving the file of a message that
@@ -5492,16 +5498,20 @@ viewer.
 
 - **A jump ahead** of what is here waits, says so after 0.3 seconds, and
   offers the way back. Many servers send a file from its start only.
+- **Where the rest doesn't arrive**, the video plays to the end of what
+  is here and says so there. Playing it fetches it again and goes on
+  from that place.
 - **What it says instead of a video:** that what arrived is not what was
   sent, that Kyubi can't play it, that it is over 512 MiB, that the
   settings hold it back, or that fetching it failed. *Save* is in reach,
   and refuses an altered file.
 - **The volume** is kept until kyubi quits, for every file.
+- **A video closes** when the window shows another profile.
 - **Without pixels.** The bars are sliders (`kyubi.media_viewer.time`,
   `.volume`) that read out the time and the volume. The snapshot's
-  viewer says `ready`, `playing`, `paused`, `waiting` or `done`, with
-  `position_ms`, `length_ms`, `volume` and `muted` (automation protocol
-  73).
+  viewer says `ready`, `playing`, `paused`, `waiting`, `done` or
+  `cut_short`, with `position_ms`, `length_ms`, `volume` and `muted`
+  (automation protocol 73).
 
 Not built for the viewer as a whole: animations, subtitles, a choice of
 the sound track, playing faster, a room's media apart from its messages,

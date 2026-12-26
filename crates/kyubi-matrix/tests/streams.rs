@@ -265,7 +265,7 @@ async fn what_has_arrived_plays_from_any_place() {
     assert_eq!(read(&streamed, half, 1), Err("later"));
     assert_eq!(streamed.standing(), Standing::Coming);
     server.say([Says::Bytes(content[half..].to_vec())]);
-    until("all of it", || streamed.standing() == Standing::Settled).await;
+    until("all of it", || streamed.standing() == Standing::Whole).await;
     let last = read(&streamed, file.len() - 5, MOST);
     assert_eq!(last.as_deref(), Ok(&file[file.len() - 5..]));
     assert_eq!(read(&streamed, file.len(), 1), Err("no more"));
@@ -294,7 +294,7 @@ async fn a_broken_connection_changes_nothing() {
     // What was there stays there.
     assert_eq!(read(&streamed, 0, 1000).as_deref(), Ok(&file[..1000]));
     server.say([Says::Bytes(content[500..].to_vec())]);
-    until("all of it", || streamed.standing() == Standing::Settled).await;
+    until("all of it", || streamed.standing() == Standing::Whole).await;
     assert_eq!(read(&streamed, 0, MOST).as_ref(), Ok(&file));
 }
 
@@ -357,7 +357,7 @@ async fn the_fetch_ends_with_its_player_and_with_the_account() {
     let streamed = account.play(&plain("fox")).await.expect("it begins");
     until("its start", || streamed.here() == 3).await;
     account.downloads.stop().await;
-    assert_eq!(streamed.standing(), Standing::Settled);
+    assert_eq!(streamed.standing(), Standing::Lost);
     assert_eq!(read(&streamed, 0, 9).as_deref(), Ok(&b"fox"[..]));
     assert_eq!(read(&streamed, 3, 9), Err("no more"));
 }
@@ -374,7 +374,7 @@ async fn the_request_is_the_sdks() {
     account.downloads.fetch(key, room, done);
     answer.await.expect("the fetch runs").expect("it comes");
     let streamed = account.play(&plain("fox")).await.expect("it begins");
-    until("all of it", || streamed.standing() == Standing::Settled).await;
+    until("all of it", || streamed.standing() == Standing::Whole).await;
     let requests = account.server.server().received_requests().await;
     let requests: Vec<_> = requests
         .unwrap_or_default()
@@ -408,6 +408,6 @@ async fn a_refusal_is_final_and_a_busy_server_is_asked_again() {
     let from = std::time::Instant::now();
     let streamed = account.play(&plain("fox")).await.expect("it begins");
     assert!(from.elapsed() >= Duration::from_secs(2));
-    until("all of it", || streamed.standing() == Standing::Settled).await;
+    until("all of it", || streamed.standing() == Standing::Whole).await;
     assert_eq!(read(&streamed, 0, 9).as_deref(), Ok(&b"fox"[..]));
 }

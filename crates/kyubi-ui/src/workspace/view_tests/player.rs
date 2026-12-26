@@ -15,7 +15,7 @@ use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowImage, TimelineRow};
 use kyubi_matrix::account::streams::Streamed;
 use kyubi_player::wire::{About, Size};
-use kyubi_player::{NotPlayed, Picture, Playback};
+use kyubi_player::{NotPlayed, Picture, Playback, Standing};
 
 use super::super::Plays;
 use super::super::media::actions::{JumpInSound, Open};
@@ -30,6 +30,11 @@ const APART: i64 = 500_000;
 
 /// A file of ten seconds, of which the first two are there.
 fn script() -> Playback {
+    scripted(4, Standing::Whole)
+}
+
+/// The same with so many pictures.
+fn scripted(pictures: i64, standing: Standing) -> Playback {
     let size = Size {
         width: 4,
         height: 2,
@@ -44,7 +49,7 @@ fn script() -> Playback {
         size,
         pixels: vec![200; 32],
     };
-    Playback::scripted(about, (0..4).map(picture).collect())
+    Playback::scripted_part(about, (0..pictures).map(picture).collect(), standing)
 }
 
 /// Room 1 with an image (row 3), a video with a picture (row 4), one without
@@ -321,9 +326,12 @@ fn a_sound_plays_in_its_message(cx: &mut TestAppContext) {
     assert_eq!(shown.saving(6), Some("here"));
     shown.keys("o");
     assert_eq!((shown.plays(), shown.saving(6)), (vec![6], Some("waiting")));
-    // A second press asks for nothing more.
+    // A second press asks for nothing more: the sound is paused before it is
+    // there, and goes on with a third.
     shown.keys("o");
-    assert_eq!(shown.plays(), [6]);
+    assert_eq!((shown.plays(), shown.saving(6)), (vec![6], Some("paused")));
+    shown.keys("o");
+    assert_eq!((shown.plays(), shown.saving(6)), (vec![6], Some("waiting")));
     shown.stream(Ok(whole()));
     assert_eq!((started.get(), shown.saving(6)), (1, Some("playing")));
     assert_eq!(shown.viewer(), None);
@@ -371,4 +379,108 @@ fn a_sound_that_cannot_be_played_says_why(cx: &mut TestAppContext) {
         Some("Not played: the file could not be fetched")
     );
     assert_eq!(shown.saving(6), Some("here"));
+}
+
+/// A sound that is still being fetched when a video is opened stands once it is
+/// there: the two are never heard at once.
+#[gpui::test]
+fn a_sound_that_comes_after_a_video_was_opened_is_paused(cx: &mut TestAppContext) {
+    let (mut shown, started) = player(cx, 6, None);
+    shown.keys("o");
+    // The video can't be had, so that only the sound's answer is open.
+    shown.run(Open {
+        panel: None,
+        row: Some(5),
+    });
+    assert_eq!(shown.plays(), [6, 5]);
+    shown.stream(Err(NotFetched::Held));
+    assert_eq!(state(&mut shown), Some("held"));
+    shown.stream(Ok(whole()));
+    assert_eq!((started.get(), shown.saving(6)), (1, Some("paused")));
+}
+
+fn has_sound(shown: &Shown<'_>) -> bool {
+    let read = |ws: &super::super::Workspace, _: &gpui::App| ws.has_sound();
+    shown.workspace.read_with(shown.cx, read)
+}
+
+/// A sound goes with the room it is from, also one that is paused and of which
+/// nothing more is heard that would say so.
+#[gpui::test]
+fn a_sound_goes_with_its_room(cx: &mut TestAppContext) {
+    let (mut shown, _) = player(cx, 6, None);
+    shown.keys("o");
+    shown.stream(Ok(whole()));
+    shown.keys("o");
+    assert_eq!(shown.saving(6), Some("paused"));
+    assert!(has_sound(&shown));
+    shown.run(crate::actions::Close);
+    assert!(!has_sound(&shown));
+}
+
+/// Nothing plays on in a profile that is not shown: its video closes and its
+/// sound stands. One that is disconnected keeps neither.
+#[gpui::test]
+fn nothing_plays_in_a_profile_that_is_not_shown(cx: &mut TestAppContext) {
+    let (mut shown, _) = player(cx, 6, None);
+    shown.keys("o");
+    shown.stream(Ok(whole()));
+    assert_eq!(shown.saving(6), Some("playing"));
+    let workspace = shown.workspace.clone();
+    shown.cx.update(|window, cx| {
+        workspace.update(cx, |ws, cx| ws.step_back(window, cx));
+    });
+    assert_eq!(shown.saving(6), Some("paused"));
+
+    shown.run(Open {
+        panel: None,
+        row: Some(5),
+    });
+    shown.stream(Ok(whole()));
+    assert_eq!(state(&mut shown), Some("playing"));
+    shown.cx.update(|window, cx| {
+        workspace.update(cx, |ws, cx| ws.step_back(window, cx));
+    });
+    assert_eq!(shown.viewer(), None);
+    let _stopped = workspace.update(shown.cx, super::super::Workspace::retire);
+    assert!(!has_sound(&shown));
+}
+
+/// A file of which the rest doesn't come says so at the end of what is here,
+/// and does not count as played. Playing it fetches it again and goes on where
+/// it ended.
+#[gpui::test]
+fn a_file_that_ends_early_is_fetched_again(cx: &mut TestAppContext) {
+    let (mut shown, _) = player(cx, 5, None);
+    // What the next file is.
+    let next = Rc::new(Cell::new((4, Standing::Lost)));
+    let is_next = Rc::clone(&next);
+    shown.cx.update(|_, cx| {
+        cx.set_global(Plays::new(move |_, _, _| {
+            let (pictures, standing) = is_next.get();
+            Ok(scripted(pictures, standing))
+        }));
+    });
+    shown.keys("o");
+    shown.stream(Ok(whole()));
+    shown.keys(". . . .");
+    let ended = time(&mut shown);
+    assert_eq!((state(&mut shown), ended), (Some("cut_short"), Some(1_500)));
+    next.set((4, Standing::Whole));
+    shown.keys("space");
+    assert_eq!(shown.plays(), [5], "it is fetched again");
+    shown.stream(Ok(whole()));
+    assert_eq!(time(&mut shown), ended);
+
+    // The same of a sound.
+    next.set((0, Standing::Lost));
+    shown.keys("q");
+    shown.run(Open {
+        panel: None,
+        row: Some(6),
+    });
+    shown.stream(Ok(whole()));
+    assert_eq!(shown.saving(6), Some("cut_short"));
+    shown.keys("j o");
+    assert_eq!(shown.plays(), [6]);
 }

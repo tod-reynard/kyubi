@@ -111,8 +111,8 @@ proof fn lemma_cut(whole: int, by: int, most: int)
 /// in a file of `length`.
 ///
 /// - VP-27: as far into the file as the pixel is along the bar, cut to whole
-///   microseconds: the start at its first pixel and the end from its last one
-///   on. A bar without a pixel means the start.
+///   microseconds: the start at its first pixel, and the end from the first
+///   place behind its last one on. A bar without a pixel means the start.
 /// - VP-14: no precondition, never panics, never overflows.
 pub fn moment_on_bar(at: u32, width: u32, length: u64) -> (r: u64)
     ensures

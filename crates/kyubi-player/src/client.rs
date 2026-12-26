@@ -183,9 +183,21 @@ impl Players {
         bytes: Box<dyn Bytes>,
         size: Option<u64>,
     ) -> Result<(Player, About), NotPlayed> {
+        self.open_until(&Ender::default(), bytes, size)
+    }
+
+    /// The same, for a caller that ends the process by `ender`, from any
+    /// thread and also while it works.
+    pub(crate) fn open_until(
+        &self,
+        ender: &Ender,
+        bytes: Box<dyn Bytes>,
+        size: Option<u64>,
+    ) -> Result<(Player, About), NotPlayed> {
         let (process, talk) = self.start().ok_or(NotPlayed::Unavailable)?;
         // Kyubi's own lack of a thread says nothing of the file.
-        let watch = Watch::over(&process, self.limit_ms).map_err(|_none| NotPlayed::Unavailable)?;
+        let watch =
+            Watch::over(&process, self.limit_ms, ender).map_err(|_none| NotPlayed::Unavailable)?;
         let mut player = Player {
             process,
             talk,
@@ -300,7 +312,7 @@ impl Player {
             };
         }
         let answer = self.exchange(ask);
-        let late = self.watch.rest();
+        let (late, unwanted) = self.watch.rest();
         if self.talk.is_over() {
             self.watch.end();
         }
@@ -312,7 +324,9 @@ impl Player {
             } else {
                 "ended"
             };
-            tracing::warn!(name: log_events::PLAYER_ENDED, reason);
+            if !unwanted {
+                tracing::warn!(name: log_events::PLAYER_ENDED, reason);
+            }
             self.talk.gone();
             self.watch.end();
             NotPlayed::Refused
@@ -384,9 +398,25 @@ impl Player {
 /// Ends a process that works too long on one answer. One thread watches for
 /// as long as the file is open.
 struct Watch {
-    shared: Arc<(Mutex<Watched>, Condvar)>,
+    shared: Ender,
     since: Instant,
     limit_ms: u64,
+}
+
+/// Ends the process of one file, whatever it does just then. One that was used
+/// before the process started ends it as soon as it has.
+#[derive(Clone, Default)]
+pub(crate) struct Ender(Arc<(Mutex<Watched>, Condvar)>);
+
+impl Ender {
+    /// Nobody wants the file any more.
+    pub(crate) fn end(&self) {
+        let mut state = lock(&self.0.0);
+        state.unwanted = true;
+        state.over = true;
+        drop(state);
+        self.0.1.notify_one();
+    }
 }
 
 /// What a [`Watch`] knows.
@@ -400,6 +430,8 @@ struct Watched {
     late: bool,
     /// Whether the process is to be ended, and the watch with it.
     over: bool,
+    /// Whether that is because nobody wants the file any more.
+    unwanted: bool,
 }
 
 impl Watched {
@@ -415,9 +447,9 @@ fn ms(since: Instant) -> u64 {
 }
 
 impl Watch {
-    fn over(process: &Process, limit_ms: u64) -> io::Result<Self> {
-        let shared = Arc::new((Mutex::new(Watched::default()), Condvar::new()));
-        let (watched, kill, since) = (Arc::clone(&shared), process.killer(), Instant::now());
+    fn over(process: &Process, limit_ms: u64, ender: &Ender) -> io::Result<Self> {
+        let shared = ender.clone();
+        let (Ender(watched), kill, since) = (ender.clone(), process.killer(), Instant::now());
         std::thread::Builder::new()
             .name("player-watch".to_owned())
             .spawn(move || {
@@ -452,7 +484,7 @@ impl Watch {
     /// when it has to look earlier than it thought, so that a picture costs
     /// no wake.
     fn note(&self, next: impl FnOnce(Option<Patience>, u64) -> Patience) {
-        let (state, changed) = &*self.shared;
+        let (state, changed) = &*self.shared.0;
         let mut state = lock(state);
         let patience = next(state.patience, ms(self.since));
         state.patience = Some(patience);
@@ -488,17 +520,18 @@ impl Watch {
         });
     }
 
-    /// The process has answered, or is gone. Says whether it took too long.
-    fn rest(&self) -> bool {
-        let mut state = lock(&self.shared.0);
+    /// The process has answered, or is gone. Says whether it took too long,
+    /// and whether it was ended because nobody wants the file any more.
+    fn rest(&self) -> (bool, bool) {
+        let mut state = lock(&self.shared.0.0);
         state.patience = None;
-        state.late
+        (state.late, state.unwanted)
     }
 
     /// Ends the process.
     fn end(&self) {
-        lock(&self.shared.0).over = true;
-        self.shared.1.notify_one();
+        lock(&self.shared.0.0).over = true;
+        self.shared.0.1.notify_one();
     }
 }
 

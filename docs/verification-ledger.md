@@ -64325,3 +64325,59 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Human help**: none.
 
 - **Trusted assumptions added**: none.
+
+### 2026-12-26, component 168, audit of VP-19 to VP-27 and RF-7, and its repairs (VP-17, VP-20, VP-24, VP-25, VP-28)
+
+- **What**: the `verus-auditor` read the frozen specs of what the sound
+  card gets, how a file is asked for, where the cipher stands, what a
+  file claims to be, steps back, when a file is said to load, sizes,
+  bars, and what opening a message does. Its findings were then
+  repaired, with a finding of the shell-reviewer that was a rule too
+  weak, and VP-28 is new.
+
+- **Outcome**: verified. One rule was wrong (VP-25, B1128), one too weak
+  for a hostile process (VP-17, B869), and three left something to the
+  shell or to one clause alone:
+
+  - VP-24: the caller doubled the distance of a step that had led
+    nowhere before it asked the core. The core does it now.
+  - VP-20: after a refusal the counter could be asked again and would
+    have said "wait". Given up is final now, and the lemmas speak of
+    whole runs of answers instead of one.
+  - RF-7: the text still counted videos and sounds as other files.
+
+  Three doubts were settled by writing the reading down (`.mts`, `.dts`,
+  502, the volume's bar), not by a change.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit `claude-fable-5-2` at `high`; the
+  repairs `claude-opus-5-6`, at a reasoning-effort setting of 8.
+
+- **Effort**: `playing::clock` and `playing::fetching` together 66
+  verified, 0 errors, at the first run; `playing::clock` once more, 51
+  verified, after a lint asked for another shape of one hint.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: twelve slips in the bodies of `clock`, `fetching`,
+  `view`, `claim` and `message_opens`, and five misreadings, each in a
+  body and its first statement together (no limit on the number of
+  pictures, a step doubled at most six times, a file that loads as soon
+  as its pictures end, given up but not for good, a sound that opens the
+  viewer). Verus rejected all seventeen.
+
+- **Second check**: `kyubi-player`'s `hostile_play` tests against a
+  stand-in for a process that was taken over, and its tests of files
+  whose tracks differ in length.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit above; the repairs were not audited again.
