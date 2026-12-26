@@ -30,6 +30,7 @@ use kyubi_core::attachment::{MimeKey, Transform, orientation_transform};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 
 use crate::MediaError;
+use crate::parts::webp_details_fit;
 use crate::sized::shrunk;
 
 /// The largest width or height kyubi decodes, in pixels.
@@ -155,6 +156,7 @@ pub(crate) fn prepare_within(
             decode(PngDecoder::with_limits(cursor, limits), bounds)
         }
         ImageFormat::Gif => decode(GifDecoder::new(cursor), bounds),
+        ImageFormat::Webp if !webp_details_fit(bytes) => Err(MediaError::Decode),
         ImageFormat::Webp => decode(WebPDecoder::new(cursor), bounds),
     }?;
     let mut image = decoded.image;
@@ -175,6 +177,7 @@ pub fn dimensions(format: ImageFormat, bytes: &[u8]) -> Option<(u32, u32)> {
         ImageFormat::Jpeg => drawn_size(JpegDecoder::new(cursor)),
         ImageFormat::Png => drawn_size(png_header(bytes)),
         ImageFormat::Gif => drawn_size(GifDecoder::new(cursor)),
+        ImageFormat::Webp if !webp_details_fit(bytes) => None,
         ImageFormat::Webp => drawn_size(WebPDecoder::new(cursor)),
     }
 }
