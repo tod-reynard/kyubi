@@ -3353,6 +3353,15 @@ What M6 built is under Done. What is left of the rules in
       are tried, the property-test table has a row that says so, and the
       test fails on the frozen stubs.
 
+- [ ] **The property test of smooth scrolling** (GL-1 to GL-10,
+      [verification.md §179](docs/verification.md#179-smooth-scrolling)),
+      in `kyubi-ui`, by neither Verus role (D77), from D1040 and D1041
+      without reading `glide`'s specification functions. Done when
+      random runs of turns and frames are checked against a model that
+      keeps what was asked and what was scrolled, `arrival` over random
+      places and views, the row in the property-test table says so, and
+      the tests fail on the frozen stubs.
+
 - [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
       [verification.md §152](docs/verification.md#152-the-taskbars-icon)),
       in `kyubi-ui`, by neither Verus role (D77), from D830 and D831

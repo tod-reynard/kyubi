@@ -9551,6 +9551,72 @@ impl fmt::Debug for crate::taskbar::FlashEvent {
     }
 }
 
+// Smooth scrolling (GL-1 to GL-10): ways, times and a panel's number.
+impl fmt::Debug for crate::glide::Way {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Way")
+            .field("across", &self.across)
+            .field("down", &self.down)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::glide::Turn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Turn")
+            .field("now", &self.now)
+            .field("over", &self.over)
+            .field("by", &self.by)
+            .field("asked", &self.asked)
+            .field("less_motion", &self.less_motion)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::glide::Jump {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Jump")
+            .field("now", &self.now)
+            .field("last", &self.last)
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .field("view", &self.view)
+            .field("measured", &self.measured)
+            .field("asked", &self.asked)
+            .field("less_motion", &self.less_motion)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::glide::Glide {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Glide")
+            .field("began", &self.began)
+            .field("over", &self.over)
+            .field("whole", &self.whole)
+            .field("owed", &self.owed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::glide::Turned {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Turned")
+            .field("glide", &self.glide)
+            .field("passes", &self.passes)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::glide::Stepped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stepped")
+            .field("glide", &self.glide)
+            .field("way", &self.way)
+            .finish()
+    }
+}
+
 // Encrypted databases (DB-1 to DB-7): variants and flags, which name no
 // file.
 debug_variants!(crate::database::FileSeen {

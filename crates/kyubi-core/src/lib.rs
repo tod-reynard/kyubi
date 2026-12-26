@@ -101,6 +101,8 @@
 //! For a room's notifications: which level applies in it, which messages that
 //! lets through, and which unread marks the room and its space show under it
 //! ([`levels`]).
+//! For scrolling: how a notch of the wheel and a jump to a message glide, frame
+//! by frame, and when a glide ends ([`glide`]).
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
@@ -250,6 +252,8 @@ pub mod emoji;
 pub mod exposure;
 
 pub mod gate;
+
+pub mod glide;
 
 pub mod id_escape;
 
