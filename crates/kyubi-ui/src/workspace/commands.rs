@@ -400,7 +400,12 @@ impl Workspace {
         );
         needs(!self.accounts.is_empty(), &["search::InAccount"]);
         needs(self.search_selected(panel.raw()), &["search::Open"]);
-        needs(self.search_has_room(panel), &["search::ToggleScope"]);
+        needs(self.search_has_scopes(panel), &["search::ToggleScope"]);
+        needs(
+            self.search_has_others(panel.raw()),
+            &["search::NextAccount"],
+        );
+        needs(self.several_accounts(), &["search::InAllAccounts"]);
         needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
         needs(

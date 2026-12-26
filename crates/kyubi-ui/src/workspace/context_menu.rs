@@ -1425,8 +1425,12 @@ impl Workspace {
                 items.push(id, label, action, false);
             }
         };
-        let everywhere = super::search::actions::InAccount;
-        offer(items, "search", "Search your rooms", Box::new(everywhere));
+        let everywhere: Box<dyn Action> = if self.several_accounts() {
+            Box::new(super::search::actions::InAllAccounts)
+        } else {
+            Box::new(super::search::actions::InAccount)
+        };
+        offer(items, "search", "Search your rooms", everywhere);
         offer(items, "new_tab", "New tab", Box::new(ws::NewTab));
         offer(
             items,

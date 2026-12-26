@@ -65879,6 +65879,132 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-25, The message index, not verified
+
+- **Component and properties**:
+  [157. The message index](verification.md#157-the-message-index), a new
+  component, MI-1 to MI-8, in a new module, `kyubi-core::message_index`;
+  and MS-12 to MS-14 of
+  [103. Message search](verification.md#103-message-search), `lookups`
+  and `reads_senders`, in a new submodule, `message_search::lookups`.
+  MS-1 to MS-11 are unchanged. Frozen here with a stub for each body.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container, at a reasoning-effort setting of 8), in the session that
+  wrote D890, D891 and the shell; no verus-specifier took part. The
+  proof was tried before the freeze, so the text here is known to be
+  provable.
+
+- **Effort**: the two modules alone gave 8 verified and 13 errors, which
+  are the nine stubs and the four lemmas with empty bodies: each stub
+  fails its contract.
+
+- **Spec review**: audited before the freeze; what it found is in the
+  entry "The message index, verified".
+
+- **Left unverified**: everything, until that entry.
+
+### 2026-12-25, The message index, verified
+
+- **Component and properties**:
+  [157. The message index](verification.md#157-the-message-index), a new
+  component, MI-1 to MI-8, in a new module, `kyubi-core::message_index`
+  (`event_step`, `edit_may_change`, `write_begins`, `writes_applied`,
+  `room_marked`, `reads_again`, `starts_over`); and MS-12 to MS-14 of
+  [103. Message search](verification.md#103-message-search), `lookups`
+  and `reads_senders`, in a new submodule, `message_search::lookups`.
+  MS-1 to MS-11 are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proofs,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D890, D891
+  and the shell. No verus-specifier and no verus-prover took part, so
+  one author wrote design, specification, bodies and proofs, and the
+  specification was frozen (its commit lands first) only after a proof
+  of it had gone through.
+
+- **Size**: `message_index.rs`, 462 lines by `wc -l`, and `lookups.rs`,
+  627.
+
+- **Effort**: `lookups` took several attempts, for a loop invariant that
+  did not say where a word begins; `message_index` one. The two
+  functions of component 103 first stood in `message_search.rs` itself,
+  where they pushed `hit_put`, which they do not touch, over its
+  resource limit (known since 2026-12-22,
+  [check ledger](check-ledger.md)), hence the submodule. By module: 16
+  verified and 21 verified, 0 errors. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 8,882 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: listed for each property in sections 157 and
+  103. MI-2 has a lemma over any two lists of sights and one that says
+  the outcome in words; MI-5 two clauses against a count without a
+  limit; MS-12 a clause against `message_found`'s own rule.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) MI-1, a copy that arrives after the deletion is read
+  again: the clause on `Gone`, `lemma_mi2_in_values`; (2) MI-1, an
+  undecrypted copy takes back what was read: the clause on `Read`; (3)
+  MI-3, an edit in clear of an encrypted message counts: its clause; (4)
+  MI-3, an encrypted edit of a message in clear does not count: the
+  clause that nothing else is asked; (5) MI-3, anybody edits: its
+  clause; (6) MI-4, the count starts again at 0 after the greatest
+  number: the clause on `u64::MAX`; (7) MI-5, the mark goes with the
+  first write applied: the first clause of `room_marked`; (8) MI-6, a
+  room read whole is left alone though marked: its clause; (9) MI-7, a
+  newer index is read: the last clause; (10) MS-12, three code points
+  across a space: the clause that none stands between words; (11) MS-12,
+  a filter's code points are looked up: the clause on what a found
+  message holds; (12) MS-14, `has:` reads senders: the clause on the
+  query's code points. Slips, the body alone: (13) `writes_applied`
+  subtracts without the check; (14) `lookups` answers every third place;
+  (15) `lookups` stops at the first word; (16) `reads_senders` reads
+  only the first word.
+
+- **Second check**: the property test of the shell's
+  `account/message_index_tests.rs`, by the same author, so only partly
+  independent (D77); described in verification.md's
+  *Property tests in the shell*, "Message index".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`'s instructions, followed by a
+  subagent on `claude-opus-5-6`, on 2026-12-25, before the freeze and
+  after a first proof. It found no clause wrong, and six things about
+  what the shell gives the rules: (1) a message that was deleted before
+  it could be read was told as unreadable; (2) a deletion that the event
+  cache cannot apply, since it had forgotten the message, was not told
+  at all; (3) a mark that could not be written was not tried again and
+  left no trace; (4) damage beyond the version is not an input of
+  `starts_over`; (5) MI-2 speaks of the kinds of sight and not of two
+  contents under one ID; (6) a sticker's edit is indexed as a sticker of
+  its own. The first four were mended in the shell, with a test each,
+  and the last two are readings of section 157 now. The comments of
+  `Gone` and `room_marked` say more since; no clause changed. The owner
+  has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 157 lists under *Not proved*.
+
+- **Notes**: none.
+
 ### 2026-12-23, When an account is connected, not verified
 
 - **Component and properties**:
@@ -67129,36 +67255,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the ledger's sketch of 2026-12-07 already allowed another
   sort, since MB-5 fixes the answer.
 
-### 2026-12-25, The message index, not verified
-
-- **Component and properties**:
-  [157. The message index](verification.md#157-the-message-index), a new
-  component, MI-1 to MI-8, in a new module, `kyubi-core::message_index`;
-  and MS-12 to MS-14 of
-  [103. Message search](verification.md#103-message-search), `lookups`
-  and `reads_senders`, in a new submodule, `message_search::lookups`.
-  MS-1 to MS-11 are unchanged. Frozen here with a stub for each body.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
-  container, at a reasoning-effort setting of 8), in the session that
-  wrote D890, D891 and the shell; no verus-specifier took part. The
-  proof was tried before the freeze, so the text here is known to be
-  provable.
-
-- **Effort**: the two modules alone gave 8 verified and 13 errors, which
-  are the nine stubs and the four lemmas with empty bodies: each stub
-  fails its contract.
-
-- **Spec review**: audited before the freeze; what it found is in the
-  entry "The message index, verified".
-
-- **Left unverified**: everything, until that entry.
-
 ### 2026-12-26, Search in all accounts, specified
 
 - **Component and properties**: MS-15 to MS-21 of
@@ -67185,3 +67281,64 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   entry "Search in all accounts, verified".
 
 - **Left unverified**: everything, until that entry.
+
+### 2026-12-26, Search in all accounts, verified
+
+- **Component and properties**: MS-15 to MS-21 of
+  [103. Message search](verification.md#103-message-search), as frozen
+  in the entry "Search in all accounts, specified". The specification is
+  unchanged since.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proofs,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D892. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, bodies and proofs.
+
+- **Size**: `narrowing.rs`, 1300 lines by `wc -l`, and `joined.rs`, 799.
+
+- **Effort**: `narrowing` went through at the first run that compiled.
+  `joined` took five: the lemma that a list with one hit more stays in
+  order ran out of its resource limit once an example was added beside
+  it, and is now four lemmas. By module: 35 verified and 25 verified, 0
+  errors. The whole crate with `--no-cheating` and `--check-toolchain`:
+  9399 verified, 0 errors.
+
+- **Trusted code**: none added.
+
+- **Second statements**: listed for each property in section 103. MS-18
+  has none: its clause is the rule itself.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) MS-17, `after:` a day keeps that day; (2) MS-17,
+  `before:` a month begins at its end; (3) MS-17, February always has 28
+  days; (4) MS-17, the earliest `after:` counts: each against
+  `lemma_ms17_words_in_values`, `lemma_ms17_dates_in_values` or the
+  clause on the days wanted; (5) MS-15, a date nobody can read narrows:
+  the clause on `narrows`; (6) MS-16, one of several words is enough:
+  the specification function alone; (7) MS-19, a message found twice
+  stands twice: the clause that hits differ; (8) MS-19, of one time the
+  later list first: the clause for one list; (9) MS-21, a cut list still
+  counts as exact: the clause for two accounts.
+
+- **Spec review**: the verus-auditor (Fable 5.2), once, before the
+  freeze: 7 findings. Mended: the limit of 200 is now part of `joined`,
+  since past it the list would leave out newer messages without a sign;
+  a count is exact when only one account found anything; `account:` and
+  `in:` with nothing after them narrow nothing; and what the shell has
+  to do for all of it is listed in section 103, where nothing stood,
+  with the readings a user could trip over. After the audit the property
+  test in `kyubi-matrix` found an eighth (check ledger, 2026-12-26):
+  `in:` alone left out rooms without a name. MS-16 was mended and gained
+  a literal clause for such a word, and was frozen and proved again; the
+  auditor has not seen that change. Not taken up: that `joined` compares
+  times itself, since the shell gives messages that differ in anything
+  two numbers.
+
+- **Left unverified**: what section 103 names under "Not proved".

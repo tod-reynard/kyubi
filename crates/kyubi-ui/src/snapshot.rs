@@ -511,13 +511,17 @@ pub enum ModelSnap {
         /// How many reasons are shown why something was not saved.
         problems: usize,
     },
-    /// A search view (D360): the messages of one room, or of every room of
-    /// the account, that hold the query, newest first.
+    /// A search view (D360, D892): the messages of one room, of every room of
+    /// the account or of every account that hold the query, newest first.
     Search {
-        /// The account's position, from 1.
+        /// The position of the panel's account, from 1.
         account: usize,
         /// The account's label.
         account_label: String,
+        /// How far it looks: `room`, `account` or `all`.
+        scope: &'static str,
+        /// How many accounts are not searched, as they are paused or stopped.
+        left_out: usize,
         /// The room searched, by its interned key; none for every room.
         room: Option<u64>,
         /// That room's display name.
@@ -528,7 +532,10 @@ pub enum ModelSnap {
         state: &'static str,
         /// How many messages were found, shown or not.
         found: usize,
-        /// How many messages were looked through.
+        /// Whether there are exactly as many, or at most.
+        exact: bool,
+        /// How many messages were looked through; one that several accounts
+        /// have counts for each.
         looked: usize,
         /// How many could not be decrypted.
         unreadable: usize,
@@ -883,6 +890,10 @@ pub struct MemberSnap {
 pub struct FoundSnap {
     /// The result's number.
     pub result: u64,
+    /// The positions of the accounts that found it, from 1.
+    pub accounts: Vec<usize>,
+    /// The position of the one it opens as.
+    pub opens_as: usize,
     /// The room's interned key.
     pub room: u64,
     /// The sender's display name, if they set one.

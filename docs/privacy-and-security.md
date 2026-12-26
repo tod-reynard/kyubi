@@ -3688,6 +3688,18 @@ logs and of their journals is encrypted
 encryption of the values in them. Their schema, row counts, timestamps
 and value sizes, which that one leaves readable, are no longer visible.
 
+- **The message index is a fifth** (2026-12-25,
+  [D890, D891](architecture.md#decision-records)): `messages.sqlite3` in
+  the account's cache directory, a second copy of the text of the
+  messages this computer has held, their senders' user IDs and their
+  rooms' IDs. It has matrix-sdk's encryption of values nowhere, so the
+  encryption of its pages is all that protects it. It holds messages
+  after the event cache let go of them, those of people ignored since
+  among them, and what an edited message said before, as the event cache
+  does. It keeps no text of a message once this computer has learned
+  that it was deleted, nor of that message's edits, and it is deleted
+  with the account. A file beside it, `messages.behind`, says at most
+  that the index has to catch up or be made anew.
 - **The key** is derived from the account's store key. It is handed to
   SQLite for each connection as it opens, by `kyubi-sqlite`, and is in
   no file.
