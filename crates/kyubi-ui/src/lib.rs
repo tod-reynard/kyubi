@@ -83,6 +83,7 @@ pub mod stage;
 #[cfg(test)]
 mod switcher_order_tests;
 pub mod syntax;
+pub mod taskbar;
 pub mod theme;
 pub mod unlock;
 pub mod views;
@@ -184,6 +185,7 @@ pub fn open_main_window(
             // The window bar is kyubi's own (`workspace::chrome`).
             titlebar: Some(TitleBar::title_bar_options()),
             app_owns_titlebar_drag: true,
+            app_id: Some(notify::DESKTOP_ID.to_owned()),
             ..WindowOptions::default()
         },
         move |window, cx| {

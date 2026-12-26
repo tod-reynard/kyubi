@@ -285,6 +285,8 @@ mod status;
 pub(crate) mod status_bar;
 mod stickers;
 pub(crate) mod switcher;
+#[cfg(test)]
+mod taskbar_tests;
 mod text_dialog;
 mod text_line;
 mod text_page;
@@ -745,8 +747,6 @@ pub struct Workspace {
     inbox: inbox::InboxUi,
     /// The privacy dashboard (`privacy.rs`, D590).
     privacy: privacy::PrivacyUi,
-    /// The window title last set, from the badge total (`notifier.rs`).
-    title: Option<String>,
     /// The window, which a notification's tag names.
     window: gpui::WindowId,
     /// Saving and restoring the layout (`session.rs`, D110).
@@ -972,7 +972,6 @@ impl Workspace {
             notifier: notifier::Notifier::default(),
             inbox: inbox::InboxUi::default(),
             privacy: privacy::PrivacyUi::new(cx),
-            title: None,
             window: window.window_handle().window_id(),
             session,
             lost_rooms: std::collections::BTreeSet::new(),
@@ -2779,7 +2778,7 @@ impl Workspace {
                     posted,
                     withheld,
                     do_not_disturb: notifier::do_not_disturb(cx),
-                    badge: self.badge(),
+                    icon: crate::taskbar::snap(cx),
                     quiet: self.quiet_snap(cx),
                     latest: self.notifier.latest_text(),
                 }
@@ -3949,7 +3948,6 @@ impl Render for Workspace {
         self.reconcile_log(window, cx);
         self.refresh_inbox();
         self.update_receipts(window, cx);
-        self.update_title(window);
         self.hints.begin_frame(window, cx);
         self.badges.begin_frame(window, cx);
         self.update_announcer(cx);

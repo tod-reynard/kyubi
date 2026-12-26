@@ -274,7 +274,7 @@ attempt, successful or not, is recorded in
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
-| 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
@@ -34355,10 +34355,10 @@ pub fn notifying(level: Level, messages: u64, mentions: u64) -> (count: u64);
 **The callers.** `kyubi-matrix`'s `account/levels.rs` reads the facts,
 asks `room_level` for every joined room and for each message, and gives
 `lets_through`'s answer to the notification decision (component 10) as
-`push_notify`. `kyubi-ui`'s navigator, switcher and window title draw
-`level_marks` and `total_marks`; "Does this notify?" says `why_rule` of
-a message and hands `room_push` to component 101 for a room; the inbox
-asks `notifying`.
+`push_notify`. `kyubi-ui`'s navigator and switcher draw `level_marks`
+and `total_marks`; "Does this notify?" says `why_rule` of a message and
+hands `room_push` to component 101 for a room; the inbox asks
+`notifying`.
 
 **What the specification assumes**, and does not check:
 
@@ -38581,9 +38581,9 @@ shown while no window of Kyubi is active
 ([D830, D831](architecture.md#decision-records)). What is counted, what
 the icon shows of it and when a flash starts and stops are choices over
 plain data, so under D15 the core makes them: `kyubi-core::taskbar`,
-specified on 2026-12-23. The count of one room is component 117's (NL-6)
-and whether anything reaches the operating system component 10's
-(`notify::delivery_of`).
+specified and proved on 2026-12-23. The count of one room is component
+117's (NL-6) and whether anything reaches the operating system component
+10's (`notify::delivery_of`).
 
 *Sketch (as frozen):*
 

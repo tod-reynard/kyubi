@@ -9948,6 +9948,58 @@ found is answered under I or V, which would have come before it.
   filter, by the same target.
 - **Fixed by**: this entry's commit.
 
+### B840. 2026-12-23, the taskbar badge outlives the window
+
+- **Found by**: the `shell-reviewer`, before the badge landed.
+- **Where**: `kyubi-ui`'s `taskbar.rs` and `stage.rs`, unverified shell.
+- **What goes wrong**: only the window's stage counts, and GPUI calls no
+  observer of a window that is gone. On macOS, where the process goes on
+  without a window, the Dock would have shown the last number until the
+  process ended. While several profiles stop one after the other, a
+  message could still have flashed an icon without a window.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with closing the window among its
+  steps, and the rule that no state names a window that is gone.
+- **Regression test**: `the_icon_is_bare_once_the_window_is_gone` in
+  `kyubi-ui`'s `workspace/taskbar_tests.rs`.
+- **Fixed by**: this entry's commit.
+
+### B841. 2026-12-23, a signed-out account's messages stay on the badge
+
+- **Found by**: the `shell-reviewer`, before the badge landed.
+- **Where**: `kyubi-ui`'s `workspace/quiet.rs`, unverified shell.
+- **What goes wrong**: an account whose session the server has ended
+  keeps its rooms and their counts, so its unread messages stayed in the
+  total for good, whatever was read elsewhere. The window's title had
+  the same fault before.
+- **Since**: this entry's commit for the icon, which never landed.
+- **Would have caught it first**: random runs of sync answers, sign-outs
+  and reads on another device ([N](#checks-the-entries-call-for)), and
+  the rule that a total falls to 0 once everything has been read on the
+  server.
+- **Regression test**: `a_signed_out_account_counts_nothing` in
+  `kyubi-ui`'s `workspace/taskbar_tests.rs`.
+- **Fixed by**: this entry's commit.
+
+### B842. 2026-12-23, the taskbar button stays lit after a flash is ended
+
+- **Found by**: an agent looking at pictures of a real Windows taskbar
+  on a CI machine, before the flash landed.
+- **Where**: `kyubi-platform`'s `taskbar.rs`, unverified shell.
+- **What goes wrong**: `FlashWindowEx` with `FLASHW_STOP` leaves the
+  button as it is at that moment, though its documentation says it
+  restores the window. So once the messages had been read on another
+  device, the button stayed red until Kyubi was opened.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: the same tests on every OS
+  ([O](#checks-the-entries-call-for)), with a picture of the real
+  taskbar compared with what the snapshot says the icon does.
+- **Regression test**: none: the test machines' picture is not judged by
+  a test yet. The calls now made were tried in five phases of a flash
+  and after it had ended.
+- **Fixed by**: this entry's commit.
+
 ### B880. 2026-12-23, a key file with a passphrase given up stays for good
 
 - **Found by**: the shell-reviewer (Claude Opus 5.6), reading the

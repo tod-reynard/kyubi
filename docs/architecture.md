@@ -132,7 +132,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), and the system's notices of a locked screen and of sleep (D636). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
@@ -10422,6 +10422,8 @@ account means setting `notifications.level` to `mute` for it.
   had it, but counts those of a room with a louder level of its own.
   Until the account has reported its levels, a moment after the start,
   its rooms count as at `mentions` (D501).
+  *Amended on 2026-12-23 by D830:* the title has the total of the
+  taskbar's badge, which goes by each room's level.
 - **A timed mute** (D340) still silences everything in the account, for
   as long as it holds. "Mute this account" offers its lengths and leads
   to the account's level for a lasting mute (**proposed**).
@@ -13125,7 +13127,9 @@ settings, and for one total over accounts and profiles.
 - **One total.** The sum over the profiles whose accounts run, shown or
   in the background. Each of them notifies already, whatever the window
   shows. `notifications.badge_profiles` set to `shown` counts only the
-  profile the window shows.
+  profile the window shows. An account that is signed out, paused or has
+  stopped counts nothing, since nothing read elsewhere would ever take
+  its messages off (**proposed**).
 - **A room that several accounts of one profile are in counts once**, by
   the account in which most messages count (**proposed**). A
   notification tells of a message once for all of a profile's accounts
@@ -13164,8 +13168,8 @@ Asked for by the owner with D830.
   they hold back the notification. A notification that another account
   joins (NT-4) does not flash a second time.
 - **How.** `notifications.flash` is `brief` (the default),
-  `until_opened` or `off`. `brief` is a few flashes on Windows and one
-  bounce of the Dock icon on macOS; `until_opened` goes on until Kyubi
+  `until-opened` or `off`. `brief` is a few flashes on Windows and one
+  bounce of the Dock icon on macOS; `until-opened` goes on until Kyubi
   is opened. Windows keeps the button highlighted after the last flash
   until then. A Linux desktop knows only "wants attention" and draws it
   its own way, so there both are the same (**proposed**).
@@ -13194,7 +13198,12 @@ hint, and on Wayland it does nothing.
   ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-setoverlayicon),
   read 2026-12-23). It is set again when Explorer makes the button anew
   (`TaskbarButtonCreated`). The flash is `FlashWindowEx` on the taskbar
-  button alone. Both are calls of `kyubi-platform` (D35).
+  button alone. Its `FLASHW_STOP` leaves the button as lit as it is at
+  that moment, so the end of a flash also has the taskbar show the
+  button as the active one and then the front window's again
+  (`ITaskbarList::ActivateTab`), which takes the light off. All of this
+  was seen on Windows Server 2025 on 2026-12-23. These are calls of
+  `kyubi-platform` (D35).
 - **macOS.** The badge is the Dock tile's label and the flash is
   `requestUserAttention`. Whether the Dock shows the label of an app
   that asked for notifications without asking for badges is not known;
@@ -13211,12 +13220,17 @@ hint, and on Wayland it does nothing.
   dock joins them to it.
 - **Other X11 desktops** also get the urgency hint, but GNOME does not:
   its shell answers it with a notification of its own, "Kyubi is ready",
-  beside the message's.
+  beside the message's. GPUI takes the hint back only when the window
+  becomes active, so it stays when the messages are read on another
+  device.
+- **Without a window** the icon shows nothing and does not flash, though
+  the process may still run: on macOS, or while the profiles stop.
 - **Not reached.** GNOME without a dock has no taskbar. Wayland
   compositors other than Plasma and GNOME with a dock, such as Sway,
   would need GPUI to ask through `xdg-activation`, which it does not.
-- **No new crate.** `zbus` and `tiny-skia` are at the versions the
-  lockfile holds already.
+- **No new crate.** The D-Bus signal goes through the `zbus` that D636
+  uses. `tiny-skia` and `skrifa`, which draw the number, are at the
+  versions the lockfile holds already.
 
 Reason: each is the way the desktop's own programs do it, and what a
 desktop does not know it ignores.

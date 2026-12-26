@@ -2321,8 +2321,8 @@ What M6 built is under Done. What is left of the rules in
   Done item "Desktop notifications: what is left"):
   - what waits on GPUI (0.3.0 has none of it): an event when a
     notification is dismissed or expires, so that its record can be
-    dropped; a taskbar badge; `ToastNotification.ExpiresOnReboot` (D62's
-    recorded gap); and an image for `notifications.images`;
+    dropped; `ToastNotification.ExpiresOnReboot` (D62's recorded gap);
+    and an image for `notifications.images`;
   - the total broken down by account: the counts exist (NT-18), the
     account manager does not show them;
   - an actor test that the room list sends a room again when only its
@@ -2333,8 +2333,8 @@ What M6 built is under Done. What is left of the rules in
 
   Done when each is built and tested, or recorded as waiting on upstream
   or declined by the owner. GPUI's part is the upstream wait
-  `gpui-notification-dismissed`, `gpui-notification-image`,
-  `gpui-notification-reboot` or `gpui-taskbar-badge`.
+  `gpui-notification-dismissed`, `gpui-notification-image` or
+  `gpui-notification-reboot`.
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls)):
@@ -3255,6 +3255,24 @@ What M6 built is under Done. What is left of the rules in
       checked against tables written from the records, and `total_marks`
       against a sum over random rooms, the row in the property-test
       table says so, and the tests fail on the frozen stubs.
+
+- [ ] **The taskbar's icon: what is left** (D830 to D832).
+  - The Dock's label has not been seen on a Mac. macOS may hide it for a
+    program that asked for notifications without asking for badges, as
+    GPUI does. To be tried with a signed app; done when the label shows,
+    or kyubi asks for badges too.
+  - A reply in a followed thread notifies and flashes the icon but is
+    not counted, since matrix-sdk counts a room without its threads.
+    Done when the total holds the threads' unread replies that notify.
+  - On Wayland desktops other than Plasma and GNOME with a dock, such as
+    Sway, the icon does not ask for attention: GPUI's
+    `request_attention` does nothing there (0.3.0, read 2026-12-23).
+    Done when the window asks through `xdg-activation` (upstream wait
+    `gpui-attention-wayland`).
+  - On X11 desktops the urgency hint stays when the messages were read
+    on another device, until the window becomes active: GPUI has no call
+    that takes it back (0.3.0, read 2026-12-23). Done when the end of a
+    flash (TB-6) clears it (upstream wait `gpui-attention-end`).
 
 - [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
       [verification.md §152](docs/verification.md#152-the-taskbars-icon)),
