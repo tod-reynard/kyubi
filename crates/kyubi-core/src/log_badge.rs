@@ -59,8 +59,8 @@ pub closed spec fn spec_counted(counts: LogCounts, level: Level) -> LogCounts {
     }
 }
 
-/// LU-2, LU-3. The badge: none while a log panel is on screen or nothing is
-/// unseen, and else what is unseen of each level and of both.
+/// LU-2, LU-3. The badge of a window: none while a log panel is on screen in it
+/// or nothing is unseen, and else what is unseen of each level and of both.
 pub closed spec fn spec_log_badge(all: LogCounts, seen: LogCounts, on_screen: bool) -> Option<
     LogBadge,
 > {
@@ -73,8 +73,8 @@ pub closed spec fn spec_log_badge(all: LogCounts, seen: LogCounts, on_screen: bo
     }
 }
 
-/// LU-4. What counts as seen: everything while a log panel is on screen, and
-/// else what did before.
+/// LU-4. What counts as seen: all it is given while a log panel is on screen in
+/// the window that asks, and else what did before.
 pub closed spec fn spec_seen_after(all: LogCounts, seen: LogCounts, on_screen: bool) -> LogCounts {
     if on_screen {
         all
@@ -87,7 +87,9 @@ pub closed spec fn spec_seen_after(all: LogCounts, seen: LogCounts, on_screen: b
 pub ghost enum Moment {
     /// The log stores a record of this level.
     Stored(Level),
-    /// The shell asks [`seen_after`], with a log panel on screen or not.
+    /// A window asks [`seen_after`], with a log panel on screen in it or not. It
+    /// stands where the window read `all`: a record stored between that and the
+    /// call comes after it.
     Looked(bool),
 }
 
@@ -108,8 +110,8 @@ pub closed spec fn spec_run(run: Seq<Moment>) -> (LogCounts, LogCounts)
 }
 
 /// LU-5. How many records of a level a run stored since the log was last on
-/// screen, or since its start where it never was. It reads the run backwards
-/// and knows no counts.
+/// screen, in whichever window, or since its start where it never was. It reads
+/// the run backwards and knows no counts.
 pub closed spec fn spec_stored_since(run: Seq<Moment>, level: Level) -> nat
     decreases run.len(),
 {
@@ -154,11 +156,12 @@ impl LogCounts {
     }
 }
 
-/// Decides the badge of the log's button, from the counts since the start of
-/// the run, those that were seen ([`seen_after`]), and whether a log panel is
-/// on screen in any window.
+/// Decides the badge of the log's button in one window, from the counts since
+/// the start of the run, those that were seen in any window ([`seen_after`]),
+/// and whether that window's own layout has a log panel on screen. A look in
+/// another window reaches this one through `seen` alone.
 ///
-/// LU-2: there is none exactly while a log panel is on screen or nothing is
+/// LU-2: there is none exactly while such a panel is on screen or nothing is
 /// unseen. LU-3: it says how many warnings and how many errors are unseen, the
 /// number of both, and is loud exactly when an error is among them. The
 /// function has no precondition and never panics.
@@ -184,10 +187,14 @@ pub fn log_badge(all: LogCounts, seen: LogCounts, on_screen: bool) -> (badge: Op
     None
 }
 
-/// Decides which counts are seen from now on.
+/// Decides which counts are seen from now on, in every window, when one window
+/// is drawn. `on_screen` is whether that window's own layout has a log panel on
+/// screen.
 ///
-/// LU-4: all of them while a log panel is on screen, and else those that were
-/// before. The function has no precondition and never panics.
+/// LU-4: all of `all` while one is, and else those that were before. So `all`
+/// is what the window read before its log panels read the log, never a later
+/// count, which could hold a record that no panel has read. The function has no
+/// precondition and never panics.
 pub fn seen_after(all: LogCounts, seen: LogCounts, on_screen: bool) -> (now: LogCounts)
     ensures
         now == spec_seen_after(all, seen, on_screen),
@@ -223,9 +230,10 @@ pub proof fn lemma_lu3_badges_in_values()
 {
 }
 
-/// LU-4. Once the log was on screen nothing is unseen, whatever was before;
-/// one more error is then a loud 1, one more warning a quiet 1, and a record
-/// of another level nothing. A log that is not on screen changes no badge.
+/// LU-4. Once the log was on screen in one window nothing is unseen, whatever
+/// was before, so the others (whose `on_screen` is false) show no badge either;
+/// one more error is then a loud 1, one more warning a quiet 1, and a record of
+/// another level nothing. A log that is not on screen changes no badge.
 pub proof fn lemma_lu4_a_look_clears_the_badge(all: LogCounts, seen: LogCounts)
     ensures
         ({
@@ -252,7 +260,8 @@ pub proof fn lemma_lu4_a_look_clears_the_badge(all: LogCounts, seen: LogCounts)
 }
 
 /// LU-5. D814's sentence over any run: the badge counts exactly the warnings
-/// and the errors that were stored since the log was last on screen.
+/// and the errors that were stored since the log was last on screen, also those
+/// the full log has dropped.
 pub proof fn lemma_lu5_the_badge_counts_what_came_since(run: Seq<Moment>)
     requires
         run.len() <= u64::MAX,

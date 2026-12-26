@@ -64591,7 +64591,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that builds the badge
   (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model.
+  of 8. No switch of model. The audit (D89), the verus-auditor, another
+  subagent of that session. The amendment after it, `claude-opus-5-6`,
+  as the verus-specifier, at the same setting.
 
 - **Size**: six specification functions, three lemmas and four exec
   functions, three of them stubs (`none` has its body, which is the
@@ -64650,9 +64652,37 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Spec review**: against D814 by its author, with the log's ring and
   the status bar's section of ui-and-keyboard.md read for the planned
-  callers. The audit before the proof (D89) is still to come. The
-  readings are in section 151. The component is not on the high-stakes
-  list: it leaves nothing off the machine and holds two numbers.
+  callers. The readings are in section 151. The component is not on the
+  high-stakes list: it leaves nothing off the machine and holds two
+  numbers.
+
+  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor,
+  whose definition names Claude Fable 5.2 at `high`, on `1a94f2302`. The
+  session that started it passed the findings on; this entry's author
+  has not seen the report itself. No clause was to change. The findings,
+  and the answers:
+
+  1. A record the full ring dropped still counts, against D814's words
+     "that the log keeps". *Kept*: D814 was made clearer in `9d61c4173`
+     and says so now (proposed there). It is no reading of section 151
+     any more.
+  2. `seen_after` marks as seen whatever `all` it is given, and nothing
+     said which one that is. *Kept*, now an assumption: the `all` read
+     before the panels read the ring, in the same frame on the UI
+     thread, which is never behind the `seen` it replaces.
+  3. `on_screen` was described as "in any window", but a window knows
+     only its own layout. The prose *changed*, in the module and the
+     section: it is the calling window's, another's look comes through
+     `seen`, and a window that is not drawn clears nothing. The reading
+     on what is in front of the user has a word on minimized windows.
+  4. Nothing said how a change reaches a window that is at rest. The
+     section *changed*: the callers and the watch they wait on, and the
+     wakes under *Not proved*.
+
+  The amendment was held against the callers in `kyubi-ui` as they stood
+  in the working tree, not committed yet. It changes comments and prose
+  alone: no specification function, `requires`, `ensures`, lemma or
+  signature, so Verus was not run again. It was not audited again.
 
 - **Upgrade breakage**: none yet.
 
