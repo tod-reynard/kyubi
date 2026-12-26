@@ -76,9 +76,9 @@ and time is never read.
 `message_text`, `command`, `reading`, `switch`, `levels`, `kept_read`,
 `database`, `room_sidebar`, `lock`, `log_file`, `image_packs`,
 `command_search`, `account_edit`, `reactions`, `knocking`, `taskbar`,
-`log_badge`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
+`log_badge`, `app_link`, plus `trusted`. The names for components 8 to
+18 are **proposed**. A new decision gets its own module, or a fold into
+an existing one as verification.md proposes, never a helper in the shell
 crate that needed it. Kept sends (component 99) are `send_queue`'s.
 Message edits and forwarding (component 93) are `message_edit`'s,
 completion (component 108) is `completion`'s, and a broadcast's message
