@@ -7363,3 +7363,16 @@ Backfilled on 2026-12-19 (issue 2).
   Its first repair counted all groups not looked at, and failed the next
   run: a preview that stands in one is not replaced (LT-35).
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `sections_are_reached_by_key_and_by_press`, wrong check
+
+- **Check**: that test and `the_window_bars_button_opens_the_settings`,
+  view tests of the settings editor, in a cloud container.
+- **Change under test**: the choice of a browser for links merged with
+  the theme system. Each passed them alone.
+- **What failed**: "`.section.composer` is drawn".
+- **Cause**: both changes add sections before "Composer", which left its
+  entry below the end of the test's window. The list scrolls there.
+- **Bug**: none.
+- **Follow-up**: the tests press "Mouse", which stands near the top.
+- **Model**: `claude-opus-5-6`, in Claude Code.

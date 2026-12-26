@@ -194,13 +194,14 @@ fn sections_are_reached_by_key_and_by_press(cx: &mut TestAppContext) {
     keys(cx, "{");
     let now = shown(&workspace, cx);
     assert_eq!(now.row(now.selected()).section, first);
-    click(cx, ".section.composer");
+    // One near the top, which stays in the window as sections are added.
+    click(cx, ".section.mouse");
     let now = shown(&workspace, cx);
     let key = now.selected();
-    assert_eq!(now.row(key).section, "composer");
+    assert_eq!(now.row(key).section, "mouse");
     assert!(in_view(cx, key));
     // The heading alone stands between the scope tabs and the row.
-    let row = drawn(cx, ".setting.composer.confirm_send").expect("the row is drawn");
+    let row = drawn(cx, ".setting.mouse.fast_scroll").expect("the row is drawn");
     let tab = drawn(cx, ".target.profile").expect("the tab is drawn");
     assert!(row.top() - tab.bottom() < px(60.), "{row:?} {tab:?}");
     let _removed = std::fs::remove_dir_all(&dir);
@@ -609,10 +610,10 @@ fn the_window_bars_button_opens_the_settings(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, "kyubi.bar.settings");
     let _open = shown(&workspace, cx);
-    assert!(drawn(cx, ".section.composer").is_some());
+    assert!(drawn(cx, ".section.mouse").is_some());
     cx.simulate_resize(size(px(560.), px(500.)));
     cx.run_until_parked();
-    assert!(drawn(cx, ".section.composer").is_none());
+    assert!(drawn(cx, ".section.mouse").is_none());
     let key = shown(&workspace, cx).selected();
     assert!(in_view(cx, key));
     let _removed = std::fs::remove_dir_all(&dir);
