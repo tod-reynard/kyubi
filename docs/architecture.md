@@ -16457,3 +16457,25 @@ fonts of any web page after the same sanitizer.
 Reason: the system's font reader is the one part of a theme's way that
 Kyubi can't lock away, so the user decides about it, once, knowing which
 theme it is.
+
+### D1007. The Linux release links the C++ library into the decoding process (accepted; the way proposed)
+
+`kyubi-decoder` cleans fonts with `fontsan`, which is C++
+([D1005](#decision-records)), so its Linux build asked for
+`libstdc++.so.6`. A clean machine may lack that file or have an older
+one, and `scripts/package.py` refuses such a program
+([D800](#decision-records), [D801](#decision-records)). Found on
+2026-12-26 in a trial build of the packages (B918).
+
+`scripts/release_build.py` therefore sets `CXXSTDLIB=static=stdc++`,
+which `cc` 1.2 hands to rustc, and names the compiler's directory with
+`-L`. The AppImage brings the library's copyright file. Windows has had
+its C++ library in the program since D801, and macOS brings its own.
+
+Rejected: putting `libstdc++.so.6` with the libraries the AppImage
+brings. The decoding process would then load one more file before it
+locks itself down, and no other program of Kyubi's needs it.
+
+Reason: the program that reads hostile files should need as little of
+the machine as it can. Linked in, the library adds about 0.1 MB (a trial
+program, 2026-12-26).

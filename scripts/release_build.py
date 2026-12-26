@@ -4,7 +4,7 @@
 
     uv run --no-project python scripts/release_build.py PROGRAM... [--to DIR]
 
-This is `cargo build --release` with two additions:
+This is `cargo build --release` with three additions:
 
 - A path of the building machine never enters a program. Rust and C both
   write the paths of their sources into it, for panics, assertions and line
@@ -12,6 +12,9 @@ This is `cargo build --release` with two additions:
   toolchain and the checkout are written as /cargo, /rust and /kyubi.
 - On Windows the C runtime is linked in. A clean Windows has no
   vcruntime140.dll, and without it no program starts.
+- On Linux the C++ library is linked in (D1007): a clean machine may lack
+  libstdc++.so.6 or have one that is too old, and the decoding process
+  cleans fonts with C++.
 
 `--to DIR` copies the programs there, on Windows with their .pdb files.
 app.yml and scripts/release-check.py build through this file. Standard
@@ -30,6 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
+LINUX = sys.platform == "linux"
 EXE = ".exe" if WINDOWS else ""
 # The workspace of each program (D5).
 PROGRAMS = {"kyubi": ROOT, "kyubi-decoder": ROOT, "kyubi-tor": ROOT / "tor"}
@@ -56,6 +60,22 @@ def renamed() -> list[tuple[Path, str]]:
     ]
 
 
+def cxx_library() -> Path | None:
+    """The directory of the C++ compiler's static library, if it has one.
+    Fedora keeps it in a package of its own. scripts/package.py refuses a
+    program that was linked without."""
+    compiler = shutil.which(os.environ.get("CXX", "c++"))
+    if compiler is None:
+        return None
+    found = Path(
+        subprocess.run(
+            [compiler, "-print-file-name=libstdc++.a"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    )
+    # Without one the answer is the bare name.
+    return found.resolve().parent if found.is_absolute() else None
+
+
 def environment() -> dict[str, str]:
     """The environment a release build runs in."""
     env = dict(os.environ)
@@ -64,6 +84,10 @@ def environment() -> dict[str, str]:
     flags = [f"--remap-path-prefix={path}={name}" for path, name in names]
     if WINDOWS:
         flags.append("-Ctarget-feature=+crt-static")
+    if LINUX and (library := cxx_library()):
+        # cc-rs names it to rustc, which looks for it in this directory.
+        env["CXXSTDLIB"] = "static=stdc++"
+        flags.append(f"-Lnative={library}")
     given = env.pop("RUSTFLAGS", "").split()
     if "CARGO_ENCODED_RUSTFLAGS" in env:
         given = [f for f in env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f") if f]

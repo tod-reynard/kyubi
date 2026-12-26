@@ -12134,6 +12134,23 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: `Tokens::bar_hover` mixes a little
   of the text's colour into the bar's.
 
+### B918. 2026-12-26, the packages can't be made once fonts are cleaned
+
+- **Found by**: another task's trial of `app.yml` and `packages.yml`
+  from its own branch, laid on the landing that held the themes.
+- **Where**: the Linux release build of `kyubi-decoder`.
+- **What goes wrong**: `scripts/package.py` refuses the program, since
+  it needs `libstdc++.so.6`, so no AppImage is made.
+- **Since**: the cleaner of a theme's fonts (D1005), whose library is
+  C++.
+- **Would have caught it first**: the list of libraries a program may
+  need, read in the landing for each program and not only when the
+  packages are made after it.
+- **Regression test**: `check_needs` in `scripts/package.py`, which
+  found it.
+- **Fixed by**: this entry's commit: the C++ library is linked in
+  (D1007).
+
 ### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
 
 - **Found by**: the fuzzer `attachment`
