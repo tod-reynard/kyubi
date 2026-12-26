@@ -3537,14 +3537,27 @@ a caption field (`.caption`), which takes focus. Its choices are boxes
 to tick and `Cancel` and `Send` are buttons, each with its key in its
 tooltip; a press on one leaves the keys with the caption. In the caption
 field (`AttachmentCaption > Input`) `ctrl-enter` sends
-(`attachment_review::Send`), `escape` drops the item (`Cancel`), `alt-n`
-keeps or drops the original name (`ToggleKeepName`), `alt-q` asks for
-original quality and runs the step again (`ToggleOriginalQuality`), and
-`alt-c` confirms every kind of thing found (`ConfirmFindings`), once it
-is shown. `secondary-shift-enter` (`SendToRooms`), or the button
-*Send to several rooms…* (`.several`), sends the item and its caption to
+(`attachment_review::Send`), `escape` drops the item (`Cancel`), `alt-q`
+asks for original quality and runs the step again
+(`ToggleOriginalQuality`), and `alt-c` confirms every kind of thing
+found (`ConfirmFindings`), once it is shown. `secondary-shift-enter`
+(`SendToRooms`), or the button *Send to several rooms…* (`.several`),
+sends the item and its caption to
 [several rooms](#sending-to-several-rooms), where the broadcast module
-is on. A picture or a file pasted into the composer, and a file dropped
+is on.
+
+How the file is named (D583) is a group of four buttons, one of which is
+chosen (`.names`, with `.name.neutral`, `.name.random`, `.name.hash` and
+`.name.original`): *By type* (`alt-1`, `NameByType`), *Random* (`alt-2`,
+`NameRandom`), *Hash* (`alt-3`, `NameHash`) and *Its own name* (`alt-4`,
+`NameOriginal`), which a pasted picture does not have. `alt-n` goes to
+the next one (`NextName`). The dialog starts at the room's
+`privacy.attachments.filename_mode` and shows the name as it will be
+sent. Under *Hash* a line says what the name tells (`.name_note`), and
+more where the file is sent unchanged
+([Q871](open-questions.md#for-the-user)).
+
+A picture or a file pasted into the composer, and a file dropped
 anywhere on the timeline, open the same dialog, one file at a time. The
 dialog takes the keys only in the focused panel; where the user went on
 to another panel meanwhile, it takes them when they come back; a
@@ -3552,9 +3565,9 @@ clipboard that holds text beside a picture pastes the text. An item
 whose parse failed has nothing to confirm and is not sent
 ([Q141](open-questions.md#for-the-user)). The timeline's snapshot gives
 the dialog's stage, what the step did, the kinds found, the flags, the
-caption's length, the name while it is the neutral one (protocol 13),
-the dimensions and whether a picture is shown and whether it is an
-animation (protocol 44).
+caption's length, how the file is named (`naming`, protocol 71), the
+name while it is the neutral one (protocol 13), the dimensions and
+whether a picture is shown and whether it is an animation (protocol 44).
 
 #### Composer
 

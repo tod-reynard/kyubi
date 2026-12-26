@@ -17,6 +17,7 @@ use gpui::{
 };
 use gpui_base::input::{self, InputAccessibility, Paste, TextareaState};
 use kyubi_core::appearance::{LastInput, ThemeMode, ZoomStep};
+use kyubi_core::attachment::NameMode;
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::completion::MenuStep;
 use kyubi_core::composer::{
@@ -5970,11 +5971,39 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::Cancel, w, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::NameByType, w, cx| {
+                    this.review_step(
+                        attachment_review::ReviewStep::Name(NameMode::Neutral),
+                        w,
+                        cx,
+                    );
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::NameRandom, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::Name(NameMode::Random), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::NameHash, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::Name(NameMode::Hash), w, cx);
+                }),
+            )
             .on_action(cx.listener(
-                |this, _: &attachment_review::actions::ToggleKeepName, w, cx| {
-                    this.review_step(attachment_review::ReviewStep::ToggleKeepName, w, cx);
+                |this, _: &attachment_review::actions::NameOriginal, w, cx| {
+                    this.review_step(
+                        attachment_review::ReviewStep::Name(NameMode::Original),
+                        w,
+                        cx,
+                    );
                 },
             ))
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::NextName, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::NextName, w, cx);
+                }),
+            )
             .on_action(cx.listener(
                 |this, _: &attachment_review::actions::ToggleOriginalQuality, w, cx| {
                     this.review_step(attachment_review::ReviewStep::ToggleOriginalQuality, w, cx);

@@ -8324,3 +8324,30 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, clippy on the names of uploaded files, slip
+
+- **Check**: clippy over the workspace with warnings denied, in the
+  cloud container, before the landing.
+- **Change under test**: D583, moved onto the newest `master`.
+- **What failed**: five `assert!` on an equality and a string built with
+  `format!` from an iterator, all in tests.
+- **Cause**: clippy had not run over the tests of the change.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks; it passes.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the names of files and long messages change one type, conflict of two features
+
+- **Check**: `clippy` in the cloud container, on this change merged with
+  the features that landed just before it.
+- **Change under test**: the names of uploaded files (D583).
+- **What failed**: `Reviewed::new`, `Reviewed::permit` and the field
+  `keep_name`, which this change replaces, were used by the new
+  `long_messages.rs` (D670) and its tests.
+- **Cause**: both features were written at the same time, and git saw a
+  conflict in one test only.
+- **Bug**: none.
+- **Follow-up**: a long message's file is sent the `original` way, which
+  keeps its name as before; the tests of long messages pass.
+- **Model**: Claude Opus 5.6 in Claude Code.

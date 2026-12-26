@@ -224,6 +224,29 @@ fn a_removed_marker_colour_is_an_unknown_key() {
     );
 }
 
+/// A file from before D583 that still sets
+/// `privacy.attachments.keep_filenames` loads, whichever way it is written:
+/// the key draws a warning, everything beside it is read, and files go under
+/// neutral names.
+#[test]
+fn a_removed_choice_to_keep_file_names_is_an_unknown_key() {
+    for text in [
+        r#"{ "privacy.attachments.keep_filenames": true, "privacy.attachments.strip": false }"#,
+        r#"{ "privacy": { "attachments": { "keep_filenames": true, "strip": false } } }"#,
+    ] {
+        let read = read_jsonc(text, FileKind::Account);
+        let found: Vec<(&str, Severity)> = read
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.severity))
+            .collect();
+        assert_eq!(found, [("unknown-key", Severity::Warning)], "{text}");
+        let top = read.top().expect("the file is read");
+        assert_eq!(top.get("privacy.attachments.strip"), Some(&json!(false)));
+        assert_eq!(top.get("privacy.attachments.filename_mode"), None);
+    }
+}
+
 #[test]
 fn new_files_reference_their_schema_relative_to_themselves() {
     use kyubi_settings::edit::{EditOp, SettingEdit};

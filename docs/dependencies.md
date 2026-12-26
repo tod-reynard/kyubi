@@ -1036,6 +1036,8 @@ Notes:
   without it. It does not list `clap`, `interprocess` or `xcap` under
   `kyubi-ctl`, or `xcap` anywhere, so those uses are proposals until it
   does.
+- **`sha2` is no longer only for tests.** `kyubi-matrix` depends on it
+  since 2026-12-23, for the hash a sent file can be named by (D583).
 - **rmcp is rejected** ([Rejected crates](#rejected-crates)): kyubi
   builds no MCP server (D25).
 

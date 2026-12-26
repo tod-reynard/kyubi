@@ -845,6 +845,45 @@ expression: s
         "safe": false
       }
     },
+    "privacy.attachments.filename_mode": {
+      "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+      "type": "string",
+      "enum": [
+        "neutral",
+        "random",
+        "hash",
+        "original"
+      ],
+      "enumDescriptions": [
+        "By its type, such as image.jpg. Files of one type all have the same\nname.",
+        "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+        "The name it has on your computer."
+      ],
+      "markdownEnumDescriptions": [
+        "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+        "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+        "The name it has on your computer."
+      ],
+      "title": "File names",
+      "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+      "default": "neutral",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "neutral",
+          "random",
+          "hash",
+          "original"
+        ]
+      }
+    },
     "privacy.attachments.jpeg_quality": {
       "type": "integer",
       "minimum": 1,
@@ -859,22 +898,6 @@ expression: s
       "x-kyubi-tags": [
         "privacy"
       ]
-    },
-    "privacy.attachments.keep_filenames": {
-      "type": "boolean",
-      "title": "Keep file names",
-      "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-      "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-      "default": false,
-      "x-kyubi-max-scope": "room",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "privacy"
-      ],
-      "x-kyubi-safe-order": {
-        "safe": false
-      }
     },
     "privacy.attachments.max_dimension": {
       "type": "integer",
@@ -2337,6 +2360,45 @@ expression: s
     "privacy": {
       "type": "object",
       "properties": {
+        "attachments.filename_mode": {
+          "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "random",
+            "hash",
+            "original"
+          ],
+          "enumDescriptions": [
+            "By its type, such as image.jpg. Files of one type all have the same\nname.",
+            "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "markdownEnumDescriptions": [
+            "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+            "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "title": "File names",
+          "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "default": "neutral",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "neutral",
+              "random",
+              "hash",
+              "original"
+            ]
+          }
+        },
         "attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -2351,22 +2413,6 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
-        },
-        "attachments.keep_filenames": {
-          "type": "boolean",
-          "title": "Keep file names",
-          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "attachments.max_dimension": {
           "type": "integer",
@@ -2695,6 +2741,45 @@ expression: s
         "attachments": {
           "type": "object",
           "properties": {
+            "filename_mode": {
+              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "random",
+                "hash",
+                "original"
+              ],
+              "enumDescriptions": [
+                "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "markdownEnumDescriptions": [
+                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "title": "File names",
+              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "default": "neutral",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "neutral",
+                  "random",
+                  "hash",
+                  "original"
+                ]
+              }
+            },
             "jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -2709,22 +2794,6 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
-            },
-            "keep_filenames": {
-              "type": "boolean",
-              "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "max_dimension": {
               "type": "integer",
@@ -3726,6 +3795,45 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.filename_mode": {
+          "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "random",
+            "hash",
+            "original"
+          ],
+          "enumDescriptions": [
+            "By its type, such as image.jpg. Files of one type all have the same\nname.",
+            "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "markdownEnumDescriptions": [
+            "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+            "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "title": "File names",
+          "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "default": "neutral",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "neutral",
+              "random",
+              "hash",
+              "original"
+            ]
+          }
+        },
         "privacy.attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -3740,22 +3848,6 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
-        },
-        "privacy.attachments.keep_filenames": {
-          "type": "boolean",
-          "title": "Keep file names",
-          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "privacy.attachments.max_dimension": {
           "type": "integer",
@@ -4783,6 +4875,45 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.filename_mode": {
+              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "random",
+                "hash",
+                "original"
+              ],
+              "enumDescriptions": [
+                "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "markdownEnumDescriptions": [
+                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "title": "File names",
+              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "default": "neutral",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "neutral",
+                  "random",
+                  "hash",
+                  "original"
+                ]
+              }
+            },
             "attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -4797,22 +4928,6 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
-            },
-            "attachments.keep_filenames": {
-              "type": "boolean",
-              "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "attachments.max_dimension": {
               "type": "integer",
@@ -5079,6 +5194,45 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "filename_mode": {
+                  "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "type": "string",
+                  "enum": [
+                    "neutral",
+                    "random",
+                    "hash",
+                    "original"
+                  ],
+                  "enumDescriptions": [
+                    "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                    "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                    "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "title": "File names",
+                  "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "default": "neutral",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "neutral",
+                      "random",
+                      "hash",
+                      "original"
+                    ]
+                  }
+                },
                 "jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -5093,22 +5247,6 @@ expression: s
                   "x-kyubi-tags": [
                     "privacy"
                   ]
-                },
-                "keep_filenames": {
-                  "type": "boolean",
-                  "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "default": false,
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy"
-                  ],
-                  "x-kyubi-safe-order": {
-                    "safe": false
-                  }
                 },
                 "max_dimension": {
                   "type": "integer",
@@ -6031,6 +6169,45 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.filename_mode": {
+          "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "random",
+            "hash",
+            "original"
+          ],
+          "enumDescriptions": [
+            "By its type, such as image.jpg. Files of one type all have the same\nname.",
+            "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "markdownEnumDescriptions": [
+            "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+            "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "title": "File names",
+          "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "default": "neutral",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "neutral",
+              "random",
+              "hash",
+              "original"
+            ]
+          }
+        },
         "privacy.attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -6045,22 +6222,6 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
-        },
-        "privacy.attachments.keep_filenames": {
-          "type": "boolean",
-          "title": "Keep file names",
-          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "privacy.attachments.max_dimension": {
           "type": "integer",
@@ -7087,6 +7248,45 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.filename_mode": {
+              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "random",
+                "hash",
+                "original"
+              ],
+              "enumDescriptions": [
+                "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "markdownEnumDescriptions": [
+                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "title": "File names",
+              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "default": "neutral",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "neutral",
+                  "random",
+                  "hash",
+                  "original"
+                ]
+              }
+            },
             "attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -7101,22 +7301,6 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
-            },
-            "attachments.keep_filenames": {
-              "type": "boolean",
-              "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "attachments.max_dimension": {
               "type": "integer",
@@ -7383,6 +7567,45 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "filename_mode": {
+                  "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "type": "string",
+                  "enum": [
+                    "neutral",
+                    "random",
+                    "hash",
+                    "original"
+                  ],
+                  "enumDescriptions": [
+                    "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                    "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                    "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "title": "File names",
+                  "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "default": "neutral",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "neutral",
+                      "random",
+                      "hash",
+                      "original"
+                    ]
+                  }
+                },
                 "jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -7397,22 +7620,6 @@ expression: s
                   "x-kyubi-tags": [
                     "privacy"
                   ]
-                },
-                "keep_filenames": {
-                  "type": "boolean",
-                  "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "default": false,
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy"
-                  ],
-                  "x-kyubi-safe-order": {
-                    "safe": false
-                  }
                 },
                 "max_dimension": {
                   "type": "integer",
@@ -8347,6 +8554,45 @@ expression: s
                 "safe": false
               }
             },
+            "privacy.attachments.filename_mode": {
+              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "random",
+                "hash",
+                "original"
+              ],
+              "enumDescriptions": [
+                "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "markdownEnumDescriptions": [
+                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "title": "File names",
+              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "default": "neutral",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "neutral",
+                  "random",
+                  "hash",
+                  "original"
+                ]
+              }
+            },
             "privacy.attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -8361,22 +8607,6 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
-            },
-            "privacy.attachments.keep_filenames": {
-              "type": "boolean",
-              "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "privacy.attachments.max_dimension": {
               "type": "integer",
@@ -9403,6 +9633,45 @@ expression: s
             "privacy": {
               "type": "object",
               "properties": {
+                "attachments.filename_mode": {
+                  "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "type": "string",
+                  "enum": [
+                    "neutral",
+                    "random",
+                    "hash",
+                    "original"
+                  ],
+                  "enumDescriptions": [
+                    "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                    "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                    "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "title": "File names",
+                  "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "default": "neutral",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "neutral",
+                      "random",
+                      "hash",
+                      "original"
+                    ]
+                  }
+                },
                 "attachments.jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -9417,22 +9686,6 @@ expression: s
                   "x-kyubi-tags": [
                     "privacy"
                   ]
-                },
-                "attachments.keep_filenames": {
-                  "type": "boolean",
-                  "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "default": false,
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy"
-                  ],
-                  "x-kyubi-safe-order": {
-                    "safe": false
-                  }
                 },
                 "attachments.max_dimension": {
                   "type": "integer",
@@ -9699,6 +9952,45 @@ expression: s
                 "attachments": {
                   "type": "object",
                   "properties": {
+                    "filename_mode": {
+                      "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "random",
+                        "hash",
+                        "original"
+                      ],
+                      "enumDescriptions": [
+                        "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                        "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                        "The name it has on your computer."
+                      ],
+                      "markdownEnumDescriptions": [
+                        "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                        "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                        "The name it has on your computer."
+                      ],
+                      "title": "File names",
+                      "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                      "default": "neutral",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safest-first": [
+                          "neutral",
+                          "random",
+                          "hash",
+                          "original"
+                        ]
+                      }
+                    },
                     "jpeg_quality": {
                       "type": "integer",
                       "minimum": 1,
@@ -9713,22 +10005,6 @@ expression: s
                       "x-kyubi-tags": [
                         "privacy"
                       ]
-                    },
-                    "keep_filenames": {
-                      "type": "boolean",
-                      "title": "Keep file names",
-                      "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                      "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                      "default": false,
-                      "x-kyubi-max-scope": "room",
-                      "x-kyubi-merge": "replace",
-                      "x-kyubi-sync": "never",
-                      "x-kyubi-tags": [
-                        "privacy"
-                      ],
-                      "x-kyubi-safe-order": {
-                        "safe": false
-                      }
                     },
                     "max_dimension": {
                       "type": "integer",
@@ -10676,6 +10952,45 @@ expression: s
             "safe": false
           }
         },
+        "privacy.attachments.filename_mode": {
+          "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "type": "string",
+          "enum": [
+            "neutral",
+            "random",
+            "hash",
+            "original"
+          ],
+          "enumDescriptions": [
+            "By its type, such as image.jpg. Files of one type all have the same\nname.",
+            "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "markdownEnumDescriptions": [
+            "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+            "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+            "The name it has on your computer."
+          ],
+          "title": "File names",
+          "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+          "default": "neutral",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "neutral",
+              "random",
+              "hash",
+              "original"
+            ]
+          }
+        },
         "privacy.attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -10690,22 +11005,6 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
-        },
-        "privacy.attachments.keep_filenames": {
-          "type": "boolean",
-          "title": "Keep file names",
-          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "privacy.attachments.max_dimension": {
           "type": "integer",
@@ -11763,6 +12062,45 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
+            "attachments.filename_mode": {
+              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "random",
+                "hash",
+                "original"
+              ],
+              "enumDescriptions": [
+                "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "markdownEnumDescriptions": [
+                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "title": "File names",
+              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "default": "neutral",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "neutral",
+                  "random",
+                  "hash",
+                  "original"
+                ]
+              }
+            },
             "attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -11777,22 +12115,6 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
-            },
-            "attachments.keep_filenames": {
-              "type": "boolean",
-              "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "attachments.max_dimension": {
               "type": "integer",
@@ -12059,6 +12381,45 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
+                "filename_mode": {
+                  "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "type": "string",
+                  "enum": [
+                    "neutral",
+                    "random",
+                    "hash",
+                    "original"
+                  ],
+                  "enumDescriptions": [
+                    "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                    "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                    "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "title": "File names",
+                  "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "default": "neutral",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "neutral",
+                      "random",
+                      "hash",
+                      "original"
+                    ]
+                  }
+                },
                 "jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -12073,22 +12434,6 @@ expression: s
                   "x-kyubi-tags": [
                     "privacy"
                   ]
-                },
-                "keep_filenames": {
-                  "type": "boolean",
-                  "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "default": false,
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy"
-                  ],
-                  "x-kyubi-safe-order": {
-                    "safe": false
-                  }
                 },
                 "max_dimension": {
                   "type": "integer",
@@ -13023,6 +13368,45 @@ expression: s
                 "safe": false
               }
             },
+            "privacy.attachments.filename_mode": {
+              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "type": "string",
+              "enum": [
+                "neutral",
+                "random",
+                "hash",
+                "original"
+              ],
+              "enumDescriptions": [
+                "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "markdownEnumDescriptions": [
+                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                "The name it has on your computer."
+              ],
+              "title": "File names",
+              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+              "default": "neutral",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "neutral",
+                  "random",
+                  "hash",
+                  "original"
+                ]
+              }
+            },
             "privacy.attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -13037,22 +13421,6 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
-            },
-            "privacy.attachments.keep_filenames": {
-              "type": "boolean",
-              "title": "Keep file names",
-              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "privacy.attachments.max_dimension": {
               "type": "integer",
@@ -14079,6 +14447,45 @@ expression: s
             "privacy": {
               "type": "object",
               "properties": {
+                "attachments.filename_mode": {
+                  "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "type": "string",
+                  "enum": [
+                    "neutral",
+                    "random",
+                    "hash",
+                    "original"
+                  ],
+                  "enumDescriptions": [
+                    "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                    "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                    "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                    "The name it has on your computer."
+                  ],
+                  "title": "File names",
+                  "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                  "default": "neutral",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "neutral",
+                      "random",
+                      "hash",
+                      "original"
+                    ]
+                  }
+                },
                 "attachments.jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -14093,22 +14500,6 @@ expression: s
                   "x-kyubi-tags": [
                     "privacy"
                   ]
-                },
-                "attachments.keep_filenames": {
-                  "type": "boolean",
-                  "title": "Keep file names",
-                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                  "default": false,
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy"
-                  ],
-                  "x-kyubi-safe-order": {
-                    "safe": false
-                  }
                 },
                 "attachments.max_dimension": {
                   "type": "integer",
@@ -14375,6 +14766,45 @@ expression: s
                 "attachments": {
                   "type": "object",
                   "properties": {
+                    "filename_mode": {
+                      "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "random",
+                        "hash",
+                        "original"
+                      ],
+                      "enumDescriptions": [
+                        "By its type, such as image.jpg. Files of one type all have the same\nname.",
+                        "A random name for each send, such as 3f9c07d2a41be856.jpg.",
+                        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                        "The name it has on your computer."
+                      ],
+                      "markdownEnumDescriptions": [
+                        "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
+                        "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
+                        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
+                        "The name it has on your computer."
+                      ],
+                      "title": "File names",
+                      "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
+                      "default": "neutral",
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never",
+                      "x-kyubi-tags": [
+                        "privacy"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safest-first": [
+                          "neutral",
+                          "random",
+                          "hash",
+                          "original"
+                        ]
+                      }
+                    },
                     "jpeg_quality": {
                       "type": "integer",
                       "minimum": 1,
@@ -14389,22 +14819,6 @@ expression: s
                       "x-kyubi-tags": [
                         "privacy"
                       ]
-                    },
-                    "keep_filenames": {
-                      "type": "boolean",
-                      "title": "Keep file names",
-                      "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                      "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
-                      "default": false,
-                      "x-kyubi-max-scope": "room",
-                      "x-kyubi-merge": "replace",
-                      "x-kyubi-sync": "never",
-                      "x-kyubi-tags": [
-                        "privacy"
-                      ],
-                      "x-kyubi-safe-order": {
-                        "safe": false
-                      }
                     },
                     "max_dimension": {
                       "type": "integer",
