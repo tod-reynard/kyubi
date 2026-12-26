@@ -75,11 +75,11 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, plus `trusted`. The names for components 8
-to 18 are **proposed**. A new decision gets its own module, or a fold
-into an existing one as verification.md proposes, never a helper in the
-shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
+`account_edit`, `reactions`, `bot_command`, plus `trusted`. The names
+for components 8 to 18 are **proposed**. A new decision gets its own
+module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it. Kept sends (component
+99) are `send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s. What a file gives away (component 125) is
@@ -269,6 +269,7 @@ From
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
+- **`BO-`** is the prefix of bot commands (component 160).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
@@ -1792,6 +1793,10 @@ when the homeserver is asked for it, and RP-9, what a quote may show.
 Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
 without a click, and TF-12, which characters cannot hide. So is
 component 123 (Vim keys): VI-17, what reaches the clipboard.
+
+Component 160 (bot commands) is on it too: BO-10, which command a name
+runs, BO-3 to BO-5, which values it is sent with and what the hint says
+of them, BO-7, what a word is read as, and BO-12, what the menu writes.
 
 ### Checking a spec by mutating it
 
