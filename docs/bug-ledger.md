@@ -135,8 +135,9 @@ found is answered under I or V, which would have come before it.
   ([D111](architecture.md#decision-records)): a resume from sleep and a
   network change wake every account on Windows, which syncs again within
   0–5 s instead of waiting out its delay, unless a failure reported
-  after the wake replaces that delay. Left: the hooks on Linux and
-  macOS, a long poll the network took with it, and that order
+  after the wake replaces that delay. Linux reports both since
+  2026-12-23 ([D795](architecture.md#decision-records)). Left: the hooks
+  on macOS, a long poll the network took with it, and that order
   (`TODO.md`, "The platform's wake hooks beyond Windows").
 
 ### B3. 2026-12-18, a timeline row's hover background lags
@@ -11014,6 +11015,23 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_second_file_behind_the_first_is_said`,
   `a_gap_in_an_ogg_file_costs_no_sound`, `a_gap_in_a_flac_file_is_said`,
   `a_kept_part_holds_nothing_more` and `many_small_parts_take_no_time`.
+- **Fixed by**: this entry's commit.
+
+### B809. 2026-12-25, the network watch reads settings it has no use for
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading D795's
+  change before it landed.
+- **Where**: `kyubi`'s `wakes/system_bus.rs`, unverified shell.
+- **What goes wrong**: `zbus` keeps a copy of every property of an
+  interface unless told not to, so kyubi asked `NetworkManager` for all
+  of them, the resolvers among them, where D20 and D795 allow two. A bus
+  that goes away also ended the reports without a word in the log.
+- **Since**: this change; it was never on master.
+- **Would have caught it first**: a made-up service in the tests that
+  fails on any value the design does not name.
+- **Regression test**:
+  `a_network_that_comes_back_or_is_another_one_wakes` now has such a
+  service.
 - **Fixed by**: this entry's commit.
 
 ### B810. 2026-12-23, the window that asks for the passphrase has no title

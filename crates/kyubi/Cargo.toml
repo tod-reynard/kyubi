@@ -100,3 +100,7 @@ zbus = { workspace = true, features = ["p2p"] }
 [target.'cfg(windows)'.dev-dependencies]
 image.workspace = true
 skrifa.workspace = true
+
+# A made-up logind and NetworkManager (`wakes/system_bus/tests.rs`).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
