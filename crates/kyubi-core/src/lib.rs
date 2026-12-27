@@ -200,6 +200,9 @@
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
 //!
+//! For the move of the data folder out of the one that roams on Windows: what
+//! a start does next, and when it may open the new folder ([`data_move`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -267,6 +270,8 @@ pub mod copied;
 pub mod ctl;
 
 pub mod custom_event;
+
+pub mod data_move;
 
 pub mod database;
 

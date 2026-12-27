@@ -277,6 +277,11 @@ From
   written to the session file.
 - **`TV-`** is the prefix of the theme lookup (component 156, module
   `theme_lookup`).
+- **The move of the data folder** (component 149) is the module
+  `data_move`, and its properties are `DM-`. A wrong answer deletes
+  every account's encryption keys, so it is on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  DM-1 to DM-7 and DM-9.
 - **`TW-`** is the prefix of see-through surfaces (component 171, module
   `see_through`).
 - **`HC-`** is the prefix of strengthened colour schemes (component 172,
