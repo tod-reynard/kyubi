@@ -18,6 +18,7 @@ use matrix_sdk::Client;
 use serde::{Deserialize, Serialize};
 
 use super::reactions::unicode_emoji;
+use crate::fault::Fault;
 use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -122,7 +123,7 @@ impl ReactionUses {
             })
             .collect();
         let written = write(&self.client, &self.key, saved).await;
-        self.stored |= written;
+        self.stored |= written.is_ok();
         note(written);
         true
     }
@@ -137,11 +138,11 @@ impl ReactionUses {
                 .is_some_and(|s| !std::mem::take(s).is_empty());
         }
         let store = self.client.state_store();
-        let gone = store.remove_custom_value(USES_KEY).await.is_ok();
+        let gone = store.remove_custom_value(USES_KEY).await;
         // What could not be deleted is tried again the next time.
-        self.stored = !gone;
+        self.stored = gone.is_err();
         self.saved = Some(Vec::new());
-        note(gone);
+        note(gone.map(drop).map_err(|error| Fault::of(&error)));
         true
     }
 
@@ -163,26 +164,25 @@ impl ReactionUses {
 }
 
 /// Logs whether the store took what was asked of it.
-fn note(taken: bool) {
-    if taken {
-        tracing::debug!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN, "counts kept");
-    } else {
-        tracing::warn!(name: log_events::ACCOUNT_REACTION_USES_FAILED, "counts not kept");
+fn note(taken: Result<(), Fault>) {
+    match taken {
+        Ok(()) => {
+            tracing::debug!(name: log_events::ACCOUNT_REACTION_USES_WRITTEN, "counts kept");
+        }
+        Err(Fault { why, .. }) => {
+            tracing::warn!(name: log_events::ACCOUNT_REACTION_USES_FAILED, why);
+        }
     }
 }
 
-/// Seals `saved` and writes it; false when the store did not take it.
-async fn write(client: &Client, key: &StoreKey, saved: &[Saved]) -> bool {
-    let sealed = serde_json::to_vec(saved)
-        .ok()
-        .and_then(|json| seal(key.as_bytes(), Purpose::ReactionUses, &json).ok());
-    match sealed {
-        Some(sealed) => {
-            let store = client.state_store();
-            store.set_custom_value(USES_KEY, sealed).await.is_ok()
-        }
-        None => false,
-    }
+/// Seals `saved` and writes it, or says why the store did not take it.
+async fn write(client: &Client, key: &StoreKey, saved: &[Saved]) -> Result<(), Fault> {
+    let json = serde_json::to_vec(saved).map_err(|_json| Fault::plain("json"))?;
+    let sealed =
+        seal(key.as_bytes(), Purpose::ReactionUses, &json).map_err(|error| Fault::of(&error))?;
+    let store = client.state_store();
+    let written = store.set_custom_value(USES_KEY, sealed).await;
+    written.map(drop).map_err(|error| Fault::of(&error))
 }
 
 #[cfg(test)]

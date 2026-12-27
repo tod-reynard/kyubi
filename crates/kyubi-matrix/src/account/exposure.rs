@@ -31,6 +31,7 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use super::linked::{Linked, Of, number};
+use crate::fault;
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -177,9 +178,8 @@ pub async fn run(
             let _gone = done.send(checked);
         }
         ExposureCommand::ClearTimeZone { done } => {
-            let cleared = timeout(LIMIT, clear_time_zone(&client))
-                .await
-                .unwrap_or(false);
+            let cleared = timeout(LIMIT, clear_time_zone(&client)).await;
+            let cleared = fault::in_time("clear_time_zone", cleared).is_some();
             log_events::ended!(
                 cleared, info | warn,
                 name: log_events::ACCOUNT_TIME_ZONE_CLEARED,
@@ -288,11 +288,11 @@ async fn check(client: &Client, local: &[String; 2]) -> (Checked, Option<Display
         timeout(LIMIT, account.fetch_user_profile()),
         timeout(LIMIT, account.get_3pids()),
     );
-    let devices = match devices {
-        Ok(Ok(answer)) => Some(listed(client, local, answer.devices).await),
-        _ => None,
+    let devices = match fault::in_time("exposure_devices", devices) {
+        Some(answer) => Some(listed(client, local, answer.devices).await),
+        None => None,
     };
-    let profile = profile.ok().and_then(Result::ok);
+    let profile = fault::in_time("exposure_profile", profile);
     let time_zone = profile.as_ref().map(|profile| {
         TIME_ZONE.iter().any(|name| {
             let zone = profile.get(name).and_then(|zone| zone.as_str());
@@ -303,19 +303,16 @@ async fn check(client: &Client, local: &[String; 2]) -> (Checked, Option<Display
         let name = profile.get("displayname").and_then(|name| name.as_str());
         DisplayName(name.map(ToOwned::to_owned))
     });
-    let bound = match bound {
-        Ok(Ok(answer)) => Some(
-            answer
-                .threepids
-                .into_iter()
-                .map(|bound| Bound {
-                    phone: bound.medium == Medium::Msisdn,
-                    address: bound.address,
-                })
-                .collect(),
-        ),
-        _ => None,
-    };
+    let bound = fault::in_time("exposure_addresses", bound).map(|answer| {
+        answer
+            .threepids
+            .into_iter()
+            .map(|bound| Bound {
+                phone: bound.medium == Medium::Msisdn,
+                address: bound.address,
+            })
+            .collect()
+    });
     let checked = Checked {
         at: now(),
         devices,
@@ -363,22 +360,17 @@ async fn listed(client: &Client, local: &[String; 2], answer: Vec<Device>) -> Ve
 
 /// Takes the time zone off the profile under each name it has there, and
 /// says whether none is left.
-async fn clear_time_zone(client: &Client) -> bool {
+async fn clear_time_zone(client: &Client) -> matrix_sdk::Result<()> {
     let account = client.account();
-    let Ok(profile) = account.fetch_user_profile().await else {
-        return false;
-    };
+    let profile = account.fetch_user_profile().await?;
     for name in TIME_ZONE {
-        if profile.get(name).is_some()
-            && account
+        if profile.get(name).is_some() {
+            account
                 .delete_profile_field(ProfileFieldName::from(name))
-                .await
-                .is_err()
-        {
-            return false;
+                .await?;
         }
     }
-    true
+    Ok(())
 }
 
 /// Milliseconds since the Unix epoch.

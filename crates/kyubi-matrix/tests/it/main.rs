@@ -69,6 +69,8 @@ mod identity_reset_props;
 mod image_packs;
 #[path = "../kept_read_rules.rs"]
 mod kept_read_rules;
+#[path = "../key_lookup.rs"]
+mod key_lookup;
 #[path = "../latest_names.rs"]
 mod latest_names;
 #[path = "../links.rs"]

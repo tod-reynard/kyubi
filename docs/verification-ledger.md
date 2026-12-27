@@ -74307,6 +74307,142 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   module then gave 190 verified and 0 errors. The frozen tree proves it
   without.
 
+### 2026-12-26, Key-pool policy (the hour's rest and the request by hand), verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), in
+  `kyubi-core::key_pool`. This entry continues the one of the same day,
+  ["Key-pool policy (the hour's rest and the request by hand), not verified"](#2026-12-26-key-pool-policy-the-hours-rest-and-the-request-by-hand-not-verified).
+  Proved: KS-25 and KS-42 as specified again for
+  [D773](architecture.md#decision-records), on top of the frozen spec
+  and without changing it: the bodies of `backup_fetch_allowed`,
+  `SessionFetch::row_seen` and `SessionFetch::answered`, and the proofs
+  of `lemma_ks42_own_rows_rest_an_hour_after_not_in_backup` and
+  `lemma_ks42_no_own_row_asks_after_a_key_came`. Not proved: none of the
+  two.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as the verus-specifier, as the
+    entry before this one says.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    same session (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model and no escalation
+    to the specifier.
+
+- **Size**: by `git diff` against the frozen spec, lines neither blank
+  nor comments, in `key_pool.rs`: 48 exec lines added (the three bodies)
+  and 42 proof lines (two private recursive lemmas, a call of each, one
+  hint), ratio 0.9; 5 removed, all of the stubs.
+
+- **Effort**: one session, the wall-clock time not measured. The bodies
+  and both proofs went through on the first run of the module in the
+  crate (`cargo verus focus`, `--verify-module key_pool`, 3.6 minutes):
+  190 verified, 0 errors. After it:
+  - the crate's gate, stopped by a limit of ten minutes on the command
+    and not by a failure, without a result;
+  - the module as a file of its own (`verus`, with a stub for `RoomId`,
+    7 s a run): one error, in `lemma_ks30_cases`, which the crate's run
+    had just proved (Notes). With the hint, 191 verified and 0 errors,
+    one of them the stub's, and the same under four other random seeds
+    of the solver;
+  - one assertion of the first proof taken out as not needed;
+  - the crate's gate again, on the final text: 10,037 verified, 0
+    errors, in 12 minutes, with `--no-cheating`; and the API scan, 0
+    findings.
+
+- **Exec bugs a failed proof exposed**: none. No run failed on a body.
+
+- **Second statements**: as the specifier's entry lists them; all are
+  proved.
+
+- **Mutants**: run by the prover this once, because the session that
+  gave the task asked for it, so they do not stand for the independent
+  pass of D84. On the module as a file of its own, each checked with
+  `--no-cheating` and every error listed. All 25 numbers of the
+  specifier's plan ran, as 29 mutants, and Verus rejected each; every
+  misreading failed at least one statement that is not the equation with
+  the spec function. By the numbers of the plan, with what failed:
+  - 1: the rule of `row_seen` in literal terms, `lemma_ks42_cases` and
+    the later-sight lemma; 2, a minute and an hour in seconds: those,
+    both relational lemmas and the hour over runs; 3: the rule, the
+    cases, "one fetch at a time" and the later-sight lemma; 4: the rule,
+    the clause on the hour, the cases, "one fetch at a time" and the
+    hour over runs;
+  - 5 and 6, each for `Failed` and for `NoBackup`: the rule, the cases
+    and both relational lemmas, and for 6 the clause on later sights and
+    the later-sight lemma; 7: the rule, the clause on the hour and all
+    lemmas but the one after a key;
+  - 8, waiting for the hour: the rule, the clause on the request, the
+    cases; 8, only under a plan with the fetch: `backup_fetch_allowed`'s
+    clause, KS-25's lemma, the cases; 9: as the first of 8; 10: the
+    rule, "one fetch at a time" as a clause and a lemma, the lemma on
+    the request by hand, the cases, and both private lemmas over runs;
+    11: the rule, the clauses on the request and on reasons, the cases;
+    12: KS-25's clause and lemma, the cases, "one fetch at a time";
+  - 13, 15 and 16: the clause that names what is kept, the cases, "one
+    fetch at a time", for 13 and 15 the lemma on the request by hand,
+    and for 13 and 16 the private lemma on the hour; 14: the clause on a
+    kept key, the cases, "one fetch at a time" and the private lemma on
+    the key;
+  - 17 cannot be written as planned, since no record holds the time of
+    the request; the nearest, a second "no key" that keeps the first
+    one's time, failed the clause on `NotInBackup`, the cases, "one
+    fetch at a time" and the private lemma on the hour;
+  - the slips: 18 an underflow and 19 an overflow in `row_seen`; 20 the
+    clause for a record not in flight; 21 and 22 the clause on the
+    record; 23 the two clauses on a fetch that learnt nothing; 24 the
+    rule and the clause on the request; 25 `backup_fetch_allowed`'s
+    clause.
+
+  Five more of the prover's: the body forgets that a key came when a
+  fetch goes out; it records `Failed` over a kept key; it does not ask
+  `pool_eligible`; it does not ask `backup_fetch_allowed`; and, in body
+  and spec, a first sight asks after a key. Each was rejected, the last
+  by `lemma_ks42_no_own_row_asks_after_a_key_came` too. None survived.
+
+- **Second check**: partial, as the specifier's entry says. The rewrite
+  of `kyubi-matrix`'s `tests/backup_refetch.rs` is part of the open item
+  in [TODO.md](../TODO.md).
+
+- **Human help**: none. The skeleton of the two lemmas over runs is the
+  specifier's, in the Notes of its entry.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; every hunk of the diff is
+  inside a body or adds a private lemma. Not reviewed by a person;
+  component 3 is on the high-stakes list, and the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the specifier's entry: the shell's part,
+  which section 3 of verification.md lists and [TODO.md](../TODO.md)
+  holds, and that a report is a message shown (reading 17). The plain
+  build, clippy and the shell's tests were not run: the shell still
+  calls the old signatures.
+
+- **Notes**: the invariant over runs is simpler than the skeleton. After
+  a "no key" at step `i` the record is a key returned, a "no key" at a
+  time not before step `i`'s, or a fetch that keeps one of the two; an
+  own row's fetch past the hour keeps it as well, so the case "an hour
+  has passed" is not needed. `lemma_ks30_cases`, whose statement is
+  unchanged, was proved by the crate's run and not by the module's file:
+  whether the solver unfolds `seen_after` twice is luck, as the
+  specifier found. Its body now has `reveal_with_fuel(seen_after, 3);`,
+  so that the next change of the module does not fail there. `row_seen`
+  compares the two times before it subtracts them, which no clock can
+  underflow or overflow.
+
 ### 2026-12-26, What a library says again, not verified
 
 - **Component and properties**:
@@ -74334,6 +74470,78 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   specification.
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none.
+
+### 2026-12-26, What a library says again, verified
+
+- **Component and properties**:
+  [147. What a library says again](verification.md#147-what-a-library-says-again),
+  a new component, LP-1 to LP-4, in a new module,
+  `kyubi-core::log_repeat` (`heard`, `due`), for
+  [D774](architecture.md#decision-records). Proved: all four. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D774 and the
+  shell. No verus-specifier and no verus-prover took part, so one author
+  wrote design, specification, body and proof.
+
+- **Size**: eight specification functions, three lemmas and four exec
+  functions, two of them public.
+
+- **Effort**: one session. One failed run: `lemma_lp4_none_is_lost`
+  lacked, for its induction, that a record of which something is known
+  was written at least once. The module alone: 13 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: LP-1 to LP-3: the literal clauses of `heard`
+  and `due`, `lemma_lp2_a_burst_in_values` and
+  `lemma_lp3_windows_in_values`. LP-4 is itself a relation over runs;
+  the clauses are its second statement.
+
+- **Mutants**: run on 2026-12-26 by the author. Slips, in the body
+  alone, each rejected: a record is written after its window though
+  others are held back; the first is held back; the count wraps; a
+  number is said one millisecond late; the number is one too high; the
+  window stays the same. Misreadings, in the body and the specification
+  function together, each rejected by a literal clause or a lemma: a
+  single one that is held back is forgotten; the number counts the
+  written record too; the window starts again with each record; the
+  window does not grow. The independent pass (D84) is still to come.
+
+- **Second check**: the tests of `kyubi`'s `logs/repeats.rs`, by the
+  same author, which add up what was written and said over two hours. An
+  independent property test (D77) is missing.
+
+- **Human help**: the owner's question behind D774; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D774 by its author, and audited (D89) the
+  same day by the verus-auditor, whose definition names Claude Fable 5.2
+  at `high`. Its findings, and the answers:
+
+  1. Only `due` forgot a record, and the shell asks it only while
+     something is held back, so one that stayed away for a day was taken
+     for one that goes on. *Changed*: `heard` forgets by the same rule,
+     with a clause of its own.
+  2. The shell read the time before it took the lock, so two threads
+     could make a last record older than the first held back. *Changed*
+     in `logs/repeats.rs`.
+  3. "An hour after that" counts from the window's end, not from the
+     last record. *Kept*, and D774 made clearer.
+  4. The window also grows when single records are written one after
+     another. *Kept*: it is what quiets a report that comes every few
+     minutes. D774 says so now.
 
 ### 2026-12-25, Workspace and layout tree (threads open in the split that is there), verified
 

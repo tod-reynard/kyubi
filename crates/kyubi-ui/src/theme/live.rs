@@ -17,7 +17,6 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{App, Global, Task};
-use kyubi_matrix::log_events;
 use kyubi_settings::theme::{FONTS_DIR, IMAGES_DIR, THEMES_DIR, theme_dirs};
 
 use super::brought::AssetsLooked;
@@ -81,13 +80,7 @@ fn follow(cx: &mut App) {
     if live.directories.as_ref() == Some(&directories) && !live.replaced {
         return;
     }
-    let watch = file_watch::watch(&directories, cx, heard).ok();
-    if !watch.as_ref().is_some_and(FileWatch::whole) {
-        tracing::warn!(
-            name: log_events::CONFIG_FILES_NOT_WATCHED,
-            "configuration files not watched"
-        );
-    }
+    let (watch, _whole) = file_watch::watch_or_say("themes", &directories, cx, heard);
     let live = cx.global_mut::<LiveThemes>();
     live.directories = Some(directories);
     live.replaced = false;

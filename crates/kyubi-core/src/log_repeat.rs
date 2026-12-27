@@ -164,6 +164,23 @@ pub closed spec fn spec_came(run: Seq<Moment>) -> nat
     }
 }
 
+/// The window after `window` (LP-3).
+fn longer(window: u64) -> (next: u64)
+    ensures
+        next == spec_longer(window),
+        SHORTEST <= next <= LONGEST,
+{
+    window.saturating_mul(4).clamp(SHORTEST, LONGEST)
+}
+
+/// What is known of a record that was written at `now`.
+fn written(now: u64, window: u64) -> (said: Said)
+    ensures
+        said == spec_written(now, window),
+{
+    Said { until: now.saturating_add(window), window, held: 0 }
+}
+
 /// Decides whether a record that came at `now` is written, from what is known
 /// of the same one, and says what is known of it from then on.
 ///
@@ -188,7 +205,18 @@ pub fn heard(said: Option<Said>, now: u64) -> (after: (Said, bool))
         // LP-3.
         after.1 && now <= u64::MAX - LONGEST ==> now + SHORTEST <= after.0.until <= now + LONGEST,
 {
-    (Said { until: 0, window: 0, held: 0 }, false)
+    match said {
+        None => (written(now, SHORTEST), true),
+        Some(said) => if said.held == 0 && now >= said.until {
+            if now - said.until >= LONGEST {
+                (written(now, SHORTEST), true)
+            } else {
+                (written(now, longer(said.window)), true)
+            }
+        } else {
+            (Said { held: said.held.saturating_add(1), ..said }, false)
+        },
+    }
 }
 
 /// Decides what is due of a record at `now`.
@@ -207,7 +235,15 @@ pub fn due(said: Said, now: u64) -> (due: Due)
         due is Say && now <= u64::MAX - LONGEST ==> now + SHORTEST <= due->Say_1.until <= now
             + LONGEST,
 {
-    Due::Wait
+    if now < said.until {
+        Due::Wait
+    } else if said.held > 0 {
+        Due::Say(said.held, written(now, longer(said.window)))
+    } else if now - said.until >= LONGEST {
+        Due::Forget
+    } else {
+        Due::Wait
+    }
 }
 
 /// LP-3. The windows in values: 10 s, 40 s, 160 s, 640 s, 2,560 s and then an
@@ -260,6 +296,9 @@ pub proof fn lemma_lp4_none_is_lost(run: Seq<Moment>)
         }),
     decreases run.len(),
 {
+    if run.len() > 0 {
+        lemma_lp4_none_is_lost(run.drop_last());
+    }
 }
 
 } // verus!

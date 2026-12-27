@@ -54,6 +54,7 @@ use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::RoomKey;
 use super::threads::ThreadKey;
 use super::unread::{SentReceipts, would_send};
+use crate::fault::{self, Cause};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -264,7 +265,15 @@ impl Receipts {
                 }
             }
             Err(e) => {
-                tracing::warn!(name: log_events::ACCOUNT_RECEIPT_FAILED, kind, reason = e.reason());
+                let Cause { why, status, code } = fault::cause(e);
+                tracing::warn!(
+                    name: log_events::ACCOUNT_RECEIPT_FAILED,
+                    kind,
+                    reason = e.reason(),
+                    why,
+                    status,
+                    code
+                );
             }
         }
         result

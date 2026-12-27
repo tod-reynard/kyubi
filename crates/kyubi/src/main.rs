@@ -63,6 +63,7 @@ use kyubi_core::network::UrlParts;
 use kyubi_core::storage::{KeyStorage, OldFileStep, PassphraseStart};
 use kyubi_decoder::{Decoder, Program};
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
+use kyubi_matrix::account::own_users::OwnUsers;
 use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, KeyExchange, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::log_events;
@@ -929,6 +930,7 @@ fn account_manager(
     dirs: &Dirs,
     runtime: tokio::runtime::Handle,
     redactor: &logs::Redactor,
+    own_users: OwnUsers,
 ) -> Manager {
     if let Ok(registry) = accounts.book.registry() {
         for entry in &registry.accounts {
@@ -949,6 +951,7 @@ fn account_manager(
         accounts.book,
     )
     .with_known_servers(Arc::new(move |name: &str| known.know(name)))
+    .with_own_users(own_users)
 }
 
 /// The fixture credential store in the harness root, and the harness list
@@ -1160,11 +1163,21 @@ fn main() -> ExitCode {
     // Behind a reload handle, so the log view can set `log.filter` for the
     // session (Q361, D108).
     let (filter, filter_handle) = tracing_subscriber::reload::Layer::new(filter);
-    let reloader = Rc::new(logs::Reloader::new(filter_handle, directives.clone()));
-    let layer = tracing_subscriber::Layer::with_filter(
-        logs::RingLayer::new(redactor.clone(), ring.clone()),
-        logs::AccountSpans(filter),
+    let reloader = Rc::new(logs::Reloader::new(
+        filter_handle.clone(),
+        directives.clone(),
+    ));
+    // The layer reads the user's own accounts, which the account manager
+    // lists once it has read them (D772).
+    let own_users = OwnUsers::new();
+    let layer = logs::RingLayer::new(
+        redactor.clone(),
+        ring.clone(),
+        filter_handle,
+        own_users.clone(),
     );
+    let repeats = layer.repeats();
+    let layer = tracing_subscriber::Layer::with_filter(layer, logs::AccountSpans(filter));
     if tracing_subscriber::registry()
         .with(layer)
         .try_init()
@@ -1197,9 +1210,12 @@ fn main() -> ExitCode {
         OldFileStep::PutBack => Some("put_back"),
         OldFileStep::Delete => Some("deleted"),
     });
-    let writing = match log_files::LogFiles::start(ring.clone(), &dirs.cache) {
+    let writing = match repeats
+        .start()
+        .and_then(|saying| log_files::LogFiles::start(ring.clone(), saying, &dirs.cache))
+    {
         Ok(writing) => Rc::new(std::cell::RefCell::new(writing)),
-        Err(e) => return refuse(&format!("could not start the log files' thread: {e}")),
+        Err(e) => return refuse(&format!("could not start the log's threads: {e}")),
     };
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -1227,6 +1243,7 @@ fn main() -> ExitCode {
         harness,
         runtime: handle.clone(),
         redactor,
+        own_users,
         log_files: writing.borrow().files(),
         modules,
         presence,
@@ -1333,12 +1350,8 @@ fn main() -> ExitCode {
 fn write_schemas(config: PathBuf, cx: &gpui::App) {
     cx.background_executor()
         .spawn(async move {
-            let written = config::write_schemas(&config);
-            if written.is_err() {
-                tracing::warn!(
-                    name: log_events::CONFIG_SCHEMAS_NOT_WRITTEN,
-                    "schemas not written"
-                );
+            if let Err(failed) = config::write_schemas(&config) {
+                tracing::warn!(name: log_events::CONFIG_SCHEMAS_NOT_WRITTEN, why = failed.why);
             }
         })
         .detach();
@@ -1364,6 +1377,7 @@ struct Start {
     harness: Option<Vec<String>>,
     runtime: tokio::runtime::Handle,
     redactor: logs::Redactor,
+    own_users: OwnUsers,
     log_files: log_files::LogFiles,
     modules: kyubi_feature_api::registry::Modules,
     presence: kyubi_ui::WindowPresence,
@@ -1417,6 +1431,7 @@ impl Start {
             harness,
             runtime,
             redactor,
+            own_users,
             log_files,
             modules,
             presence,
@@ -1479,7 +1494,7 @@ impl Start {
         let (sender, lookups) =
             kyubi_matrix::account::room_settings::RoomSettingsLookups::channel();
         let manager = by_profile.into_iter().fold(
-            account_manager(accounts, &dirs, runtime.clone(), &redactor),
+            account_manager(accounts, &dirs, runtime.clone(), &redactor, own_users),
             |manager, (profile, resolved)| manager.with_profile(&profile, resolved),
         );
         let manager = match tor {

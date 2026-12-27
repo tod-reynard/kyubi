@@ -8534,10 +8534,12 @@ changes from one message to the next.
   keeps kyubi from telling the homeserver by itself when a message is
   read; here the user asks for that one request. It does not send a
   second request while one for the session is out: that one's answer is
-  the answer. A message that no key would cure (its sender's device is
-  not trusted) sends nothing and says so.
+  the answer. One that still waits behind those of other messages goes
+  next. A message that no key would cure (its sender's device is not
+  trusted) sends nothing and says so.
 - **The answer is told**: a key came, the backup has none, this device
-  has no key backup to ask, or the request failed.
+  has no key backup to ask, the request failed, or the message can be
+  read by now.
 - **Never for a pooled attempt** (D46), by hand or otherwise: the
   request is always the account's whose message it is.
 - **The hour runs on the computer's steady clock and is kept in memory
@@ -15073,6 +15075,94 @@ The default filter stays `warn,kyubi=info` (D34). Reason: the default
 log then holds what happened and what went wrong, in few enough lines to
 read, and the filter opens the rest.
 
+### D771. A log event says why, in which room and how long, and never quotes an error (accepted)
+
+The owner asked in the same review (D770) that an event's fields help
+whoever debugs with them. Most failures said only that they had
+happened: a refused request, a timeout and a full disk looked alike. A
+room that did not open left nothing at all.
+
+- **A failure says why.** `why` is a word written out in kyubi's source,
+  such as `connection_refused`, `timeout` or `disk_full`. For an answer
+  of the homeserver, `status` is its HTTP status and `code` its Matrix
+  error code. `kyubi-matrix`'s `fault.rs` makes the three from an
+  error's type, and `kyubi-net`'s `failure.rs` those of the connection.
+- **No text of an error is logged**, since it can hold an address, an ID
+  or what a server wrote. A server may send any text as its code, so
+  only the 40 codes listed in `fault.rs` are written out and the rest
+  are `other`.
+- **A change of state says from what and by what**, in `from`, `state`
+  and `cause`.
+- **What is about a room has its number**, in `room`: the account counts
+  its rooms from 1 as it meets them, afresh at each start. It ties the
+  records of one room together. That two accounts, or two runs, have the
+  same number says nothing.
+- **What can be slow says how long it took**, in `ms`.
+- **An error is not dropped unlogged.** Where the UI is told less than
+  is known, `account.command_failed` says the rest, with the command's
+  name. Two things are left out: an answer that is no failure (D770),
+  and avatars and previews that load by themselves.
+
+Rejected: an error's `Display` behind the redactor, which finds the
+forms it knows (D22) and not a server's free text; and a hash of the
+room's ID, which would show that two accounts are in the same room.
+
+### D772. A library's warning that reports nothing wrong is kept as `debug` (proposed)
+
+The user asked on 2026-12-26 about two warnings of an ordinary start: a
+font that isn't installed, and another person's device that was refused.
+Nothing was wrong in either case, and nothing could be done. The
+libraries log such things as `warn` or `error`, since they can't know
+what is ordinary in kyubi.
+
+- **A list of single records.** `kyubi`'s `logs/harmless.rs` names each
+  by the module that logs it and the start of its text, and where that
+  isn't enough by the error it names. The entry says what the record
+  means and why nothing is wrong. Anything else of the same library
+  keeps its level, and so does a listed one whose text an update
+  changed.
+- **They become `debug`.** The default filter then leaves them out, and
+  a filter that keeps the library's `debug` records, such as
+  `warn,gpui=debug`, still shows them.
+- **On the list**, read in the locked sources and seen in a run of the
+  application against the test homeserver:
+  - the font gpui-component asks for because it can't exist;
+  - another person's device without a signing key (`MissingSigningKey`),
+    which the SDK refuses again at every query of their keys. A device
+    of one of the user's own accounts still warns, and so does every
+    other reason, such as a signature that doesn't verify;
+  - an answer "not found" (404, `M_NOT_FOUND`), by which a homeserver
+    says that something was never set. Who asked decides whether that is
+    a failure;
+  - the rules of a room asked for before its creation event was read,
+    once for each room of a first sync;
+  - the event cache's report that a message still can't be decrypted,
+    which repeats, without its reason, what the crypto crate has just
+    logged with it;
+  - what the SDK logs of a sync that lost its connection, some fifty
+    records a minute for two accounts: each attempt, each failed `/sync`
+    and the end of each of its two syncs. kyubi says the same once, with
+    its reason (`account.sync_failed`, D771). Any other request that
+    fails stays an error.
+- **Left as they are**: what the environment lacks (a locale, a mouse);
+  "Our own device might have been deleted", which comes at each login
+  before the new device's keys are sent, but reads the same when it is
+  true; a vote on a poll that the SDK could not read, which is not
+  counted; and an update of a message that the SDK's timeline drops,
+  which may leave an old text on screen.
+
+Measured on 2026-12-26 with two accounts whose homeserver was away for
+45 s: 78 warnings and errors before, the two of `account.sync_failed`
+after.
+
+The comparisons stay in the shell, as D88 proposes for one name: the
+list is literals from other projects' sources, which a contract could
+only repeat. What is chosen by more than a literal is whether a record
+is about one of the user's own accounts, and it only ever keeps a
+warning. Reason: a warning that needs nothing hides the one that does,
+and a count of warnings is worth nothing while an ordinary start adds to
+it.
+
 ### D774. What a library says again is counted, not written again (proposed)
 
 The user's log of 2026-12-26 held some sixty records of failed
@@ -15103,6 +15193,29 @@ When a record is written is decided by `kyubi_core::log_repeat`
 Rejected: a longer list of harmless records (D772), since these report
 something; and writing the number into the record that is already there,
 which a log file can't do and a reader who has seen it would miss.
+
+### D775. A library's record names no device, but its account and its room (proposed)
+
+- **Devices are replaced.** The redactor knows no device ID: it is a
+  word like any other (D78). So the layer replaces, in a library's
+  record, the value of every field that by its name holds a device, a
+  device's key or an encryption session, and what follows the few texts
+  that name one themselves (`kyubi`'s `logs/devices.rs`). In its place
+  stands `<device::tag>`, the same tag for the same device in one run.
+  There is no clear form, in the log view either. A list of devices by
+  person keeps the persons, whom the redactor handles. The fields D78
+  drops are still dropped.
+- **The room of a failed decryption.** The SDK names it only in a span
+  that the default filter leaves out. The layer keeps that one span
+  under any filter, as it keeps the account's.
+- **The account.** The SDK starts tasks outside the span of the account
+  they work for. Every account has a runtime of its own (D233), whose
+  threads know whose they are, so a record without an account span takes
+  it from there.
+
+Reason: a warning without its account and room can't be followed up, and
+one with a device ID tells whoever gets the log whose it is. The names
+and texts are compared in the shell, as D88 proposes for one name.
 
 ### D780. A view that belongs in a dock goes back there when it is closed elsewhere (accepted; the choices listed as proposed are proposed)
 

@@ -27,6 +27,7 @@ use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, Broadca
 use kyubi_matrix::account::crypto::{CryptoError, InviteKey, Invitee};
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
+use kyubi_matrix::account::focused::FocusEvent;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::levels::Levels;
@@ -57,7 +58,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 pub(crate) const ROOM: &str = "!history:hs.test";
-const SENDER: &str = "@carol:hs.test";
+pub(crate) const SENDER: &str = "@carol:hs.test";
 
 /// How long one awaited step may take before the test fails.
 pub(crate) const STEP: Duration = Duration::from_secs(60);
@@ -67,7 +68,7 @@ pub(crate) const STEP: Duration = Duration::from_secs(60);
 const QUIET: Duration = Duration::from_millis(750);
 
 /// The event that turns the room's encryption on.
-fn encryption() -> Value {
+pub(crate) fn encryption() -> Value {
     json!({
         "type": "m.room.encryption",
         "event_id": "$encryption:hs.test",
@@ -193,7 +194,7 @@ impl Respond for Syncs {
 /// The first sliding-sync answer: the room, with its `m.room.create` and
 /// its last `synced` messages of `history`, limited, and the token of the
 /// rest.
-fn first_sync(history: u64, synced: u64) -> Value {
+pub(crate) fn first_sync(history: u64, synced: u64) -> Value {
     let timeline: Vec<Value> = (history - synced + 1..=history).map(message).collect();
     json!({
         "pos": "1",
@@ -301,6 +302,8 @@ pub(crate) struct Account {
     pub(crate) spaces: Vector<SpaceTab>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
+    /// The rows of the one event panel a test opens.
+    pub(crate) focus_rows: Vector<TimelineRow>,
 }
 
 impl Account {
@@ -350,10 +353,21 @@ impl Account {
             let version = server.mock_add_room_keys_version();
             version.ignore_access_token().ok().mount().await;
         }
+        // For an account that an earlier run gave a key backup.
+        server
+            .mock_add_room_keys_version()
+            .ignore_access_token()
+            .ok()
+            .mount()
+            .await;
         let (client, dir, writer) = client_and_writer(&server, name).await;
         earlier(&client).await;
         if let Some(pool) = &options.pool {
             pool.register(writer.acct, "profile", 0);
+        }
+        if let Some(pool) = &options.pool {
+            // As the account manager does for every account.
+            pool.register(writer.acct, "default", 0);
         }
         let (handle, mut events) = actor::start_with(writer.acct, client.clone(), writer, options)
             .await
@@ -390,6 +404,7 @@ impl Account {
             other_packs: Vec::new(),
             spaces: Vector::new(),
             resets: Vec::new(),
+            focus_rows: Vector::new(),
         }
     }
 
@@ -436,6 +451,10 @@ impl Account {
                 } else {
                     self.other_packs.push((room, packs));
                 }
+                return;
+            }
+            AccountEvent::Focused(FocusEvent::Rows { rows, .. }) => {
+                self.focus_rows = rows.into();
                 return;
             }
             _ => return,
@@ -561,7 +580,7 @@ impl Account {
     }
 
     /// How many requests went to a path that holds `part`.
-    async fn asked(&self, part: &str) -> usize {
+    pub(crate) async fn asked(&self, part: &str) -> usize {
         self.server
             .server()
             .received_requests()
@@ -929,7 +948,7 @@ async fn a_row_s_sent_event_is_asked_of_the_homeserver() {
 
 /// `path` with its `%XX` escapes decoded, for the ASCII the test's IDs
 /// hold.
-fn percent_decode(path: &str) -> String {
+pub(crate) fn percent_decode(path: &str) -> String {
     let bytes = path.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

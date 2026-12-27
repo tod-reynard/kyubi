@@ -46,6 +46,7 @@ use super::avatars::Face;
 use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::person::{self, CutText, Verified};
 use super::rows::{self, Keys, Person, RoomKey};
+use crate::fault;
 use crate::log_events;
 use crate::reason::Reason;
 
@@ -207,6 +208,13 @@ impl MembershipError {
                 .as_client_api_error()
                 .is_some_and(|e| e.status_code.is_server_error()),
         )
+    }
+
+    /// As [`Self::of`], and logs why `command` failed, which the answer to
+    /// the UI does not carry.
+    pub(super) fn logged(command: &'static str, error: &matrix_sdk::Error) -> Self {
+        fault::failed(command, error);
+        Self::of(error)
     }
 
     /// Converts the server's error code, `None` where no answer of the
@@ -483,7 +491,8 @@ async fn leave(
     // breaks the account's sync when the room is heard of again (B753). Its
     // own requests are sent below instead.
     if as_the_sdk && !invited {
-        return sdk_room.leave().await.map_err(|e| MembershipError::of(&e));
+        let left = sdk_room.leave().await;
+        return left.map_err(|e| MembershipError::logged("leave", &e));
     }
     send_leave(client, &sdk_room, reason).await?;
     // The account is out of the room by now, whatever fails below. The next
@@ -554,10 +563,13 @@ async fn send_leave(
         .await;
     match sent {
         Ok(_left) => Ok(()),
-        Err(e) => match MembershipError::of(&e.into()) {
-            MembershipError::NotAllowed => Ok(()),
-            other => Err(other),
-        },
+        Err(e) => {
+            let e = matrix_sdk::Error::from(e);
+            match MembershipError::of(&e) {
+                MembershipError::NotAllowed => Ok(()),
+                _ => Err(MembershipError::logged("leave", &e)),
+            }
+        }
     }
 }
 
@@ -711,14 +723,16 @@ pub(super) const ASK_WAITS: Duration = Duration::from_secs(120);
 const MEMBERS_WAIT: Duration = Duration::from_secs(20);
 
 /// What `ask` answers within `limit`. After that nothing more is sent, and
-/// whether the homeserver did it is not known.
+/// whether the homeserver did it is not known. Which ask it was, the event
+/// about the change says.
 pub(super) async fn within<T>(
     limit: Duration,
     ask: impl Future<Output = Result<T, MembershipError>>,
 ) -> Result<T, MembershipError> {
-    tokio::time::timeout(limit, ask)
-        .await
-        .unwrap_or(Err(MembershipError::Unclear))
+    tokio::time::timeout(limit, ask).await.unwrap_or_else(|_| {
+        fault::failed_by("membership", "timeout");
+        Err(MembershipError::Unclear)
+    })
 }
 
 /// Accepts the invitation to `room`. The SDK's join goes on after the
@@ -729,7 +743,7 @@ async fn accept(client: &Client, room: &Room) -> MembershipOutcome {
     let answered = within(ASK_WAITS, async {
         join(client, room.room_id())
             .await
-            .map_err(|e| MembershipError::of(&e))
+            .map_err(|e| MembershipError::logged("accept_invitation", &e))
     })
     .await;
     let space = room.is_space();
@@ -768,7 +782,7 @@ pub async fn rejoin(
                 client
                     .join_room_by_id_or_alias(room.room_id().into(), &via)
                     .await
-                    .map_err(|e| MembershipError::of(&e))
+                    .map_err(|e| MembershipError::logged("rejoin", &e))
             })
             .await;
             let space = room.is_space();

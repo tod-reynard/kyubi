@@ -8573,6 +8573,75 @@ Backfilled on 2026-12-19 (issue 2).
   moment of waking. Both tests pass with the shortest wait.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the inventory and the pinned list on the reasons in the log, slip
+
+- **Check**: clippy and rustdoc over the workspace, `kyubi-matrix`'s
+  `log_events::declared_events_match_the_pinned_list` and `kyubi-e2e`'s
+  `inventory::constructors_appear_only_at_sanctioned_sites`, in the
+  cloud container, before the landing.
+- **Change under test**: the reasons a failure is logged with (D771).
+- **What failed**: links from public docs to private items, a type too
+  long for clippy, three new fields the pinned list did not have, and a
+  test that built its client with the SDK's `MockClientBuilder`, whose
+  name holds the constructor the inventory looks for.
+- **Cause**: only the tests of the changed modules ran while the
+  findings of the review were dealt with.
+- **Bug**: none.
+- **Follow-up**: the test takes its client from the SDK's
+  `logged_in_client`; the list and the docs are right. All four pass.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, clippy on a landing run with the harmless warnings, slip
+
+- **Check**: clippy and the test build of `kyubi` (E0061), seen by the
+  threads that built on the run 752894a7 (CI run 52010430348) before its
+  own jobs had started.
+- **Change under test**: "Keep a library's warning that reports nothing
+  wrong out of the warnings" (D772), which gives `RingLayer::new` two
+  more arguments.
+- **What failed**: `the_file_watchers_records_are_not_kept` calls it
+  with the two it took before.
+- **Cause**: that test came to master with the settings files (e314a515)
+  after the request was filed. Git merged the two without a conflict,
+  and a request that waits is not compiled with what lands before it.
+- **Bug**: none.
+- **Follow-up**: the test passes all four, in the commit that changes
+  the layer.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `readers::a_second_message_leaves_the_readers_of_the_first`, not reproduced
+
+- **Check**: the integration tests of `kyubi-matrix`, all 987 of them
+  beside the tests of six other crates, in a cloud container of four
+  cores.
+- **Change under test**: the merge of the log's details (D771) with the
+  landing run `5cbb6748b`.
+- **What failed**: the test waited in vain for a reaction to count its
+  sender among the readers of the first message.
+- **Cause**: not found. It passed alone and with the other eleven of its
+  file right after. The change adds fields to log events and doesn't
+  touch readers.
+- **Bug**: none known.
+- **Follow-up**: none; a second failure would be worth a run of the test
+  under load.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `log_events` on the details joined with a landing run, slip
+
+- **Check**: `declared_events_match_the_pinned_list` and
+  `every_event_call_site_is_as_declared`, before the landing was asked
+  for.
+- **Change under test**: the log's details (D771) merged with the run
+  `5cbb6748b`, which brought `account.arrivals.not_kept`.
+- **What failed**: the pinned list held three events twice, and the new
+  event's calls had the field `why` where its declaration said
+  `written`.
+- **Cause**: the conflict in the list was settled by keeping both sides,
+  and the calls were changed without the declaration.
+- **Bug**: none.
+- **Follow-up**: the declaration and the list, in the same landing.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-25, the packages of the first landing, bug
 
 - **Check**: `packages.yml` run 51817210443, on master.
@@ -8755,6 +8824,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the file is listed, and the test asks for the one place
   that opens the store of received files, and that nothing uses the
   SDK's shorter way.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `readers::who_has_read_everything_stands_at_the_last_message` and `tor_login::a_kept_account_is_there_while_it_waits_for_tor`, not explained
+
+- **Check**: all integration tests of `kyubi-matrix` and `kyubi-e2e`, in
+  a cloud container with four processors.
+- **Change under test**: the hour's rest of a key the backup lacks
+  (D773), joined with the master of that evening. It touches neither
+  read receipts nor Tor, and neither test has a key pool with rows.
+- **What failed**: each test once, in the first run after the join. The
+  first waited 30 s for a reader at the last message, the second 30 s
+  for the state "waiting for Tor".
+- **Cause**: not found. Each passed three times alone, and once more
+  with the other tests of its file or program.
+- **Bug**: none known.
+- **Follow-up**: none; an entry to find should either fail again.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, `log_events::declared_events_match_the_pinned_list`, wrong check

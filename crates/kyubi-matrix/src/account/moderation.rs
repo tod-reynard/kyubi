@@ -56,6 +56,7 @@ use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
 use super::steer::{Kept, Turns};
 pub use super::steer::{Stop, Stopper, Way, Ways, stopper};
+use crate::fault;
 use crate::log_events;
 use crate::reason::Reason;
 use crate::room::invite_without_history;
@@ -706,6 +707,7 @@ impl Tries {
         request: impl Future<Output = matrix_sdk::Result<T>>,
     ) -> Result<Sent<T>, Failure> {
         let Ok(answer) = tokio::time::timeout(ASK_WAITS, request).await else {
+            fault::failed_by("manage_room", "timeout");
             return Err(Failure::Unclear);
         };
         let error = match answer {
@@ -722,6 +724,7 @@ impl Tries {
                 return Ok(Sent::Paused);
             }
         }
+        fault::failed("manage_room", &error);
         Err(failure(&error))
     }
 }
@@ -1027,11 +1030,14 @@ impl Run<'_> {
                     // One of several requests failed. Only where the last
                     // one, the invitation, did not arrive is it known that
                     // nothing was done.
-                    Sent::Got(Err(_)) => match self.membership(pair, room).await {
-                        Ok(Some(Membership::Invited | Membership::Joined)) => {}
-                        Ok(_) => return Err(Failure::HistoryUnshared),
-                        Err(_unread) => return Err(Failure::Unclear),
-                    },
+                    Sent::Got(Err(error)) => {
+                        fault::failed("manage_room", &error);
+                        match self.membership(pair, room).await {
+                            Ok(Some(Membership::Invited | Membership::Joined)) => {}
+                            Ok(_) => return Err(Failure::HistoryUnshared),
+                            Err(_unread) => return Err(Failure::Unclear),
+                        }
+                    }
                 }
                 if given.is_some() {
                     self.say_why(pair, room, &user)

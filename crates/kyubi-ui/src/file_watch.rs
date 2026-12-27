@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{App, Task};
+use kyubi_matrix::log_events;
 use kyubi_settings::watch::Watcher;
 pub use kyubi_settings::watch::{Changed, WatchError};
 
@@ -29,7 +30,7 @@ pub struct FileWatch {
 
 impl FileWatch {
     /// Whether every directory asked for is watched.
-    pub const fn whole(&self) -> bool {
+    const fn whole(&self) -> bool {
         self.watcher.whole()
     }
 }
@@ -70,4 +71,21 @@ pub fn watch(
         watcher,
         _telling: telling,
     })
+}
+
+/// As [`watch`], and logs what of it the system refused. `of` names the files
+/// for the log. The second answer is whether every directory is watched.
+pub fn watch_or_say(
+    of: &'static str,
+    directories: &[PathBuf],
+    cx: &App,
+    changed: impl FnMut(&Changed, &mut App) + 'static,
+) -> (Option<FileWatch>, bool) {
+    let watch = watch(directories, cx, changed).ok();
+    let some = watch.is_some();
+    let whole = watch.as_ref().is_some_and(FileWatch::whole);
+    if !whole {
+        tracing::warn!(name: log_events::CONFIG_FILES_NOT_WATCHED, of, some);
+    }
+    (watch, whole)
 }

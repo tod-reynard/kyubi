@@ -67,7 +67,9 @@ impl Root {
     }
 
     fn start(&self) -> Writing {
-        LogFiles::start(self.ring.clone(), &self.dir.join("cache")).expect("a thread")
+        let repeats = crate::logs::repeats::Repeats::new(self.ring.clone());
+        let saying = repeats.start().expect("a thread");
+        LogFiles::start(self.ring.clone(), saying, &self.dir.join("cache")).expect("a thread")
     }
 }
 

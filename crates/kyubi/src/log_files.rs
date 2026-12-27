@@ -27,6 +27,7 @@ use kyubi_matrix::storage::StateKey;
 use kyubi_matrix::storage::log_stream::{self, LogKey, LogWriter};
 use kyubi_ui::logs::{LogRing, outline_json, to_json};
 
+use crate::logs::repeats::Saying;
 use crate::{authenticate, build_kind, choose_dirs, read_harness, refuse};
 
 /// The log files' folder in `<cache>`.
@@ -63,17 +64,20 @@ pub(crate) struct LogFiles(Arc<Shared>);
 /// The thread, for the end of the process.
 pub(crate) struct Writing {
     files: LogFiles,
+    /// What says the numbers of the records held back (D774), whose last
+    /// ones belong in the file.
+    saying: Saying,
     thread: Option<JoinHandle<()>>,
 }
 
 impl LogFiles {
-    /// Starts the thread over `ring`. It writes nothing before it has a key
-    /// and is told to.
+    /// Starts the thread over `ring`, which `saying` fills too. It writes
+    /// nothing before it has a key and is told to.
     ///
     /// # Errors
     ///
     /// When the system starts no thread.
-    pub(crate) fn start(ring: LogRing, cache: &Path) -> io::Result<Writing> {
+    pub(crate) fn start(ring: LogRing, saying: Saying, cache: &Path) -> io::Result<Writing> {
         let files = Self(Arc::new(Shared {
             told: Mutex::default(),
             changed: Condvar::new(),
@@ -91,6 +95,7 @@ impl LogFiles {
             .spawn(move || run.serve(&shared))?;
         Ok(Writing {
             files,
+            saying,
             thread: Some(thread),
         })
     }
@@ -121,6 +126,7 @@ impl Writing {
     /// Writes what is still in the ring, closes the file, and waits for that.
     /// Once it has, there is nothing more to do.
     pub(crate) fn end(&mut self) {
+        self.saying.end();
         self.files.0.told().ending = true;
         self.files.0.changed.notify_all();
         if let Some(thread) = self.thread.take() {

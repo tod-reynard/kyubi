@@ -456,7 +456,8 @@ fn clear_history() {
         use windows::UI::Notifications::ToastNotificationManager;
         let cleared = ToastNotificationManager::History()
             .and_then(|history| history.ClearWithId(&windows::core::HSTRING::from(APP_ID)));
-        tracing::info!(
+        log_events::ended!(
+            cleared.is_ok(), debug | warn,
             name: log_events::NOTIFICATIONS_HISTORY_CLEARED,
             ok = cleared.is_ok()
         );

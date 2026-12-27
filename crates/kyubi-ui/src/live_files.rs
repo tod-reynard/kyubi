@@ -20,7 +20,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{App, Global, Task};
-use kyubi_matrix::log_events;
 use kyubi_settings::look::Look;
 use kyubi_settings::read::Severity;
 use kyubi_settings::store::{Context, FileId, ScopeFile, Settings};
@@ -121,9 +120,8 @@ fn follow(cx: &mut App) {
     if live.directories.as_ref() == Some(&directories) && !live.replaced {
         return;
     }
-    let watch = file_watch::watch(&directories, cx, heard).ok();
+    let (watch, whole) = file_watch::watch_or_say("settings", &directories, cx, heard);
     let watched = watch.is_some();
-    let whole = watch.as_ref().is_some_and(FileWatch::whole);
     let live = cx.global_mut::<LiveFiles>();
     live.directories = Some(directories);
     live.replaced = false;
@@ -132,10 +130,6 @@ fn follow(cx: &mut App) {
         live.watch = watch;
     }
     if !whole {
-        tracing::warn!(
-            name: log_events::CONFIG_FILES_NOT_WATCHED,
-            "configuration files not watched"
-        );
         cx.set_global(FilesRead {
             text: NOT_WATCHED.to_owned(),
             wrong: true,

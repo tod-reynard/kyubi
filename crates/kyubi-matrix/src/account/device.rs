@@ -40,6 +40,7 @@ use tokio::sync::oneshot;
 
 use super::devices::DeviceKey;
 use super::rows::Keys;
+use crate::fault::{self, Cause};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -330,10 +331,16 @@ pub async fn rename(
     };
     match &result {
         Ok(()) => tracing::info!(name: log_events::ACCOUNT_DEVICE_RENAMED, confirmed),
-        Err(e) => tracing::warn!(
-            name: log_events::ACCOUNT_DEVICE_RENAME_FAILED,
-            error = e.name(),
-        ),
+        Err(e) => {
+            let Cause { why, status, code } = fault::cause(e);
+            tracing::warn!(
+                name: log_events::ACCOUNT_DEVICE_RENAME_FAILED,
+                error = e.name(),
+                why,
+                status,
+                code
+            );
+        }
     }
     let _answered = done.send(result);
 }
@@ -383,6 +390,9 @@ async fn carry_out(client: &Client, device: &DeviceId, permit: RemovalPermit) ->
             RemovalStep::Read(read) => {
                 let request = get_device::v3::Request::new(device.to_owned());
                 let answer = client.send(request).with_request_config(once()).await;
+                if let Err(error) = &answer {
+                    fault::failed("device_name_read", error);
+                }
                 let found = answer.map(|a| name_found(a.device.display_name.as_deref()));
                 read.answered(found.ok())
             }
@@ -390,6 +400,9 @@ async fn carry_out(client: &Client, device: &DeviceId, permit: RemovalPermit) ->
                 let mut request = update_device::v3::Request::new(device.to_owned());
                 request.display_name = rename.display_name().map(ToOwned::to_owned);
                 let answer = client.send(request).with_request_config(once()).await;
+                if let Err(error) = &answer {
+                    fault::failed("device_name_remove", error);
+                }
                 rename.over(request_end(status(answer.map(|_| ()))))
             }
             RemovalStep::End(outcome) => return outcome,

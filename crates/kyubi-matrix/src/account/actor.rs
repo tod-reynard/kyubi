@@ -22,7 +22,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
@@ -156,7 +156,8 @@ use super::tor_service::AccountTor;
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
-use crate::key_pool::{self, KeyPool, Seat};
+use crate::fault::{self, Cause, Fault};
+use crate::key_pool::{self, KeyLookup, KeyPool, Seat};
 use crate::log_events;
 use crate::reason::Reason;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -236,6 +237,18 @@ pub enum Command {
         row: RowKey,
         /// Answered with the event, or why there is none.
         done: oneshot::Sender<SentEvent>,
+    },
+    /// Ask the account's own key backup for the key of an undecryptable
+    /// row, because the user asked for it (D773).
+    LookForKey {
+        /// The room.
+        room: RoomKey,
+        /// Which of the room's open timelines shows the row.
+        shown_in: ShownIn,
+        /// The row.
+        row: RowKey,
+        /// Answered when the request has ended, or why there was none.
+        done: oneshot::Sender<KeyLookup>,
     },
     /// Send a text message through the room's timeline and send
     /// queue, under the send-as check (`super::send_as`). The reply comes
@@ -1375,6 +1388,17 @@ pub enum AccountEvent {
     },
 }
 
+/// Which open timeline of a room shows a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShownIn {
+    /// The room's own.
+    Room,
+    /// A thread's.
+    Thread(ThreadKey),
+    /// The focused timeline of this number.
+    Event(u64),
+}
+
 /// What [`Command::FetchSentEvent`] found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SentEvent {
@@ -1656,11 +1680,11 @@ impl SessionWriter {
             crate::storage::session::persist(store.as_ref(), &data, acct, &key, &session)
         })
         .await;
-        let ok = matches!(written, Ok(Ok(_)));
+        let why = fault::blocked(&written);
         log_events::ended!(
-            ok, debug | error,
+            why.is_none(), debug | error,
             name: log_events::ACCOUNT_SESSION_PERSISTED,
-            ok
+            ok = why.is_none(), why
         );
     }
 }
@@ -2020,7 +2044,9 @@ pub async fn start_prepared(
     let sync_signals = signals.clone();
     tasks.push(tokio::spawn(
         async move {
+            let mut failing = Vec::new();
             while let Some(reported) = states.next().await {
+                sync_state.log_failure(&reported, &mut failing);
                 // The state after the report, and whether the step asks for
                 // the facts again, are the core's (AS-5, GT-13).
                 let report = state::report_of(&reported);
@@ -3061,6 +3087,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::FetchSentEvent { room, row, done } => {
                 actor.fetch_sent_event(room, row, done);
             }
+            Command::LookForKey {
+                room,
+                shown_in,
+                row,
+                done,
+            } => actor.look_for_key(room, shown_in, row, done),
             Command::SendText {
                 send_as,
                 room,
@@ -4042,7 +4074,7 @@ const WHOLE_LIST: usize = usize::MAX;
 /// meanwhile.
 const SIGN_OUT_LIMIT: Duration = Duration::from_secs(60);
 
-/// Logs a failed send by its reason, never its cause, and passes the
+/// Logs a failed send by its reason and what was beneath it, and passes the
 /// result on.
 fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
     if let Err(e) = &result {
@@ -4078,7 +4110,8 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::PermitMismatch => "permit_mismatch",
             SendError::Gone => "gone",
         };
-        tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason);
+        let Cause { why, status, code } = fault::cause(e);
+        tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason, why, status, code);
     }
     result
 }
@@ -4167,19 +4200,22 @@ struct Press {
     sent: oneshot::Sender<String>,
 }
 
-/// Logs a failed command by its name, never its cause, and passes the
+/// Logs a failed command by its name and its [`Fault`], and passes the
 /// result on.
 fn logged<T>(command: &'static str, result: Result<T, CryptoError>) -> Result<T, CryptoError> {
-    if result.is_err() {
-        tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command);
+    if let Err(error) = &result {
+        fault::failed(command, error);
     }
     result
 }
 
-/// Logs a failed hierarchy command by its name, never its cause.
+/// Logs a hierarchy command that was refused here, by its name and the
+/// reason. A failed request was logged where it was made.
 fn hierarchy_logged<T>(command: &'static str, result: &Result<T, HierarchyError>) {
-    if result.is_err() {
-        tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command);
+    if let Err(why) = result
+        && *why != HierarchyError::Failed
+    {
+        fault::failed_by(command, why.name());
     }
 }
 
@@ -4820,8 +4856,9 @@ impl Actor {
     ) -> InviteSent {
         let target = (self.known_room(room), self.keys.user_id(user));
         let alone = async |room: &Room, user: &UserId, config| {
-            crate::room::invite_without_history(&self.client, room, user, reason, config)
-                .await
+            let sent =
+                crate::room::invite_without_history(&self.client, room, user, reason, config).await;
+            sent.map_err(|error| fault::failed("invite", &error))
                 .is_ok()
         };
         let sent = match target {
@@ -4831,7 +4868,8 @@ impl Actor {
                 if share
                     && (reason.is_none() || super::moderation::shares_history(&room).await) =>
             {
-                if room.invite_user_by_id(&user).await.is_err() {
+                if let Err(error) = room.invite_user_by_id(&user).await {
+                    fault::failed("invite", &error);
                     InviteSent::No
                 } else if reason.is_none()
                     // Tried once: the person is invited already, may answer
@@ -5093,39 +5131,59 @@ impl Actor {
             // Kept until the new timeline is in, so a build that fails
             // leaves the next opening this generation.
             self.closed.insert(room, generation);
-            tracing::debug!(name: log_events::ACCOUNT_TIMELINE_REBUILT, generation);
+            tracing::debug!(
+                name: log_events::ACCOUNT_TIMELINE_REBUILT,
+                room = room.0,
+                generation
+            );
         }
+        let waits = |reason: &'static str| {
+            tracing::debug!(name: log_events::ACCOUNT_TIMELINE_WAITS, room = room.0, reason);
+        };
         let Some(room_id) = self.keys.room_id(room) else {
+            waits("unknown_room");
             return;
         };
         let Some(sdk_room) = self.client.get_room(&room_id) else {
+            waits("unknown_room");
             return;
         };
         // An invitation has no timeline to open (D280). A window whose list
         // is not here yet may ask for one, and asks again once the account
         // has joined.
         if room_membership::yet_to_join(&sdk_room) {
+            waits("not_joined");
             return;
         }
+        let began = Instant::now();
         // Every option explicit (skill gotcha 10): live focus, hiding thread
         // replies where the threads module is active for the account (its
         // hook says so); other people's receipts at the message-like events
         // (D185), which sends nothing: the timeline sends a receipt only
         // when `receipts` asks it to.
-        let Ok(timeline) = TimelineBuilder::new(&sdk_room)
+        let built = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Live {
                 hide_threaded_events: hides,
             })
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .event_filter(filter::compose(claims.clone()))
             .build()
-            .await
-        else {
-            return;
+            .await;
+        let timeline = match built {
+            Ok(timeline) => timeline,
+            Err(error) => {
+                fault::failed_in("timeline_open", room.0, Fault::of(&error));
+                return;
+            }
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
+        tracing::debug!(
+            name: log_events::ACCOUNT_TIMELINE_OPENED,
+            room = room.0,
+            rows = items.len(),
+            ms = millis(began)
+        );
         let (resend, resends) = mpsc::unbounded_channel();
         let typists = Arc::new(Typists::new(room, self.events.clone()));
         let roots = self.threads.roots();
@@ -5152,10 +5210,11 @@ impl Actor {
         // Fill the first screen from the event cache or the server. Where
         // that brought nothing to show, more is loaded on a task of its own,
         // so that no command waits for it.
-        if let Ok(false) = timeline.paginate_backwards(FIRST_SCREEN).await {
+        if fill(room, &timeline).await {
             let empty = Arc::downgrade(&timeline);
-            self.tasks
-                .push(tokio::spawn(fill_while_empty(empty).in_current_span()));
+            self.tasks.push(tokio::spawn(
+                fill_while_empty(room, empty).in_current_span(),
+            ));
         }
         // Sliding sync leaves out the members it has no reason to send, and
         // a sender among them would show as a user ID. The SDK asks the
@@ -5204,17 +5263,21 @@ impl Actor {
         open.typists.end();
         let generation = open.generation + 1;
         self.closed.insert(room, generation);
-        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);
+        tracing::debug!(
+            name: log_events::ACCOUNT_TIMELINE_CLOSED,
+            room = room.0,
+            generation
+        );
         self.subscribe_rooms().await;
     }
 
     /// Loads one page of older rows of `room`'s open timeline on a task of
     /// its own, which a `Stop` ends, and answers how it went: a room whose
     /// timeline is not open, and a failed request, answer
-    /// [`PageAnswer::Failed`], logged by the command's name alone.
+    /// [`PageAnswer::Failed`], logged with why.
     fn paginate(&mut self, room: RoomKey, done: oneshot::Sender<PageAnswer>) {
         let Some(open) = self.timelines.get(&room) else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "paginate");
+            fault::failed_in("paginate", room.0, Fault::plain("not_open"));
             let _answered = done.send(PageAnswer::Failed);
             return;
         };
@@ -5223,11 +5286,21 @@ impl Actor {
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                let answer = if let Ok(reached_start) = timeline.paginate_backwards(PAGE).await {
-                    PageAnswer::Loaded { reached_start }
-                } else {
-                    tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "paginate");
-                    PageAnswer::Failed
+                let began = Instant::now();
+                let answer = match timeline.paginate_backwards(PAGE).await {
+                    Ok(reached_start) => {
+                        tracing::debug!(
+                            name: log_events::ACCOUNT_PAGE_LOADED,
+                            room = room.0,
+                            ms = millis(began),
+                            reached_start
+                        );
+                        PageAnswer::Loaded { reached_start }
+                    }
+                    Err(error) => {
+                        fault::failed_in("paginate", room.0, Fault::of(&error));
+                        PageAnswer::Failed
+                    }
                 };
                 drop(busy);
                 let _answered = done.send(answer);
@@ -5274,11 +5347,14 @@ impl Actor {
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let since = Instant::now();
                 let item = links::reach(&timeline, &event, PAGE, &done).await;
                 log_events::ended!(
                     item.is_some(), debug | warn,
                     name: log_events::ACCOUNT_EVENT_REACHED,
-                    found = item.is_some()
+                    room = room.0,
+                    found = item.is_some(),
+                    ms = millis(since)
                 );
                 let answer = item.map_or(Answer::NotLoaded(number), |item| {
                     Answer::Row(keys.row(room, generation, &item))
@@ -5299,7 +5375,7 @@ impl Actor {
     /// busy, for a panel that may be closed by then.
     fn fetch_sent_event(&mut self, room: RoomKey, row: RowKey, done: oneshot::Sender<SentEvent>) {
         let Some(open) = self.timelines.get(&room) else {
-            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "fetch_sent_event");
+            fault::failed_in("fetch_sent_event", room.0, Fault::plain("not_open"));
             let _answered = done.send(SentEvent::NotOpen);
             return;
         };
@@ -5330,16 +5406,59 @@ impl Actor {
                         let sent = client
                             .send(request)
                             .with_request_config(RequestConfig::short_retry());
-                        if let Ok(response) = sent.await {
-                            SentEvent::Fetched(Arc::from(response.event.json().get()))
-                        } else {
-                            tracing::warn!(
-                                name: log_events::ACCOUNT_COMMAND_FAILED,
-                                command = "fetch_sent_event"
-                            );
-                            SentEvent::Failed
+                        match sent.await {
+                            Ok(response) => {
+                                SentEvent::Fetched(Arc::from(response.event.json().get()))
+                            }
+                            Err(error) => {
+                                fault::failed_in("fetch_sent_event", room.0, Fault::of(&error));
+                                SentEvent::Failed
+                            }
                         }
                     }
+                };
+                drop(busy);
+                let _answered = done.send(answer);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::LookForKey`]: finds the row in the open timeline that
+    /// shows it and has the asker of the account's seat ask the backup, on a
+    /// task of its own that a `Stop` ends.
+    fn look_for_key(
+        &mut self,
+        room: RoomKey,
+        shown_in: ShownIn,
+        row: RowKey,
+        done: oneshot::Sender<KeyLookup>,
+    ) {
+        let open = match shown_in {
+            ShownIn::Room => {
+                let open = self.timelines.get(&room);
+                open.map(|open| (Arc::clone(&open.timeline), open.generation))
+            }
+            ShownIn::Thread(thread) => self.threads.open_timeline(room, thread),
+            ShownIn::Event(focus) => self.focused.open_timeline(focus),
+        };
+        let (Some((timeline, generation)), Some(seat)) = (open, self.seat.clone()) else {
+            let _answered = done.send(KeyLookup::NoSuchRow);
+            return;
+        };
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let items = timeline.items().await;
+                let found = items
+                    .iter()
+                    .find(|item| keys.row(room, generation, item) == row)
+                    .and_then(|item| item.as_event());
+                let answer = match found {
+                    Some(event) => seat.look_for_key(timeline.room().room_id(), event).await,
+                    None => KeyLookup::NoSuchRow,
                 };
                 drop(busy);
                 let _answered = done.send(answer);
@@ -6377,7 +6496,7 @@ fn show_a_message<'i>(items: impl IntoIterator<Item = &'i Arc<TimelineItem>>) ->
 /// out, such as the replies of a busy thread, and a panel without a row asks
 /// for no older ones (TL-11), so it would wait until somebody wrote
 /// something (B709). Ends when a page fails, or once the room is closed.
-async fn fill_while_empty(timeline: std::sync::Weak<Timeline>) {
+async fn fill_while_empty(room: RoomKey, timeline: std::sync::Weak<Timeline>) {
     while let Some(open) = timeline.upgrade() {
         let (items, mut changes) = open.subscribe().await;
         if show_a_message(&items) {
@@ -6387,7 +6506,7 @@ async fn fill_while_empty(timeline: std::sync::Weak<Timeline>) {
         if show_a_message(&open.items().await) {
             return;
         }
-        if !matches!(open.paginate_backwards(FIRST_SCREEN).await, Ok(false)) {
+        if !fill(room, &open).await {
             return;
         }
     }
@@ -6424,6 +6543,25 @@ pub fn diff_kind<T: Clone>(diff: &VectorDiff<T>) -> DiffKind {
     }
 }
 
+/// Fills the first screen of `room`'s timeline from the event cache or the
+/// homeserver. A failure is logged: the room then shows few messages or
+/// none until the user scrolls. Whether the timeline has older ones left to
+/// load.
+async fn fill(room: RoomKey, timeline: &Timeline) -> bool {
+    match timeline.paginate_backwards(FIRST_SCREEN).await {
+        Ok(reached_start) => !reached_start,
+        Err(error) => {
+            fault::failed_in("timeline_fill", room.0, Fault::of(&error));
+            false
+        }
+    }
+}
+
+/// The milliseconds since `began`, for the log.
+fn millis(began: Instant) -> u64 {
+    u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
 impl Forward {
     /// Fills the first screen again, as opening the timeline did, on a task
     /// of its own so the rows keep flowing while it runs. Its rows arrive
@@ -6432,7 +6570,8 @@ impl Forward {
         let Some(timeline) = self.timeline.upgrade() else {
             return;
         };
-        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_REFILLED, rows);
+        let room = self.room;
+        tracing::debug!(name: log_events::ACCOUNT_TIMELINE_REFILLED, room = room.0, rows);
         let mut fills = self
             .fills
             .lock()
@@ -6440,10 +6579,10 @@ impl Forward {
         while fills.try_join_next().is_some() {}
         fills.spawn(
             async move {
-                if let Ok(false) = timeline.paginate_backwards(FIRST_SCREEN).await {
+                if fill(room, &timeline).await {
                     let empty = Arc::downgrade(&timeline);
                     drop(timeline);
-                    fill_while_empty(empty).await;
+                    fill_while_empty(room, empty).await;
                 }
             }
             .in_current_span(),

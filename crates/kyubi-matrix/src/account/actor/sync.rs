@@ -26,6 +26,7 @@ use matrix_sdk_ui::sync_service::{State, SyncService};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::fault::{self, Fault};
 use crate::log_events;
 
 /// How long after a start [`AccountSync::stop`] waits before it stops the
@@ -113,14 +114,18 @@ impl AccountSync {
                 *replies = short_sync(client, REPLIES_CONNECTION, true).await;
             }
             let Some(sync) = replies.as_ref() else {
-                return false;
+                return Err(Fault::plain("sync_not_built"));
             };
             // The first try fails if the server has forgotten the
             // connection; the SDK then begins it anew.
-            asked(sync).await || asked(sync).await
+            if asked(sync).await.is_ok() {
+                return Ok(());
+            }
+            asked(sync).await
         });
-        if sent.await == Some(false) {
-            tracing::warn!(name: log_events::ACCOUNT_REPLIES_LATE, "no answer to the short sync");
+        if let Some(Err(fault)) = sent.await {
+            let Fault { why, status, code } = fault;
+            tracing::warn!(name: log_events::ACCOUNT_REPLIES_LATE, why, status, code);
         }
     }
 
@@ -146,25 +151,37 @@ impl AccountSync {
         let _one = self.replies.lock().await;
         let read = self.unless_stopped(async {
             let Some(sync) = short_sync(client, READ_CONNECTION, false).await else {
-                return false;
+                return Err(Fault::plain("sync_not_built"));
             };
             let mut last = RoomSubscription::default();
             last.timeline_limit = UInt::try_from(count).unwrap_or(UInt::MAX);
             sync.add_room_subscriptions(&[room], Some(last), false);
             asked(&sync).await
         });
-        read.await == Some(true)
+        match read.await {
+            Some(Ok(())) => true,
+            Some(Err(fault)) => {
+                fault::failed_with("read_again", fault);
+                false
+            }
+            None => false,
+        }
     }
 
-    /// Runs a short sync for at most [`SHORT_ANSWER`], and says whether it
-    /// was answered; `None` when the service is stopped or stops meanwhile.
-    async fn unless_stopped(&self, sync: impl Future<Output = bool>) -> Option<bool> {
+    /// Runs a short sync for at most [`SHORT_ANSWER`], and says how it
+    /// ended; `None` when the service is stopped or stops meanwhile.
+    async fn unless_stopped(
+        &self,
+        sync: impl Future<Output = Result<(), Fault>>,
+    ) -> Option<Result<(), Fault>> {
         let mut runs = self.runs.subscribe();
         tokio::select! {
             biased;
             // The sender lives as long as `self`.
             _ = runs.wait_for(|runs| !runs) => None,
-            answered = tokio::time::timeout(SHORT_ANSWER, sync) => Some(answered.unwrap_or(false)),
+            answered = tokio::time::timeout(SHORT_ANSWER, sync) => {
+                Some(answered.unwrap_or(Err(Fault::plain("timeout"))))
+            }
         }
     }
 
@@ -217,10 +234,18 @@ async fn short_sync(client: &Client, connection: &str, sends: bool) -> Option<Sl
     builder.build().await.ok()
 }
 
-/// Makes one request of `sync`; whether its answer came and was handled.
-async fn asked(sync: &SlidingSync) -> bool {
+/// Makes one request of `sync`.
+///
+/// # Errors
+///
+/// Why no answer came, or why it was not handled.
+async fn asked(sync: &SlidingSync) -> Result<(), Fault> {
     let mut answers = std::pin::pin!(sync.sync());
-    matches!(answers.next().await, Some(Ok(_)))
+    match answers.next().await {
+        Some(Ok(_)) => Ok(()),
+        Some(Err(error)) => Err(Fault::of(&error)),
+        None => Err(Fault::plain("sync_ended")),
+    }
 }
 
 /// Its state and its room list are the service's own.

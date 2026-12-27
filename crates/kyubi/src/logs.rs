@@ -21,11 +21,18 @@
 //! the SDK's device ID and identity keys and the name typed at login, from
 //! events and spans alike: they reach neither the redactor nor the ring (D78,
 //! Q115, D823).
+//!
+//! A library's warning that reports nothing wrong is kept as `debug`, and
+//! only where the filter keeps that module's `debug` records
+//! ([`harmless`], D772). One that says the same thing again and again is
+//! written once and then counted ([`repeats`], D774). Where a library's
+//! record names a device, the device is replaced ([`devices`], D775).
 
 use std::fmt::Write as _;
 use std::sync::{Arc, RwLock};
 
 use kyubi_core::redact::{KnownServers, MAX_VALUE_BYTES, Tag};
+use kyubi_matrix::account::own_users::OwnUsers;
 use kyubi_platform::secret_mem::SecretKey;
 use kyubi_ui::logs::{FieldValue, LogRing, LogText, Record};
 use tracing::field::{Field, Visit};
@@ -34,6 +41,12 @@ use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 use zeroize::Zeroizing;
+
+use self::repeats::Repeats;
+
+mod devices;
+mod harmless;
+pub(crate) mod repeats;
 
 /// The name stored for a dependency's event that has no written-out name.
 /// tracing names such an event after its source file and line, which can
@@ -118,6 +131,12 @@ impl Redactor {
         }
     }
 
+    /// The tag of `text` under this run's key.
+    fn tag(&self, text: &[u8]) -> String {
+        let hash = blake3::keyed_hash(&self.key, text);
+        hash.to_hex().chars().take(8).collect()
+    }
+
     /// The redacted form of `value`, and whether `value` holds a credential.
     fn redact(&self, value: &str) -> (String, bool) {
         let names = self
@@ -131,11 +150,7 @@ impl Redactor {
         let mut tags = Vec::with_capacity(found.span_count());
         for k in 0..found.span_count() {
             let text = found.text(k).unwrap_or_default();
-            let hex: String = blake3::keyed_hash(&self.key, text)
-                .to_hex()
-                .chars()
-                .take(8)
-                .collect();
+            let hex = self.tag(text);
             // Eight hex digits always make a tag; were one refused, `apply`
             // would get one tag too few and write `<mismatch>` alone.
             if let Ok(tag) = Tag::new(&hex) {
@@ -173,10 +188,40 @@ struct SpanFields(Vec<(String, FieldValue)>);
 /// skipping the [`DROPPED`] ones before their value is read.
 struct Collect<'a> {
     redactor: &'a Redactor,
+    /// The library's module that writes the record, if it is not kyubi.
+    library: Option<&'a str>,
     fields: Vec<(String, FieldValue)>,
 }
 
-impl Collect<'_> {
+/// Whether the module `target` is one of kyubi's own.
+fn is_own(target: &str) -> bool {
+    target
+        .strip_prefix("kyubi")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['_', ':']))
+}
+
+impl<'a> Collect<'a> {
+    /// Nothing yet, of a record or a span of the module `target`.
+    fn of(redactor: &'a Redactor, target: &'a str) -> Self {
+        Self {
+            redactor,
+            library: (!is_own(target)).then_some(target),
+            fields: Vec::new(),
+        }
+    }
+
+    /// Keeps the text `value` under `field`'s name, without the devices a
+    /// library names in it (D775) and redacted.
+    fn keep_text(&mut self, field: &Field, value: &str) {
+        let without = self.library.and_then(|target| {
+            devices::without(target, field.name(), value, |device| {
+                format!("<device::{}>", self.redactor.tag(device.as_bytes()))
+            })
+        });
+        let value = self.redactor.keep(without.as_deref().unwrap_or(value));
+        self.keep(field, FieldValue::Str(value));
+    }
+
     /// Keeps `value` under `field`'s name.
     fn keep(&mut self, field: &Field, value: FieldValue) {
         self.fields.push((field.name().to_owned(), value));
@@ -195,8 +240,7 @@ impl Visit for Collect<'_> {
         {
             self.redactor.know(&parts.host);
         }
-        let value = FieldValue::Str(self.redactor.keep(value));
-        self.keep(field, value);
+        self.keep_text(field, value);
     }
 
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
@@ -205,8 +249,7 @@ impl Visit for Collect<'_> {
         }
         let mut text = Zeroizing::new(String::new());
         let _infallible = write!(*text, "{value:?}");
-        let value = FieldValue::Str(self.redactor.keep(&text));
-        self.keep(field, value);
+        self.keep_text(field, &text);
     }
 
     fn record_i64(&mut self, field: &Field, value: i64) {
@@ -234,18 +277,75 @@ impl Visit for Collect<'_> {
     }
 }
 
+/// The reload handle of the ring layer's filter, the `log.filter`
+/// directives.
+pub(crate) type FilterHandle = tracing_subscriber::reload::Handle<
+    tracing_subscriber::filter::Targets,
+    tracing_subscriber::Registry,
+>;
+
 /// Kyubi's own layer: it redacts, then stores into the ring.
 pub(crate) struct RingLayer {
     redactor: Redactor,
     ring: LogRing,
+    filter: FilterHandle,
+    own: OwnUsers,
+    repeats: Repeats,
 }
 
 impl RingLayer {
-    /// A layer storing into `ring` through `redactor`.
-    pub(crate) fn new(redactor: Redactor, ring: LogRing) -> Self {
-        Self { redactor, ring }
+    /// A layer storing into `ring` through `redactor`. `filter` is the
+    /// filter it runs under and `own` the user's accounts, both for a
+    /// library's harmless warnings (D772).
+    pub(crate) fn new(
+        redactor: Redactor,
+        ring: LogRing,
+        filter: FilterHandle,
+        own: OwnUsers,
+    ) -> Self {
+        Self {
+            redactor,
+            repeats: Repeats::new(ring.clone()),
+            ring,
+            filter,
+            own,
+        }
+    }
+
+    /// What holds the repeated records back, whose thread `main` starts and
+    /// ends (D774).
+    pub(crate) fn repeats(&self) -> Repeats {
+        self.repeats.clone()
+    }
+
+    /// The level a record is kept with, or none where the filter leaves it
+    /// out: its own, or `debug` for a harmless warning of a library (D772).
+    fn level(&self, given: Level, target: &str, fields: &[(String, FieldValue)]) -> Option<Level> {
+        // `Level` orders the most urgent as the least.
+        if given > Level::WARN {
+            return Some(given);
+        }
+        let module = harmless::module(target, fields);
+        if !harmless::is_harmless(module, fields, &self.own) {
+            return Some(given);
+        }
+        // Without a filter to ask, the record stays.
+        self.filter
+            .with_current(|filter| filter.would_enable(module, &Level::DEBUG))
+            .unwrap_or(true)
+            .then_some(Level::DEBUG)
     }
 }
+
+/// The time now, in Unix milliseconds (UTC).
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// The field of an account span, which names the account.
+const ACCOUNT_FIELD: &str = "acct";
 
 fn level_name(level: Level) -> &'static str {
     match level {
@@ -262,10 +362,7 @@ where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
     fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
-        let mut collect = Collect {
-            redactor: &self.redactor,
-            fields: Vec::new(),
-        };
+        let mut collect = Collect::of(&self.redactor, attrs.metadata().target());
         attrs.record(&mut collect);
         if let Some(span) = ctx.span(id) {
             span.extensions_mut().insert(SpanFields(collect.fields));
@@ -273,25 +370,23 @@ where
     }
 
     fn on_record(&self, id: &Id, values: &SpanValues<'_>, ctx: Context<'_, S>) {
-        let mut collect = Collect {
-            redactor: &self.redactor,
-            fields: Vec::new(),
+        let Some(span) = ctx.span(id) else {
+            return;
         };
+        let mut collect = Collect::of(&self.redactor, span.metadata().target());
         values.record(&mut collect);
-        if let Some(span) = ctx.span(id) {
-            let mut extensions = span.extensions_mut();
-            if let Some(fields) = extensions.get_mut::<SpanFields>() {
-                fields.0.extend(collect.fields);
-            }
+        if let Some(fields) = span.extensions_mut().get_mut::<SpanFields>() {
+            fields.0.extend(collect.fields);
         }
     }
 
     fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
-        let mut collect = Collect {
-            redactor: &self.redactor,
-            fields: Vec::new(),
-        };
+        let metadata = event.metadata();
+        let mut collect = Collect::of(&self.redactor, metadata.target());
         event.record(&mut collect);
+        let Some(level) = self.level(*metadata.level(), metadata.target(), &collect.fields) else {
+            return;
+        };
         let mut spans = Vec::new();
         if let Some(scope) = ctx.event_scope(event) {
             for span in scope.from_root() {
@@ -300,24 +395,35 @@ where
                 }
             }
         }
-        let metadata = event.metadata();
+        // The SDK starts tasks without the span they belong to (D775).
+        if !spans.iter().any(|(name, _)| name == ACCOUNT_FIELD)
+            && let Some(acct) = kyubi_matrix::account::of_this_thread()
+        {
+            let acct = FieldValue::text(acct.to_string());
+            spans.insert(0, (ACCOUNT_FIELD.to_owned(), acct));
+        }
         let name = if metadata.name().starts_with("event ") {
             UNNAMED.to_owned()
         } else {
             metadata.name().to_owned()
         };
-        let time_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-        self.ring.push(Record {
+        // `Level` orders the most urgent as the least.
+        let may_repeat =
+            level <= Level::WARN && !is_own(harmless::module(metadata.target(), &collect.fields));
+        let record = Record {
             seq: 0,
-            time_ms,
-            level: level_name(*metadata.level()),
+            time_ms: now_ms(),
+            level: level_name(level),
             target: metadata.target().to_owned(),
             name,
             spans,
             fields: collect.fields,
-        });
+        };
+        if may_repeat {
+            self.repeats.push(record);
+        } else {
+            self.ring.push(record);
+        }
     }
 }
 
@@ -326,15 +432,22 @@ where
 /// span's enablement when the span opens, so without this an account span
 /// opened under a stricter filter would leave every record in it without
 /// its `acct`, even after the log view loosened the filter for the session
-/// (D108). Its fields are the `acct-id` alone; events keep `inner`'s
+/// (D108). Its fields are the `acct-id` alone. So is the span in which the SDK
+/// decrypts a message, the only one that says in which room it failed
+/// (D775). Events keep `inner`'s
 /// answer, but those of `notify`, the library that watches the settings
 /// files: they write paths into their text, and a path can name the user.
 pub(crate) struct AccountSpans<F>(pub(crate) F);
 
 impl<F> AccountSpans<F> {
-    /// Whether `metadata` is an account span's.
-    fn is_account_span(metadata: &tracing::Metadata<'_>) -> bool {
-        metadata.is_span() && metadata.name() == kyubi_matrix::log_events::ACCOUNT_SPAN
+    /// Whether `metadata` is an account span's, or that of a decryption
+    /// (matrix-sdk-crypto 0.20.1, `machine/mod.rs`,
+    /// `decrypt_room_event_inner`).
+    fn is_kept_span(metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.is_span()
+            && (metadata.name() == kyubi_matrix::log_events::ACCOUNT_SPAN
+                || (metadata.name() == "decrypt_room_event"
+                    && metadata.target() == "matrix_sdk_crypto::machine"))
     }
 
     /// Whether `metadata` is a record of the library that watches files.
@@ -349,7 +462,7 @@ where
     F: tracing_subscriber::layer::Filter<S>,
 {
     fn enabled(&self, metadata: &tracing::Metadata<'_>, cx: &Context<'_, S>) -> bool {
-        Self::is_account_span(metadata)
+        Self::is_kept_span(metadata)
             || (!Self::is_watcher(metadata) && self.0.enabled(metadata, cx))
     }
 
@@ -357,7 +470,7 @@ where
         &self,
         metadata: &'static tracing::Metadata<'static>,
     ) -> tracing::subscriber::Interest {
-        if Self::is_account_span(metadata) {
+        if Self::is_kept_span(metadata) {
             tracing::subscriber::Interest::always()
         } else if Self::is_watcher(metadata) {
             tracing::subscriber::Interest::never()
@@ -401,22 +514,13 @@ where
 /// log view sets `log.filter` for the session through it (Q361, D108). A
 /// filter removes records; none turns the redactor off (D34).
 pub(crate) struct Reloader {
-    handle: tracing_subscriber::reload::Handle<
-        tracing_subscriber::filter::Targets,
-        tracing_subscriber::Registry,
-    >,
+    handle: FilterHandle,
     started: String,
 }
 
 impl Reloader {
     /// A reloader over `handle`, whose run started with `started`.
-    pub(crate) fn new(
-        handle: tracing_subscriber::reload::Handle<
-            tracing_subscriber::filter::Targets,
-            tracing_subscriber::Registry,
-        >,
-        started: String,
-    ) -> Self {
+    pub(crate) fn new(handle: FilterHandle, started: String) -> Self {
         Self { handle, started }
     }
 }
@@ -496,15 +600,33 @@ mod tests {
         assert!(!kept.redacted().contains("alice"));
     }
 
-    /// Runs `f` under the layer alone and returns what the ring stored.
-    fn capture(f: impl FnOnce()) -> Vec<Record> {
+    /// Runs `f` under the layer, behind `directives` as `main` builds it,
+    /// with `@me:hs.example.org` as the user's only account. Returns what
+    /// the ring stored.
+    fn capture_under(directives: &str, f: impl FnOnce()) -> Vec<Record> {
         let ring = LogRing::default();
         let redactor = Redactor::new().expect("a key");
         redactor.know("hs.example.org");
+        let own = OwnUsers::new();
+        own.record(
+            kyubi_matrix::storage::AcctId::new_random(),
+            "default",
+            "@me:hs.example.org".try_into().expect("a user ID"),
+        );
+        let (filter, handle) =
+            tracing_subscriber::reload::Layer::new(parse_filter(directives).expect("parses"));
         let subscriber =
-            tracing_subscriber::registry().with(RingLayer::new(redactor, ring.clone()));
+            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
+                RingLayer::new(redactor, ring.clone(), handle, own),
+                AccountSpans(filter),
+            ));
         tracing::subscriber::with_default(subscriber, f);
         ring.since(0)
+    }
+
+    /// [`capture_under`] a filter that keeps everything.
+    fn capture(f: impl FnOnce()) -> Vec<Record> {
+        capture_under("trace", f)
     }
 
     /// D770: a state is logged where it is another than before, not at each
@@ -536,14 +658,8 @@ mod tests {
     /// event where it went well.
     #[test]
     fn the_default_filter_keeps_a_failure_and_not_a_routine_step() {
-        let ring = LogRing::default();
         let default = kyubi_settings::groups::Log::default().filter;
-        let subscriber =
-            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
-                RingLayer::new(Redactor::new().expect("a key"), ring.clone()),
-                parse_filter(&default).expect("parses"),
-            ));
-        tracing::subscriber::with_default(subscriber, || {
+        let records = capture_under(&default, || {
             for (ok, outcome) in [(true, "written"), (false, "failed")] {
                 log_events::ended!(
                     ok, debug | warn,
@@ -553,9 +669,246 @@ mod tests {
                 );
             }
         });
-        let records = ring.since(0);
         let kept: Vec<(&str, &str)> = records.iter().map(|r| (r.level, r.name.as_str())).collect();
         assert_eq!(kept, [("warn", log_events::LAYOUT_WRITTEN)]);
+    }
+
+    /// What libraries warn of though nothing is wrong, each beside the
+    /// records most like it that do report something (D772). The texts are
+    /// those of the locked versions.
+    fn harmless_and_real() {
+        let font = |family: &str| {
+            format!(
+                "failed to load font Font {{ family: \"{family}\", features: FontFeatures, \
+                 fallbacks: None, weight: FontWeight(400.0), style: Normal }}: not found"
+            )
+        };
+        // As the `log` crate's records arrive.
+        for family in ["gpui-kit-font-that-is-not-installed", "Iosevka"] {
+            tracing::warn!(target: "log", { "log.target" = "gpui::text_system" }, "{}", font(family));
+        }
+        // The probe's name from elsewhere is not the probe.
+        let probe = font("gpui-kit-font-that-is-not-installed");
+        tracing::warn!(target: "log", { "log.target" = "gpui::window" }, "{probe}");
+        for (user_id, error) in [
+            ("@bot:hs.example.org", "MissingSigningKey"),
+            ("@bot:hs.example.org", "VerificationError"),
+            ("@me:hs.example.org", "MissingSigningKey"),
+        ] {
+            tracing::warn!(
+                target: "matrix_sdk_crypto::identities::manager",
+                ?user_id,
+                device_id = ?"QZDEVICE",
+                error = %error,
+                "Rejecting a previously unseen device",
+            );
+        }
+        tracing::warn!(
+            target: "matrix_sdk_crypto::identities::manager",
+            error = %"MissingSigningKey",
+            "Rejecting a previously unseen device",
+        );
+        for (status, kind) in [
+            ("404", "NotFound"),
+            ("404", "Unrecognized"),
+            ("500", "Unknown"),
+        ] {
+            tracing::error!(
+                target: "matrix_sdk::http_client",
+                "Error while sending request: Api(Server(MatrixError(Error {{ status_code: \
+                 {status}, body: Standard(StandardErrorBody {{ kind: {kind}, message: \"\" }}) }})))"
+            );
+        }
+        tracing::warn!(
+            target: "matrix_sdk_base::room::room_info",
+            "Unable to get the room version rules, defaulting to rules for room version 11"
+        );
+        for error in ["", " Http(NotFound)"] {
+            tracing::warn!(
+                target: "matrix_sdk::event_cache::redecryptor",
+                "Failed to redecrypt an event despite receiving a room key or request to \
+                 redecrypt{error}"
+            );
+        }
+        tracing::warn!(
+            target: "matrix_sdk::http_client::native",
+            "Error Reqwest(reqwest::Error {{ kind: Request }}) received, will retry in 1s"
+        );
+        for path in ["sync?timeout=0", "keys/upload"] {
+            tracing::error!(
+                target: "matrix_sdk::http_client",
+                "Error while sending request: Reqwest(reqwest::Error {{ kind: Request, url: \
+                 \"https://hs.example.org/_matrix/client/v3/{path}\" }})"
+            );
+        }
+        for part in ["room list", "encryption"] {
+            tracing::error!(
+                target: "matrix_sdk_ui::sync_service",
+                "Error while processing {part} in sync service: SlidingSync(..)"
+            );
+        }
+        for why in ["SlidingSync's internal channel is broken", "timed out"] {
+            tracing::warn!(
+                target: "matrix_sdk_ui::sync_service",
+                "unable to stop encryption sync: {why}"
+            );
+        }
+    }
+
+    /// D772: under the default filter a library's harmless warnings are
+    /// left out, and the real ones beside them stay as they are.
+    #[test]
+    fn a_harmless_warning_of_a_library_is_left_out() {
+        let default = kyubi_settings::groups::Log::default().filter;
+        let records = capture_under(&default, harmless_and_real);
+        // The level, and what tells each from the harmless one beside it.
+        let real = [
+            ("warn", "\"Iosevka\"", ""),
+            (
+                "warn",
+                "gpui-kit-font-that-is-not-installed",
+                "gpui::window",
+            ),
+            ("warn", "VerificationError", "@bot:hs.example.org"),
+            ("warn", "MissingSigningKey", "@me:hs.example.org"),
+            ("warn", "MissingSigningKey", ""),
+            ("error", "kind: Unrecognized", ""),
+            ("error", "status_code: 500", ""),
+            ("warn", "redecrypt Http(NotFound)", ""),
+            ("error", "/keys/upload", ""),
+            ("warn", "unable to stop encryption sync: timed out", ""),
+        ];
+        assert_eq!(records.len(), real.len(), "{records:?}");
+        for (record, (level, one, other)) in records.iter().zip(real) {
+            let values: Vec<&str> = ["message", "log.target", "user_id", "error"]
+                .iter()
+                .filter_map(|name| harmless::text(&record.fields, name))
+                .collect();
+            let values = values.join("|");
+            assert_eq!(record.level, level, "{values}");
+            assert!(values.contains(one) && values.contains(other), "{values}");
+        }
+    }
+
+    /// D772: where the filter keeps the `debug` records of the library, its
+    /// harmless warnings are there as such, and only of that library.
+    #[test]
+    fn a_harmless_warning_is_a_debug_record_where_those_are_kept() {
+        let records = capture_under("warn,gpui=debug", harmless_and_real);
+        let debug: Vec<&str> = records
+            .iter()
+            .filter(|r| r.level == "debug")
+            .map(|r| r.target.as_str())
+            .collect();
+        assert_eq!(debug, ["log"], "the font alone, of the four");
+        let all = capture(harmless_and_real);
+        assert_eq!(all.len(), 20, "none is lost");
+        assert_eq!(all.iter().filter(|r| r.level == "debug").count(), 10);
+    }
+
+    /// The devices whose one-time keys ran out, as matrix-sdk-crypto 0.20.1
+    /// logs them (`session_manager/sessions.rs`).
+    fn missing_one_time_keys() {
+        let missing_devices_by_user = std::collections::BTreeMap::from([(
+            "@alice:hs.example.org",
+            std::collections::BTreeSet::from(["QZPHONE", "QZLAPTOP"]),
+        )]);
+        tracing::warn!(
+            target: "matrix_sdk_crypto::session_manager::sessions",
+            ?missing_devices_by_user,
+            "Tried to create new Olm sessions, but the signed one-time key was missing for some \
+             devices",
+        );
+    }
+
+    /// D775: a library's record names no device, neither in what the log file
+    /// takes nor in what the log view shows, but it still tells one from
+    /// another and says whose they are. kyubi's own fields stay as they are.
+    #[test]
+    fn a_library_names_no_device() {
+        let records = capture(|| {
+            let span = tracing::info_span!(
+                target: "matrix_sdk_crypto::machine",
+                "decrypt_room_event",
+                room_id = "!qzroom:hs.example.org",
+                session_id = tracing::field::Empty,
+                sender_key = tracing::field::Empty,
+            );
+            span.record("session_id", "QZSESSION");
+            span.record("sender_key", "QZKEY");
+            let _entered = span.enter();
+            missing_one_time_keys();
+            tracing::warn!(target: "matrix_sdk_crypto::gossiping::machine", device = "QZPHONE");
+            tracing::warn!(target: "kyubi_matrix::account", device = "unverified");
+        });
+        for record in &records {
+            for json in [to_json(record), kyubi_ui::logs::to_json_clear(record)] {
+                let json = json.to_string();
+                for secret in ["QZPHONE", "QZLAPTOP", "QZSESSION", "QZKEY"] {
+                    assert!(!json.contains(secret), "{secret} in {json}");
+                }
+            }
+        }
+        let devices = harmless::text(&records[0].fields, "missing_devices_by_user");
+        let devices = devices.expect("the field");
+        assert_eq!(devices.matches("<device::").count(), 2, "{devices}");
+        assert!(devices.contains("@alice:hs.example.org"), "{devices}");
+        let phone = harmless::text(&records[1].fields, "device").expect("the field");
+        assert!(devices.contains(phone), "the same device, the same tag");
+        assert_eq!(
+            harmless::text(&records[2].fields, "device"),
+            Some("unverified")
+        );
+    }
+
+    /// D774, D775: under the default filter a burst of messages without a key
+    /// is one record for each room it is in, which names the room; and what a
+    /// library says twice is one record, but what kyubi says twice is two.
+    #[test]
+    fn a_burst_is_one_record_for_each_room() {
+        let default = kyubi_settings::groups::Log::default().filter;
+        let records = capture_under(&default, || {
+            for event in 0..20_u32 {
+                let room = if event % 2 == 0 { "!qza" } else { "!qzb" };
+                let span = tracing::info_span!(
+                    target: "matrix_sdk_crypto::machine",
+                    "decrypt_room_event",
+                    room_id = %format!("{room}:hs.example.org"),
+                    event_id = %format!("$qz{event}:hs.example.org"),
+                );
+                let _entered = span.enter();
+                tracing::warn!(
+                    target: "matrix_sdk_crypto::machine",
+                    "Failed to decrypt a room event: Can't find the room key to decrypt the \
+                     event, withheld code: None"
+                );
+            }
+            missing_one_time_keys();
+            missing_one_time_keys();
+            for _ in 0..2 {
+                tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason = "timeout");
+            }
+        });
+        let rooms: Vec<&str> = records
+            .iter()
+            .filter_map(|r| harmless::text(&r.spans, "room_id"))
+            .collect();
+        assert_eq!(rooms, ["!qza:hs.example.org", "!qzb:hs.example.org"]);
+        assert_eq!(records.len(), 5, "{records:?}");
+    }
+
+    /// D775: a record without a span, on a thread of an account's runtime,
+    /// names the account.
+    #[test]
+    fn a_task_without_a_span_names_its_account() {
+        let acct = kyubi_matrix::storage::AcctId::new_random();
+        let records = capture(|| {
+            tracing::warn!(target: "matrix_sdk::client", "no account");
+            kyubi_matrix::account::this_thread_is_of(acct);
+            tracing::warn!(target: "matrix_sdk::client", "no span");
+        });
+        let accounts: Vec<Option<&str>> = records.iter().map(Record::account).collect();
+        assert_eq!(accounts, [None, Some(acct.to_string().as_str())]);
     }
 
     /// D22, D33: identifiers and known server names in a string field are
@@ -620,10 +973,10 @@ mod tests {
         let redactor = Redactor::new().expect("a key");
         let (filter, handle) =
             tracing_subscriber::reload::Layer::new(parse_filter("warn").expect("parses"));
-        let reloader = Reloader::new(handle, "warn".to_owned());
+        let reloader = Reloader::new(handle.clone(), "warn".to_owned());
         let subscriber =
             tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
-                RingLayer::new(redactor, ring.clone()),
+                RingLayer::new(redactor, ring.clone(), handle, OwnUsers::new()),
                 AccountSpans(filter),
             ));
         tracing::subscriber::with_default(subscriber, || {
@@ -650,10 +1003,12 @@ mod tests {
     fn the_file_watchers_records_are_not_kept() {
         let ring = LogRing::default();
         let redactor = Redactor::new().expect("a key");
+        let (filter, handle) =
+            tracing_subscriber::reload::Layer::new(parse_filter("trace").expect("parses"));
         let subscriber =
             tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
-                RingLayer::new(redactor, ring.clone()),
-                AccountSpans(parse_filter("trace").expect("parses")),
+                RingLayer::new(redactor, ring.clone(), handle, OwnUsers::new()),
+                AccountSpans(filter),
             ));
         tracing::subscriber::with_default(subscriber, || {
             tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, target: "notify", "told");

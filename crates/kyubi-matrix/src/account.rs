@@ -130,6 +130,7 @@ use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirem
 
 use self::avatars::AuthenticatedMedia;
 use self::message_index::MessageIndex;
+pub use self::runtime::{of_this_thread, this_thread_is_of};
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
 /// What the core is told of `network.default_policy` when it admits an

@@ -2165,8 +2165,10 @@ A stagger between the read and the ask would hold up the pooled answer
 without making the two harder to link for either, so none is added.
 Whether the own read and its request are accepted at all is Q379. The
 backup downloads of `encryption.backup_download` (the whole backup once
-after recovery and, with `once-and-per-message`, one fetch for each
-undecryptable row of the account's own) are part of row 1.
+after recovery and, with `once-and-per-message`, fetches of single keys
+for the undecryptable rows of the account's own, none for an hour once
+the backup had no key for their session; under either value also the one
+fetch the user asks for by hand, D773) are part of row 1.
 
 Recall (row 25) honours the capture-exclusion flag. Microsoft's
 *Manage Recall* page says that with `WDA_EXCLUDEFROMCAPTURE` "the window
@@ -2270,7 +2272,7 @@ it.
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item; called by the actor for one room, and since 2026-12-23 through `kyubi_matrix::account::broadcast::queue_file` and for a thread through `kyubi_matrix::account::threads::queue_reply`; a long text goes the same way as a file made in memory, `kyubi_matrix::account::long_messages::text_file`, D670), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link, the navigator's dialog or `/msg` and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question or the dialog's button |
 | 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
-| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690; since 2026-12-25 also the message that a link names while its tooltip or its entry in the card of links is on screen, where EG-30 allows it, D713) |
+| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690; since 2026-12-25 also the message that a link names while its tooltip or its entry in the card of links is on screen, where EG-30 allows it, D713); `kyubi_matrix::key_pool::fetch_key` (since 2026-12-22: one key from the account's own backup, for a message it cannot decrypt, which tells the homeserver when the message was shown; only under `once-and-per-message`, D391, and not for an hour after the backup had none, or, since 2026-12-26 and under either value, when the user asks for that message, D773) |
 | 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
 | 29 | also `kyubi_matrix::account::links::join_listed` (since 2026-12-23: the join of row 29 for each of several rooms the user agreed to, by one join request with no retry of its own; an invited account takes the SDK's join), on the account's own client |
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
@@ -4010,6 +4012,29 @@ read by outline without seeing their values.
   with a test that pins the names and feeds the layer the SDK's shapes
   (a debug-formatted event field and an empty span field recorded
   later).
+- **Devices in a library's record**
+  ([D775](architecture.md#decision-records), **proposed**). The redactor
+  has no category for a device ID, and matrix-sdk names other people's
+  devices under many field names, such as `missing_devices_by_user`, and
+  in a few texts. The layer replaces them with `<device::tag>`, a keyed
+  hash like the redactor's own, before anything is stored, and keeps no
+  clear form. A field counts by its name: one that holds `device`,
+  `curve25519`, `ed25519` or `session_id`, or ends with `_key` or
+  `_keys`, but for `state_key`. Until 2026-12-26 these stood in the log
+  and its files in the clear (B787). *Not covered*: a device ID that a
+  library puts under another name or into a text the layer doesn't know,
+  such as the address of a failed request about one device.
+- **What a library says again**
+  ([D774](architecture.md#decision-records), **proposed**) is held back
+  and counted. The layer keeps a hash of each such record and one copy
+  of it, redacted and in the clear as the ring does, for at most 512 of
+  them.
+- **Harmless warnings of libraries.** A few records that a library logs
+  as `warn` or `error` report nothing wrong. The layer keeps them as
+  `debug`, by a list in `kyubi`'s `logs/harmless.rs` that names each
+  ([D772](architecture.md#decision-records), **proposed**). For one of
+  them it compares the record's `user_id` with the user's own accounts,
+  in memory.
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format
@@ -4023,6 +4048,14 @@ read by outline without seeing their values.
   Events from matrix-sdk and other dependencies pass through the same
   layer and the same redactor, but their names are whatever the
   dependency gives them.
+- **What kyubi's own events say**
+  ([D771](architecture.md#decision-records), *built 2026-12-26*). Only
+  numbers, booleans and words written out in kyubi's source. A failure
+  is told by its kind, its HTTP status and a Matrix error code from a
+  fixed list, never by the error's text. A room is told by a number:
+  each account counts its rooms from 1 as it meets them, afresh at each
+  start. So the log does not show that two accounts share a room, and an
+  equal number means nothing.
 - **Where records go.** By default only into an in-memory ring buffer of
   a fixed number of records, shown in the log view (a table of the
   records in the clear; D155). In-memory logs receive the same memory

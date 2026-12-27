@@ -218,6 +218,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::CloseTimeline { .. }
         | Command::Paginate { .. }
         | Command::FetchSentEvent { .. }
+        | Command::LookForKey { .. }
         | Command::PrepareAttachment { .. }
         | Command::DiscardAttachment { .. }
         | Command::LoadAvatars { .. }
