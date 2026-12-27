@@ -298,7 +298,7 @@ attempt, successful or not, is recorded in
 | 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
-| 149 | The move of the data folder | `kyubi-core::data_move` | DM-1 to DM-9 | On Windows the data folder leaves the folder that roams: nothing is ever moved or copied over data, what was set aside is deleted only once the new folder holds its data, kyubi opens the new folder only when it holds the data or when there is none anywhere, and the old one where it is only when it could not be moved and the others hold nothing; wherever a step stops, and whatever an older version does in between, data that was complete in one of the places is complete in one of them, and a start that nothing interrupts has at most four steps to do ([D792](architecture.md#decision-records)); specified 2026-12-23, not proved |
+| 149 | The move of the data folder | `kyubi-core::data_move` | DM-1 to DM-9 | On Windows the data folder leaves the folder that roams: nothing is ever moved or copied over data, what was set aside is deleted only once the new folder holds its data, kyubi opens the new folder only when it holds the data or when there is none anywhere, and the old one where it is only when it could not be moved and the others hold nothing; wherever a step stops, and whatever an older version does in between, data that was complete in one of the places is complete in one of them, and a start that nothing interrupts has at most four steps to do ([D792](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 151 | The badge of the log's button | `kyubi-core::log_badge` | LU-1 to LU-5 | Over any run of records and looks, the badge says exactly how many warnings and errors the log stored since it was last on screen in any window, or since the start of the run, also those the full log has dropped; records of other levels count nothing; a window that shows the log has no badge, and none has one where nothing is unseen; it is loud exactly when an error is among the unseen ([D814](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-13 | A request to decode a received file, or to clean a font file that a theme brings, is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a cleaned font is asked for only of a file of at most 32 MiB, and one of at least a byte and at most the bound asked for, itself at most 64 MiB, is taken; no picture answers a request for a file, nor a file one for a picture; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850, D888](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25; DC-11 to DC-13 and the clauses of DC-3 that they touch specified, audited and proved 2026-12-26 |
@@ -42679,7 +42679,9 @@ other terms.
 that does not ([D792](architecture.md#decision-records)). What a start
 does next, from what it sees of three folders, is a choice over plain
 data, so under D15 the core makes it: `kyubi-core::data_move`, specified
-on 2026-12-23 by the verus-specifier. Not proved yet, and not audited.
+on 2026-12-23 by the verus-specifier. Proved the same day, all of DM-1
+to DM-9, against the frozen spec as it stands, while its audit (D89) was
+still running.
 
 | Place | Folder | What it is |
 |---|---|---|
@@ -42697,11 +42699,11 @@ pub enum MoveStep { MoveOld, CopyAside, DeleteAside, UseNew { old_left: bool }, 
 pub fn next_step(old: Place, aside: Place, new: Place) -> (r: MoveStep);
 ```
 
-**The caller** is `kyubi`'s `main`, not written yet, on Windows and only
-without a data-root override, before anything opens or creates `<data>`.
-It takes the lock, looks at the three places, asks `next_step`, does
-what it says, and looks and asks again until the answer is `UseNew`,
-`UseOld` or `Stop`. What it is to do beside that:
+**The caller** is `kyubi`'s `main`, through `data_move::settle`, on
+Windows and only without a data-root override, before anything opens or
+creates `<data>`. It takes the lock, looks at the three places, asks
+`next_step`, does what it says, and looks and asks again until the
+answer is `UseNew`, `UseOld` or `Stop`. What it is to do beside that:
 
 - **Only `UseNew` lets anything open or create NEW.** Kyubi that started
   with a new, empty folder while its data is in ASIDE would have that
@@ -42712,38 +42714,71 @@ what it says, and looks and asks again until the answer is `UseNew`,
   included.
 - **NEW is `Holds` only once its name is on the disk.** NEW and ASIDE
   are on different volumes, so a power cut can undo the rename that made
-  NEW and keep the deletions in ASIDE that came after it. So each time
-  the shell sees something in NEW it flushes `Local\kyubi`, and only
-  then gives `Holds`. Where that fails, NEW is `Unusable`. A start needs
-  the flush even if it renamed nothing itself: the one before may have
-  been killed between its rename and its flush.
+  NEW and keep the deletions in ASIDE that came after it. So before the
+  shell gives both NEW and ASIDE as `Holds`, it flushes `Local\kyubi`.
+  Where that fails, or where the file system is not NTFS, the only one
+  on Windows whose folders a flush reaches, ASIDE is `Unusable` and
+  stays. That does what an `Unusable` NEW would, since only
+  `DeleteAside` rests on it, and lets kyubi start. A start needs the
+  flush even if it renamed nothing itself: the one before may have been
+  killed between its rename and its flush.
 - **What cannot be told is `Unusable`**, never `Missing` or `Bare`: a
   folder without access, a network share that is away. Only the answer
-  "not found" is `Missing`. A file or a link of the name is `Holds`.
+  "not found" can be `Missing`, and only where the folder that the place
+  would be in was listed without it, or that one's own folder where it
+  is missing too: Windows says "not found" of a server or a drive that
+  is away as well. A file of the name is `Unusable`. A link counts as
+  the folder that it leads to.
+- **ASIDE beside a NEW that holds something is `Holds` only where NEW is
+  known to be its copy.** `CopyAside` puts an empty file,
+  `moved-from-roaming`, into PARTIAL, so that it comes with the rename
+  that makes NEW. Where it is not there, somebody else put NEW there,
+  and ASIDE is `Unusable`: it stays, NEW is used, and the user is told.
 - **A step that failed is not tried again in this start.** After a
   `CopyAside` or a `DeleteAside` that failed, ASIDE is given as
-  `Unusable` from then on: a deletion that fails keeps nobody from their
-  accounts, and a copy that fails stops the start. After a `MoveOld`
-  that failed, the shell looks at OLD again and gives it as `Stays`
-  where it would have given `Holds`, and as what it sees otherwise. A
-  rename that was done and still reported as failed, as a network share
-  can, leaves OLD `Missing`, and the start goes on with ASIDE or NEW.
+  `Unusable` from then on, unless it is `Missing`: a deletion that fails
+  beside a NEW that holds the data keeps nobody from their accounts, and
+  a copy that fails stops the start. A bare ASIDE that somebody made and
+  that cannot be deleted stops it too, until it is gone. After a
+  `MoveOld` that failed, the shell looks at OLD again and gives it as
+  `Stays` where it would have given `Holds`, and as what it sees
+  otherwise. A rename that was done and still reported as failed, as a
+  network share can, leaves OLD `Missing`, and the start goes on with
+  ASIDE or NEW.
 - **`DeleteAside` renames ASIDE to DONE and then deletes DONE.** DONE is
   deleted before that, at every start, whatever is in it. A rename that
-  fails is a step that failed.
+  fails is a step that failed. DONE and PARTIAL are deleted once the
+  locks are held.
 - **NEW is removed only as what it is, bare.** The shell removes the
   lock file and then the folder with a call that refuses a folder with
   something in it, never with one that deletes what is inside.
 - **The lock is `Local\kyubi\kyubi.lock`**, beside the folders and in
   none of them, taken with `kyubi_platform::hold_instance`
-  ([D790](architecture.md#decision-records)) before the first look and
-  held until kyubi stops. One in NEW would keep NEW from being replaced,
-  and would go away with it. `hold_instance` makes the folder that it
-  locks, so it is not asked for OLD or NEW before the answer.
+  ([D790](architecture.md#decision-records)) before the first step,
+  after which the shell looks again, and held until kyubi stops. A start
+  that has nothing to move and nothing to delete does not take it. One
+  in NEW would keep NEW from being replaced, and would go away with it.
+  `hold_instance` makes the folder that it locks, so it is not asked for
+  OLD or NEW before the answer.
+- **A folder that cannot be renamed and holds no `kyubi.lock`** may be
+  open in a kyubi from before D790, which takes no lock. The shell then
+  makes the lock file and does not start, and says to quit that one. The
+  next start finds the file, and a move that fails again is a step that
+  failed.
+- **The mark goes only when the disk holds that ASIDE is gone**, by a
+  flush of `Roaming\kyubi`. A mark that an earlier move left in the data
+  is not copied.
+- **What is left of DONE is named to the user** until it is deleted.
+- **`Roaming\kyubi\kyubi.lock` is held as well while something moves**,
+  so that of two machines with one roaming folder on a server one waits
+  for the other. Where that folder takes no lock, nothing is moved out
+  of it: OLD is `Stays` and ASIDE `Unusable`.
 - **An older kyubi that has D790 holds `kyubi.lock` in OLD.** The shell
-  asks `runs_on` for OLD, which creates nothing, before the first step,
-  and does not start beside one that runs. On `UseOld` it holds the lock
-  in OLD too, so that none starts beside it.
+  asks `runs_on` for OLD, and for a NEW that looks bare because a kyubi
+  has only just begun there, which creates nothing, before the first
+  step, and does not start beside one that runs. On `UseOld` it holds
+  the lock in OLD too, so that none starts beside it, and lets go of the
+  one in `Roaming\kyubi` only when it ends.
 - **`MoveOld` goes to ASIDE only when the system says that the volumes
   differ.** On Windows a folder in which some program has a file or a
   window open is not renamed, and that is a step that failed. After the
@@ -42896,10 +42931,11 @@ behind an empty folder.
   older version that runs then changes OLD, and this one goes on with
   NEW and tells the user of OLD. The model counts NEW as complete there.
   The flush after the rename to ASIDE is what keeps it from happening.
-- Two machines with one roaming folder. The lock is one machine's, and
-  the keys do not roam. The machine that starts this version first takes
-  the data, also what another one has set aside and was copying, and
-  only the other may have the keys for it.
+- Two machines with one roaming folder. The second lock keeps them from
+  moving at the same time and no more, and the keys do not roam. The
+  machine that starts this version first takes the data, also what
+  another one has set aside and was copying, and only the other may have
+  the keys for it.
 - That the data does not depend on its own path.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
@@ -45966,7 +46002,7 @@ island lands.
 | Deleting many messages | `kyubi-matrix` | Built 2026-12-26 (`tests/sweep_properties.rs`), by the session that built `/delete`, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 27 wrong bodies of `sweep`, at least two for each of its functions, each failed a test. It checks, from D467, D468 and the prose of section 176. `span_ms` over every text of up to five characters out of the five units, a few digits, a space, a sign and a capital, and over random longer ones, against a reader written with `char::to_digit` and a table of units; `range` over every combination of the three flags with good and bad values; random rooms of messages, edits, reactions and settings by several people, with times around the span, some dated back, read with a random `--last` and without, against a plain filter over the list that takes the first ones; a run of 199, 200 and 201 old events, broken by one in the span; an edit dated before the span, of a message in it and of one that is not; `listed` over random finds, with edits before and behind their messages, of nothing, of each other and of what was left, against a filter and a stable sort; and `delete_step` over all 32 combinations of its flags, each without an agreement and with one to lists of one place less, as many and one more, against a table |
 | The account's own name and picture in one room | `kyubi-matrix` | Built 2026-12-26 (`tests/own_member_properties.rs`, and `tests/own_member.rs` for what is sent), by the session that built the two commands, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 10 wrong bodies of `own_member` each failed a test. It checks, from D469 and the prose of section 182. `step` over every membership and none, built through a `match` with no wildcard, times the field missing, empty, equal and other, times a text that is empty, blank, equal, other and equal but for case or a space at the end, and the account's own value missing, empty, blank, equal and other; `carries` over the fields that the Matrix specification has for `m.room.member` and some that it does not have; and against the mock homeserver the content that is sent: of an event with every field, for either command, and nothing sent for an account that is invited, left or banned |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
-| The move of the data folder | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the move of the data folder"), by neither Verus role and by somebody who has not read `data_move`'s specification functions ([D77](architecture.md#decision-records)), from D792 and the prose of DM-1 to DM-7 and DM-9: `next_step` over all 125 inputs, the list built through a `match` with no wildcard arm, against a table written by hand; and, with real folders, a move on one volume and one made to go through ASIDE, stopped before, in the middle of and after each step, each followed by a start that finds every file as it was, with an older version's new OLD and without; and a move that fails because a file in OLD is open, after which OLD is used and the next start moves it |
+| The move of the data folder | `kyubi` | Built 2026-12-23 by the shell's implementer, by neither Verus role ([D77](architecture.md#decision-records)), from D792 and the prose of DM-1 to DM-7 and DM-9, without reading the bodies of the specification functions: `data_move/tests.rs`. `next_step` over all 125 inputs, the list checked by a `match` with no wildcard arm, against a table written by hand; with real folders, a move on one volume and one made to go through ASIDE, each stopped before or in the middle of every change, twice in a row, after which a start finds every file as it was; an older version's new OLD; a move that fails because OLD is in use, after which OLD is used and the next start moves it; a copy that fails; a NEW that is not ASIDE's copy; and a key file, a sealed file and an encrypted database that open after the move |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | App links | `kyubi-matrix`, and `kyubi-ui` for the keys | Built 2026-12-23 by the shell's implementer, neither Verus role ([D77](architecture.md#decision-records)), from D710 and the readings of section 141, without reading the specification functions. `tests/app_links.rs`: random texts put together from schemes in mixed case and in lookalike letters, kinds, keys, the characters D710 lists, others of ASCII, Japanese text, `U+202E`, web addresses and `matrix:` URIs, against a reference written with the standard library's text functions, for what a text opens and for where the links stand between the addresses that `addresses` finds, 4,000 cases each; the shell's list of typed links, which holds each and no two that overlap; `a` elements with such targets through the real parser, where a target is an `AppLink` exactly when the reference accepts it and no other link's is one; the link of a key; and the three lengths at their ends. All six fail on the frozen spec's stubs and pass on the proved bodies. `a_link_to_each_setting_can_be_copied` in `kyubi-ui` writes and reads back the link of every setting in the registry. KL-9 to KL-12, built the same day in the same way: `kyubi-ui`'s `tests/core/link_guard.rs`, runs of up to twelve choices, clicks and keys with gaps about the second, against a reference that keeps no guard and looks back over the whole run since the opening, 4,000 cases; and an editor that no link opened, and times at both ends, in values. The view tests of `view_tests/setting_links.rs` press the keys and the control in the drawn editor on a virtual clock and read the settings files |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
