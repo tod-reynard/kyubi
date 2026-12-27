@@ -45,6 +45,8 @@ pub enum Purpose {
     /// The timed mutes of the account and its rooms (D340), a custom value
     /// in the account's SDK state store, under the account's store key.
     Mutes,
+    /// The verifications that are owed (D873), another such custom value.
+    OwedVerifications,
     /// The rooms the account was put out of (D438), another such custom
     /// value.
     PutOut,
@@ -66,6 +68,7 @@ impl Purpose {
             Self::Drafts => b"kyubi drafts v1",
             Self::ReactionUses => b"kyubi reaction uses v1",
             Self::Mutes => b"kyubi mutes v1",
+            Self::OwedVerifications => b"kyubi owed verifications v1",
             Self::PutOut => b"kyubi put out v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
             Self::AccountSettings(acct) => {

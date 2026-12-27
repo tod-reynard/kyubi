@@ -5857,6 +5857,34 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
 
+- **Q1160. How is somebody verified again whose verified identity
+  changed?** (Raised 2026-12-25 by the specification of component 155.)
+  The notice about a *broken* or a *lapsed* person offers to verify them
+  again
+  ([accounts-and-crypto.md](accounts-and-crypto.md#when-somebodys-identity-changes)).
+  matrix-sdk 0.20.1 sends the request, and each later step, into the
+  direct room with `Room::send` *[source]*
+  (`encryption/identities/users.rs`, `encryption/mod.rs`). In an
+  encrypted room that shares the room key first, and under
+  `cross-signed-devices`, the default, sharing fails with
+  `VerifiedUserChangedIdentity` for exactly these people *[source]*
+  (`share_strategy.rs`). So the request cannot go out
+  *[inferred from the source, not tried]*, nor can this account answer
+  one of theirs. Under the two other values of `encryption.send_to` it
+  goes out. The ways: (a) say so at the button, and have the user go on
+  without the verification first and verify then; (b) take the
+  verification back as the request is made, and let kyubi itself hold
+  the room back until the verification is through or the user goes on
+  without, which has to be stored; (c) take it back as the request is
+  made and hold nothing back meanwhile, which drops the protection of
+  D871 if the verification is never finished; (d) have matrix-sdk let
+  the events of a verification through. *Recommendation:* (a) now, since
+  it says what happens, and (b) if it proves a nuisance. A test against
+  the test homeserver settles first whether the request fails as read.
+  *Decided by recommendation, 2026-12-25, open to change:* (b)
+  ([D873](architecture.md#decision-records)). (a) would make the way
+  that protects the user the one that first drops the protection.
+
 - **Q1190. Does a browser chosen for an account still count after the
   account moves to Tor?** (Raised 2026-12-25 by the specification of
   component 158, [D900](architecture.md#decision-records).) "Don't ask
@@ -5904,34 +5932,6 @@ document in brackets at the end of an entry is the one that raised it.
   names every client agrees on; the room's colour, which keeps rooms
   apart; rooms and spaces only; and SVG, read in the confined process,
   because it is sharp at every size and Sable's rooms have it already.
-
-- **Q1160. How is somebody verified again whose verified identity
-  changed?** (Raised 2026-12-25 by the specification of component 155.)
-  The notice about a *broken* or a *lapsed* person offers to verify them
-  again
-  ([accounts-and-crypto.md](accounts-and-crypto.md#when-somebodys-identity-changes)).
-  matrix-sdk 0.20.1 sends the request, and each later step, into the
-  direct room with `Room::send` *[source]*
-  (`encryption/identities/users.rs`, `encryption/mod.rs`). In an
-  encrypted room that shares the room key first, and under
-  `cross-signed-devices`, the default, sharing fails with
-  `VerifiedUserChangedIdentity` for exactly these people *[source]*
-  (`share_strategy.rs`). So the request cannot go out
-  *[inferred from the source, not tried]*, nor can this account answer
-  one of theirs. Under the two other values of `encryption.send_to` it
-  goes out. The ways: (a) say so at the button, and have the user go on
-  without the verification first and verify then; (b) take the
-  verification back as the request is made, and let kyubi itself hold
-  the room back until the verification is through or the user goes on
-  without, which has to be stored; (c) take it back as the request is
-  made and hold nothing back meanwhile, which drops the protection of
-  D871 if the verification is never finished; (d) have matrix-sdk let
-  the events of a verification through. *Recommendation:* (a) now, since
-  it says what happens, and (b) if it proves a nuisance. A test against
-  the test homeserver settles first whether the request fails as read.
-  *Decided by recommendation, 2026-12-25, open to change:* (b)
-  ([D873](architecture.md#decision-records)). (a) would make the way
-  that protects the user the one that first drops the protection.
 
 - **Q1170. What is drawn when a security mark cannot be made readable?**
   (Raised 2026-12-25 with component 156,

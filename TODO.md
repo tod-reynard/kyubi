@@ -1295,6 +1295,30 @@ What M6 built is under Done. What is left of the rules in
       well under the limit when unrelated functions are added to the
       module.
 
+- [ ] What the warning about changed identities leaves out
+      ([D870 to D873](docs/architecture.md#decision-records), built
+      2026-12-25). Proposed, each on its own:
+  - inviting a person whose verified identity changed shares the room's
+    history with them and is not held back;
+
+  - "Verify" on the notice asks in a direct chat, and with somebody who
+    shares none it only says that one is needed; it could offer to start
+    it, as the profile does;
+
+  - under `encryption.send_to = verified-devices` nobody can be verified
+    in an encrypted room, since the SDK encrypts the request for
+    verified people alone. The way is to have matrix-sdk let the events
+    of a verification through (Q1160, way d);
+
+  - a message that waited in the send queue is not checked again
+    ([Which strategy](docs/accounts-and-crypto.md#when-somebodys-identity-changes));
+
+  - the shields of messages already shown are not worked out anew after
+    the user went on without a verification; reopening the room does it.
+
+    Done when each is built or turned down in
+    `docs/accounts-and-crypto.md`.
+
 - [ ] The independent test of changed identities (CK-1 to CK-8 and
       CK-10, component 155;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1306,6 +1330,12 @@ What M6 built is under Done. What is left of the rules in
       What it compares is in the row "Changed identities" of that table.
       Done when it passes on the proved bodies, fails on the frozen
       spec's stubs, and the row says so.
+
+- [ ] The mutation pass of component 155 (verification.md section 155,
+      [D84](docs/architecture.md#decision-records)). The prover ran 38
+      planned mutants by hand (2026-12-25), all rejected. Done when
+      `cargo-mutants` runs over `identity_change.rs` too, and each
+      mutant it leaves is explained.
 
 - [ ] Person panel, the profile's other accounts (component 111, PV-18
       to PV-29;

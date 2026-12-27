@@ -29,6 +29,10 @@ account.backup_changed info state:string
 account.device_changed info state:string
 account.person_blocked info|warn act:string,outcome:string
 account.identity_reset info stage:string
+account.identity_notice debug room:number,change:string,people:number,holds:boolean
+account.identity_settled info what:string
+account.identity_unread warn what:string,why:string,status:number,code:string
+account.own_identity warn replaced:boolean
 account.own_keys_asked debug number:number
 account.recovery_enabled info|warn ok:boolean
 account.signed_out info|warn ok:boolean

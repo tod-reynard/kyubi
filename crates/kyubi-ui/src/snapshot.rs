@@ -286,6 +286,9 @@ pub enum ModelSnap {
         deletion: Option<Box<DeletionSnap>>,
         /// What holds back the sends of the room, while something does.
         unsent: Option<UnsentSnap>,
+        /// What the room says of its members' changed identities, until it
+        /// is settled.
+        identity: Option<IdentitySnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
         /// The mode of the composer, with Vim's keys (`keymap.preset`).
@@ -435,6 +438,9 @@ pub enum ModelSnap {
         deletion: Option<Box<DeletionSnap>>,
         /// What holds back the sends of the room, while something does.
         unsent: Option<UnsentSnap>,
+        /// What the room says of its members' changed identities, until it
+        /// is settled.
+        identity: Option<IdentitySnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
         /// The mode of the composer, with Vim's keys (`keymap.preset`).
@@ -1414,6 +1420,18 @@ pub struct UnsentSnap {
     pub failure: &'static str,
     /// Whether the account sends it again by itself.
     pub retried: bool,
+}
+
+/// What a panel's room says of its members' changed identities
+/// (`identity_notice.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdentitySnap {
+    /// `reset`, `broken` or `lapsed`.
+    pub change: &'static str,
+    /// How many people it is about.
+    pub people: usize,
+    /// Whether nothing encrypted is sent into the room meanwhile.
+    pub holds: bool,
 }
 
 /// The confirmation `composer.confirm_send` asks for before a send.

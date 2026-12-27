@@ -1817,8 +1817,8 @@ and what kyubi does with a request from one is
 
 ### When somebody's identity changes
 
-**Status: proposed ([D870][dr], [D871][dr], [D872][dr]), being built.**
-A person's identity is their cross-signing master key. It changes when
+**Status: proposed ([D870][dr] to [D873][dr]), built 2026-12-25.** A
+person's identity is their cross-signing master key. It changes when
 they reset it, and it also changes when somebody who controls their
 account or their homeserver puts another key in its place. Nobody but
 the person can tell the two apart, so kyubi says that it changed and
@@ -1934,12 +1934,46 @@ identity, so under it the account's own check is the only one. It is
 made when the user sends. A message that waits in the send queue, as
 while the network is down, was checked then and is not checked again;
 under the other two values the SDK checks, or leaves the person out, as
-it goes out.
+it goes out. While a verification is owed the SDK has nothing to refuse,
+so a message that was queued before is then in the same place as under
+`all-devices`.
 
 **Not covered.** A change that happened before this device first saw the
 person cannot be noticed. Inviting a broken person with history shared
 ([MSC4268](#route-1-msc4268-history-sharing-on-invite)) is not held back
-by this rule.
+by this rule. With `encryption.send_to = verified-devices` the SDK sends
+nothing to anybody who is not verified, the steps of a verification
+included, so nobody can be verified in an encrypted room under it. That
+was so before this rule too. The rest is in [TODO.md](../TODO.md), "What
+the warning about changed identities leaves out".
+
+**Whose identities are read.** At a start everybody's whom the SDK
+follows, then each that it says is new or changed. It says nothing of an
+identity it had stored before it followed the person, so the members of
+an encrypted room are read too, as the room is opened and as something
+is sent there. While somebody's changed identity could hold a message
+back, the account first asks for a member list it does not have yet, as
+the SDK would before it encrypts, and waits five seconds for it. A
+message that waited longer is refused, and the request goes on for the
+next one.
+
+**In the code.** `kyubi_matrix::account::identities` follows the SDK's
+identities for each account: its task reads the facts, asks the core,
+tells the rooms that are open (`AccountEvent::IdentityNotice`) and the
+account (`AccountEvent::OwnIdentity`), and carries out the answers
+(`Command::Identities`). `account/read_only.rs`'s check, which every
+send passes, asks it whether a room is held back
+(`HeldBack::IdentityBroken`, `VerificationLapsed`; `IdentityUnread`
+where the store could not be read, which holds back too). The owed
+verifications are one sealed value in the account's store. The log says
+`account.identity_notice`, `account.identity_settled`,
+`account.identity_unread` and `account.own_identity`, without names. The
+bar is `kyubi_ui`'s `workspace/identity_notice.rs`
+([its keys](ui-and-keyboard.md#timelineevent)), the alert is in the
+[verification panel](ui-and-keyboard.md#verification-panel). The tests
+with real identities on a mock homeserver are in `identities_tests.rs`,
+and `a_verified_users_reset_holds_back_until_they_are_verified_again` in
+`kyubi-e2e` goes through a reset and a new verification with a real one.
 
 ### Dehydrated devices
 

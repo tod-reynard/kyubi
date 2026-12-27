@@ -33,27 +33,27 @@ use kyubi_automation_proto::{
     ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletedSnapshot,
     DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
     EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
-    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot, LeavingSnapshot,
-    LinkAskSnapshot, LinkBrowserSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
-    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
-    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
-    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
-    ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
-    RoomPreviewSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
-    SelectedNetworkNodeSnapshot, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
-    TaskSnapshot, TextEditSnapshot, ThemeRowSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot, VimSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, IdentitySnapshot,
+    InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot,
+    LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot, LogOutline, LogRowSnapshot,
+    LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot,
+    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
+    PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot, PrivacyFindingSnapshot,
+    ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, RequestsSnapshot,
+    ResetSnapshot, Response, RichSnapshot, RoomPreviewSnapshot, RoomsSnapshot, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SelectedNetworkNodeSnapshot, SendAsSnapshot,
+    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, TaskSnapshot, TextEditSnapshot,
+    ThemeRowSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{
-    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, PersonRoomSnap, UnsentSnap, VimSnap,
-    WorkspaceSnap,
+    CompletionSnap, EmojiPickerSnap, IdentitySnap, ModelSnap, NodeSnap, PersonRoomSnap, UnsentSnap,
+    VimSnap, WorkspaceSnap,
 };
 use kyubi_ui::workspace::{CommandSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
@@ -1250,6 +1250,15 @@ fn unsent_snapshot(unsent: &UnsentSnap) -> UnsentSnapshot {
     }
 }
 
+/// What a panel's room says of changed identities, for the wire.
+fn identity_snapshot(identity: &IdentitySnap) -> IdentitySnapshot {
+    IdentitySnapshot {
+        change: identity.change.to_owned(),
+        people: identity.people,
+        holds: identity.holds,
+    }
+}
+
 /// Display text as the snapshot shows it: in clear only under the core's
 /// permit to show a snapshot's text, otherwise a length marker.
 fn shown(text: &str, clear: Option<&RevealPermit>) -> String {
@@ -1617,6 +1626,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             editing,
             deletion,
             unsent,
+            identity,
             completion,
             vim,
             command,
@@ -1709,6 +1719,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
+            identity: identity.as_ref().map(|i| Box::new(identity_snapshot(i))),
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
@@ -1949,6 +1960,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             editing,
             deletion,
             unsent,
+            identity,
             completion,
             vim,
             command,
@@ -2008,6 +2020,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
+            identity: identity.as_ref().map(|i| Box::new(identity_snapshot(i))),
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
@@ -2773,6 +2786,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: v.selected.map(|k| format!("flow:{k}")),
             recovery_key_shown: v.recovery_key_shown,
             recovery_entry_open: v.recovery_entry_open,
+            replaced: v.replaced,
             recovery_task: v.recovery_task.map(str::to_owned),
             clipboard: v.clipboard.map(str::to_owned),
             reset: Some(ResetSnapshot {

@@ -268,16 +268,17 @@ enum Command {
     /// with the root text; or `<role> verify <room> [<other-role>]` to play
     /// the peer's side of an emoji verification; or `<role> cross-sign`,
     /// with no room, to give the peer's user a cross-signing identity
-    /// before another client first fetches the peer's keys. A peer keeps
+    /// before another client first fetches the peer's keys; or `<role>
+    /// reset-identity` to replace it with a new one. A peer keeps
     /// one device and its keys across calls, in the instance root.
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
         /// `send`, `wait`, `wait-file`, `react`, `pin`, `invite`, `join`, `leave`, `link`,
-        /// `thread`, `name`, `verify` or `cross-sign`.
+        /// `thread`, `name`, `verify`, `cross-sign` or `reset-identity`.
         verb: String,
         /// The room's name in the fixture, such as `general`; every verb
-        /// but `cross-sign` takes one.
+        /// but `cross-sign` and `reset-identity` takes one.
         room: Option<String>,
         /// The text for `send`, `wait` and `thread`; the caption, or the name
         /// of a file without one, for `wait-file`; the text of the message

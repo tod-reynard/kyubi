@@ -426,6 +426,11 @@ impl Workspace {
         );
         needs(self.may_renew_key(), &["verification::RenewRecoveryKey"]);
         needs(
+            matches!(self.panel_kind(panel), PanelKind::Verification(account)
+                if self.verification.replaced(account).is_some()),
+            &["verification::NoteIdentity"],
+        );
+        needs(
             self.acts_on_anybody(panel.raw()),
             &[
                 "members::Mark",
@@ -562,6 +567,9 @@ impl Workspace {
         needs(delete, &["timeline::DeleteMessage"]);
         needs(self.has_editable(), &["composer::EditLast"]);
         needs(self.is_held(), &["timeline::SendAgain", "timeline::GiveUp"]);
+        let (told, about_one) = self.identity_told();
+        needs(told, &["timeline::AcceptIdentity"]);
+        needs(about_one, &["timeline::VerifyIdentity"]);
         needs(self.source_to_copy().is_some(), &["timeline::CopySource"]);
 
         needs(self.log_account().is_some(), &["log::FilterFocusedAccount"]);

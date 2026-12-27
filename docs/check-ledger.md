@@ -7351,6 +7351,25 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, `a_verified_persons_change_holds_the_room_back` and others, wrong check
+
+- **Check**: `kyubi-matrix`'s unit tests with matrix-sdk's mock
+  homeserver, in a cloud container.
+- **Change under test**: the account's part of the warning about changed
+  identities (D870 to D873).
+- **What failed**: after a peer's "reset" the account saw no new key,
+  and the encryption state of a room could not be read.
+- **Cause**: `bootstrap_cross_signing` sends the keys a client already
+  has once more, so it resets nothing; `reset_cross_signing` does. And
+  the mock's `mock_room_state_encryption` answers the default access
+  token alone, which the clients of its encryption fixtures do not have.
+- **Bug**: none in kyubi. `tests/person.rs` makes its "changed" identity
+  with the first call, so what it tests is an identity that lost its
+  signature.
+- **Follow-up**: the new tests use the second call and
+  `expect_any_access_token`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, clippy on the proved body of which browser a link opens in, slip
 
 - **Check**: `cargo clippy -p kyubi-core --all-targets -- -D warnings`,
@@ -8338,6 +8357,20 @@ Backfilled on 2026-12-19 (issue 2).
   pushed before the local test build had ended.
 - **Bug**: none.
 - **Follow-up**: fixed in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `no_keys_mean_two_things_on_a_message` after a merge, slip
+
+- **Check**: all tests on the merge of the notice about changed
+  identities (D870) with the jumps over the messages (D521), before a
+  landing.
+- **Change under test**: the merge, whose text had no conflict there.
+- **What failed**: `g o` took note of a changed identity and went to the
+  message that a reply answers. Two tests of the notice failed with it.
+- **Cause**: two features took the same free key on their own branches.
+- **Bug**: none on master; the check is there for this.
+- **Follow-up**: taking note is `g y` now. Verifying became `g shift-v`
+  when `g v` went the same way with who read a message.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, a link knows its message on one branch and its topic on the other, slip

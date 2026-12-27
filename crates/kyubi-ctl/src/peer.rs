@@ -31,7 +31,7 @@ use crate::Failure;
 pub(crate) struct Call<'a> {
     pub(crate) role: &'a str,
     pub(crate) verb: &'a str,
-    /// The fixture room's name; none for `cross-sign`.
+    /// The fixture room's name; none for `cross-sign` and `reset-identity`.
     pub(crate) room: Option<&'a str>,
     pub(crate) text: Option<&'a str>,
     pub(crate) key: &'a str,
@@ -133,6 +133,19 @@ async fn cross_sign(
     Ok(json!({ "peer": role, "cross_signed": true, "created": !held }))
 }
 
+/// `peer <role> reset-identity`: replaces the identity `cross-sign` gave the
+/// peer's user with a new one that signs the peer's device, as somebody
+/// does who lost their devices (D870).
+async fn reset_identity(
+    peer: &kyubi_e2e_peer::Peer,
+    role: &str,
+    password: &str,
+) -> Result<Value, Failure> {
+    let reset = peer.reset_cross_signing(password).await;
+    reset.map_err(|e| Failure::new(1, "Failed", e.to_string()))?;
+    Ok(json!({ "peer": role, "identity_reset": true }))
+}
+
 /// The stack a peer call runs on. On the 1 MiB main thread Windows gives a
 /// process, the debug build's `peer verify` died with a stack overflow once
 /// the other side started SAS (CI run 49183117027), and `peer send` into an
@@ -214,7 +227,11 @@ async fn act(
         .map_err(failed)?;
     peer.sync_once().await.map_err(failed)?;
     let Some(target) = target else {
-        return cross_sign(&peer, call.role, &user.password).await;
+        return if call.verb == "reset-identity" {
+            reset_identity(&peer, call.role, &user.password).await
+        } else {
+            cross_sign(&peer, call.role, &user.password).await
+        };
     };
     let role_of = |sender: &str| {
         seeded
@@ -373,11 +390,12 @@ pub(crate) fn run(
             | "name"
             | "verify"
             | "cross-sign"
+            | "reset-identity"
     ) {
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `wait-file`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread`, `name`, `verify` or `cross-sign`",
+            "peer takes `send`, `wait`, `wait-file`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread`, `name`, `verify`, `cross-sign` or `reset-identity`",
         ));
     }
     if call.verb == "thread" && call.root.is_none() {
@@ -391,12 +409,12 @@ pub(crate) fn run(
     let user = seeded
         .user(call.role)
         .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
-    // Every verb but `cross-sign` acts in a fixture room.
+    // Every verb but the two about the identity acts in a fixture room.
     let unknown = || Failure::new(2, "Usage", "the fixture has no room with that name");
     let target = match (call.verb, call.room) {
-        ("cross-sign", None) => None,
-        ("cross-sign", Some(_)) => {
-            return Err(Failure::new(2, "Usage", "`cross-sign` takes no room"));
+        ("cross-sign" | "reset-identity", None) => None,
+        ("cross-sign" | "reset-identity", Some(_)) => {
+            return Err(Failure::new(2, "Usage", "this verb takes no room"));
         }
         (_, Some(name)) => Some(seeded.room(name).ok_or_else(unknown)?),
         (_, None) => return Err(Failure::new(2, "Usage", "this verb takes a room")),

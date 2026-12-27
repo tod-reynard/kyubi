@@ -16530,8 +16530,9 @@ leave out are in
   the account's own identity was reset (*lapsed*).
 - **Settling is the user's**, about the key they were shown: remember
   the new key, go on without the verification, or verify again. Kyubi
-  never settles one by itself, except that it has the SDK remember the
-  key of a person who was just verified again.
+  never settles one by itself. It only has the SDK remember the key of a
+  verified person, when it first reads them after a start and when they
+  were verified again.
 - **Nothing is said outside the room** (no notification, no mark in the
   navigator), since an identity that changes in a large room is common
   and means little to somebody who does not write there.
@@ -16575,7 +16576,8 @@ verification back (B890).
 - The words say what is known: the identity was replaced and this device
   does not have the new one. Whether it was the user, only they know.
 - The ways on are to verify this device, to look at the account's
-  devices, and to take note of it.
+  devices, and to take note of it. Taking note is about the identity
+  that was shown: one that replaced it since is told anew.
 
 Reason: whoever can replace the account's identity has its password or
 its homeserver, and the user should hear of that from kyubi and not from

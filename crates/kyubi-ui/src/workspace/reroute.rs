@@ -544,6 +544,7 @@ impl Workspace {
         // Nobody will say when these end.
         model.typing.clear();
         model.held.clear();
+        model.identities.clear();
         self.requests.forget_lists(index);
         let acct = model.acct;
         if changed && cx.has_global::<SettingsGlobal>() {

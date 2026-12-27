@@ -3729,6 +3729,19 @@ is proposed:*
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.
+- **The owed verifications** (2026-12-25,
+  [D873](architecture.md#decision-records),
+  `kyubi_matrix::account::identities`): the user IDs of the people the
+  user asked to verify again after their identity changed, until they
+  are verified, are one sealed value like a room's drafts. A value that
+  does not open is *not* read as none: the account then holds back what
+  is encrypted, and says that it could not read them. The way out is to
+  sign the account in anew. **Reviewed for what leaves the machine:**
+  nothing new does. The notice is worked out from the account's own
+  store, dismissing it or going on without is told to nobody, and the
+  member list it needs is the one the SDK asks for before it encrypts.
+  Only the user's own press sends a verification request, to the person
+  alone.
 - **The window layouts** (2026-12-18, D110, in
   `kyubi_matrix::storage::windows`; per profile since 2026-12-20, D118).
   `session/windows.enc` holds one entry for each profile, with the
@@ -4036,6 +4049,9 @@ read by outline without seeing their values.
   whoever can read the process's memory while kyubi runs finds in it the
   identifiers of up to 4,096 recent records, as they find the rooms and
   messages the window shows.
+- **A person's public key.** matrix-sdk's record of a remembered
+  identity has the person's public key in a field `master_key`. It is
+  dropped like the fields named next (since 2026-12-25).
 - **Dropped fields.** Before anything is redacted or stored, the layer
   drops every field named `device_id`, `curve25519_key`, `ed25519_key`,
   `scopes` (since 2026-12-22: matrix-sdk's record of an OAuth login has

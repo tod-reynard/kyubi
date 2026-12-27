@@ -1414,7 +1414,7 @@ async fn member_there(room: &Room, user: &UserId) -> Option<Option<CutText>> {
     Some(name.map(line).filter(|name| !name.text.is_empty()))
 }
 
-const fn rule(send_to: SendTo) -> person::SendTo {
+pub(super) const fn rule(send_to: SendTo) -> person::SendTo {
     match send_to {
         SendTo::AllDevices => person::SendTo::All,
         SendTo::CrossSignedDevices => person::SendTo::CrossSigned,

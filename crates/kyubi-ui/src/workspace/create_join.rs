@@ -225,6 +225,13 @@ impl Problem {
                 CreateError::HeldBack(HeldBack::Unread) => {
                     "Whether this account is read-only could not be read. Nothing was sent."
                 }
+                // Of a message into a room that is there.
+                CreateError::HeldBack(
+                    HeldBack::IdentityBroken
+                    | HeldBack::VerificationLapsed
+                    | HeldBack::IdentityUnread
+                    | HeldBack::IdentityMoved,
+                ) => "Nothing was sent.",
             }
             .into(),
             Self::Link(text) => text.clone(),

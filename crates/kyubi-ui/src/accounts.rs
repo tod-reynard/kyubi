@@ -29,6 +29,7 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Ta
 use kyubi_matrix::account::avatars::{Face, Profile};
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::held::Held;
+use kyubi_matrix::account::identities::IdentityNotice;
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::put_out::OutOf;
 use kyubi_matrix::account::rows::{
@@ -711,6 +712,9 @@ pub struct AccountModel {
     /// What holds back a room's sends (D251), for each room where something
     /// does.
     pub held: HashMap<RoomKey, Held>,
+    /// What a room says of its members' changed identities (D870), for each
+    /// opened room that says something.
+    pub identities: HashMap<RoomKey, IdentityNotice>,
     /// Its top-level joined spaces, as the actor's batches leave them:
     /// what the core's `kept_tab_after` reads.
     pub spaces: Vector<SpaceTab>,
@@ -889,6 +893,10 @@ impl AccountModel {
                 self.held.remove(&room);
                 self.held.extend(held.map(|held| (room, held)));
             }
+            AccountEvent::IdentityNotice { room, notice } => {
+                self.identities.remove(&room);
+                self.identities.extend(notice.map(|notice| (room, notice)));
+            }
             // The workspace hands the verifications and the device, recovery
             // and backup states to the account's verification panel before
             // the model sees them (`workspace/verification.rs`), and a
@@ -900,6 +908,7 @@ impl AccountModel {
             // And reads the invitations it shows again (`membership.rs`).
             | AccountEvent::Identities
             | AccountEvent::IdentityReset(_)
+            | AccountEvent::OwnIdentity { .. }
             | AccountEvent::NewRecoveryKey(_)
             | AccountEvent::InviteFailed { .. }
             // The feature-module gate takes these before the model applies

@@ -178,12 +178,12 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
-//! For a room's topic: which of the forms its event holds is shown ([`topic`]).
-//!
 //! For somebody whose identity changed: what a room says about its members,
 //! whether what goes out into it is held back, what the user's answer does, and
 //! until when a verification that was asked for again is owed
 //! ([`identity_change`]).
+//!
+//! For a room's topic: which of the forms its event holds is shown ([`topic`]).
 //!
 //! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
 //! the inch, and where the amount of a conversion ends ([`sums`]).

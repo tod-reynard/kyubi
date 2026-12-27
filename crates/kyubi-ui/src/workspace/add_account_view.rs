@@ -193,9 +193,23 @@ impl Workspace {
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
+        let named = actions.last().map(|action| action.boxed_clone());
+        let press = click_all(panel, actions);
+        self.text_button_pressed(places, accessibility_id, label, strong, named, press)
+    }
+
+    /// [`Self::text_button_in`] with a press of its own, which runs `named`.
+    pub(super) fn text_button_pressed(
+        &self,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: impl Into<SharedString>,
+        strong: bool,
+        named: Option<Box<dyn Action>>,
+        press: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+    ) -> AnyElement {
         let t = &self.tokens;
         let label = label.into();
-        let named = actions.last().map(|action| action.boxed_clone());
         let tip = self.badge_tip_in(Words::OnButton(label.clone()), places, move |_| {
             named.iter().map(|action| action.boxed_clone()).collect()
         });
@@ -203,7 +217,7 @@ impl Workspace {
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label.clone())
-            .pressable(accessibility_id, click_all(panel, actions))
+            .pressable(accessibility_id, press)
             .key_tipped(tip)
             .cursor_pointer()
             .flex_none()

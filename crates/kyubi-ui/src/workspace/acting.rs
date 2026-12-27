@@ -478,6 +478,13 @@ pub(super) fn answer_text(answer: Answer) -> String {
             Failure::HeldBack(HeldBack::Unread) => {
                 "Whether you keep this room read-only could not be read"
             }
+            // Of a message; no act of this question is held back for it.
+            Failure::HeldBack(
+                HeldBack::IdentityBroken
+                | HeldBack::VerificationLapsed
+                | HeldBack::IdentityUnread
+                | HeldBack::IdentityMoved,
+            ) => "The room holds back what is encrypted",
         }
         .to_owned(),
     }

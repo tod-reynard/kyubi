@@ -63,16 +63,20 @@ pub(crate) const UNNAMED: &str = "(unnamed)";
 /// password login has what the user typed as their name under `identifier`
 /// (`authentication/matrix/login_builder.rs`, 0.20.1), and the redactor knows
 /// a whole user ID but no localpart, email address or number typed alone
-/// (D823). Matched by name in every event and span, whatever the target:
-/// kyubi's own events never use these names, since their fields never hold an identifier. Comparing a field's name
+/// (D823). Its record of a remembered identity has a person's public key as
+/// `master_key` (matrix-sdk-crypto's `identities/user.rs`). Matched by name in
+/// every event and span, whatever the target: kyubi's own events never use
+/// these names, since their fields never hold an identifier. Comparing a
+/// field's name
 /// with these literals stays in the shell without a core function under
 /// D88 (proposed), as `HOMESERVER_URL`'s does; the tests pin both.
-pub(crate) const DROPPED: [&str; 5] = [
+pub(crate) const DROPPED: [&str; 6] = [
     "device_id",
     "curve25519_key",
     "ed25519_key",
     "scopes",
     "identifier",
+    "master_key",
 ];
 
 /// matrix-sdk 0.20.0's debug record of the homeserver a `.well-known` names
@@ -1051,7 +1055,8 @@ mod tests {
                 "curve25519_key",
                 "ed25519_key",
                 "scopes",
-                "identifier"
+                "identifier",
+                "master_key"
             ]
         );
         // Each seeded value holds letters outside hex, so no tag can spell it.

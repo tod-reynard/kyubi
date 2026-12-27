@@ -344,7 +344,8 @@ pub enum CryptoError {
     #[error("the invite was sent, but without its reason")]
     ReasonNotSent,
     /// The room, or the account, is read-only (D350), or whether it is could
-    /// not be read; nothing was sent.
+    /// not be read, or a member's identity changed (D871), or changed again
+    /// since the user answered about it; nothing was sent.
     #[error(transparent)]
     HeldBack(#[from] super::read_only::HeldBack),
     /// The actor has stopped.

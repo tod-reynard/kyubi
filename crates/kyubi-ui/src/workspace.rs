@@ -162,6 +162,7 @@ mod homes;
 pub(crate) mod id_draw;
 mod id_words;
 mod identity;
+mod identity_notice;
 #[cfg(test)]
 mod identity_reset_tests;
 mod inbox;
@@ -429,6 +430,7 @@ pub use file_facts::actions as file_facts_actions;
 pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
+pub use identity_notice::actions as identity_actions;
 pub use invites::actions as invite_actions;
 pub use key_lookup::actions as key_lookup_actions;
 pub(crate) use link_browsers::{Arranged, LinkBrowsers, browser_icon};
@@ -741,6 +743,9 @@ pub struct Workspace {
     /// Recoveries in flight (`account_manager::Recover`), for the idle
     /// signal.
     pending_recoveries: usize,
+    /// Answers to a changed identity that an account has not yet taken
+    /// (`identity_notice.rs`).
+    settling_identities: usize,
     /// How each account's last recovery went, by its index: `recovering`,
     /// `recovered` or `failed`, for the snapshot.
     recoveries: HashMap<usize, &'static str>,
@@ -1113,6 +1118,7 @@ impl Workspace {
             pending_logins: 0,
             tor_told: HashSet::new(),
             pending_recoveries: 0,
+            settling_identities: 0,
             recoveries: HashMap::new(),
             data_revision: 0,
             frame_keys: select::FrameKeys::default(),
@@ -1516,6 +1522,7 @@ impl Workspace {
         let busy = self.pending_logins.saturating_sub(self.adding.waiting())
             + self.pending_recoveries
             + self.verification.pending()
+            + self.settling_identities
             + self.members.pending()
             + self.invites.pending()
             + self.membership.pending()
@@ -1768,6 +1775,7 @@ impl Workspace {
             most_used: Vec::new(),
             redact_rights: HashMap::new(),
             held: HashMap::new(),
+            identities: HashMap::new(),
             spaces: eyeball_im::Vector::new(),
             space_children: Vec::new(),
             told: Told::default(),
@@ -3256,6 +3264,7 @@ impl Workspace {
                     editing: self.edits.editing(panel.raw()).map(|k| k.0),
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
+                    identity: self.identity_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
                     vim: self.vim_state(panel, cx).map(Into::into),
                     command: self.command_snap(panel, cx).map(Box::new),
@@ -5431,6 +5440,16 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &unsent::actions::GiveUp, w, cx| {
                 this.give_up(w, cx);
             }))
+            .on_action(cx.listener(
+                |this, _: &identity_notice::actions::VerifyIdentity, w, cx| {
+                    this.verify_identity(w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &identity_notice::actions::AcceptIdentity, _, cx| {
+                    this.accept_identity(cx);
+                },
+            ))
             .on_action(cx.listener(|this, _: &accounts::Quote, w, cx| {
                 this.row_action(Act::Quote, w, cx);
             }))
@@ -6157,6 +6176,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &verification::actions::VerifyDevice, _, cx| {
                     this.verify_device(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &verification::actions::NoteIdentity, _, cx| {
+                    this.note_own_identity(cx);
                 }),
             )
             .on_action(
@@ -6898,6 +6922,7 @@ impl Workspace {
             | kyubi_matrix::account::actor::AccountEvent::Backup(_)
             | kyubi_matrix::account::actor::AccountEvent::Device(_)
             | kyubi_matrix::account::actor::AccountEvent::IdentityReset(_)
+            | kyubi_matrix::account::actor::AccountEvent::OwnIdentity { .. }
             | kyubi_matrix::account::actor::AccountEvent::NewRecoveryKey(_)) => {
                 this.verification_event(index, event, cx);
                 // Another device may have been verified.

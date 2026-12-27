@@ -39,6 +39,7 @@ pub mod filter;
 pub mod focused;
 mod heard;
 pub mod held;
+pub mod identities;
 pub mod identity_reset;
 pub mod image_packs;
 pub mod knocking;

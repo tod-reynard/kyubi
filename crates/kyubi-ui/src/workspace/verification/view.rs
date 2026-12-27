@@ -235,6 +235,7 @@ impl Workspace {
                                 model.drawn_id().is_some(),
                             ))),
                     )
+                    .children(state.replaced.map(|_| self.render_replaced(p, account)))
                     .child(self.render_device(p, state))
                     .children(self.render_reset(p, account, state, cx))
                     .children(trouble)
@@ -250,6 +251,74 @@ impl Workspace {
         )
         .past_inset()
         .into_any_element()
+    }
+
+    /// That the account's own identity was replaced (D872), and what to do
+    /// if it was not the user.
+    fn render_replaced(&self, p: u64, account: usize) -> AnyElement {
+        const HEADING: &str = "This account's identity was replaced";
+        const BODY: &str = "Its cryptographic identity is a new one, which this device does not \
+                            have. If you reset it on another device or in another app, verify \
+                            this device below. If you did not, somebody else may have access to \
+                            the account: look through its devices, sign out those you do not \
+                            know and change the password.";
+        let t = &self.tokens;
+        let broken = t.mark(Mark::Broken, t.surface);
+        div()
+            .p(scaled(11.))
+            .rounded(RADIUS_CONTROL)
+            .border(OUTLINE)
+            .border_color(broken)
+            .flex()
+            .flex_col()
+            .gap(scaled(8.))
+            .child(
+                div()
+                    .id(SharedString::from(format!("verification-{p}-replaced")))
+                    .role(Role::Alert)
+                    .aria_label(format!("{HEADING}. {BODY}"))
+                    .accessibility_id(part(p, "replaced"))
+                    .flex()
+                    .flex_col()
+                    .gap(scaled(5.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(scaled(8.))
+                            .text_size(scaled(16.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(icon(Icon::ShieldWarning, 17.).text_color(broken))
+                            .child(HEADING),
+                    )
+                    .child(div().text_color(t.text_muted).child(BODY)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(scaled(8.))
+                    .child(self.text_button(
+                        p,
+                        part(p, "replaced.devices"),
+                        "Look at its devices",
+                        true,
+                        Box::new(crate::workspace::account_page::actions::Devices {
+                            account: Some(account + 1),
+                            device: None,
+                        }),
+                    ))
+                    .child(self.text_button(
+                        p,
+                        part(p, "replaced.note"),
+                        "It was me",
+                        false,
+                        Box::new(actions::NoteIdentity),
+                    )),
+            )
+            .into_any_element()
     }
 
     /// Whether this device is verified, and the ways to verify it.
@@ -563,7 +632,8 @@ impl Workspace {
 
     /// What the navigator's banner says for the browsed account while its
     /// verification panel is not on screen, and its button's word: a recovery key
-    /// nobody has saved yet, a verification request that waits, or a device that is not verified.
+    /// nobody has saved yet, an identity replaced elsewhere (D872), a verification request that
+    /// waits, or a device that is not verified.
     pub(in crate::workspace) fn verify_banner(&self) -> Option<(&'static str, &'static str)> {
         let account = self.nav.account;
         if self.accounts.get(account).is_none_or(|a| a.removed)
@@ -575,6 +645,9 @@ impl Workspace {
         // First: a key that is lost cannot be shown again.
         if state.key.is_some() {
             return Some(("A new recovery key is waiting", "Show it"));
+        }
+        if state.replaced.is_some() {
+            return Some(("This account's identity was replaced", "Look at it"));
         }
         let asked = state
             .flows
@@ -592,8 +665,13 @@ impl Workspace {
     pub(in crate::workspace) fn render_verify_banner(&self, p: u64) -> Option<AnyElement> {
         let t = &self.tokens;
         let (text, button) = self.verify_banner()?;
-        let ground = tinted(t.surface, t.mark(Mark::Careful, t.surface), 0.1);
-        let careful = t.mark(Mark::Careful, ground);
+        let mark = if self.verification.replaced(self.nav.account).is_some() {
+            Mark::Broken
+        } else {
+            Mark::Careful
+        };
+        let ground = tinted(t.surface, t.mark(mark, t.surface), 0.1);
+        let colour = t.mark(mark, ground);
         Some(
             div()
                 .id(SharedString::from(format!("navigator-verify-{p}")))
@@ -612,10 +690,10 @@ impl Workspace {
                 .gap(scaled(8.))
                 .rounded(RADIUS_CONTROL)
                 .border(OUTLINE)
-                .border_color(t.faint(careful, 0.45))
+                .border_color(t.faint(colour, 0.45))
                 .bg(ground)
                 .text_size(scaled(12.5))
-                .child(icon(Icon::ShieldWarning, 14.).text_color(careful))
+                .child(icon(Icon::ShieldWarning, 14.).text_color(colour))
                 .child(div().flex_1().min_w(scaled(90.)).child(text))
                 .child(self.text_button(
                     p,
