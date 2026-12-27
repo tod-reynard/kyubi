@@ -340,6 +340,38 @@ fn a_registry_without_its_key_is_set_aside_and_a_broken_one_is_refused() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A command that edits what is there makes nothing where there is nothing,
+/// and leaves a registry whose key is missing where the app finds it (D623).
+#[test]
+fn a_book_opened_for_a_command_makes_and_moves_nothing() {
+    let dir = scratch("book-existing");
+    let store = LimitedStore::default();
+    assert!(AccountBook::open_existing(&store, &dir).unwrap().is_none());
+    assert!(StateKey::read(&store).unwrap().is_none());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+
+    AccountBook::open(&store, &dir)
+        .unwrap()
+        .add(
+            AcctId::new_random(),
+            "https://hs.test",
+            NetworkPolicy::Direct,
+            DEFAULT_PROFILE,
+        )
+        .unwrap();
+    let there = AccountBook::open_existing(&store, &dir).unwrap().unwrap();
+    assert_eq!(there.registry().unwrap().accounts.len(), 1);
+    let sealed = std::fs::read(dir.join("accounts.enc")).unwrap();
+    let other = LimitedStore::default();
+    assert!(matches!(
+        AccountBook::open_existing(&other, &dir),
+        Err(BookError::NoKey)
+    ));
+    assert!(StateKey::read(&other).unwrap().is_none());
+    assert_eq!(std::fs::read(dir.join("accounts.enc")).unwrap(), sealed);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// ST-18 (bug B65): with the harness's fixture store and no key in it, a
 /// registry in the directory was sealed elsewhere. Opening refuses, moves
 /// and creates nothing, and does so again.

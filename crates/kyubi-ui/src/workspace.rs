@@ -35,6 +35,7 @@ use kyubi_core::long_message::Choice;
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
+use kyubi_core::sealed_settings::EditWish;
 use kyubi_core::timeline_list::{Move, PageMove};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_feature_api::registry::Modules;
@@ -61,6 +62,7 @@ use crate::os_contrast::{self, SystemContrast};
 use crate::os_window;
 use crate::palette::{Listing, Palette};
 use crate::scroll::scrolled;
+use crate::sealed_files::SealedRead;
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorAction, EditorState};
 use crate::snapshot::{
@@ -353,6 +355,9 @@ mod taskbar_tests;
 mod tasks;
 mod tasks_view;
 mod text_dialog;
+mod text_edits;
+#[cfg(test)]
+mod text_edits_tests;
 mod text_line;
 mod text_page;
 mod text_select;
@@ -907,6 +912,10 @@ pub struct Workspace {
     shown: bool,
     /// Whether the profile switcher is open over it.
     covered: bool,
+    /// The sealed settings this workspace opened as text (D622).
+    edited_texts: Vec<crate::text_edit::Whose>,
+    /// What was last heard of sealed settings that changed elsewhere.
+    sealed_seen: SealedRead,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -985,6 +994,18 @@ impl Workspace {
             });
         })
         .detach();
+        // What had the keys is gone, such as a panel that a press still
+        // reached as its account was removed (B626).
+        // GPUI says so while it draws, when nothing can ask for the frame
+        // that shows where the keys are now.
+        cx.on_focus_lost(window, |_: &mut Self, window, cx| {
+            cx.defer_in(window, |this, window, cx| {
+                if window.focused(cx).is_none() {
+                    this.sync_focus(window, cx);
+                }
+            });
+        })
+        .detach();
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let looks = cx.observe_global_in::<os_window::Asked>(window, Self::apply_appearance);
         let fonts = cx.observe_global_in::<AssetsLooked>(window, Self::apply_appearance);
@@ -1019,6 +1040,8 @@ impl Workspace {
         let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
         let files = cx.observe_global_in::<crate::live_files::FilesRead>(window, Self::files_read);
         let themes = cx.observe_global_in::<ThemesRead>(window, Self::themes_read);
+        let sealed = cx.observe_global_in::<SealedRead>(window, Self::sealed_read);
+        let gone = cx.on_release(Self::end_texts);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -1168,9 +1191,11 @@ impl Workspace {
             resting: seat.resting,
             shown: false,
             covered: false,
+            edited_texts: Vec::new(),
+            sealed_seen: cx.try_global::<SealedRead>().copied().unwrap_or_default(),
             _subscriptions: vec![
                 appearance, activation, contrast, looks, fonts, dnd_end, tor, keystrokes, counted,
-                quit, moved, settings, keymap, files, themes,
+                quit, moved, settings, keymap, files, themes, sealed, gone,
             ],
         };
         this.listen_for_badges(window, cx);
@@ -2438,6 +2463,7 @@ impl Workspace {
         if self.editors.len() < editors {
             self.drop_reports(cx);
         }
+        self.keep_texts(cx);
         self.keep_edits();
         self.keep_pinned(&live);
         self.keep_reports(&live);
@@ -3649,6 +3675,9 @@ impl Workspace {
                 PanelKind::Settings(_) if self.choosing_setting(panel.raw()) => {
                     "SettingsEditor choosing"
                 }
+                PanelKind::Settings(of) if self.text_is_open(panel.raw(), of, cx) => {
+                    "SettingsEditor text_open"
+                }
                 PanelKind::Settings(_) => ViewKind::Settings.key_context(),
                 PanelKind::SpaceBrowser(context) => self
                     .browsers
@@ -4857,6 +4886,14 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
                 this.open_settings(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &settings_editor::FinishText, _, cx| {
+                this.end_text(EditWish::Done, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &settings_editor::DiscardText, _, cx| {
+                    this.end_text(EditWish::GiveUp, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &settings_editor::OpenFile, _, cx| {
                 this.open_settings_file(cx);
             }))

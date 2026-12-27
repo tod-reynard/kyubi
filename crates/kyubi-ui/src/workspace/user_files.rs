@@ -6,9 +6,8 @@
 //! and the keymap file
 //! ([ui-and-keyboard.md, User keymap files](../../../../docs/ui-and-keyboard.md#user-keymap-files)).
 //!
-//! Only the application's and a profile's settings are files to edit. An
-//! account's, a room's and a space's are not opened here, since what a user
-//! edits there says whom they talk to.
+//! Only the application's and a profile's settings are files. An account's, a
+//! room's and a space's are sealed, and `text_edits` opens their text.
 
 use std::path::{Path, PathBuf};
 
@@ -71,6 +70,10 @@ impl Workspace {
 
     /// `settings_editor::OpenFile`.
     pub(super) fn open_settings_file(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some((whose, of)) = self.focused_text() {
+            self.open_sealed_text(whose, of, cx);
+            return;
+        }
         let Some(id) = self.settings_file(cx) else {
             self.refuse(NO_FILE, cx);
             return;

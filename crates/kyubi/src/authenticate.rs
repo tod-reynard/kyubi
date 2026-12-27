@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! How a command such as `kyubi logs` gets at the installation's keys (D74,
+//! How a command such as `kyubi logs` or `kyubi config edit` gets at the installation's keys (D74,
 //! D635): as the app does, from the keyring without a question, or with the
 //! passphrase. The passphrase is typed on the terminal, which does not show
 //! it, or read from an open file; never from an argument, which every
@@ -51,6 +51,11 @@ impl KeySource {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// Whether the passphrase is read from standard input, to its end.
+    pub(crate) fn takes_standard_input(&self) -> bool {
+        self.passphrase_fd == Some(0)
     }
 }
 

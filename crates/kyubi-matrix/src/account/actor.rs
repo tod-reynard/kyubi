@@ -133,7 +133,7 @@ use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_preview::{self, PreviewCommand, PreviewOf, PreviewState, RoomPreviews};
 use super::room_settings::{
     Discarded, LookupFor, OwnPlace, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
-    RoomSettingsLookups, SealedRooms, SpaceSetting, read_inputs, read_inputs_for,
+    RoomSettingsLookups, SealedRooms, SpaceSetting, TypedText, read_inputs, read_inputs_for,
 };
 use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
@@ -655,6 +655,20 @@ pub enum Command {
         /// Told once the change is on disk and in force.
         done: oneshot::Sender<Result<(), RoomSettingsError>>,
     },
+    /// Take `typed`, a text the user edited outside kyubi, as everything a
+    /// room or a space sets of its own (D622), and resolve every watched
+    /// room's settings again.
+    TypeRoomSettings {
+        /// The room or space.
+        room: RoomKey,
+        /// The text.
+        typed: TypedText,
+        /// Told once it is on disk and in force.
+        done: oneshot::Sender<Result<(), RoomSettingsError>>,
+    },
+    /// Read the account's sealed room settings again: another program may
+    /// have changed them.
+    ReloadRoomSettings,
     /// Have the settings store report where the values of a room's or a
     /// space's settings come from, for the settings editor. Read from local
     /// state only: it sends nothing.
@@ -3559,6 +3573,19 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let result = actor.edit_room_settings(room, RoomEditKind::Clear).await;
                 let _answered = done.send(result);
             }
+            Command::TypeRoomSettings { room, typed, done } => {
+                let _busy = actor.busy.raise();
+                let kind = RoomEditKind::Text(typed);
+                let result = actor.edit_room_settings(room, kind).await;
+                let _answered = done.send(result);
+            }
+            Command::ReloadRoomSettings => {
+                let _busy = actor.busy.raise();
+                if matches!(actor.rooms.reload().await, Ok(true)) {
+                    actor.settings_changed();
+                    actor.gate.report_spaces().await;
+                }
+            }
             Command::ReportRoomSettings { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(actor.report_room_settings(room).await);
@@ -4384,7 +4411,8 @@ impl Actor {
         self.join_requests.settings_changed();
     }
 
-    /// [`Command::ChangeRoomSettings`] and [`Command::ResetRoomSettings`].
+    /// [`Command::ChangeRoomSettings`], [`Command::ResetRoomSettings`] and
+    /// [`Command::TypeRoomSettings`].
     async fn edit_room_settings(
         &self,
         room: RoomKey,

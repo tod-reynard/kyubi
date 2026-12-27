@@ -12,10 +12,11 @@ use std::time::Duration;
 
 use kyubi_matrix::account::actor::{self, AccountEvent, AccountHandle, Command, Options};
 use kyubi_matrix::account::room_settings::{
-    Discarded, OwnPlace, RoomChange, RoomEditKind, RoomRequest, RoomSettingsError,
-    RoomSettingsLookups, SpaceSetting,
+    Discarded, OwnPlace, RoomChange, RoomEditKind, RoomRefusal, RoomRequest, RoomSettingsError,
+    RoomSettingsLookups, SpaceSetting, TypedText,
 };
 use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
+use kyubi_matrix::storage::account_settings::{self, Locked};
 use kyubi_matrix::storage::rooms::{self, RoomsRead};
 use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -43,7 +44,8 @@ type Asked = Arc<Mutex<Vec<Option<RoomsRead>>>>;
 /// A store whose text after an edit is the first change's key, and which
 /// refuses the key `refused`. It fails when it is given a text that the
 /// account's file does not hold yet. The text it was last given is every
-/// space's own value of any setting.
+/// space's own value of any setting. Given `folding`, it asks for `folded`
+/// in its place.
 fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookups, Asked) {
     let (route, mut requests) = RoomSettingsLookups::channel();
     let asked = Asked::default();
@@ -65,8 +67,10 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
                 }
                 RoomRequest::Given(given) => {
                     assert_eq!(rooms::read(&data, acct, &key), given.rooms);
+                    let folding = given.rooms == text("folding");
                     log.lock().expect("the log").push(Some(given.rooms));
-                    let _gone = given.taken.send(());
+                    let more = folding.then(|| Zeroizing::new("folded".to_owned()));
+                    let _gone = given.taken.send(more);
                 }
                 RoomRequest::Edit(edit) => {
                     assert_eq!(edit.space, edit.room_id.as_str() == SPACE);
@@ -75,9 +79,11 @@ fn store(data: PathBuf, acct: AcctId, key: Arc<StoreKey>) -> (RoomSettingsLookup
                         RoomEditKind::Change(changes) => changes[0].key.as_str(),
                         RoomEditKind::Clear if edit.space => "space cleared",
                         RoomEditKind::Clear => "cleared",
+                        RoomEditKind::Text(text) => text.typed.as_str(),
                     };
                     let answer = match text {
-                        "refused" => Err("a reason".to_owned()),
+                        "refused" => Err(RoomRefusal::Because("a reason".to_owned())),
+                        "changed" => Err(RoomRefusal::Changed),
                         text => Ok(Zeroizing::new(text.to_owned())),
                     };
                     let _gone = edit.reply.send(answer);
@@ -140,6 +146,15 @@ async fn told(
         .expect("the actor answers")
 }
 
+async fn wait_for(done: impl Fn() -> bool) {
+    let looking = async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(STEP, looking).await.expect("in time");
+}
+
 async fn discard(handle: &dyn AccountHandle) -> Discarded {
     let (done, answer) = oneshot::channel();
     handle
@@ -195,6 +210,32 @@ async fn a_damaged_file_is_unread_until_it_opens_or_is_discarded() {
     std::fs::write(&file, good).expect("repaired");
     assert_eq!(discard(&handle).await, Discarded::ReadAgain);
     assert_eq!(given(), Some(text("good")));
+
+    // What another program wrote is found when asked for, and before a
+    // change.
+    let count = || asked.lock().expect("the log").iter().flatten().count();
+    let before = count();
+    rooms::write(&data, acct, &key, "theirs").expect("written");
+    handle
+        .command(Command::ReloadRoomSettings)
+        .expect("the actor runs");
+    handle
+        .command(Command::ReloadRoomSettings)
+        .expect("the actor runs");
+    wait_for(|| given() == Some(text("theirs"))).await;
+
+    // Another program that keeps the file for itself stops a discard.
+    let held = account_settings::lock(&data, acct, Locked::Rooms).expect("the lock");
+    let (done, answer) = oneshot::channel();
+    handle
+        .command(Command::DiscardRoomSettings { done })
+        .expect("the actor runs");
+    let refused = tokio::time::timeout(STEP, answer).await.expect("in time");
+    assert!(matches!(refused, Ok(Err(RoomSettingsError::InUse))));
+    drop(held);
+
+    assert_eq!(count(), before + 1, "given once, as it changed once");
+
     // Now that it was read, discarding is what the user asks for.
     assert_eq!(discard(&handle).await, Discarded::SetAside);
     assert_eq!(given(), Some(RoomsRead::Missing));
@@ -241,7 +282,7 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
         .await;
     let (client, dir, writer) = client_and_writer(&server, "room-settings").await;
     let (data, acct, key) = (writer.data.clone(), writer.acct, Arc::clone(&writer.key));
-    rooms::write(&data, acct, &key, "at the start").expect("written");
+    rooms::write(&data, acct, &key, "folding").expect("written");
     let (route, asked) = store(data.clone(), acct, Arc::clone(&key));
     let options = Options {
         room_settings: Some(route),
@@ -251,10 +292,11 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
         .await
         .expect("the actor starts");
     assert_eq!(
-        asked.lock().expect("the log").first(),
-        Some(&Some(text("at the start"))),
+        asked.lock().expect("the log").get(..2),
+        Some(&[Some(text("folding")), Some(text("folded"))][..]),
         "given before any lookup, and before the actor is handed out"
     );
+    assert_eq!(rooms::read(&data, acct, &key), text("folded"));
     let (room, space) = tokio::time::timeout(STEP, async {
         let mut listed = eyeball_im::Vector::new();
         let mut tabs = eyeball_im::Vector::<SpaceTab>::new();
@@ -287,18 +329,28 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
         let asked = asked.lock().expect("the log");
         asked.iter().flatten().last().cloned()
     };
+    // A change starts from what the file holds, not from what was given.
+    rooms::write(&data, acct, &key, "theirs").expect("written");
     change(&handle, room, "first").await.expect("changed");
+    assert!(
+        asked
+            .lock()
+            .expect("the log")
+            .contains(&Some(text("theirs")))
+    );
     assert_eq!(rooms::read(&data, acct, &key), text("first"));
     assert_eq!(given(), Some(text("first")));
 
     let refused = change(&handle, room, "refused").await;
     assert!(matches!(refused, Err(RoomSettingsError::Refused(why)) if why == "a reason"));
+    let changed = change(&handle, room, "changed").await;
+    assert!(matches!(changed, Err(RoomSettingsError::Changed)));
     let unknown = change(&handle, RoomKey(u64::MAX), "second").await;
     assert!(matches!(unknown, Err(RoomSettingsError::UnknownRoom)));
     assert_eq!(rooms::read(&data, acct, &key), text("first"));
 
-    // A write that fails leaves the settings in force: a directory that is
-    // not empty stands in the file's place.
+    // A file that cannot be read any more counts as unread before a change
+    // is refused: a directory that is not empty stands in its place.
     let file = data
         .join("accounts")
         .join(acct.to_string())
@@ -308,7 +360,7 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
     std::fs::create_dir_all(file.join("in the way")).expect("a directory");
     let failed = change(&handle, room, "second").await;
     assert!(matches!(failed, Err(RoomSettingsError::NotSaved)));
-    assert_eq!(given(), Some(text("first")));
+    assert_eq!(given(), Some(RoomsRead::Unread));
     std::fs::remove_dir_all(&file).expect("removed");
     std::fs::write(&file, good).expect("put back");
 
@@ -326,6 +378,17 @@ async fn a_rooms_settings_are_given_first_and_changed_on_disk() {
         .expect("reset");
     assert_eq!(rooms::read(&data, acct, &key), text("cleared"));
     assert_eq!(given(), Some(text("cleared")));
+    told(&handle, |done| Command::TypeRoomSettings {
+        room,
+        typed: TypedText {
+            typed: Zeroizing::new("typed".to_owned()),
+            base: None,
+        },
+        done,
+    })
+    .await
+    .expect("taken");
+    assert_eq!(rooms::read(&data, acct, &key), text("typed"));
 
     // A space's are asked for as a space's.
     report(space).await.expect("reported");

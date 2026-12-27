@@ -35,6 +35,18 @@ impl FileWatch {
     }
 }
 
+/// As [`watch`], for a caller that goes on without. The second answer is
+/// whether every directory is watched.
+pub fn watch_if_possible(
+    directories: &[PathBuf],
+    cx: &App,
+    changed: impl FnMut(&Changed, &mut App) + 'static,
+) -> (Option<FileWatch>, bool) {
+    let watch = watch(directories, cx, changed).ok();
+    let whole = watch.as_ref().is_some_and(FileWatch::whole);
+    (watch, whole)
+}
+
 /// Watches what is directly in each of `directories`, and calls `changed` on
 /// the main thread some 100 ms after the last change of a burst.
 ///

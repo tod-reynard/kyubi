@@ -535,6 +535,12 @@ pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
 /// The schemas a text editor reads beside the settings and keymap files
 /// could not be written at the start; `why` says what it failed at.
 pub const CONFIG_SCHEMAS_NOT_WRITTEN: &str = "config.schemas_not_written";
+/// Sealed settings that an earlier run gave out as text, and could not
+/// delete, are still there (D622).
+pub const CONFIG_TEXTS_NOT_DELETED: &str = "config.texts_not_deleted";
+/// The system reports no changes of the accounts' sealed settings, so what
+/// another program changes of them counts from the next start (D623).
+pub const CONFIG_SEALED_NOT_WATCHED: &str = "config.sealed_not_watched";
 /// A message's file was looked at for what it gives away, or not; `outcome`
 /// is `not_looked`, `waits` (an own picture that will be downloaded),
 /// `not_here`, `not_read` (a type kyubi does not read) or `read`. What it
@@ -1571,6 +1577,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_FILE_VIEWED,
         level: "debug|warn",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: CONFIG_TEXTS_NOT_DELETED,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
+        name: CONFIG_SEALED_NOT_WATCHED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_FILE_LOOKED_AT,

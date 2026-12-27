@@ -30,7 +30,7 @@ const TYPING: &str = "privacy.typing.send";
 
 /// Signs in an account of `profile` whose user ID is `user`, and gives the
 /// name its settings are kept under.
-fn sign_in(
+pub(super) fn sign_in(
     ws: &Entity<Workspace>,
     profile: &str,
     user: &str,
@@ -56,7 +56,7 @@ fn sign_in(
 }
 
 /// What the focused settings editor reports.
-struct Shown {
+pub(super) struct Shown {
     account: Option<usize>,
     /// Its tabs.
     tabs: Vec<String>,
@@ -68,7 +68,7 @@ struct Shown {
 }
 
 impl Shown {
-    fn here(&self, key: &str) -> Option<&str> {
+    pub(super) fn here(&self, key: &str) -> Option<&str> {
         self.rows.iter().find(|r| r.key == key)?.here.as_deref()
     }
 
@@ -77,7 +77,7 @@ impl Shown {
     }
 }
 
-fn shown(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Shown {
+pub(super) fn shown(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Shown {
     cx.update(|_, cx| {
         let ws = ws.read(cx);
         let Some(ModelSnap::Settings {
@@ -136,7 +136,7 @@ fn click_tab(cx: &mut VisualTestContext, end: &str) {
     cx.run_until_parked();
 }
 
-fn to_account(account: Option<usize>) -> SetTarget {
+pub(super) fn to_account(account: Option<usize>) -> SetTarget {
     SetTarget {
         scope: TargetArg::Account,
         account,

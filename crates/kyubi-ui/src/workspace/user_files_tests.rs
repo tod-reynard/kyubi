@@ -13,14 +13,14 @@ use std::rc::Rc;
 use gpui::{Action, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 use kyubi_settings::keymap::KeymapRead;
 use kyubi_settings::schema::FileFormat;
-use kyubi_settings::store::{AccountInfo, FileId};
+use kyubi_settings::store::FileId;
 
 use super::Workspace;
 use super::stage_tests::{Config, show, staged};
 use super::user_files::actions as files;
 use crate::a11y::Pressables;
 use crate::settings::SettingsGlobal;
-use crate::settings_editor::{self, SetTarget, Tab, TargetArg};
+use crate::settings_editor::{self, SetTarget, TargetArg};
 use crate::text_editor::{OpenError, Opened, StandIn};
 
 /// The files given to the system, in order.
@@ -130,50 +130,6 @@ fn the_command_opens_the_profiles_file_from_anywhere(cx: &mut TestAppContext) {
         said(&ws, cx),
         "Not opened: no program opens the file, or its folder. `kyubi config path` says where it is"
     );
-}
-
-/// An account's settings are not a file to open: they say whom the user
-/// talks to.
-#[gpui::test]
-fn an_accounts_settings_are_not_opened(cx: &mut TestAppContext) {
-    let config = Config::new(&[]);
-    let (stage, cx) = staged(cx, &config, None);
-    let ws = show(&stage, cx, "default");
-    let opened = stand_in(cx, Ok(Opened::Editor));
-    ws.update(cx, |ws, cx| {
-        let account = super::preset_tests::account_one();
-        let info = AccountInfo {
-            profile: account.profile.clone(),
-            network: account.policy,
-        };
-        cx.global_mut::<SettingsGlobal>()
-            .0
-            .set_account(&account.acct.to_string(), info);
-        ws.accounts.push(account);
-    });
-    let panel = open_editor(&ws, cx);
-    run(
-        cx,
-        SetTarget {
-            scope: TargetArg::Account,
-            account: None,
-        },
-    );
-    let tab = ws.update(cx, |ws, _| ws.editors[&panel].tab);
-    assert_eq!(tab, Tab::Account(0), "the only account's tab is shown");
-    assert_eq!(button(cx, panel), None);
-    run(cx, settings_editor::OpenFile);
-    assert_eq!(*opened.borrow(), Vec::<PathBuf>::new());
-    assert!(said(&ws, cx).starts_with("Refused: "), "{}", said(&ws, cx));
-    // Its profile's file is one, from the same editor.
-    run(
-        cx,
-        SetTarget {
-            scope: TargetArg::Profile,
-            account: None,
-        },
-    );
-    assert!(button(cx, panel).is_some(), "the button is back");
 }
 
 /// The keymap file is made with an explanation, opened, and read again on

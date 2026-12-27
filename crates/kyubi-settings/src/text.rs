@@ -29,7 +29,8 @@ use crate::tree::{Node, line_col};
 use crate::write::{Target, WriteError};
 use crate::{Registry, SettingMeta, jsonc, toml, yaml};
 
-/// A text to edit. It has no `Debug`, since a comment in it is the user's.
+/// A text to edit. `Debug` leaves the text out, since a comment in it is the
+/// user's.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Draft {
     /// What it holds the settings of.
@@ -38,6 +39,15 @@ pub struct Draft {
     pub format: FileFormat,
     /// The text, with the comment at its top.
     pub text: String,
+}
+
+impl std::fmt::Debug for Draft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Draft")
+            .field("of", &self.of)
+            .field("format", &self.format)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One thing wrong with an edited text.

@@ -4792,22 +4792,6 @@ What is left:
       shows that no file under `<config>` holds a room ID after a room
       edit.
 
-- [ ] Sealed settings edited as text, and from a terminal
-      ([D620 to D622](docs/architecture.md#decision-records),
-      [configuration.md](docs/configuration.md#editing-sealed-settings-as-text)).
-      Built 2026-12-23: an account's own settings are sealed, and the
-      settings store gives out, checks and takes back the text of one
-      account, room or space. To do: the temporary file and its session
-      in the settings editor, by `kyubi_core::sealed_settings`'s
-      `text_edit_step`; a `kyubi config` subcommand that edits the same
-      texts, authenticated as `kyubi logs` is (D74); the move of old
-      room tables from an account's text into `rooms.enc`
-      (`Settings::fold_rooms`); and a change to `rooms.enc` that starts
-      from the file, under a lock, as one to `settings.enc` does. Done
-      when a test edits each scope through a file and finds every
-      comment again, none is left after an end or a crash, and the
-      command and the app keep each other's changes.
-
 - [ ] A lint for settings read in too broad a place (B98,
       [bug-ledger.md](docs/bug-ledger.md)). A setting whose max scope is
       `room` can be read for `Place::Account` alone, and a room's own
@@ -7296,6 +7280,17 @@ to a verified rule begins with the verus-specifier.
       Tested: `kyubi-matrix`'s `attachments::a_hash_is_of_what_is_sent`
       and `message_edits::a_file_is_sent_under_the_name_that_was_shown`,
       `kyubi-ui`'s `attaching::a_file_is_named_by_keys_or_by_clicks`.
+
+- [x] Sealed settings edited as text, and from a terminal
+      ([D620 to D623](docs/architecture.md#decision-records),
+      [configuration.md](docs/configuration.md#editing-sealed-settings-as-text)).
+      *Done 2026-12-23*: "Edit as text" for an account, a room or a
+      space, each save applied, and `kyubi config edit`. Evidence:
+      `kyubi-ui`'s `text_edits_tests` and
+      `room_settings_tests::a_rooms_settings_are_edited_as_text`,
+      `kyubi`'s `edit_text::tests` and `tests/edit.rs`, and
+      `kyubi-settings`' `edit_dir::tests`; and both scopes edited in the
+      running app with two accounts of a local server.
 
 - [x] The palette lists what a query names (B550, built 2026-12-23,
       [D550](docs/architecture.md#decision-records), component 122).

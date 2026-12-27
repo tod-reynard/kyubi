@@ -3196,6 +3196,8 @@ for the account marks its settings "inactive here"
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
 | `shift-y` / `secondary-c` | copy a link to the setting, `kyubi://settings/<key>`, which opens it for whoever clicks it in a message (`settings_editor::CopyLink`, [D710](architecture.md#decision-records)); the button beside each setting's title does the same | `shift-y` only |
 | `/` / `secondary-f` | search (`settings_editor::FocusSearch`) | `/` only |
+| `o` | open the settings shown in the text editor (`settings_editor::OpenFile`; the "Edit as text" button): for an account, a room or a space a [file without names](configuration.md#editing-sealed-settings-as-text) (D622) | yes |
+| `shift-o`, `shift-d` | while that file is open: be done with it, or discard a last save that has a mistake (`settings_editor::FinishText`, `DiscardText`; the "Done" and "Discard last save" buttons) | yes |
 | `escape` | empty the search (`settings_editor::ClearSearch`) | |
 | `enter` / `escape` in a list of choices or the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
 | `enter` / `down`, `escape` in the search field | go to the settings listed (`settings_editor::LeaveSearch`); empty the search and leave it | |

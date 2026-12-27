@@ -887,6 +887,7 @@ fn reports(
         own: own.map(|own| json!(own)),
     };
     let report = RoomReport {
+        draft: None,
         space,
         settings: [("notifications.level", setting)].into(),
     };

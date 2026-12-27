@@ -138,6 +138,8 @@ account.image_packs_asked debug|warn rooms:number,ok:boolean,why:string,status:n
 account.file debug|warn outcome:string
 account.file_saved info|warn outcome:string,code:number
 account.file_viewed debug|warn outcome:string
+config.texts_not_deleted warn 
+config.sealed_not_watched warn 
 account.file_looked_at debug outcome:string
 account.own_picture_fetched debug|warn outcome:string,why:string,status:number,code:string
 account.receipt_failed warn kind:string,reason:string,why:string,status:number,code:string

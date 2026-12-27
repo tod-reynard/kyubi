@@ -465,6 +465,10 @@ const WRITERS: &[(&str, &str)] = &[
         "the copy of a renamed profile's settings folder",
     ),
     (
+        "crates/kyubi-settings/src/edit_dir.rs",
+        "sealed settings the user edits as text, until they are done (D622)",
+    ),
+    (
         "crates/kyubi-settings/src/schema.rs",
         "the settings' schemas",
     ),
