@@ -70076,6 +70076,431 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   that TW-7 and TW-11 share. The shell passes `ANYTHING` everywhere, for
   which the bodies answer what the stubs did.
 
+### 2026-12-26, See-through surfaces with less that is fixed, not verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, widened for
+  [D1008](architecture.md#decision-records). Attempted: TW-1 and TW-2,
+  changed (`Clear`, the user's own effect, high contrast by choice), and
+  TW-12 (how opaque each part is wanted, and the corners) and TW-13 (how
+  strong a grain may be), which are new. Specified and frozen; not
+  proved. No statement of TW-3 to TW-11 and no proof of them changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are to be separate agents.
+- **Size**: `see_through.rs` gained three types (`Wanted`, `Opacities`,
+  `Parts`), a variant of `Effect` and of `Drawn`, a field of `Can`, two
+  public functions with stub bodies, six specification functions and
+  eight lemmas with empty bodies; `lemma_tw1_the_plans_table` is written
+  anew. No other file of the core changed.
+- **Effort**: one session and one run of the module, in the container (2
+  min 38 s): 88 verified and 8 with open obligations, all expected. Open
+  are `window_effect`, whose body is the rule before D1008, `parts`,
+  which answers a solid window, `grain`, which answers 0, and the five
+  lemmas of TW-13. The two tables of TW-1 and TW-2 and the two lemmas of
+  TW-12 pass with empty bodies.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TW-1 the clauses of `window_effect` on a
+  wallpaper, a blur and what is behind, and `lemma_tw1_the_plans_table`;
+  TW-2 its last five clauses and `lemma_tw2_who_gives_way`; TW-12 the
+  clauses of `parts` after the first,
+  `lemma_tw12_a_value_is_for_its_own_part`, itself a relation, and
+  `lemma_tw12_parts_in_values`; TW-13 the clauses of `grain` after the
+  first, `lemma_tw13_the_two_ends_decide`,
+  `lemma_tw13_anything_between_can_be_seen`,
+  `lemma_tw13_no_grain_is_the_ground_alone`,
+  `lemma_tw13_fewer_shades_never_weaken_it`, itself a relation, and
+  `lemma_tw13_grains_in_values`.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Those of the earlier entries stay, but for the one of TW-2 on
+  high contrast (`&&` for `||`), whose place the ones here take.
+  Misreadings (M), applied to the specification function and the body
+  together, and slips in the body (S):
+  - TW-1. M: an effect the system lacks becomes `Clear` (the last
+    `Drawn::Solid` under `Blur` is `Clear` where `can.clear`): the
+    clause on `Clear`, and the three lines of the table on a system that
+    has it alone. M: `Clear` becomes a blur where it can't be drawn: the
+    clause on a blur, and the table's `blur_alone`. S: `can.blur` is
+    asked for `Clear`.
+  - TW-2. M: the user's own effect is drawn in high contrast as well
+    (`!wanted.in_high_contrast && !wanted.own`): the clause on high
+    contrast, and `own` in `lemma_tw2_who_gives_way`. M: an effect that
+    is wanted in high contrast doesn't give way to the system's setting
+    there: the clause on `Off`, and `themes_there`. M: `own` or
+    `in_high_contrast` lifts what a picture forbids: the clause on
+    `picture`, and the last lines of the lemma. M: `Unknown` forbids as
+    `Off` does: the clause on a wallpaper, and the lemma. S:
+    `wanted.own` and `wanted.in_high_contrast` change places.
+  - TW-12. M: `auto` for the other panels is the opacity for all over
+    the desktop too: the clause on `messages`, and the first line of the
+    values. M: the navigator without a value is solid with gaps over a
+    picture as well: the clause on `navigator`, and the fourth line. M:
+    a value that is given counts for no more than the opacity for all:
+    the clauses on what is given, and `given`. M: a given value counts
+    also where nothing shows through: the first clause, and the last
+    lines but one. M: the corners look at the panels alone and not at
+    the picture, or at the cards too: the clause on the corners, and
+    `solid` over a picture and over the desktop. S: more than 100 is not
+    cut.
+  - TW-13. M: the speck lies under the ground and not on it
+    (`100 - strong` in `spec_reads_grained`): the clause in numbers, and
+    `lemma_tw13_no_grain_is_the_ground_alone`. M: the grain is mixed
+    with the ground's own colour, as if it were solid (`spec_percent`
+    left out): the clause in numbers, and 32 percent for white on black
+    at 80. M: only black and white specks count, with the contrast on
+    each and no test of the side: the clause in numbers, and
+    `lemma_tw13_the_two_ends_decide`. M: only the end that is worse for
+    a dark ground counts: the same, and the light surface's values. M:
+    one ink is enough: the clause in numbers. M: an ink that is hidden
+    without a grain is left out: the clause over `spec_hides`, and white
+    on `#777777`. M: all of the grain or none: the clause over
+    `spec_speck_hides`, and most values. S: the walk down starts above
+    100. S: it ends at 1. S: the lightest colour is rounded down.
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* now describes it for 1,920 inputs of
+  `window_effect`, for `parts` and for `grain`, and its `TODO.md` item
+  names them.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D884, D1000, D1002,
+  D1004 and D1008, and against `theme/window.rs` as it is before D1008.
+  A scratch harness of the standalone `verus`, not committed, with a
+  plain body each for `window_effect` and `parts` proved both contracts,
+  so they are not at odds with themselves. For `grain` a scratch model
+  in Python, not committed, with HS-7's table read from `rich_text.rs`:
+  on 4,000 random channels what is seen after both mixes was exactly the
+  whole numbers between the two ends of
+  `lemma_tw13_the_two_ends_decide`, already at the one greatest
+  strength; on 6,000 random inks, grounds, shades, strengths and ratios
+  its test agreed with a search for a colour that hides the ink; on
+  6,000 more the answer on a solid ground and the cover over anything
+  made 100; on 3,000 more fewer shades never weakened a grain; and it
+  gave every value of `lemma_tw13_grains_in_values`. The verus-auditor's
+  audit (D89) is due before the proof. Not reviewed by a person. The
+  component is not on the high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the three bodies and the five open lemmas, the
+  prover's; and what section 171 lists under "Not proved".
+- **Notes**: for the prover. After both mixes a channel can have every
+  value from `spec_darkest` of black to `spec_lightest` of white over
+  the two ends of the first, so `lemma_channel_reached` does for it
+  twice: over the darkest seen with the speck from 0 to 255, then under
+  a white speck from the darkest seen to the lightest. The ends move
+  outwards with the strength, so a grain that hides nothing hides
+  nothing when it is weaker. The clause on a solid ground follows from
+  the two mixes being the same with their shares changed
+  (`spec_seen(speck, s, ground, x)` is
+  `spec_seen(ground, 100 - s, speck, x)`) and from TW-6. The values need
+  the linear values of `19 38 39 41 72 c7` beside those that `rich_text`
+  lists for this module. The shell passes `false` for what is new, so
+  that nothing changes there yet; it was not compiled here, for want of
+  room on the disk.
+
+### 2026-12-26, What is seen under cards and marks, and the gaps, not verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, widened after the audit of the entry
+  before this one, for [D1008](architecture.md#decision-records).
+  Attempted: TW-12, which now has the opacity of the background in the
+  gaps between panels, and TW-14 (what can be seen of a ground with a
+  grain) and TW-15 (how opaque one panel is wanted), which are new.
+  Specified and frozen; not proved. No clause of `beaadeb8` was changed
+  or taken away.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor was, and the
+  prover is to be, a separate agent.
+- **Size**: `see_through.rs` gained a field of `Parts` (`gap`), two
+  public functions with stub bodies (`seen`, `panel_opacity`), four
+  specification functions and four lemmas with empty bodies. No other
+  file of the core changed, and none of the shell.
+- **Effort**: one session and one run of the module, in the container (2
+  min 38 s): 89 verified and 13 with open obligations, all expected.
+  Open are the eight of the entry before this one, `seen`, which answers
+  `ANYTHING`, `panel_opacity`, which answers 100, and the three lemmas
+  of TW-14. The two lemmas of TW-12, with the gap in them, and that of
+  TW-15 pass with empty bodies.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TW-12, for the gap, the last four clauses of
+  `parts` and `lemma_tw12_parts_in_values`; TW-14 the clauses of `seen`
+  after the second, `lemma_tw14_a_card_on_a_panel`,
+  `lemma_tw14_a_grain_never_shows_less`, itself a relation, and
+  `lemma_tw14_shades_in_values`; TW-15 the clauses of `panel_opacity`
+  after the first and `lemma_tw15_a_dock_over_the_centre_is_solid`.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Those of the earlier entries stay. Misreadings (M), applied to
+  the specification function and the body together, and slips in the
+  body (S):
+  - TW-12. M: the gap is as the bars are where the panels keep round
+    corners too: the clause on round corners, and the second line of the
+    values. M: over a picture the gap is as the bars are: the clause on
+    0, and the fourth line. M: the gap is bare over the desktop as well
+    where the corners are square: the last clause, and the fifth line.
+    M: the gap is solid beside solid panels over a picture too: the
+    clause on 0, and `solid` over a picture. S: `picture` is asked
+    before `through`.
+  - TW-14. M: one cover stands for both mixes
+    (`spec_percent * (100 - strength) / 100` of the ground over what is
+    behind): the clause in numbers, and `#101214` to `#595c5d` in the
+    values. M: the grain is left out: the same, and 74 percent. M: the
+    grain is mixed with the ground's own colour, as if it were solid:
+    the clause on what reads, and the first line of the values. M: the
+    specks are black only, and the lightest is that of the ground alone:
+    the clause in numbers, and `#595c5d` in the values. M: the shades
+    are the ground's `behind`, as if nothing covered them: the clause on
+    a solid ground. S: the darkest is rounded up. S: a grain of more
+    than 100 is not cut.
+  - TW-15. M: the navigator over the centre has its own opacity: the
+    first case, and 100 in the values. M: over the centre a panel is
+    solid only if it is not the navigator: the same. S: `navigator` and
+    `messages` change places.
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* describes it for `seen`, `panel_opacity`
+  and the gap too, and its `TODO.md` item names them.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: this widening answers the audit of `beaadeb8` by the
+  verus-auditor (D89), whose findings reached the specifier through the
+  session that started both, without the auditor's model (its definition
+  names Fable 5.2 at `high`). It found the specification fit to prove.
+  Its additions were all taken: what is seen of a panel, for cards and
+  marks (TW-14, which was an open item of `TODO.md`); the gap, which the
+  shell would have had to decide; the dock over the centre, likewise
+  (TW-15); and the prose on round corners, on `Unknown`, on the solid
+  ground of TW-13, on how a grain is mixed in a see-through window, on
+  when to ask again, and on marked rows, which lie on a panel and not in
+  its place. Two readings were confirmed as frozen: that a picture with
+  gaps means square corners though all panels are solid, and that cards
+  are solid in a window through which nothing shows, which D1008 now
+  says. The specifier held the additions against D1008 and
+  `theme/window.rs` and `workspace.rs` as they are before it. Plain
+  bodies for `parts` and `panel_opacity`, not committed, proved both
+  contracts. For `seen` a scratch model in Python, not committed, with
+  HS-7's table read from `rich_text.rs`: on 3,000 random channels every
+  value after both mixes, over all specks and either rounding, was
+  exactly the whole numbers between the two ends; on 3,000 random
+  grounds more shades and a stronger grain never showed less; and it
+  gave every value of `lemma_tw14_shades_in_values`. The additions
+  themselves were not audited. Not reviewed by a person. The component
+  is not on the high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the five bodies and the eight open lemmas, the
+  prover's; and what section 171 lists under "Not proved".
+- **Notes**: for the prover. `lemma_what_can_be_seen` twice is all of
+  TW-14: a colour between the two ends answered is seen over a colour
+  between the two ends of the bare ground, already at the one greatest
+  strength, with a black speck, a white one, or one between over a
+  single shade; `lemma_channel_reached` has the shade, and with the
+  speck in the place of what is behind and `100 - strength` as the
+  percentage it has the speck. That one strength does for all three
+  channels is what makes the shades a box. The other way, a weaker speck
+  stays between the ends by `lemma_more_cover_shows_less` with black and
+  white behind and the shares changed. The clause on `spec_reads_over`
+  then follows, because at a cover of 0 the shade is what is seen
+  (`spec_seen_channel(any, 0, x, seen)` is `seen == x`), and
+  `lemma_tw13_the_two_ends_decide` from it with
+  `lemma_tw4_the_two_ends_decide`. So `seen` and the set are better
+  proved before `grain`. In the values the card is among the shades each
+  time, so `lemma_one_ink_needs` does for four of them and
+  `lemma_what_is_wanted_counts` for the 0; they need the linear values
+  of `19 1e 1f 22 38 39 41` beside those that `rich_text` lists for this
+  module.
+
+### 2026-12-26, See-through surfaces with less that is fixed, verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, against the specification frozen in
+  `beaadeb8` and widened in `f10a6ba3`. Attempted and proved: TW-1 and
+  TW-2 as D1008 changed them, and TW-12 to TW-15. With TW-3 to TW-11 of
+  the entries before, all of the component is proved. Not proved: none.
+  A script compared the text with that of `f10a6ba3`: no signature,
+  specification function, `requires`, `ensures` or doc comment of a
+  public item changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the two entries before.
+  - Bodies and proof: `claude-opus-5-6`, at a reasoning-effort setting
+    of 8, as the verus-prover, a subagent (Claude Code harness, in a
+    cloud container). No switch of model and no escalation to the
+    specifier.
+
+- **Size**: the bodies of `window_effect`, `parts`, `panel_opacity`,
+  `seen` and `grain`, one private exec function (`at_most_100`), three
+  private specification functions for the examples and 27 private lemmas
+  in `see_through.rs`, and one lemma of nine linear values in
+  `rich_text.rs`.
+
+- **Effort**: one session, with Verus in the cloud container and not on
+  CI, as the task asked. Runs of the module alone, about three minutes
+  each:
+  1. 121 verified, 4 errors. The five bodies were through, on lemmas of
+     which two were not, and the relations of TW-13 and TW-14 too. For
+     want of a hint: that a solid ground's two ends are its own colour,
+     in `lemma_a_solid_ground_with_a_grain` and in the lemma behind
+     `seen`; and which colours white and the muted text are seen over
+     together. And `lemma_tw13_grains_in_values` ran out of its resource
+     limit.
+  2. 126 verified, 3 errors, after the examples were split by ground:
+     `seen` at 100 percent, one example on the dark surface, and the two
+     inks together.
+  3. 127 verified, 2 errors: the same without the example.
+  4. 129 verified, 1 error: those two went through, and
+     `lemma_tw14_shades_in_values`, which had passed three times, did
+     not.
+  5. 131 verified, 1 error: that lemma split in two, and the examples of
+     the muted text failed that had passed in the run before.
+  6. 131 verified, 2 errors: with the shades of each example written
+     out, the solver still did not always work them out.
+  7. 132 verified, 1 error: with the shades worked out by Verus's own
+     interpreter (`by (compute_only)`) every example passed, and
+     `lemma_tw13_the_two_ends_decide` ran out of its resource limit.
+  8. 134 verified, 0 errors, with the meaning of the two ends hidden
+     from that lemma, which does not need it.
+  9. The same with another solver seed (7): 134 verified, 0 errors, no
+     function above 2.2 million rlimit units.
+
+  Then the gate over the whole crate, with `--no-cheating`: 10,980
+  verified, 0 errors, in 10 min 21 s. `see_through.rs` has no `assume`,
+  `admit` or `external_body`. Clippy on the crate with warnings denied,
+  `verusfmt --check`, rustfmt and the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. No failed run was on an
+  answer that was wrong.
+
+- **Second statements**: as in the two entries before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* describes it, for neither Verus role
+  (D77).
+
+- **Human help**: none. The specifier's notes gave the order of the
+  proof, the lemma that finds the shade and the speck, and the linear
+  values that the examples need.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry before. The proof found nothing to
+  change.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 171 lists under "Not proved".
+
+- **Notes**: `grain` has no search of its own over specks: an ink reads
+  with a grain exactly when it reads over what `seen` answers, under a
+  cover of 0, so it asks `all_read`, as `cover` does, once for each
+  percent on the way down. That is at most 100 times the number of inks,
+  each with a few sums and table lookups. Working out two mixes of
+  literal numbers was the one thing that the solver did or did not
+  manage from run to run, so an example with a grain states its shades
+  first, by `compute_only`. The shell passes `false` for what is new in
+  `window_effect`, for which the body answers what the old one did.
+
+### 2026-12-26, See-through surfaces, opacities that don't depend on gaps, not verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`: a change to the frozen and proved
+  specification of the three entries before this one. Attempted: TW-12
+  (how opaque each part is wanted, and the gaps), respecified and
+  frozen; not proved. TW-15 keeps its meaning, and its lemma only loses
+  an argument. Nothing else in the module changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container). The auditor and the
+  prover are to be separate agents.
+- **Size**: `parts` and `spec_parts` lost the argument `gaps`, and
+  `Parts` the field `round_corners`. The contract of `parts` has 15
+  clauses where it had 18, `lemma_tw12_parts_in_values` 11 lines of
+  values where it had 10, and `lemma_tw12_what_moves_the_gap` is new.
+  The proved body of `parts` gave way to a stub.
+- **Effort**: one session and one run of the module, in the container (2
+  min 16 s): 134 verified and 1 with open obligations, which is `parts`,
+  whose stub answers a solid window. The three lemmas of TW-12 and that
+  of TW-15 pass with empty bodies.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TW-12 the clauses of `parts` after the first,
+  `lemma_tw12_a_value_is_for_its_own_part` and
+  `lemma_tw12_what_moves_the_gap`, both relations, and
+  `lemma_tw12_parts_in_values`; TW-15 as before.
+- **Mutants**: planned for the independent mutation pass (D84). They
+  take the place of those that the two unproved entries before plan for
+  TW-12. The specifier ran each on a scratch copy of `parts`, its
+  specification and its lemmas, with a plain body, and Verus rejected
+  all nine. Misreadings (M), applied to the specification function and
+  the body together, and slips in the body (S):
+  - M: the navigator without a value is solid over the desktop, as the
+    other panels are and as it was with gaps: the clause on `navigator`,
+    and the first line of the values.
+  - M: `auto` for the other panels is the opacity for all over the
+    desktop too: the clause on `messages`, and the first line.
+  - M: the gap is solid beside solid panels, as it was: the last clause,
+    `solid` in the values, and both relations.
+  - M: the gap is as the bars are over a picture too: the clause on 0,
+    and the second line.
+  - M: the gap has the navigator's opacity: the last clause, `given`,
+    and both relations.
+  - M: the gap is bare over the desktop too: the last clause, and the
+    first line.
+  - M: `picture` alone makes the gap bare, also where nothing shows
+    through: the clause on `!through`. The caller never says both.
+  - S: the opacity for all is not cut at 100. S: the gap takes it uncut.
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* describes it, and is an open item of
+  `TODO.md`. The row still has three switches of `parts` and the
+  corners, and is to be brought up to date with this change: two
+  switches, and no corners.
+- **Human help**: none. A user's report started the change, and the
+  agent that ordered the specification said what is wanted.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: a user reported as a bug that gaps between panels
+  break the navigator's opacity. The specification said so on purpose:
+  over the desktop the navigator was solid with gaps, because its round
+  corners needed a gap of one opaque colour, as GPUI clips to
+  rectangles. The proof held and the rule was wrong for the user. The
+  shell is now to draw the grounds round themselves, so the reason is
+  gone. The specifier held the change against that order, and against
+  `theme/window.rs` and `workspace.rs` as they are before it. D1008's
+  text on `auto` and on square corners is changed apart from this. The
+  plain body on the scratch copy proved the whole contract, so it is not
+  at odds with itself. The verus-auditor's audit (D89) is due before the
+  proof. Not reviewed by a person. The component is not on the
+  high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `parts`, the prover's; that the shell
+  draws corners round and paints the gap beside them alone; and what
+  section 171 lists under "Not proved".
+- **Notes**: until the shell passes two switches and no longer asks for
+  `round_corners`, `kyubi-ui` does not compile against this. The gap has
+  a value where there are no gaps, where it was 0 before, so the caller
+  has to look for gaps itself, as it does. For the prover: a body with
+  one `match` for each part, on `at_most_100`, needs no hint.
+
 ### 2026-12-26, Strengthened colour schemes, not verified
 
 - **Component and properties**:

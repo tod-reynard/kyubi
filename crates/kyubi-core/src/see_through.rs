@@ -1,16 +1,21 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! See-through surfaces: what a window is drawn with, how much of a colour
-//! has to lie over something Kyubi does not control so that what is written
-//! on it can be read, and the nearest colour that can be read there.
+//! See-through surfaces: what a window is drawn with, how opaque each part of
+//! it is wanted, how much of a colour has to lie over something Kyubi does
+//! not control so that what is written on it can be read, how strong a grain
+//! may lie on that, what can be seen there then, and the nearest colour that
+//! can be read there.
 //!
 //! Component 171 of [verification.md](../../../docs/verification.md),
-//! properties TW-1 to TW-11, from D884, D883, D885 and D1004 and the plan
-//! ([runtime-theming.md](../../../docs/plans/runtime-theming.md)).
-//! The shell asks [`window_effect`] what to draw a window with, [`cover`]
-//! how opaque a see-through surface has to be, and [`readable_through`] for
-//! a colour that is not among the ones `cover` was asked for, such as the
-//! system's accent colour.
+//! properties TW-1 to TW-15, from D883 to D885, D1002, D1004 and D1008 and
+//! the plan ([runtime-theming.md](../../../docs/plans/runtime-theming.md)).
+//! The shell asks [`window_effect`] what to draw a window with, [`parts`] and
+//! [`panel_opacity`] how opaque each part is wanted, [`cover`] how opaque a
+//! see-through surface has to be, [`grain`] how strong a grain may be on it,
+//! and [`readable_through`] for a colour that is not among the ones `cover`
+//! was asked for, such as the system's accent colour. What lies on a surface
+//! and is see-through itself, or stands on one that has a grain, has what
+//! [`seen`] answers for that surface behind it.
 //!
 //! What lies behind may be any colour ([`ANYTHING`]), as the desktop is, or
 //! one of the shades of a picture ([`Behind`]). The contrast and the mix are
@@ -18,9 +23,10 @@
 use crate::rich_text::{Rgb, luminance};
 #[cfg(verus_only)]
 use crate::rich_text::{
-    lemma_hs7_linear_over_a_picture, lemma_hs7_linear_under_see_through_surfaces,
-    lemma_hs7_luminance_lies_between_black_and_white, lemma_hs7_luminance_rises,
-    lemma_hs7_the_luminance_by_channels, lemma_hs7_the_next_colour_is_near,
+    lemma_hs7_linear_over_a_picture, lemma_hs7_linear_under_a_grain,
+    lemma_hs7_linear_under_see_through_surfaces, lemma_hs7_luminance_lies_between_black_and_white,
+    lemma_hs7_luminance_rises, lemma_hs7_the_luminance_by_channels,
+    lemma_hs7_the_next_colour_is_near,
 };
 #[cfg(verus_only)]
 use crate::rich_text::{spec_linear, spec_luminance};
@@ -50,6 +56,21 @@ pub enum Effect {
     Blur,
     /// Liquid Glass, which is drawn as a blur for now.
     Glass,
+    /// What lies behind the window, as it is (D1008).
+    Clear,
+}
+
+/// Which effect is wanted, and how firmly (D1008).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Wanted {
+    /// The effect.
+    pub effect: Effect,
+    /// Whether the user, a session or a policy set the effect, and not the
+    /// theme or a default.
+    pub own: bool,
+    /// Whether it is wanted in high contrast too, as
+    /// `appearance.window.in_high_contrast` says.
+    pub in_high_contrast: bool,
 }
 
 /// What the operating system says of its own setting for transparency.
@@ -57,9 +78,10 @@ pub enum Effect {
 pub enum Transparency {
     /// See-through windows are wanted.
     On,
-    /// See-through windows are not wanted.
+    /// See-through windows are not wanted, or the system has such a setting
+    /// and it could not be read.
     Off,
-    /// The system has no such setting, or it could not be read.
+    /// The system has no such setting.
     Unknown,
 }
 
@@ -70,6 +92,8 @@ pub struct Can {
     pub wallpaper: bool,
     /// Whether it can blur what lies behind.
     pub blur: bool,
+    /// Whether it can show what lies behind as it is.
+    pub clear: bool,
 }
 
 /// What a window is drawn with.
@@ -81,6 +105,40 @@ pub enum Drawn {
     Wallpaper,
     /// What lies behind the window, blurred.
     Blur,
+    /// What lies behind the window, as it is.
+    Clear,
+}
+
+/// How opaque the parts of a window are to be, in percent, as the settings
+/// `appearance.window` have it (D1008). `None` is `auto`. More than 100
+/// counts as 100.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Opacities {
+    /// The window bar and the status bar, and what `auto` may stand for:
+    /// `opacity`.
+    pub all: u8,
+    /// The navigator in a dock: `navigator_opacity`.
+    pub navigator: Option<u8>,
+    /// Every other panel: `messages_opacity`.
+    pub messages: Option<u8>,
+    /// What lies on a panel in a colour of its own: `cards_opacity`.
+    pub cards: Option<u8>,
+}
+
+/// How each part of a window is wanted, once `auto` is settled (TW-12).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Parts {
+    /// How opaque the window bar and the status bar are, in percent.
+    pub bars: u8,
+    /// How opaque the navigator in a dock is, in percent.
+    pub navigator: u8,
+    /// How opaque every other panel is, in percent.
+    pub messages: u8,
+    /// How opaque a field, a card, code or a marked row is, in percent.
+    pub cards: u8,
+    /// How opaque the background's colour is in the gaps between panels, in
+    /// percent. Where there are no gaps it means nothing.
+    pub gap: u8,
 }
 
 /// The shades that can lie behind a ground: in each channel every value
@@ -116,20 +174,24 @@ pub struct Ground {
 }
 
 /// TW-1. What a window is drawn with: solid where that is wanted or anything
-/// forbids another, as a picture behind everything in the window does, and
-/// otherwise the nearest effect that the system can draw. A wallpaper may
-/// become a blur, and neither a blur nor glass a wallpaper.
+/// forbids another, and otherwise the nearest effect that the system can
+/// draw. A picture behind everything in the window forbids it always, high
+/// contrast unless the effect is wanted there too, and the system's setting
+/// unless the effect is the user's own. A wallpaper may become a blur, and
+/// neither a blur nor glass a wallpaper. Clear is clear or nothing, and
+/// nothing else becomes it.
 pub closed spec fn spec_drawn(
-    wanted: Effect,
+    wanted: Wanted,
     high_contrast: bool,
     picture: bool,
     transparency: Transparency,
     can: Can,
 ) -> Drawn {
-    if high_contrast || picture || transparency is Off {
+    if picture || (high_contrast && !wanted.in_high_contrast) || (transparency is Off
+        && !wanted.own) {
         Drawn::Solid
     } else {
-        match wanted {
+        match wanted.effect {
             Effect::Solid => Drawn::Solid,
             Effect::Wallpaper => if can.wallpaper {
                 Drawn::Wallpaper
@@ -143,7 +205,69 @@ pub closed spec fn spec_drawn(
             } else {
                 Drawn::Solid
             },
+            Effect::Clear => if can.clear {
+                Drawn::Clear
+            } else {
+                Drawn::Solid
+            },
         }
+    }
+}
+
+/// TW-12. How each part of a window is wanted. Where nothing shows through
+/// the window everything is solid. Otherwise a part takes the value given for
+/// it, and without one: the navigator the opacity for all; the other panels
+/// the opacity for all over a picture, and else a solid ground; and cards a
+/// solid ground. In the gaps the background is bare over a picture, and else
+/// as the bars are.
+pub closed spec fn spec_parts(wanted: Opacities, picture: bool, through: bool) -> Parts {
+    let percent = |value: u8|
+        if value > 100 {
+            100
+        } else {
+            value
+        };
+    let of = |given: Option<u8>, auto: u8|
+        if !through {
+            100
+        } else {
+            percent(
+                match given {
+                    Some(value) => value,
+                    None => auto,
+                },
+            )
+        };
+    let bars = of(None, wanted.all);
+    Parts {
+        bars,
+        navigator: of(wanted.navigator, wanted.all),
+        messages: of(
+            wanted.messages,
+            if picture {
+                wanted.all
+            } else {
+                100
+            },
+        ),
+        cards: of(wanted.cards, 100),
+        gap: if through && picture {
+            0
+        } else {
+            bars
+        },
+    }
+}
+
+/// TW-15. How opaque one panel is wanted: solid over the centre, and else as
+/// the part it is, the navigator in a dock or any other panel.
+pub closed spec fn spec_panel_opacity(parts: Parts, navigator: bool, over_centre: bool) -> u8 {
+    if over_centre {
+        100
+    } else if navigator {
+        parts.navigator
+    } else {
+        parts.messages
     }
 }
 
@@ -380,6 +504,130 @@ pub open spec fn spec_colours(grounds: Seq<Ground>) -> Seq<Rgb> {
     Seq::new(grounds.len(), |i: int| grounds[i].colour)
 }
 
+/// TW-13. Whether an ink reads on a ground with a grain of up to `strength`
+/// percent on it. What is seen of the ground (TW-3) lies under a speck of any
+/// colour at any strength up to that one, which is the same mix once more
+/// with the speck on top, and the ink has the contrast on whatever is seen
+/// then.
+pub closed spec fn spec_reads_grained(
+    ink: Rgb,
+    ground: Ground,
+    strength: int,
+    need: Contrast,
+) -> bool {
+    forall|shade: Rgb, seen: Rgb, speck: Rgb, strong: int, speckled: Rgb|
+        spec_can_be_behind(ground.behind, shade) && #[trigger] spec_seen(
+            ground.colour,
+            spec_percent(ground),
+            shade,
+            seen,
+        ) && 0 <= strong <= strength && #[trigger] spec_seen(speck, strong, seen, speckled)
+            ==> spec_contrasts(ink, speckled, need)
+}
+
+/// TW-13. Whether every ink reads on a ground with a grain of up to
+/// `strength` percent on it.
+pub closed spec fn spec_all_read_grained(
+    ground: Ground,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    strength: int,
+) -> bool {
+    forall|i: int|
+        0 <= i < inks.len() ==> spec_reads_grained(#[trigger] inks[i], ground, strength, need)
+}
+
+/// TW-13. The greatest strength from `strength` down with which every ink
+/// reads, and 0 where there is none.
+pub closed spec fn spec_grain_from(
+    ground: Ground,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    strength: int,
+) -> int
+    decreases strength,
+{
+    if strength <= 0 {
+        0
+    } else if spec_all_read_grained(ground, inks, need, strength) {
+        strength
+    } else {
+        spec_grain_from(ground, inks, need, strength - 1)
+    }
+}
+
+/// TW-13. The strength of a grain that is wanted at `wanted` percent.
+pub closed spec fn spec_grain(ground: Ground, inks: Seq<Rgb>, need: Contrast, wanted: int) -> int {
+    spec_grain_from(
+        ground,
+        inks,
+        need,
+        if wanted > 100 {
+            100
+        } else {
+            wanted
+        },
+    )
+}
+
+/// TW-13, a second time: whether a speck of just this strength hides some
+/// ink: there are a shade behind the ground, a colour of the speck and a
+/// rounding of either mix that do.
+pub open spec fn spec_speck_hides(
+    ground: Ground,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    strength: int,
+) -> bool {
+    exists|i: int, shade: Rgb, seen: Rgb, speck: Rgb, speckled: Rgb|
+        0 <= i < inks.len() && spec_can_be_behind(ground.behind, shade) && #[trigger] spec_shows(
+            ground.colour,
+            spec_percent(ground),
+            shade,
+            seen,
+        ) && #[trigger] spec_shows(speck, strength, seen, speckled) && !spec_contrasts(
+            #[trigger] inks[i],
+            speckled,
+            need,
+        )
+}
+
+/// TW-14. The strength of a grain, at most 100 percent.
+pub open spec fn spec_strength(grain: u8) -> int {
+    if grain <= 100 {
+        grain as int
+    } else {
+        100
+    }
+}
+
+/// TW-14. The shades seen on a ground with a grain of up to `strength` percent
+/// on it: from black at that strength over the darkest that is seen of the
+/// ground, rounded down, to white over the lightest, rounded up.
+pub closed spec fn spec_seen_on(ground: Ground, strength: int) -> Behind {
+    let bare = Behind {
+        darkest: spec_darkest(ground.colour, spec_percent(ground), ground.behind),
+        lightest: spec_lightest(ground.colour, spec_percent(ground), ground.behind),
+    };
+    Behind {
+        darkest: spec_darkest(Rgb { red: 0, green: 0, blue: 0 }, strength, bare),
+        lightest: spec_lightest(Rgb { red: 255, green: 255, blue: 255 }, strength, bare),
+    }
+}
+
+/// TW-14, a second time: whether a colour can be seen on a ground with a grain
+/// of up to `strength` percent on it: there are a shade behind the ground, a
+/// speck, its strength and a rounding of either mix that show it.
+pub open spec fn spec_can_be_seen(ground: Ground, strength: int, colour: Rgb) -> bool {
+    exists|shade: Rgb, seen: Rgb, speck: Rgb, strong: int|
+        spec_can_be_behind(ground.behind, shade) && #[trigger] spec_shows(
+            ground.colour,
+            spec_percent(ground),
+            shade,
+            seen,
+        ) && 0 <= strong <= strength && #[trigger] spec_shows(speck, strong, seen, colour)
+}
+
 /// TW-4. Whether an ink has the contrast on the darkest and on the lightest
 /// colour that can be seen and does not lie between them.
 spec fn spec_reads_between(ink: Rgb, darkest: Rgb, lightest: Rgb, need: Contrast) -> bool {
@@ -524,6 +772,19 @@ fn reads_between(ink: Rgb, darkest: Rgb, lightest: Rgb, need: Contrast) -> (r: b
         && contrasts(ink, lightest, need)
 }
 
+/// A percentage, of which more than 100 count as 100.
+fn at_most_100(percent: u8) -> (r: u8)
+    ensures
+        percent <= 100 ==> r == percent,
+        percent > 100 ==> r == 100,
+{
+    if percent <= 100 {
+        percent
+    } else {
+        100
+    }
+}
+
 /// Whether every ink reads under a cover (TW-5).
 fn all_read(ground: Rgb, inks: &[Rgb], need: Contrast, percent: u8, behind: Behind) -> (r: bool)
     requires
@@ -581,11 +842,7 @@ fn reads_through(ink: Rgb, grounds: &[Ground], need: Contrast) -> (r: bool)
         decreases grounds@.len() - at,
     {
         let ground = grounds[at];
-        let percent = if ground.cover <= 100 {
-            ground.cover
-        } else {
-            100
-        };
+        let percent = at_most_100(ground.cover);
         proof {
             lemma_tw4_the_two_ends_decide(ink, ground.colour, percent as int, need, ground.behind);
         }
@@ -602,25 +859,29 @@ fn reads_through(ink: Rgb, grounds: &[Ground], need: Contrast) -> (r: bool)
     true
 }
 
-/// Decides what a window is drawn with. `wanted` is what the theme or the
-/// user asks for, `high_contrast` whether the colour scheme in use is one of
-/// high contrast, `picture` whether a picture is drawn behind everything in
-/// the window, `transparency` what the operating system says of its own
-/// setting, and `can` what its windows can be drawn with.
+/// Decides what a window is drawn with. `wanted` is the effect that the theme
+/// or the user asks for, whether it is the user's own, and whether it is
+/// wanted in high contrast too; `high_contrast` whether the colour scheme in
+/// use is one of high contrast, `picture` whether a picture is drawn behind
+/// everything in the window, `transparency` what the operating system says of
+/// its own setting, and `can` what its windows can be drawn with.
 ///
 /// A picture is drawn only once its shades are known. One that is still
 /// being decoded, or could not be, is no `picture` here (D1004).
 ///
-/// - TW-1: solid where solid is wanted, in high contrast, with a picture,
-///   which hides what is behind the window, and where the system's
-///   transparency is off. Otherwise a wallpaper where the system has it,
-///   else a blur where it has that, else solid; and for a blur or glass a
-///   blur where it has that, else solid.
-/// - TW-2: so what is drawn is always something the system can draw, and a
-///   setting that is unknown forbids nothing.
+/// - TW-1: solid where solid is wanted, with a picture, which hides what is
+///   behind the window, in high contrast unless the effect is wanted there
+///   too, and where the system's transparency is off unless the effect is the
+///   user's own. Otherwise a wallpaper where the system has it, else a blur
+///   where it has that, else solid; for a blur or glass a blur where it has
+///   that, else solid; and for clear what is behind as it is where it can
+///   show that, else solid.
+/// - TW-2: so what is drawn is always something the system can draw, a
+///   setting that is unknown forbids nothing, and nothing but clear is drawn
+///   clear.
 /// - TW-8: the function has no precondition and never panics.
 pub fn window_effect(
-    wanted: Effect,
+    wanted: Wanted,
     high_contrast: bool,
     picture: bool,
     transparency: Transparency,
@@ -629,23 +890,35 @@ pub fn window_effect(
     ensures
         r == spec_drawn(wanted, high_contrast, picture, transparency, can),
         // TW-1 and TW-2, a second time, by what is drawn.
-        r is Wallpaper <==> wanted is Wallpaper && !high_contrast && !picture && !(
-        transparency is Off) && can.wallpaper,
-        r is Blur <==> !high_contrast && !picture && !(transparency is Off) && can.blur && (
-        wanted is Blur || wanted is Glass || (wanted is Wallpaper && !can.wallpaper)),
+        r is Wallpaper <==> wanted.effect is Wallpaper && can.wallpaper && !picture && (
+        !high_contrast || wanted.in_high_contrast) && (!(transparency is Off) || wanted.own),
+        r is Blur <==> can.blur && !picture && (!high_contrast || wanted.in_high_contrast) && (!(
+        transparency is Off) || wanted.own) && (wanted.effect is Blur || wanted.effect is Glass || (
+        wanted.effect is Wallpaper && !can.wallpaper)),
+        r is Clear <==> wanted.effect is Clear && can.clear && !picture && (!high_contrast
+            || wanted.in_high_contrast) && (!(transparency is Off) || wanted.own),
         // TW-2. What forbids it.
-        wanted is Solid ==> r is Solid,
-        high_contrast ==> r is Solid,
+        wanted.effect is Solid ==> r is Solid,
         picture ==> r is Solid,
-        transparency is Off ==> r is Solid,
+        high_contrast && !wanted.in_high_contrast ==> r is Solid,
+        transparency is Off && !wanted.own ==> r is Solid,
         // TW-2. Only what the system can draw.
-        !can.wallpaper && !can.blur ==> r is Solid,
+        !can.wallpaper && !can.blur && !can.clear ==> r is Solid,
 {
-    if high_contrast || picture || matches!(transparency, Transparency::Off) {
+    let hidden = high_contrast && !wanted.in_high_contrast;
+    let off = matches!(transparency, Transparency::Off) && !wanted.own;
+    if picture || hidden || off {
         return Drawn::Solid;
     }
-    match wanted {
+    match wanted.effect {
         Effect::Solid => Drawn::Solid,
+        Effect::Clear => {
+            if can.clear {
+                Drawn::Clear
+            } else {
+                Drawn::Solid
+            }
+        },
         Effect::Wallpaper if can.wallpaper => Drawn::Wallpaper,
         Effect::Wallpaper | Effect::Blur | Effect::Glass => {
             if can.blur {
@@ -657,12 +930,90 @@ pub fn window_effect(
     }
 }
 
+/// Settles how opaque each part of a window is wanted. `wanted` is what the
+/// settings say, `picture` whether a picture is drawn behind everything in the
+/// window, and `through` whether anything shows through the window at all: an
+/// effect that is not solid ([`window_effect`]), or the picture.
+///
+/// These are the opacities that are wanted. [`cover`] raises one where what
+/// is written on the part could not be read.
+///
+/// - TW-12: all of it is solid where nothing shows through. Otherwise a value
+///   that is given is taken as it is, and more than 100 as 100. The bars have
+///   the opacity for all. Without a value of its own the navigator has the
+///   opacity for all too, whether there are gaps between the panels or not;
+///   the other panels have it over a picture, and are solid over the desktop;
+///   and cards are solid.
+/// - TW-12, the gaps between panels: over a picture the background is not
+///   drawn there, and else it is as the bars are, however opaque the panels
+///   are. Where there are no gaps the answer means nothing, and the caller
+///   draws none.
+/// - TW-8: the function has no precondition and never panics.
+pub fn parts(wanted: Opacities, picture: bool, through: bool) -> (r: Parts)
+    ensures
+        r == spec_parts(wanted, picture, through),
+        // TW-12, a second time, part by part. Nothing shows through.
+        !through ==> r.bars == 100 && r.navigator == 100 && r.messages == 100 && r.cards == 100,
+        // What is given is taken, up to 100.
+        through ==> r.bars == wanted.all || (wanted.all > 100 && r.bars == 100),
+        through ==> (wanted.navigator matches Some(given) ==> r.navigator == given || (given > 100
+            && r.navigator == 100)),
+        through ==> (wanted.messages matches Some(given) ==> r.messages == given || (given > 100
+            && r.messages == 100)),
+        through ==> (wanted.cards matches Some(given) ==> r.cards == given || (given > 100
+            && r.cards == 100)),
+        r.bars <= 100 && r.navigator <= 100 && r.messages <= 100 && r.cards <= 100,
+        // `auto`: as the bars, or solid.
+        wanted.navigator is None ==> r.navigator == r.bars,
+        wanted.messages is None && picture ==> r.messages == r.bars,
+        wanted.messages is None && !picture ==> r.messages == 100,
+        wanted.cards is None ==> r.cards == 100,
+        // The gaps, by what is answered.
+        r.gap <= 100,
+        !through ==> r.gap == 100,
+        through && picture ==> r.gap == 0,
+        !picture ==> r.gap == r.bars,
+{
+    // Not written yet: a solid window, whatever is wanted.
+    let _ = (wanted, picture, through);
+    Parts { bars: 100, navigator: 100, messages: 100, cards: 100, gap: 100 }
+}
+
+/// Says how opaque one panel is wanted, in percent. `parts` is what the
+/// function [`parts`] answered, `navigator` whether the panel is the navigator
+/// in a dock, and `over_centre` whether it is in a dock that lies over the
+/// centre. The navigator in the centre is a panel like the others.
+///
+/// - TW-15: a panel over the centre is solid, whatever is wanted, or the
+///   messages under it would show through. Beside the centre, and in it, the
+///   navigator in a dock is as the navigator is wanted and any other panel as
+///   the messages are.
+/// - TW-8: the function has no precondition and never panics.
+pub fn panel_opacity(parts: Parts, navigator: bool, over_centre: bool) -> (r: u8)
+    ensures
+        r == spec_panel_opacity(parts, navigator, over_centre),
+        // TW-15, a second time, case by case.
+        over_centre ==> r == 100,
+        !over_centre && navigator ==> r == parts.navigator,
+        !over_centre && !navigator ==> r == parts.messages,
+{
+    if over_centre {
+        100
+    } else if navigator {
+        parts.navigator
+    } else {
+        parts.messages
+    }
+}
+
 /// Finds how opaque a colour has to be, in percent, where it is laid over
 /// something that Kyubi does not control: the desktop behind the window, a
 /// picture or a grain. `ground` is that colour, `inks` the colours of what
 /// is written and drawn on it, `need` the contrast that each of them has to
 /// have, `wanted` how opaque the theme or the user wants it, and `behind`
-/// the shades that can lie under it: those of the picture, or [`ANYTHING`].
+/// the shades that can lie under it: those of the picture, those that
+/// [`seen`] answers for the panel under a card or a marked row, or
+/// [`ANYTHING`].
 ///
 /// - TW-3: where `p` percent of the ground lie over a colour, each channel
 ///   is seen as `(p * ground + (100 - p) * behind) / 100`, rounded down or
@@ -841,6 +1192,164 @@ pub fn readable_through(colour: Rgb, grounds: &[Ground], need: Contrast) -> (r: 
         steps += 1;
     }
     None
+}
+
+/// Finds how strong a grain may be, in percent, that lies on a ground under
+/// what is written there. `ground` is that ground at the cover it is painted
+/// with, and what can lie behind it; `inks`, `need` as for [`cover`]; and
+/// `wanted` how strong the theme or the user wants the grain. Each speck of
+/// it is black, white or a colour between, at any strength from 0 to the
+/// answer.
+///
+/// - TW-13: two mixes are seen, each as TW-3 has it: first the ground at its
+///   cover over what is behind, and on that the speck at its strength. The
+///   answer is the greatest strength, up to `wanted` and up to 100, with
+///   which every ink has the contrast on every colour that can be seen after
+///   both. It is 0 where even a grain of one percent hides an ink, and where
+///   an ink cannot be read without a grain. Without an ink it is `wanted`.
+/// - A speck of any colour counts, and not only black and white, since the
+///   specks of a grain differ in strength: what can be seen is every colour
+///   from the darkest to the lightest (TW-4).
+/// - A cover of more than 100 counts as 100. On a solid ground the answer is
+///   100 less the cover that TW-5 gives the ground over anything when 100 less
+///   the grain wanted is the cover wanted.
+/// - TW-8: the function has no precondition and never panics.
+pub fn grain(ground: Ground, inks: &[Rgb], need: Contrast, wanted: u8) -> (r: u8)
+    ensures
+        r as int == spec_grain(ground, inks@, need, wanted as int),
+        // TW-13. Never stronger than wanted, and never more than 100.
+        r <= wanted,
+        r <= 100,
+        // TW-13, a second time, in numbers: whichever shade is behind,
+        // whatever the speck, and however each mix is rounded, every ink has
+        // the contrast on what is seen, if it has it without a grain.
+        r > 0 || !spec_hides(ground.colour, inks@, need, spec_percent(ground), ground.behind)
+            ==> forall|i: int, shade: Rgb, seen: Rgb, speck: Rgb, strong: int, speckled: Rgb|
+            0 <= i < inks@.len() && spec_can_be_behind(ground.behind, shade)
+                && #[trigger] spec_shows(ground.colour, spec_percent(ground), shade, seen) && 0
+                <= strong <= r && #[trigger] spec_shows(speck, strong, seen, speckled)
+                ==> spec_contrasts(#[trigger] inks@[i], speckled, need),
+        // TW-13, a second time: at any greater strength, up to the one
+        // wanted, some speck of that very strength hides an ink.
+        forall|more: int|
+            r < more <= wanted && more <= 100 ==> #[trigger] spec_speck_hides(
+                ground,
+                inks@,
+                need,
+                more,
+            ),
+        // TW-13. An ink that cannot be read without a grain.
+        spec_hides(ground.colour, inks@, need, spec_percent(ground), ground.behind) ==> r == 0,
+        // TW-13. No ink.
+        inks@.len() == 0 ==> r == wanted || (wanted > 100 && r == 100),
+        // TW-13 with TW-5. On a solid ground the grain takes what the ground
+        // would leave to anything behind it.
+        ground.cover >= 100 && wanted <= 100 ==> r == 100 - spec_cover(
+            ground.colour,
+            inks@,
+            need,
+            100 - wanted,
+            ANYTHING,
+        ),
+{
+    let most = at_most_100(wanted);
+    let mut strength = most;
+    proof {
+        lemma_what_a_grain_does(ground, inks@, need, most as int);
+        if ground.cover >= 100 {
+            lemma_a_grain_takes_the_rest(ground, inks@, need, most as int);
+        }
+    }
+    // An ink reads with a grain when it reads over the shades seen with that
+    // grain under a cover of 0, whose colour then means nothing (TW-14).
+    while strength > 0 && !all_read(ground.colour, inks, need, 0, seen(ground, strength))
+        invariant
+            strength <= most <= 100,
+            spec_grain_from(ground, inks@, need, most as int) == spec_grain_from(
+                ground,
+                inks@,
+                need,
+                strength as int,
+            ),
+        decreases strength,
+    {
+        proof {
+            lemma_all_read_among_the_shades(ground, inks@, need, strength as int);
+        }
+        strength -= 1;
+    }
+    proof {
+        if strength > 0 {
+            lemma_all_read_among_the_shades(ground, inks@, need, strength as int);
+        }
+    }
+    strength
+}
+
+/// Finds what can be seen of a ground with a grain on it, as the shades that
+/// are behind whatever is drawn on top. `ground` is that ground at the cover
+/// it is painted with, and what can lie behind it, and `grain` how strong the
+/// grain on it is, in percent, and 0 where there is none.
+///
+/// The answer is `behind` for what comes next: for [`cover`] with a card or a
+/// marked row, which lies on the panel, and for [`readable_through`] with a
+/// security mark or the system's accent colour, in a [`Ground`] whose cover
+/// is 0 and whose colour then means nothing.
+///
+/// - TW-14: a colour is among the shades answered exactly when it can be seen,
+///   after the ground's mix over what is behind it and the mix of a speck, of
+///   any colour and at any strength up to `grain`, over that (TW-13). So an
+///   ink reads on the ground with its grain exactly when it reads over these
+///   shades with nothing between.
+/// - The darkest is never above the lightest, and both can be seen.
+/// - A grain of more than 100 counts as 100, as a cover does. Then anything
+///   can be seen; a solid ground without a grain is itself.
+/// - TW-8: the function has no precondition and never panics.
+pub fn seen(ground: Ground, grain: u8) -> (r: Behind)
+    ensures
+        r == spec_seen_on(ground, spec_strength(grain)),
+        // TW-14. What reads on the ground with its grain, reads over the
+        // answer with a cover of 0, whatever the colour of that cover.
+        forall|ink: Rgb, need: Contrast, any: Rgb| #[trigger]
+            spec_reads_over(ink, any, 0, need, r) <==> spec_reads_grained(
+                ink,
+                ground,
+                spec_strength(grain),
+                need,
+            ),
+        // TW-14, a second time, in numbers: the shades are all that can be
+        // seen, and nothing else.
+        forall|colour: Rgb|
+            #![trigger spec_can_be_behind(r, colour)]
+            #![trigger spec_can_be_seen(ground, spec_strength(grain), colour)]
+            spec_can_be_behind(r, colour) <==> spec_can_be_seen(
+                ground,
+                spec_strength(grain),
+                colour,
+            ),
+        // TW-14. Both ends can be seen themselves, and are in order.
+        spec_can_be_seen(ground, spec_strength(grain), r.darkest),
+        spec_can_be_seen(ground, spec_strength(grain), r.lightest),
+        r.darkest.red <= r.lightest.red && r.darkest.green <= r.lightest.green && r.darkest.blue
+            <= r.lightest.blue,
+        // TW-14. A solid ground without a grain, and nothing but grain.
+        ground.cover >= 100 && grain == 0 ==> r.darkest == ground.colour && r.lightest
+            == ground.colour,
+        grain >= 100 ==> r == ANYTHING,
+{
+    let percent = at_most_100(ground.cover);
+    let strength = at_most_100(grain);
+    let bare = Behind {
+        darkest: darkest(ground.colour, percent, ground.behind),
+        lightest: lightest(ground.colour, percent, ground.behind),
+    };
+    proof {
+        lemma_what_a_grain_shows(ground, strength as int);
+    }
+    Behind {
+        darkest: darkest(ANYTHING.darkest, strength, bare),
+        lightest: lightest(ANYTHING.lightest, strength, bare),
+    }
 }
 
 /// TW-3. The products of the mix of a channel, and what bounds them.
@@ -1227,6 +1736,1280 @@ proof fn lemma_the_first_that_is_enough(
     }
 }
 
+/// TW-13. A speck lies on what is seen as that would lie on the speck, with
+/// the shares changed.
+proof fn lemma_shares_changed(speck: u8, strength: int, under: u8, seen: u8)
+    ensures
+        spec_seen_channel(speck, strength, under, seen) <==> spec_seen_channel(
+            under,
+            100 - strength,
+            speck,
+            seen,
+        ),
+{
+    assert(100 - (100 - strength) == strength);
+}
+
+/// TW-14. A channel can be seen as every value between black over the least
+/// and white over the greatest, already at this one strength, and `r` is what
+/// to lay the speck over, a value from the least to the greatest, and the
+/// speck.
+proof fn lemma_speck_reached(least: u8, greatest: u8, strength: int, seen: u8) -> (r: (u8, u8))
+    requires
+        0 <= strength <= 100,
+        least <= greatest,
+        ((100 - strength) * least) / 100 <= seen <= (strength * 255 + (100 - strength) * greatest
+            + 99) / 100,
+    ensures
+        least <= r.0 <= greatest,
+        spec_seen_channel(r.1, strength, r.0, seen),
+{
+    if seen <= (strength * 255 + (100 - strength) * least + 99) / 100 {
+        assert(100 - (100 - strength) == strength);
+        let speck = lemma_channel_reached(least, 100 - strength, seen, 0, 255);
+        lemma_shares_changed(speck, strength, least, seen);
+        (least, speck)
+    } else {
+        let under = lemma_channel_reached(255, strength, seen, least, greatest);
+        (under, 255)
+    }
+}
+
+/// TW-14. A speck of any colour, at this strength or a weaker one, shows a
+/// channel no darker than black over the least and no lighter than white over
+/// the greatest.
+proof fn lemma_no_speck_reaches_further(
+    least: u8,
+    under: u8,
+    greatest: u8,
+    speck: u8,
+    strong: int,
+    strength: int,
+    seen: u8,
+)
+    requires
+        0 <= strong <= strength <= 100,
+        least <= under <= greatest,
+        spec_seen_channel(speck, strong, under, seen),
+    ensures
+        ((100 - strength) * least) / 100 <= seen <= (strength * 255 + (100 - strength) * greatest
+            + 99) / 100,
+{
+    assert((100 - strength) * least <= strong * speck + (100 - strong) * under) by (nonlinear_arith)
+        requires
+            0 <= strong <= strength <= 100,
+            0 <= least <= under,
+            0 <= speck,
+    ;
+    assert(strong * speck + (100 - strong) * under <= strength * 255 + (100 - strength) * greatest)
+        by (nonlinear_arith)
+        requires
+            0 <= strong <= strength <= 100,
+            under <= greatest <= 255,
+            speck <= 255,
+    ;
+}
+
+/// TW-14. The two ends of what is seen with a grain, by the channels of the
+/// two ends without one, and that they are in order.
+proof fn lemma_the_ends_with_a_grain(ground: Ground, strength: int)
+    requires
+        0 <= strength <= 100,
+    ensures
+        ({
+            let least = spec_darkest(ground.colour, spec_percent(ground), ground.behind);
+            let greatest = spec_lightest(ground.colour, spec_percent(ground), ground.behind);
+            let ends = spec_seen_on(ground, strength);
+            let dark = |c: u8| ((100 - strength) * c) / 100;
+            let light = |c: u8| (strength * 255 + (100 - strength) * c + 99) / 100;
+            &&& spec_within(least, least, greatest)
+            &&& ends.darkest.red == dark(least.red)
+            &&& ends.darkest.green == dark(least.green)
+            &&& ends.darkest.blue == dark(least.blue)
+            &&& ends.lightest.red == light(greatest.red)
+            &&& ends.lightest.green == light(greatest.green)
+            &&& ends.lightest.blue == light(greatest.blue)
+            &&& spec_within(ends.darkest, ends.darkest, ends.lightest)
+        }),
+{
+    let least = spec_darkest(ground.colour, spec_percent(ground), ground.behind);
+    let greatest = spec_lightest(ground.colour, spec_percent(ground), ground.behind);
+    lemma_the_ends_are_in_order(ground.colour, spec_percent(ground), ground.behind);
+    assert(strength * 0 == 0);
+    lemma_between_the_ends(0, strength, least.red, least.red, greatest.red);
+    lemma_between_the_ends(0, strength, least.green, least.green, greatest.green);
+    lemma_between_the_ends(0, strength, least.blue, least.blue, greatest.blue);
+    lemma_between_the_ends(255, strength, least.red, least.red, greatest.red);
+    lemma_between_the_ends(255, strength, least.green, least.green, greatest.green);
+    lemma_between_the_ends(255, strength, least.blue, least.blue, greatest.blue);
+}
+
+/// TW-14. A colour between the two ends is seen at this very strength, and
+/// `r` is the shade behind the ground, what is seen of the ground then, and
+/// the speck.
+proof fn lemma_shown_with_a_grain(ground: Ground, strength: int, colour: Rgb) -> (r: (
+    Rgb,
+    Rgb,
+    Rgb,
+))
+    requires
+        0 <= strength <= 100,
+        spec_can_be_behind(spec_seen_on(ground, strength), colour),
+    ensures
+        spec_can_be_behind(ground.behind, r.0),
+        spec_seen(ground.colour, spec_percent(ground), r.0, r.1),
+        spec_seen(r.2, strength, r.1, colour),
+{
+    let percent = spec_percent(ground);
+    let least = spec_darkest(ground.colour, percent, ground.behind);
+    let greatest = spec_lightest(ground.colour, percent, ground.behind);
+    lemma_the_ends_with_a_grain(ground, strength);
+    let red = lemma_speck_reached(least.red, greatest.red, strength, colour.red);
+    let green = lemma_speck_reached(least.green, greatest.green, strength, colour.green);
+    let blue = lemma_speck_reached(least.blue, greatest.blue, strength, colour.blue);
+    let seen = Rgb { red: red.0, green: green.0, blue: blue.0 };
+    let speck = Rgb { red: red.1, green: green.1, blue: blue.1 };
+    lemma_what_can_be_seen(ground.colour, percent, seen, ground.behind);
+    let shade = choose|shade: Rgb|
+        spec_can_be_behind(ground.behind, shade) && #[trigger] spec_seen(
+            ground.colour,
+            percent,
+            shade,
+            seen,
+        );
+    (shade, seen, speck)
+}
+
+/// TW-14. What is seen after both mixes lies between the two ends.
+proof fn lemma_shown_is_among_the_shades(
+    ground: Ground,
+    strength: int,
+    shade: Rgb,
+    seen: Rgb,
+    speck: Rgb,
+    strong: int,
+    colour: Rgb,
+)
+    requires
+        0 <= strong <= strength <= 100,
+        spec_can_be_behind(ground.behind, shade),
+        spec_seen(ground.colour, spec_percent(ground), shade, seen),
+        spec_seen(speck, strong, seen, colour),
+    ensures
+        spec_can_be_behind(spec_seen_on(ground, strength), colour),
+{
+    let least = spec_darkest(ground.colour, spec_percent(ground), ground.behind);
+    let greatest = spec_lightest(ground.colour, spec_percent(ground), ground.behind);
+    lemma_the_ends_with_a_grain(ground, strength);
+    lemma_what_can_be_seen(ground.colour, spec_percent(ground), seen, ground.behind);
+    lemma_no_speck_reaches_further(
+        least.red,
+        seen.red,
+        greatest.red,
+        speck.red,
+        strong,
+        strength,
+        colour.red,
+    );
+    lemma_no_speck_reaches_further(
+        least.green,
+        seen.green,
+        greatest.green,
+        speck.green,
+        strong,
+        strength,
+        colour.green,
+    );
+    lemma_no_speck_reaches_further(
+        least.blue,
+        seen.blue,
+        greatest.blue,
+        speck.blue,
+        strong,
+        strength,
+        colour.blue,
+    );
+}
+
+/// TW-14. An ink reads with a grain exactly when it reads over the shades
+/// seen with that grain, with nothing between.
+proof fn lemma_read_among_the_shades(
+    ink: Rgb,
+    ground: Ground,
+    strength: int,
+    need: Contrast,
+    any: Rgb,
+)
+    requires
+        0 <= strength <= 100,
+    ensures
+        spec_reads_over(ink, any, 0, need, spec_seen_on(ground, strength)) <==> spec_reads_grained(
+            ink,
+            ground,
+            strength,
+            need,
+        ),
+{
+    let shades = spec_seen_on(ground, strength);
+    if spec_reads_over(ink, any, 0, need, shades) {
+        assert forall|shade: Rgb, seen: Rgb, speck: Rgb, strong: int, speckled: Rgb|
+            spec_can_be_behind(ground.behind, shade) && #[trigger] spec_seen(
+                ground.colour,
+                spec_percent(ground),
+                shade,
+                seen,
+            ) && 0 <= strong <= strength && #[trigger] spec_seen(
+                speck,
+                strong,
+                seen,
+                speckled,
+            ) implies spec_contrasts(ink, speckled, need) by {
+            lemma_shown_is_among_the_shades(ground, strength, shade, seen, speck, strong, speckled);
+            assert(spec_seen(any, 0, speckled, speckled));
+        }
+    }
+    if spec_reads_grained(ink, ground, strength, need) {
+        assert forall|shade: Rgb, seen: Rgb|
+            spec_can_be_behind(shades, shade) && #[trigger] spec_seen(
+                any,
+                0,
+                shade,
+                seen,
+            ) implies spec_contrasts(ink, seen, need) by {
+            assert(seen == shade);
+            let shown = lemma_shown_with_a_grain(ground, strength, shade);
+        }
+    }
+}
+
+/// TW-14. The same of every ink there is.
+proof fn lemma_all_read_among_the_shades(
+    ground: Ground,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    strength: int,
+)
+    requires
+        0 <= strength <= 100,
+    ensures
+        spec_all_read(ground.colour, inks, need, 0, spec_seen_on(ground, strength))
+            <==> spec_all_read_grained(ground, inks, need, strength),
+{
+    let shades = spec_seen_on(ground, strength);
+    assert forall|i: int| 0 <= i < inks.len() implies (spec_reads_over(
+        #[trigger] inks[i],
+        ground.colour,
+        0,
+        need,
+        shades,
+    ) <==> spec_reads_grained(inks[i], ground, strength, need)) by {
+        lemma_read_among_the_shades(inks[i], ground, strength, need, ground.colour);
+    }
+}
+
+/// TW-3. Of a solid ground both ends are its own colour.
+proof fn lemma_solid_ends(ground: Ground)
+    requires
+        ground.cover >= 100,
+    ensures
+        spec_darkest(ground.colour, spec_percent(ground), ground.behind) == ground.colour,
+        spec_lightest(ground.colour, spec_percent(ground), ground.behind) == ground.colour,
+{
+    assert(spec_percent(ground) == 100);
+}
+
+/// TW-3. With a cover of 0 the two ends of what is seen are those of the
+/// shades behind, whatever the colour of that cover.
+proof fn lemma_nothing_between(any: Rgb, shades: Behind)
+    requires
+        spec_within(shades.darkest, shades.darkest, shades.lightest),
+    ensures
+        spec_darkest(any, 0, shades) == shades.darkest,
+        spec_lightest(any, 0, shades) == shades.lightest,
+{
+}
+
+/// TW-14. What `seen` answers, in the words of its contract.
+proof fn lemma_what_a_grain_shows(ground: Ground, strength: int)
+    requires
+        0 <= strength <= 100,
+    ensures
+        ({
+            let r = spec_seen_on(ground, strength);
+            &&& forall|ink: Rgb, need: Contrast, any: Rgb| #[trigger]
+                spec_reads_over(ink, any, 0, need, r) <==> spec_reads_grained(
+                    ink,
+                    ground,
+                    strength,
+                    need,
+                )
+            &&& forall|colour: Rgb|
+                #![trigger spec_can_be_behind(r, colour)]
+                #![trigger spec_can_be_seen(ground, strength, colour)]
+                spec_can_be_behind(r, colour) <==> spec_can_be_seen(ground, strength, colour)
+            &&& spec_can_be_behind(r, r.darkest) && spec_can_be_behind(r, r.lightest)
+            &&& r.darkest.red <= r.lightest.red && r.darkest.green <= r.lightest.green
+                && r.darkest.blue <= r.lightest.blue
+            &&& ground.cover >= 100 && strength == 0 ==> r.darkest == ground.colour && r.lightest
+                == ground.colour
+            &&& strength == 100 ==> r == ANYTHING
+        }),
+{
+    let shades = spec_seen_on(ground, strength);
+    lemma_seen_is_shown();
+    lemma_the_ends_with_a_grain(ground, strength);
+    if ground.cover >= 100 {
+        lemma_solid_ends(ground);
+    }
+    if strength == 100 {
+        assert forall|c: u8| #[trigger] ((100 - strength) * c) == 0 by {
+            assert((100 - strength) * c == 0) by (nonlinear_arith)
+                requires
+                    strength == 100,
+            ;
+        }
+        assert(strength * 255 == 25_500);
+        assert(shades.darkest.red == 0 && shades.lightest.red == 255);
+        assert(shades.darkest.green == 0 && shades.lightest.green == 255);
+        assert(shades.darkest.blue == 0 && shades.lightest.blue == 255);
+        assert(shades.darkest == ANYTHING.darkest);
+        assert(shades.lightest == ANYTHING.lightest);
+    }
+    assert forall|ink: Rgb, need: Contrast, any: Rgb| #[trigger]
+        spec_reads_over(ink, any, 0, need, shades) <==> spec_reads_grained(
+            ink,
+            ground,
+            strength,
+            need,
+        ) by {
+        lemma_read_among_the_shades(ink, ground, strength, need, any);
+    }
+    assert forall|colour: Rgb|
+        #![trigger spec_can_be_behind(shades, colour)]
+        #![trigger spec_can_be_seen(ground, strength, colour)]
+        spec_can_be_behind(shades, colour) <==> spec_can_be_seen(ground, strength, colour) by {
+        if spec_can_be_behind(shades, colour) {
+            let shown = lemma_shown_with_a_grain(ground, strength, colour);
+            assert(spec_shows(ground.colour, spec_percent(ground), shown.0, shown.1));
+            assert(spec_shows(shown.2, strength, shown.1, colour));
+        }
+        if spec_can_be_seen(ground, strength, colour) {
+            let (shade, seen, speck, strong) = choose|
+                shade: Rgb,
+                seen: Rgb,
+                speck: Rgb,
+                strong: int,
+            |
+                spec_can_be_behind(ground.behind, shade) && #[trigger] spec_shows(
+                    ground.colour,
+                    spec_percent(ground),
+                    shade,
+                    seen,
+                ) && 0 <= strong <= strength && #[trigger] spec_shows(speck, strong, seen, colour);
+            lemma_shown_is_among_the_shades(ground, strength, shade, seen, speck, strong, colour);
+        }
+    }
+}
+
+/// TW-14, in values: what is seen of the surface of Kyubi's own dark theme.
+proof fn lemma_shades_on_the_dark_surface()
+    ensures
+        ({
+            let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+            let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+            let picture = Behind { darkest: grey(0x10), lightest: grey(0x80) };
+            let on = |cover: u8, behind: Behind, strength: int|
+                spec_seen_on(Ground { colour: rgb(0x17, 0x1b, 0x1d), cover, behind }, strength);
+            let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+            &&& on(85, ANYTHING, 0) == shades(rgb(0x13, 0x16, 0x18), rgb(0x3a, 0x3e, 0x3f))
+            &&& on(80, ANYTHING, 10) == shades(rgb(0x10, 0x12, 0x14), rgb(0x59, 0x5c, 0x5d))
+            &&& on(72, ANYTHING, 0) == shades(rgb(0x10, 0x13, 0x14), rgb(0x58, 0x5b, 0x5d))
+            &&& on(100, ANYTHING, 20) == on(80, ANYTHING, 0)
+            &&& on(60, ANYTHING, 0) == shades(rgb(0x0d, 0x10, 0x11), rgb(0x74, 0x77, 0x78))
+            &&& on(60, ANYTHING, 10) == shades(rgb(0x0b, 0x0e, 0x0f), rgb(0x82, 0x85, 0x86))
+            &&& on(60, picture, 10) == shades(rgb(0x12, 0x13, 0x14), rgb(0x54, 0x57, 0x58))
+            &&& on(0, picture, 0) == picture
+            &&& on(255, picture, 0) == on(100, ANYTHING, 0)
+        }),
+{
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 85, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0x13, 0x16, 0x18),
+        lightest: spec_rgb(0x3a, 0x3e, 0x3f),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 80, ANYTHING, 10) == Behind {
+        darkest: spec_rgb(0x10, 0x12, 0x14),
+        lightest: spec_rgb(0x59, 0x5c, 0x5d),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 72, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0x10, 0x13, 0x14),
+        lightest: spec_rgb(0x58, 0x5b, 0x5d),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 100, ANYTHING, 20) == Behind {
+        darkest: spec_rgb(0x12, 0x15, 0x17),
+        lightest: spec_rgb(0x46, 0x49, 0x4b),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 80, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0x12, 0x15, 0x17),
+        lightest: spec_rgb(0x46, 0x49, 0x4b),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 60, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0x0d, 0x10, 0x11),
+        lightest: spec_rgb(0x74, 0x77, 0x78),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 60, ANYTHING, 10) == Behind {
+        darkest: spec_rgb(0x0b, 0x0e, 0x0f),
+        lightest: spec_rgb(0x82, 0x85, 0x86),
+    }) by (compute_only);
+    assert(spec_shown(
+        spec_rgb(0x17, 0x1b, 0x1d),
+        60,
+        Behind { darkest: spec_rgb(0x10, 0x10, 0x10), lightest: spec_rgb(0x80, 0x80, 0x80) },
+        10,
+    ) == Behind { darkest: spec_rgb(0x12, 0x13, 0x14), lightest: spec_rgb(0x54, 0x57, 0x58) })
+        by (compute_only);
+    assert(spec_shown(
+        spec_rgb(0x17, 0x1b, 0x1d),
+        0,
+        Behind { darkest: spec_rgb(0x10, 0x10, 0x10), lightest: spec_rgb(0x80, 0x80, 0x80) },
+        0,
+    ) == Behind { darkest: spec_rgb(0x10, 0x10, 0x10), lightest: spec_rgb(0x80, 0x80, 0x80) })
+        by (compute_only);
+    assert(spec_shown(
+        spec_rgb(0x17, 0x1b, 0x1d),
+        255,
+        Behind { darkest: spec_rgb(0x10, 0x10, 0x10), lightest: spec_rgb(0x80, 0x80, 0x80) },
+        0,
+    ) == Behind { darkest: spec_rgb(0x17, 0x1b, 0x1d), lightest: spec_rgb(0x17, 0x1b, 0x1d) })
+        by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 100, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0x17, 0x1b, 0x1d),
+        lightest: spec_rgb(0x17, 0x1b, 0x1d),
+    }) by (compute_only);
+}
+
+/// TW-14 with TW-5, in values: the muted text on the raised surface of Kyubi's
+/// own dark theme, over anything and over the shades of its panels.
+proof fn lemma_cards_on_the_dark_surface()
+    ensures
+        ({
+            let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+            let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+            let card = |behind: Behind|
+                spec_cover(
+                    rgb(0x1f, 0x24, 0x27),
+                    seq![rgb(0x9c, 0xaa, 0xb0)],
+                    Contrast::FourAndAHalf,
+                    0,
+                    behind,
+                );
+            &&& card(ANYTHING) == 89
+            &&& card(shades(rgb(0x13, 0x16, 0x18), rgb(0x3a, 0x3e, 0x3f))) == 0
+            &&& card(shades(rgb(0x0d, 0x10, 0x11), rgb(0x74, 0x77, 0x78))) == 69
+            &&& card(shades(rgb(0x0b, 0x0e, 0x0f), rgb(0x82, 0x85, 0x86))) == 74
+            &&& card(shades(rgb(0x12, 0x13, 0x14), rgb(0x54, 0x57, 0x58))) == 50
+        }),
+{
+    let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+    let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+    let raised = rgb(0x1f, 0x24, 0x27);
+    let muted = rgb(0x9c, 0xaa, 0xb0);
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_over_a_picture();
+    lemma_hs7_linear_under_a_grain();
+    lemma_one_ink_needs(raised, muted, 89, ANYTHING);
+    lemma_what_is_wanted_counts(
+        raised,
+        muted,
+        0,
+        0,
+        shades(rgb(0x13, 0x16, 0x18), rgb(0x3a, 0x3e, 0x3f)),
+    );
+    lemma_one_ink_needs(raised, muted, 69, shades(rgb(0x0d, 0x10, 0x11), rgb(0x74, 0x77, 0x78)));
+    lemma_one_ink_needs(raised, muted, 74, shades(rgb(0x0b, 0x0e, 0x0f), rgb(0x82, 0x85, 0x86)));
+    lemma_one_ink_needs(raised, muted, 50, shades(rgb(0x12, 0x13, 0x14), rgb(0x54, 0x57, 0x58)));
+}
+
+/// TW-13. The walk down ends on the greatest strength up to `strength` with
+/// which every ink reads, or on 0.
+proof fn lemma_grain_from(ground: Ground, inks: Seq<Rgb>, need: Contrast, strength: int)
+    requires
+        0 <= strength,
+    ensures
+        ({
+            let found = spec_grain_from(ground, inks, need, strength);
+            &&& 0 <= found <= strength
+            &&& found > 0 ==> spec_all_read_grained(ground, inks, need, found)
+            &&& forall|more: int|
+                found < more <= strength ==> !#[trigger] spec_all_read_grained(
+                    ground,
+                    inks,
+                    need,
+                    more,
+                )
+        }),
+    decreases strength,
+{
+    if strength > 0 && !spec_all_read_grained(ground, inks, need, strength) {
+        lemma_grain_from(ground, inks, need, strength - 1);
+    }
+}
+
+/// TW-13. With no grain on it a ground hides an ink exactly when it hides one
+/// at its cover.
+proof fn lemma_no_grain_hides_no_more(ground: Ground, inks: Seq<Rgb>, need: Contrast)
+    ensures
+        spec_all_read_grained(ground, inks, need, 0) <==> !spec_hides(
+            ground.colour,
+            inks,
+            need,
+            spec_percent(ground),
+            ground.behind,
+        ),
+{
+    lemma_seen_is_shown();
+    if !spec_hides(ground.colour, inks, need, spec_percent(ground), ground.behind) {
+        assert forall|i: int| 0 <= i < inks.len() implies spec_reads_grained(
+            #[trigger] inks[i],
+            ground,
+            0,
+            need,
+        ) by {
+            assert forall|shade: Rgb, seen: Rgb, speck: Rgb, strong: int, speckled: Rgb|
+                spec_can_be_behind(ground.behind, shade) && #[trigger] spec_seen(
+                    ground.colour,
+                    spec_percent(ground),
+                    shade,
+                    seen,
+                ) && 0 <= strong <= 0 && #[trigger] spec_seen(
+                    speck,
+                    strong,
+                    seen,
+                    speckled,
+                ) implies spec_contrasts(inks[i], speckled, need) by {
+                assert(speckled == seen);
+                assert(spec_shows(ground.colour, spec_percent(ground), shade, seen));
+            }
+        }
+    }
+    if spec_all_read_grained(ground, inks, need, 0) {
+        assert forall|i: int, shade: Rgb, seen: Rgb|
+            0 <= i < inks.len() && spec_can_be_behind(ground.behind, shade)
+                && #[trigger] spec_shows(
+                ground.colour,
+                spec_percent(ground),
+                shade,
+                seen,
+            ) implies spec_contrasts(#[trigger] inks[i], seen, need) by {
+            assert(spec_reads_grained(inks[i], ground, 0, need));
+            assert(spec_seen(ground.colour, spec_percent(ground), shade, seen));
+            assert(spec_seen(seen, 0, seen, seen));
+        }
+    }
+}
+
+/// TW-13. What the strength found does, in the words of `grain`'s contract.
+proof fn lemma_what_a_grain_does(ground: Ground, inks: Seq<Rgb>, need: Contrast, most: int)
+    requires
+        0 <= most <= 100,
+    ensures
+        ({
+            let found = spec_grain_from(ground, inks, need, most);
+            let hidden = spec_hides(ground.colour, inks, need, spec_percent(ground), ground.behind);
+            &&& 0 <= found <= most
+            &&& found > 0 || !hidden ==> forall|
+                i: int,
+                shade: Rgb,
+                seen: Rgb,
+                speck: Rgb,
+                strong: int,
+                speckled: Rgb,
+            |
+                0 <= i < inks.len() && spec_can_be_behind(ground.behind, shade)
+                    && #[trigger] spec_shows(ground.colour, spec_percent(ground), shade, seen) && 0
+                    <= strong <= found && #[trigger] spec_shows(speck, strong, seen, speckled)
+                    ==> spec_contrasts(#[trigger] inks[i], speckled, need)
+            &&& forall|more: int|
+                found < more <= most ==> #[trigger] spec_speck_hides(ground, inks, need, more)
+            &&& hidden ==> found == 0
+            &&& inks.len() == 0 ==> found == most
+        }),
+{
+    let found = spec_grain_from(ground, inks, need, most);
+    lemma_grain_from(ground, inks, need, most);
+    lemma_no_grain_hides_no_more(ground, inks, need);
+    lemma_seen_is_shown();
+    if spec_all_read_grained(ground, inks, need, found) {
+        assert(spec_all_read_grained(ground, inks, need, 0)) by {
+            assert forall|i: int| 0 <= i < inks.len() implies spec_reads_grained(
+                #[trigger] inks[i],
+                ground,
+                0,
+                need,
+            ) by {
+                assert(spec_reads_grained(inks[i], ground, found, need));
+            }
+        }
+        assert forall|i: int, shade: Rgb, seen: Rgb, speck: Rgb, strong: int, speckled: Rgb|
+            0 <= i < inks.len() && spec_can_be_behind(ground.behind, shade)
+                && #[trigger] spec_shows(ground.colour, spec_percent(ground), shade, seen) && 0
+                <= strong <= found && #[trigger] spec_shows(
+                speck,
+                strong,
+                seen,
+                speckled,
+            ) implies spec_contrasts(#[trigger] inks[i], speckled, need) by {
+            assert(spec_reads_grained(inks[i], ground, found, need));
+            assert(spec_seen(ground.colour, spec_percent(ground), shade, seen));
+            assert(spec_seen(speck, strong, seen, speckled));
+        }
+    }
+    assert forall|more: int| found < more <= most implies #[trigger] spec_speck_hides(
+        ground,
+        inks,
+        need,
+        more,
+    ) by {
+        assert(!spec_all_read_grained(ground, inks, need, more));
+        let i = choose|i: int|
+            0 <= i < inks.len() && !spec_reads_grained(#[trigger] inks[i], ground, more, need);
+        let (shade, seen, speck, strong, speckled) = choose|
+            shade: Rgb,
+            seen: Rgb,
+            speck: Rgb,
+            strong: int,
+            speckled: Rgb,
+        |
+            spec_can_be_behind(ground.behind, shade) && #[trigger] spec_seen(
+                ground.colour,
+                spec_percent(ground),
+                shade,
+                seen,
+            ) && 0 <= strong <= more && #[trigger] spec_seen(speck, strong, seen, speckled)
+                && !spec_contrasts(inks[i], speckled, need);
+        // The same colour can be seen with a speck of just this strength.
+        lemma_shown_is_among_the_shades(ground, more, shade, seen, speck, strong, speckled);
+        let shown = lemma_shown_with_a_grain(ground, more, speckled);
+        assert(spec_shows(ground.colour, spec_percent(ground), shown.0, shown.1));
+        assert(spec_shows(shown.2, more, shown.1, speckled));
+    }
+}
+
+/// TW-13 with TW-5. On a solid ground a grain of `strength` percent shows
+/// what the ground shows over anything where it lacks as much cover.
+proof fn lemma_a_solid_ground_with_a_grain(
+    ground: Ground,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    strength: int,
+)
+    requires
+        ground.cover >= 100,
+        0 <= strength <= 100,
+    ensures
+        spec_all_read_grained(ground, inks, need, strength) <==> spec_all_read(
+            ground.colour,
+            inks,
+            need,
+            100 - strength,
+            ANYTHING,
+        ),
+{
+    let rest = 100 - strength;
+    lemma_the_ends_with_a_grain(ground, strength);
+    assert(100 - rest == strength);
+    let shades = spec_seen_on(ground, strength);
+    lemma_solid_ends(ground);
+    assert(spec_darkest_behind(ANYTHING) == ANYTHING.darkest);
+    assert(spec_lightest_behind(ANYTHING) == ANYTHING.lightest);
+    assert(shades.darkest == spec_darkest(ground.colour, rest, ANYTHING));
+    assert(shades.lightest == spec_lightest(ground.colour, rest, ANYTHING));
+    assert forall|i: int| 0 <= i < inks.len() implies (spec_reads_grained(
+        #[trigger] inks[i],
+        ground,
+        strength,
+        need,
+    ) <==> spec_reads_over(inks[i], ground.colour, rest, need, ANYTHING)) by {
+        lemma_tw13_the_two_ends_decide(inks[i], ground, strength, need);
+        lemma_tw4_the_two_ends_decide(inks[i], ground.colour, rest, need, ANYTHING);
+    }
+}
+
+/// TW-13 with TW-5. So the two searches on a solid ground go the same way,
+/// the one down and the other up.
+proof fn lemma_a_grain_takes_the_rest(ground: Ground, inks: Seq<Rgb>, need: Contrast, strength: int)
+    requires
+        ground.cover >= 100,
+        0 <= strength <= 100,
+    ensures
+        spec_grain_from(ground, inks, need, strength) == 100 - spec_cover_from(
+            ground.colour,
+            inks,
+            need,
+            100 - strength,
+            ANYTHING,
+        ),
+    decreases strength,
+{
+    if strength > 0 {
+        lemma_a_solid_ground_with_a_grain(ground, inks, need, strength);
+        lemma_a_grain_takes_the_rest(ground, inks, need, strength - 1);
+    }
+}
+
+/// TW-13. A strength is the one found when every ink reads with it and some
+/// ink does not with one percent more.
+proof fn lemma_the_strongest_that_reads(
+    ground: Ground,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    wanted: int,
+    found: int,
+)
+    requires
+        0 <= found <= wanted,
+        found <= 100,
+        found > 0 ==> spec_all_read_grained(ground, inks, need, found),
+        found < wanted && found < 100 ==> !spec_all_read_grained(ground, inks, need, found + 1),
+    ensures
+        spec_grain(ground, inks, need, wanted) == found,
+{
+    let most = if wanted > 100 {
+        100
+    } else {
+        wanted
+    };
+    let answer = spec_grain_from(ground, inks, need, most);
+    lemma_grain_from(ground, inks, need, most);
+    if answer > found {
+        assert forall|i: int| 0 <= i < inks.len() implies spec_reads_grained(
+            #[trigger] inks[i],
+            ground,
+            found + 1,
+            need,
+        ) by {
+            assert(spec_reads_grained(inks[i], ground, answer, need));
+        }
+        assert(spec_all_read_grained(ground, inks, need, found + 1));
+    }
+}
+
+/// A colour by its channels, for the examples.
+spec fn spec_rgb(red: u8, green: u8, blue: u8) -> Rgb {
+    Rgb { red, green, blue }
+}
+
+/// TW-14. What is seen of a colour at a cover with a grain on it, for the
+/// examples.
+spec fn spec_shown(colour: Rgb, cover: u8, behind: Behind, strength: int) -> Behind {
+    spec_seen_on(Ground { colour, cover, behind }, strength)
+}
+
+/// TW-13. Whether an ink reads at 4.5:1 over shades with nothing between, by
+/// the channels of the two ends.
+spec fn spec_reads_among_by_channels(ink: Rgb, shades: Behind) -> bool {
+    2 * spec_light(ink) >= 9 * spec_light(shades.lightest) || 2 * spec_light(shades.darkest) >= 9
+        * spec_light(ink)
+}
+
+/// TW-13. One ink with a grain at 4.5:1, by the channels of the two ends.
+proof fn lemma_grained_by_channels(ground: Ground, ink: Rgb, strength: int)
+    requires
+        0 <= strength <= 100,
+    ensures
+        spec_all_read_grained(ground, seq![ink], Contrast::FourAndAHalf, strength)
+            <==> spec_reads_among_by_channels(ink, spec_seen_on(ground, strength)),
+{
+    let shades = spec_seen_on(ground, strength);
+    lemma_the_ends_with_a_grain(ground, strength);
+    lemma_all_read_among_the_shades(ground, seq![ink], Contrast::FourAndAHalf, strength);
+    lemma_by_channels(ground.colour, ink, 0, shades);
+    lemma_nothing_between(ground.colour, shades);
+}
+
+/// TW-13. One ink leaves `found` percent at 4.5:1, by the shades `at` that are
+/// seen at that strength and `above` at one percent more.
+proof fn lemma_one_ink_leaves(ground: Ground, ink: Rgb, found: int, at: Behind, above: Behind)
+    requires
+        0 <= found < 100,
+        spec_seen_on(ground, found) == at,
+        spec_seen_on(ground, found + 1) == above,
+        found > 0 ==> spec_reads_among_by_channels(ink, at),
+        !spec_reads_among_by_channels(ink, above),
+    ensures
+        spec_grain(ground, seq![ink], Contrast::FourAndAHalf, 100) == found,
+{
+    lemma_grained_by_channels(ground, ink, found);
+    lemma_grained_by_channels(ground, ink, found + 1);
+    lemma_the_strongest_that_reads(ground, seq![ink], Contrast::FourAndAHalf, 100, found);
+}
+
+/// TW-13, in values: the examples on black, white and `#777777`.
+proof fn lemma_grains_on_greys()
+    ensures
+        ({
+            let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+            let of = |colour: Rgb, cover: u8, behind: Behind, ink: Rgb|
+                spec_grain(
+                    Ground { colour, cover, behind },
+                    seq![ink],
+                    Contrast::FourAndAHalf,
+                    100,
+                );
+            &&& of(grey(0), 100, ANYTHING, grey(255)) == 46
+            &&& of(grey(0), 80, ANYTHING, grey(255)) == 32
+            &&& of(grey(0), 54, ANYTHING, grey(255)) == 0
+            &&& of(grey(255), 100, ANYTHING, grey(0)) == 54
+            &&& of(grey(255), 80, ANYTHING, grey(0)) == 42
+            &&& of(grey(0), 100, ANYTHING, grey(0x76)) == 1
+            &&& of(grey(0x77), 100, ANYTHING, grey(255)) == 0
+        }),
+{
+    assert(spec_shown(spec_rgb(0x00, 0x00, 0x00), 100, ANYTHING, 46) == Behind {
+        darkest: spec_rgb(0x00, 0x00, 0x00),
+        lightest: spec_rgb(0x76, 0x76, 0x76),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x00, 0x00, 0x00), 100, ANYTHING, 47) == Behind {
+        darkest: spec_rgb(0x00, 0x00, 0x00),
+        lightest: spec_rgb(0x78, 0x78, 0x78),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x00, 0x00, 0x00), 80, ANYTHING, 32) == Behind {
+        darkest: spec_rgb(0x00, 0x00, 0x00),
+        lightest: spec_rgb(0x75, 0x75, 0x75),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x00, 0x00, 0x00), 80, ANYTHING, 33) == Behind {
+        darkest: spec_rgb(0x00, 0x00, 0x00),
+        lightest: spec_rgb(0x77, 0x77, 0x77),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x00, 0x00, 0x00), 54, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0x00, 0x00, 0x00),
+        lightest: spec_rgb(0x76, 0x76, 0x76),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x00, 0x00, 0x00), 54, ANYTHING, 1) == Behind {
+        darkest: spec_rgb(0x00, 0x00, 0x00),
+        lightest: spec_rgb(0x78, 0x78, 0x78),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xff, 0xff, 0xff), 100, ANYTHING, 54) == Behind {
+        darkest: spec_rgb(0x75, 0x75, 0x75),
+        lightest: spec_rgb(0xff, 0xff, 0xff),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xff, 0xff, 0xff), 100, ANYTHING, 55) == Behind {
+        darkest: spec_rgb(0x72, 0x72, 0x72),
+        lightest: spec_rgb(0xff, 0xff, 0xff),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xff, 0xff, 0xff), 80, ANYTHING, 42) == Behind {
+        darkest: spec_rgb(0x76, 0x76, 0x76),
+        lightest: spec_rgb(0xff, 0xff, 0xff),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xff, 0xff, 0xff), 80, ANYTHING, 43) == Behind {
+        darkest: spec_rgb(0x74, 0x74, 0x74),
+        lightest: spec_rgb(0xff, 0xff, 0xff),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x00, 0x00, 0x00), 100, ANYTHING, 1) == Behind {
+        darkest: spec_rgb(0x00, 0x00, 0x00),
+        lightest: spec_rgb(0x03, 0x03, 0x03),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x00, 0x00, 0x00), 100, ANYTHING, 2) == Behind {
+        darkest: spec_rgb(0x00, 0x00, 0x00),
+        lightest: spec_rgb(0x06, 0x06, 0x06),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x77, 0x77, 0x77), 100, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0x77, 0x77, 0x77),
+        lightest: spec_rgb(0x77, 0x77, 0x77),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x77, 0x77, 0x77), 100, ANYTHING, 1) == Behind {
+        darkest: spec_rgb(0x75, 0x75, 0x75),
+        lightest: spec_rgb(0x79, 0x79, 0x79),
+    }) by (compute_only);
+    let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+    let on = |colour: Rgb, cover: u8, behind: Behind| Ground { colour, cover, behind };
+    let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+    let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_under_a_grain();
+    lemma_one_ink_leaves(
+        on(grey(0), 100, ANYTHING),
+        grey(255),
+        46,
+        shades(rgb(0x00, 0x00, 0x00), rgb(0x76, 0x76, 0x76)),
+        shades(rgb(0x00, 0x00, 0x00), rgb(0x78, 0x78, 0x78)),
+    );
+    lemma_one_ink_leaves(
+        on(grey(0), 80, ANYTHING),
+        grey(255),
+        32,
+        shades(rgb(0x00, 0x00, 0x00), rgb(0x75, 0x75, 0x75)),
+        shades(rgb(0x00, 0x00, 0x00), rgb(0x77, 0x77, 0x77)),
+    );
+    lemma_one_ink_leaves(
+        on(grey(0), 54, ANYTHING),
+        grey(255),
+        0,
+        shades(rgb(0x00, 0x00, 0x00), rgb(0x76, 0x76, 0x76)),
+        shades(rgb(0x00, 0x00, 0x00), rgb(0x78, 0x78, 0x78)),
+    );
+    lemma_one_ink_leaves(
+        on(grey(255), 100, ANYTHING),
+        grey(0),
+        54,
+        shades(rgb(0x75, 0x75, 0x75), rgb(0xff, 0xff, 0xff)),
+        shades(rgb(0x72, 0x72, 0x72), rgb(0xff, 0xff, 0xff)),
+    );
+    lemma_one_ink_leaves(
+        on(grey(255), 80, ANYTHING),
+        grey(0),
+        42,
+        shades(rgb(0x76, 0x76, 0x76), rgb(0xff, 0xff, 0xff)),
+        shades(rgb(0x74, 0x74, 0x74), rgb(0xff, 0xff, 0xff)),
+    );
+    lemma_one_ink_leaves(
+        on(grey(0), 100, ANYTHING),
+        grey(0x76),
+        1,
+        shades(rgb(0x00, 0x00, 0x00), rgb(0x03, 0x03, 0x03)),
+        shades(rgb(0x00, 0x00, 0x00), rgb(0x06, 0x06, 0x06)),
+    );
+    lemma_one_ink_leaves(
+        on(grey(0x77), 100, ANYTHING),
+        grey(255),
+        0,
+        shades(rgb(0x77, 0x77, 0x77), rgb(0x77, 0x77, 0x77)),
+        shades(rgb(0x75, 0x75, 0x75), rgb(0x79, 0x79, 0x79)),
+    );
+}
+
+/// TW-13, in values: the muted text on the surface of Kyubi's own dark theme,
+/// over anything.
+proof fn lemma_grains_with_the_dark_muted_text()
+    ensures
+        ({
+            let dark = Rgb { red: 0x17, green: 0x1b, blue: 0x1d };
+            let on_dark = Rgb { red: 0x9c, green: 0xaa, blue: 0xb0 };
+            let of = |colour: Rgb, cover: u8, behind: Behind, ink: Rgb|
+                spec_grain(
+                    Ground { colour, cover, behind },
+                    seq![ink],
+                    Contrast::FourAndAHalf,
+                    100,
+                );
+            &&& of(dark, 90, ANYTHING, on_dark) == 5
+            &&& of(dark, 85, ANYTHING, on_dark) == 0
+        }),
+{
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 90, ANYTHING, 5) == Behind {
+        darkest: spec_rgb(0x13, 0x16, 0x18),
+        lightest: spec_rgb(0x3a, 0x3d, 0x3f),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 90, ANYTHING, 6) == Behind {
+        darkest: spec_rgb(0x12, 0x16, 0x18),
+        lightest: spec_rgb(0x3c, 0x3f, 0x41),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 85, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0x13, 0x16, 0x18),
+        lightest: spec_rgb(0x3a, 0x3e, 0x3f),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 85, ANYTHING, 1) == Behind {
+        darkest: spec_rgb(0x12, 0x15, 0x17),
+        lightest: spec_rgb(0x3c, 0x40, 0x41),
+    }) by (compute_only);
+    let dark = Rgb { red: 0x17, green: 0x1b, blue: 0x1d };
+    let on_dark = Rgb { red: 0x9c, green: 0xaa, blue: 0xb0 };
+    let on = |colour: Rgb, cover: u8, behind: Behind| Ground { colour, cover, behind };
+    let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+    let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_over_a_picture();
+    lemma_hs7_linear_under_a_grain();
+    lemma_one_ink_leaves(
+        on(dark, 90, ANYTHING),
+        on_dark,
+        5,
+        shades(rgb(0x13, 0x16, 0x18), rgb(0x3a, 0x3d, 0x3f)),
+        shades(rgb(0x12, 0x16, 0x18), rgb(0x3c, 0x3f, 0x41)),
+    );
+    lemma_one_ink_leaves(
+        on(dark, 85, ANYTHING),
+        on_dark,
+        0,
+        shades(rgb(0x13, 0x16, 0x18), rgb(0x3a, 0x3e, 0x3f)),
+        shades(rgb(0x12, 0x15, 0x17), rgb(0x3c, 0x40, 0x41)),
+    );
+}
+
+/// TW-13, in values: the same over a picture and over a faint pattern.
+proof fn lemma_grains_over_a_picture()
+    ensures
+        ({
+            let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+            let dark = Rgb { red: 0x17, green: 0x1b, blue: 0x1d };
+            let on_dark = Rgb { red: 0x9c, green: 0xaa, blue: 0xb0 };
+            let dark_pattern = Rgb { red: 0x2d, green: 0x36, blue: 0x3a };
+            let picture = Behind { darkest: grey(0x10), lightest: grey(0x80) };
+            let pattern = Behind { darkest: dark, lightest: dark_pattern };
+            let of = |colour: Rgb, cover: u8, behind: Behind, ink: Rgb|
+                spec_grain(
+                    Ground { colour, cover, behind },
+                    seq![ink],
+                    Contrast::FourAndAHalf,
+                    100,
+                );
+            &&& of(dark, 80, picture, on_dark) == 6
+            &&& of(dark, 0, pattern, on_dark) == 4
+        }),
+{
+    assert(spec_shown(
+        spec_rgb(0x17, 0x1b, 0x1d),
+        80,
+        Behind { darkest: spec_rgb(0x10, 0x10, 0x10), lightest: spec_rgb(0x80, 0x80, 0x80) },
+        6,
+    ) == Behind { darkest: spec_rgb(0x13, 0x16, 0x18), lightest: spec_rgb(0x39, 0x3d, 0x3e) })
+        by (compute_only);
+    assert(spec_shown(
+        spec_rgb(0x17, 0x1b, 0x1d),
+        80,
+        Behind { darkest: spec_rgb(0x10, 0x10, 0x10), lightest: spec_rgb(0x80, 0x80, 0x80) },
+        7,
+    ) == Behind { darkest: spec_rgb(0x13, 0x16, 0x18), lightest: spec_rgb(0x3b, 0x3f, 0x40) })
+        by (compute_only);
+    assert(spec_shown(
+        spec_rgb(0x17, 0x1b, 0x1d),
+        0,
+        Behind { darkest: spec_rgb(0x17, 0x1b, 0x1d), lightest: spec_rgb(0x2d, 0x36, 0x3a) },
+        4,
+    ) == Behind { darkest: spec_rgb(0x16, 0x19, 0x1b), lightest: spec_rgb(0x36, 0x3f, 0x42) })
+        by (compute_only);
+    assert(spec_shown(
+        spec_rgb(0x17, 0x1b, 0x1d),
+        0,
+        Behind { darkest: spec_rgb(0x17, 0x1b, 0x1d), lightest: spec_rgb(0x2d, 0x36, 0x3a) },
+        5,
+    ) == Behind { darkest: spec_rgb(0x15, 0x19, 0x1b), lightest: spec_rgb(0x38, 0x41, 0x44) })
+        by (compute_only);
+    let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+    let dark = Rgb { red: 0x17, green: 0x1b, blue: 0x1d };
+    let on_dark = Rgb { red: 0x9c, green: 0xaa, blue: 0xb0 };
+    let dark_pattern = Rgb { red: 0x2d, green: 0x36, blue: 0x3a };
+    let picture = Behind { darkest: grey(0x10), lightest: grey(0x80) };
+    let pattern = Behind { darkest: dark, lightest: dark_pattern };
+    let on = |colour: Rgb, cover: u8, behind: Behind| Ground { colour, cover, behind };
+    let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+    let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_over_a_picture();
+    lemma_hs7_linear_under_a_grain();
+    lemma_one_ink_leaves(
+        on(dark, 80, picture),
+        on_dark,
+        6,
+        shades(rgb(0x13, 0x16, 0x18), rgb(0x39, 0x3d, 0x3e)),
+        shades(rgb(0x13, 0x16, 0x18), rgb(0x3b, 0x3f, 0x40)),
+    );
+    lemma_one_ink_leaves(
+        on(dark, 0, pattern),
+        on_dark,
+        4,
+        shades(rgb(0x16, 0x19, 0x1b), rgb(0x36, 0x3f, 0x42)),
+        shades(rgb(0x15, 0x19, 0x1b), rgb(0x38, 0x41, 0x44)),
+    );
+}
+
+/// TW-13, in values: the muted text on the surface of the light one.
+proof fn lemma_grains_with_the_light_muted_text()
+    ensures
+        ({
+            let light = Rgb { red: 0xf7, green: 0xf9, blue: 0xf9 };
+            let on_light = Rgb { red: 0x4b, green: 0x58, blue: 0x5e };
+            let of = |colour: Rgb, cover: u8, behind: Behind, ink: Rgb|
+                spec_grain(
+                    Ground { colour, cover, behind },
+                    seq![ink],
+                    Contrast::FourAndAHalf,
+                    100,
+                );
+            &&& of(light, 100, ANYTHING, on_light) == 18
+            &&& of(light, 90, ANYTHING, on_light) == 9
+            &&& of(light, 82, ANYTHING, on_light) == 0
+        }),
+{
+    assert(spec_shown(spec_rgb(0xf7, 0xf9, 0xf9), 100, ANYTHING, 18) == Behind {
+        darkest: spec_rgb(0xca, 0xcc, 0xcc),
+        lightest: spec_rgb(0xf9, 0xfb, 0xfb),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xf7, 0xf9, 0xf9), 100, ANYTHING, 19) == Behind {
+        darkest: spec_rgb(0xc8, 0xc9, 0xc9),
+        lightest: spec_rgb(0xf9, 0xfb, 0xfb),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xf7, 0xf9, 0xf9), 90, ANYTHING, 9) == Behind {
+        darkest: spec_rgb(0xca, 0xcb, 0xcb),
+        lightest: spec_rgb(0xf9, 0xfb, 0xfb),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xf7, 0xf9, 0xf9), 90, ANYTHING, 10) == Behind {
+        darkest: spec_rgb(0xc7, 0xc9, 0xc9),
+        lightest: spec_rgb(0xf9, 0xfb, 0xfb),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xf7, 0xf9, 0xf9), 82, ANYTHING, 0) == Behind {
+        darkest: spec_rgb(0xca, 0xcc, 0xcc),
+        lightest: spec_rgb(0xf9, 0xfb, 0xfb),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0xf7, 0xf9, 0xf9), 82, ANYTHING, 1) == Behind {
+        darkest: spec_rgb(0xc7, 0xc9, 0xc9),
+        lightest: spec_rgb(0xfa, 0xfc, 0xfc),
+    }) by (compute_only);
+    let light = Rgb { red: 0xf7, green: 0xf9, blue: 0xf9 };
+    let on_light = Rgb { red: 0x4b, green: 0x58, blue: 0x5e };
+    let on = |colour: Rgb, cover: u8, behind: Behind| Ground { colour, cover, behind };
+    let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+    let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_over_a_picture();
+    lemma_hs7_linear_under_a_grain();
+    lemma_one_ink_leaves(
+        on(light, 100, ANYTHING),
+        on_light,
+        18,
+        shades(rgb(0xca, 0xcc, 0xcc), rgb(0xf9, 0xfb, 0xfb)),
+        shades(rgb(0xc8, 0xc9, 0xc9), rgb(0xf9, 0xfb, 0xfb)),
+    );
+    lemma_one_ink_leaves(
+        on(light, 90, ANYTHING),
+        on_light,
+        9,
+        shades(rgb(0xca, 0xcb, 0xcb), rgb(0xf9, 0xfb, 0xfb)),
+        shades(rgb(0xc7, 0xc9, 0xc9), rgb(0xf9, 0xfb, 0xfb)),
+    );
+    lemma_one_ink_leaves(
+        on(light, 82, ANYTHING),
+        on_light,
+        0,
+        shades(rgb(0xca, 0xcc, 0xcc), rgb(0xf9, 0xfb, 0xfb)),
+        shades(rgb(0xc7, 0xc9, 0xc9), rgb(0xfa, 0xfc, 0xfc)),
+    );
+}
+
+/// TW-13, in values: white and the muted text together on the surface of
+/// Kyubi's own dark theme.
+proof fn lemma_grains_on_the_dark_surface(cover: u8)
+    requires
+        cover >= 100,
+    ensures
+        ({
+            let ground = Ground {
+                colour: Rgb { red: 0x17, green: 0x1b, blue: 0x1d },
+                cover,
+                behind: ANYTHING,
+            };
+            let white = Rgb { red: 255, green: 255, blue: 255 };
+            let inks = seq![white, Rgb { red: 0x9c, green: 0xaa, blue: 0xb0 }];
+            let text = Contrast::FourAndAHalf;
+            &&& spec_grain(ground, inks, text, 100) == 15
+            &&& spec_grain(ground, inks, text, 255) == 15
+            &&& spec_grain(ground, inks, text, 15) == 15
+            &&& spec_grain(ground, inks, text, 10) == 10
+            &&& spec_grain(ground, inks, text, 0) == 0
+        }),
+{
+    let colour = Rgb { red: 0x17, green: 0x1b, blue: 0x1d };
+    let ground = Ground { colour, cover, behind: ANYTHING };
+    let white = Rgb { red: 255, green: 255, blue: 255 };
+    let muted = Rgb { red: 0x9c, green: 0xaa, blue: 0xb0 };
+    let inks = seq![white, muted];
+    let text = Contrast::FourAndAHalf;
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_over_a_picture();
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 100, ANYTHING, 15) == Behind {
+        darkest: spec_rgb(0x13, 0x16, 0x18),
+        lightest: spec_rgb(0x3a, 0x3e, 0x3f),
+    }) by (compute_only);
+    assert(spec_shown(spec_rgb(0x17, 0x1b, 0x1d), 100, ANYTHING, 16) == Behind {
+        darkest: spec_rgb(0x13, 0x16, 0x18),
+        lightest: spec_rgb(0x3d, 0x40, 0x42),
+    }) by (compute_only);
+    assert(spec_seen_on(ground, 15) == Behind {
+        darkest: Rgb { red: 0x13, green: 0x16, blue: 0x18 },
+        lightest: Rgb { red: 0x3a, green: 0x3e, blue: 0x3f },
+    });
+    assert(spec_seen_on(ground, 16) == Behind {
+        darkest: Rgb { red: 0x13, green: 0x16, blue: 0x18 },
+        lightest: Rgb { red: 0x3d, green: 0x40, blue: 0x42 },
+    });
+    assert(spec_reads_among_by_channels(white, spec_seen_on(ground, 15)));
+    assert(spec_reads_among_by_channels(muted, spec_seen_on(ground, 15)));
+    assert(!spec_reads_among_by_channels(muted, spec_seen_on(ground, 16)));
+    lemma_grained_by_channels(ground, white, 15);
+    lemma_grained_by_channels(ground, muted, 15);
+    lemma_grained_by_channels(ground, muted, 16);
+    assert(spec_reads_grained(seq![white][0], ground, 15, text));
+    assert(spec_reads_grained(seq![muted][0], ground, 15, text));
+    assert(inks[0] == white && inks[1] == muted);
+    assert(spec_reads_grained(white, ground, 15, text));
+    assert(spec_reads_grained(muted, ground, 15, text));
+    assert(spec_all_read_grained(ground, inks, text, 15));
+    assert(spec_all_read_grained(ground, inks, text, 10)) by {
+        assert forall|i: int| 0 <= i < inks.len() implies spec_reads_grained(
+            #[trigger] inks[i],
+            ground,
+            10,
+            text,
+        ) by {
+            assert(spec_reads_grained(inks[i], ground, 15, text));
+        }
+    }
+    assert(!spec_all_read_grained(ground, inks, text, 16)) by {
+        if spec_all_read_grained(ground, inks, text, 16) {
+            assert(spec_reads_grained(inks[1], ground, 16, text));
+            assert(seq![muted][0] == muted && seq![muted].len() == 1);
+            assert(spec_all_read_grained(ground, seq![muted], text, 16));
+        }
+    }
+    lemma_the_strongest_that_reads(ground, inks, text, 100, 15);
+    lemma_the_strongest_that_reads(ground, inks, text, 255, 15);
+    lemma_the_strongest_that_reads(ground, inks, text, 15, 15);
+    lemma_the_strongest_that_reads(ground, inks, text, 10, 10);
+}
+
+/// TW-13 with TW-10. With more shades behind it no grain on a ground is
+/// stronger.
+proof fn lemma_a_part_is_not_weaker(
+    ground: Ground,
+    more: Behind,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    wanted: int,
+)
+    requires
+        forall|shade: Rgb| #[trigger]
+            spec_can_be_behind(ground.behind, shade) ==> spec_can_be_behind(more, shade),
+    ensures
+        spec_grain(ground, inks, need, wanted) >= spec_grain(
+            Ground { behind: more, ..ground },
+            inks,
+            need,
+            wanted,
+        ),
+{
+    let wider = Ground { behind: more, ..ground };
+    let most = if wanted > 100 {
+        100
+    } else {
+        wanted
+    };
+    if most > 0 {
+        lemma_grain_from(ground, inks, need, most);
+        lemma_grain_from(wider, inks, need, most);
+        let found = spec_grain_from(wider, inks, need, most);
+        if found > 0 {
+            assert forall|i: int| 0 <= i < inks.len() implies spec_reads_grained(
+                #[trigger] inks[i],
+                ground,
+                found,
+                need,
+            ) by {
+                assert(spec_reads_grained(inks[i], wider, found, need));
+            }
+            assert(spec_all_read_grained(ground, inks, need, found));
+        }
+    }
+}
+
 /// TW-7. Solid grounds are asked as backgrounds are (TV-8).
 proof fn lemma_solid_grounds(colour: Rgb, grounds: Seq<Ground>, need: Contrast, steps: int)
     requires
@@ -1432,52 +3215,96 @@ proof fn lemma_a_grey_reads(grey: int, ground: Ground, need: Contrast, darkest: 
     }
 }
 
-/// TW-1, in values: the plan's table. Windows from build 22621 has both,
-/// from build 17763 the blur, as macOS and a Wayland desktop with the
-/// protocol have, and another desktop has neither.
+/// TW-1, in values: the plan's table, with D1008's clear. Windows from build
+/// 22621 has the wallpaper and the blur, from build 17763 the blur, as macOS
+/// and a Wayland desktop with the protocol have, and another desktop has
+/// neither. The last can still show what is behind as it is, or not even
+/// that.
 pub proof fn lemma_tw1_the_plans_table()
     ensures
         ({
-            let new_windows = Can { wallpaper: true, blur: true };
-            let blur_alone = Can { wallpaper: false, blur: true };
-            let neither = Can { wallpaper: false, blur: false };
-            let drawn = |wanted: Effect, can: Can|
-                spec_drawn(wanted, false, false, Transparency::On, can);
+            let new_windows = Can { wallpaper: true, blur: true, clear: true };
+            let no_wallpaper = Can { wallpaper: false, blur: true, clear: true };
+            let clear_alone = Can { wallpaper: false, blur: false, clear: true };
+            let blur_alone = Can { wallpaper: false, blur: true, clear: false };
+            let nothing = Can { wallpaper: false, blur: false, clear: false };
+            let drawn = |effect: Effect, can: Can|
+                spec_drawn(
+                    Wanted { effect, own: false, in_high_contrast: false },
+                    false,
+                    false,
+                    Transparency::On,
+                    can,
+                );
             &&& drawn(Effect::Solid, new_windows) is Solid
             &&& drawn(Effect::Wallpaper, new_windows) is Wallpaper
             &&& drawn(Effect::Blur, new_windows) is Blur
             &&& drawn(Effect::Glass, new_windows) is Blur
-            &&& drawn(Effect::Solid, blur_alone) is Solid
-            &&& drawn(Effect::Wallpaper, blur_alone) is Blur
-            &&& drawn(Effect::Blur, blur_alone) is Blur
-            &&& drawn(Effect::Glass, blur_alone) is Blur
-            &&& drawn(Effect::Wallpaper, neither) is Solid
-            &&& drawn(Effect::Blur, neither) is Solid
+            &&& drawn(Effect::Clear, new_windows) is Clear
+            &&& drawn(Effect::Solid, no_wallpaper) is Solid
+            &&& drawn(Effect::Wallpaper, no_wallpaper) is Blur
+            &&& drawn(Effect::Blur, no_wallpaper) is Blur
+            &&& drawn(Effect::Glass, no_wallpaper) is Blur
             &&& drawn(
-                Effect::Glass,
-                neither,
-            ) is Solid
-            // A system that says nothing of transparency is as one that has
-            // it on.
+                Effect::Clear,
+                no_wallpaper,
+            ) is Clear
+            // Nothing becomes clear by itself, and clear nothing else.
+            &&& drawn(Effect::Wallpaper, clear_alone) is Solid
+            &&& drawn(Effect::Blur, clear_alone) is Solid
+            &&& drawn(Effect::Glass, clear_alone) is Solid
+            &&& drawn(Effect::Clear, clear_alone) is Clear
+            &&& drawn(Effect::Clear, blur_alone) is Solid
+            &&& drawn(Effect::Clear, nothing) is Solid
+        }),
+{
+}
+
+/// TW-2, in values: what D1008 lets forbid an effect, on a system that can
+/// draw all of them. A theme's effect gives way to the system's setting and
+/// to high contrast; the user's own does not give way to the setting, and
+/// one that is wanted in high contrast is there; each of the two says
+/// nothing of the other; and a picture hides what is behind the window,
+/// whoever asks.
+pub proof fn lemma_tw2_who_gives_way()
+    ensures
+        ({
+            let all = Can { wallpaper: true, blur: true, clear: true };
+            let on = Transparency::On;
+            let off = Transparency::Off;
+            let unknown = Transparency::Unknown;
+            let themes = Wanted { effect: Effect::Blur, own: false, in_high_contrast: false };
+            let own = Wanted { effect: Effect::Wallpaper, own: true, in_high_contrast: false };
+            let themes_there = Wanted { effect: Effect::Blur, own: false, in_high_contrast: true };
+            let own_there = Wanted { effect: Effect::Clear, own: true, in_high_contrast: true };
+            // The system's setting.
+            &&& spec_drawn(themes, false, false, on, all) is Blur
+            &&& spec_drawn(themes, false, false, unknown, all) is Blur
+            &&& spec_drawn(themes, false, false, off, all) is Solid
+            &&& spec_drawn(own, false, false, unknown, all) is Wallpaper
             &&& spec_drawn(
-                Effect::Wallpaper,
+                own,
                 false,
                 false,
-                Transparency::Unknown,
-                new_windows,
+                off,
+                all,
             ) is Wallpaper
-            &&& spec_drawn(Effect::Blur, false, false, Transparency::Unknown, blur_alone) is Blur
-            &&& spec_drawn(Effect::Wallpaper, false, false, Transparency::Off, new_windows) is Solid
+            // High contrast.
+            &&& spec_drawn(themes, true, false, on, all) is Solid
+            &&& spec_drawn(own, true, false, on, all) is Solid
+            &&& spec_drawn(themes_there, true, false, on, all) is Blur
+            &&& spec_drawn(themes_there, true, false, off, all) is Solid
             &&& spec_drawn(
-                Effect::Wallpaper,
+                own_there,
                 true,
                 false,
-                Transparency::On,
-                new_windows,
-            ) is Solid
-            // A picture hides what is behind the window.
-            &&& spec_drawn(Effect::Wallpaper, false, true, Transparency::On, new_windows) is Solid
-            &&& spec_drawn(Effect::Blur, false, true, Transparency::On, blur_alone) is Solid
+                off,
+                all,
+            ) is Clear
+            // A picture.
+            &&& spec_drawn(themes, false, true, on, all) is Solid
+            &&& spec_drawn(own_there, false, true, on, all) is Solid
+            &&& spec_drawn(own_there, true, true, off, all) is Solid
         }),
 {
 }
@@ -2357,6 +4184,452 @@ pub proof fn lemma_tw11_colours_over_a_picture_in_values()
     lemma_a_grey_reads(0x79, covered, text, 0, 0x0b);
     // Down to `#cccccc`.
     lemma_down_to_cccccc(ground(255, 0, 0xcc, 255));
+}
+
+/// TW-12, in values: D1008's table, with 70 percent for all. With `auto`
+/// the bars and the navigator are see-through over the desktop, and the other
+/// panels over a picture as well. Cards are solid. In the gaps the background
+/// is as the bars are over the desktop, beside solid panels too, and bare
+/// over a picture.
+pub proof fn lemma_tw12_parts_in_values()
+    ensures
+        ({
+            let auto = Opacities { all: 70, navigator: None, messages: None, cards: None };
+            let given = Opacities {
+                all: 70,
+                navigator: Some(0),
+                messages: Some(90),
+                cards: Some(255),
+            };
+            let solid = Opacities {
+                all: 0,
+                navigator: Some(100),
+                messages: Some(101),
+                cards: Some(40),
+            };
+            let beyond = Opacities { all: 101, navigator: None, messages: None, cards: Some(0) };
+            let made = |bars: u8, navigator: u8, messages: u8, cards: u8, gap: u8|
+                Parts { bars, navigator, messages, cards, gap };
+            // Over the desktop, and over a picture.
+            &&& spec_parts(auto, false, true) == made(70, 70, 100, 100, 70)
+            &&& spec_parts(auto, true, true) == made(
+                70,
+                70,
+                70,
+                100,
+                0,
+            )
+            // What is given, on the desktop and on a picture alike.
+            &&& spec_parts(given, false, true) == made(70, 0, 90, 100, 70)
+            &&& spec_parts(given, true, true) == made(70, 0, 90, 100, 0)
+            &&& spec_parts(solid, false, true) == made(0, 100, 100, 40, 0)
+            &&& spec_parts(solid, true, true) == made(0, 100, 100, 40, 0)
+            &&& spec_parts(beyond, false, true) == made(100, 100, 100, 0, 100)
+            &&& spec_parts(beyond, true, true) == made(
+                100,
+                100,
+                100,
+                0,
+                0,
+            )
+            // Nothing shows through.
+            &&& spec_parts(given, false, false) == made(100, 100, 100, 100, 100)
+            &&& spec_parts(solid, false, false) == made(100, 100, 100, 100, 100)
+            &&& spec_parts(auto, false, false) == made(100, 100, 100, 100, 100)
+        }),
+{
+}
+
+/// TW-12. A value that is given changes its own part and nothing else, not
+/// even the gap.
+pub proof fn lemma_tw12_a_value_is_for_its_own_part(
+    wanted: Opacities,
+    navigator: Option<u8>,
+    messages: Option<u8>,
+    cards: Option<u8>,
+    picture: bool,
+    through: bool,
+)
+    ensures
+        ({
+            let before = spec_parts(wanted, picture, through);
+            let of_navigator = spec_parts(Opacities { navigator, ..wanted }, picture, through);
+            let of_messages = spec_parts(Opacities { messages, ..wanted }, picture, through);
+            let of_cards = spec_parts(Opacities { cards, ..wanted }, picture, through);
+            &&& of_navigator == Parts { navigator: of_navigator.navigator, ..before }
+            &&& of_messages == Parts { messages: of_messages.messages, ..before }
+            &&& of_cards == Parts { cards: of_cards.cards, ..before }
+        }),
+{
+}
+
+/// TW-12. In a window through which something shows only the opacity for all
+/// and the picture move the gap: two wishes that have the first in common have
+/// one gap, and over a picture any two have. And a picture moves nothing but
+/// the gap and the other panels, and those only without a value of their own.
+pub proof fn lemma_tw12_what_moves_the_gap(wanted: Opacities, other: Opacities, picture: bool)
+    ensures
+        wanted.all == other.all ==> spec_parts(wanted, picture, true).gap == spec_parts(
+            other,
+            picture,
+            true,
+        ).gap,
+        spec_parts(wanted, true, true).gap == spec_parts(other, true, true).gap,
+        ({
+            let bare = spec_parts(wanted, false, true);
+            let over = spec_parts(wanted, true, true);
+            &&& over == Parts { messages: over.messages, gap: over.gap, ..bare }
+            &&& wanted.messages is Some ==> over.messages == bare.messages
+        }),
+{
+}
+
+/// TW-15 with TW-12, in values, over the desktop. What the settings give the
+/// navigator and the messages is that of the panels beside the centre and in
+/// it, and no value makes a dock over the centre see-through.
+pub proof fn lemma_tw15_a_dock_over_the_centre_is_solid(wanted: Opacities, navigator: bool)
+    ensures
+        ({
+            let given = Opacities {
+                all: 70,
+                navigator: Some(0),
+                messages: Some(90),
+                cards: Some(40),
+            };
+            let made = spec_parts(given, false, true);
+            &&& spec_panel_opacity(made, true, false) == 0
+            &&& spec_panel_opacity(made, false, false) == 90
+            &&& spec_panel_opacity(made, true, true) == 100
+            &&& spec_panel_opacity(made, false, true) == 100
+        }),
+        forall|picture: bool, through: bool|
+            spec_panel_opacity(#[trigger] spec_parts(wanted, picture, through), navigator, true)
+                == 100,
+{
+}
+
+/// TW-13. An ink reads on a ground with a grain exactly when it has the
+/// contrast on the darkest and on the lightest colour that can be seen and
+/// does not lie between them (TW-4): black at full strength over the darkest
+/// that is seen of the ground, rounded down, and white over the lightest,
+/// rounded up.
+pub proof fn lemma_tw13_the_two_ends_decide(ink: Rgb, ground: Ground, strength: int, need: Contrast)
+    requires
+        0 <= strength <= 100,
+    ensures
+        spec_reads_grained(ink, ground, strength, need) <==> ({
+            let seen = Behind {
+                darkest: spec_darkest(ground.colour, spec_percent(ground), ground.behind),
+                lightest: spec_lightest(ground.colour, spec_percent(ground), ground.behind),
+            };
+            let darkest = spec_darkest(Rgb { red: 0, green: 0, blue: 0 }, strength, seen);
+            let lightest = spec_lightest(Rgb { red: 255, green: 255, blue: 255 }, strength, seen);
+            &&& spec_contrasts(ink, darkest, need)
+            &&& spec_contrasts(ink, lightest, need)
+            &&& spec_luminance(ink) <= spec_luminance(darkest) || spec_luminance(ink)
+                >= spec_luminance(lightest)
+        }),
+{
+    // What is at the two ends does not matter here, only that they are the
+    // same ones.
+    hide(spec_darkest);
+    hide(spec_lightest);
+    hide(spec_reads_over);
+    hide(spec_reads_grained);
+    let shades = spec_seen_on(ground, strength);
+    let any = ground.colour;
+    lemma_the_ends_with_a_grain(ground, strength);
+    lemma_nothing_between(any, shades);
+    lemma_read_among_the_shades(ink, ground, strength, need, any);
+    lemma_tw4_the_two_ends_decide(ink, any, 0, need, shades);
+}
+
+/// TW-13. An ink that reads with a grain has the contrast on every colour
+/// between the darkest and the lightest, channel by channel. So the answer
+/// holds for a speck whose strength is no whole percentage, and for a system
+/// that rounds the second mix in some other way.
+pub proof fn lemma_tw13_anything_between_can_be_seen(
+    ink: Rgb,
+    ground: Ground,
+    strength: int,
+    need: Contrast,
+    speckled: Rgb,
+)
+    requires
+        0 <= strength <= 100,
+        spec_reads_grained(ink, ground, strength, need),
+        ({
+            let darkest = spec_darkest(ground.colour, spec_percent(ground), ground.behind);
+            let lightest = spec_lightest(ground.colour, spec_percent(ground), ground.behind);
+            let between = |least: u8, value: u8, greatest: u8|
+                (100 - strength) * least - 100 < 100 * value < 255 * strength + (100 - strength)
+                    * greatest + 100;
+            &&& between(darkest.red, speckled.red, lightest.red)
+            &&& between(darkest.green, speckled.green, lightest.green)
+            &&& between(darkest.blue, speckled.blue, lightest.blue)
+        }),
+    ensures
+        spec_contrasts(ink, speckled, need),
+{
+    lemma_the_ends_with_a_grain(ground, strength);
+    let shown = lemma_shown_with_a_grain(ground, strength, speckled);
+}
+
+/// TW-13 with TW-4. Without a grain the ground is seen as it is.
+pub proof fn lemma_tw13_no_grain_is_the_ground_alone(ink: Rgb, ground: Ground, need: Contrast)
+    ensures
+        spec_reads_grained(ink, ground, 0, need) <==> spec_reads_over(
+            ink,
+            ground.colour,
+            spec_percent(ground),
+            need,
+            ground.behind,
+        ),
+{
+    lemma_no_grain_hides_no_more(ground, seq![ink], need);
+    lemma_seen_is_shown();
+    assert(seq![ink][0] == ink);
+    if spec_reads_grained(ink, ground, 0, need) {
+        assert(spec_all_read_grained(ground, seq![ink], need, 0));
+        assert forall|shade: Rgb, seen: Rgb|
+            spec_can_be_behind(ground.behind, shade) && #[trigger] spec_seen(
+                ground.colour,
+                spec_percent(ground),
+                shade,
+                seen,
+            ) implies spec_contrasts(ink, seen, need) by {
+            assert(spec_shows(ground.colour, spec_percent(ground), shade, seen));
+            assert(spec_contrasts(seq![ink][0], seen, need));
+        }
+    }
+}
+
+/// TW-13 with TW-10. Where fewer shades can be behind a ground, a grain on it
+/// is never weaker. So it is weakest over anything.
+pub proof fn lemma_tw13_fewer_shades_never_weaken_it(
+    ground: Ground,
+    more: Behind,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    wanted: int,
+)
+    requires
+        forall|shade: Rgb| #[trigger]
+            spec_can_be_behind(ground.behind, shade) ==> spec_can_be_behind(more, shade),
+    ensures
+        spec_grain(ground, inks, need, wanted) >= spec_grain(
+            Ground { behind: more, ..ground },
+            inks,
+            need,
+            wanted,
+        ) >= spec_grain(Ground { behind: ANYTHING, ..ground }, inks, need, wanted),
+{
+    lemma_a_part_is_not_weaker(ground, more, inks, need, wanted);
+    lemma_a_part_is_not_weaker(Ground { behind: more, ..ground }, ANYTHING, inks, need, wanted);
+}
+
+/// TW-13, in values, at 4.5:1. White on black leaves room for 46 percent
+/// where the black is solid, for 32 where it covers 80 percent of anything,
+/// and for none at 54, which is the least cover that white needs there
+/// (TW-5). Black on white leaves 54, and 42 at 80 percent. `#767676` on black
+/// leaves one percent, and white cannot be read on `#777777` at all.
+///
+/// On the surface of Kyubi's own theme (TW-10) its muted text leaves 15
+/// percent in the dark scheme and 18 in the light one where the surface is
+/// solid, 5 and 9 where it covers 90 percent of anything, and none at the 85
+/// and 82 that it needs there. Over a picture with shades from `#101010` to
+/// `#808080` 80 percent of the dark surface leave 6, and over a faint pattern
+/// it leaves 4 with no cover at all. What is wanted counts where it is less.
+pub proof fn lemma_tw13_grains_in_values()
+    ensures
+        ({
+            let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+            let text = Contrast::FourAndAHalf;
+            let dark = Rgb { red: 0x17, green: 0x1b, blue: 0x1d };
+            let on_dark = Rgb { red: 0x9c, green: 0xaa, blue: 0xb0 };
+            let dark_pattern = Rgb { red: 0x2d, green: 0x36, blue: 0x3a };
+            let light = Rgb { red: 0xf7, green: 0xf9, blue: 0xf9 };
+            let on_light = Rgb { red: 0x4b, green: 0x58, blue: 0x5e };
+            let picture = Behind { darkest: grey(0x10), lightest: grey(0x80) };
+            let pattern = Behind { darkest: dark, lightest: dark_pattern };
+            let of = |colour: Rgb, cover: u8, behind: Behind, ink: Rgb|
+                spec_grain(Ground { colour, cover, behind }, seq![ink], text, 100);
+            let most = |cover: u8, wanted: int|
+                spec_grain(
+                    Ground { colour: dark, cover, behind: ANYTHING },
+                    seq![grey(255), on_dark],
+                    text,
+                    wanted,
+                );
+            &&& of(grey(0), 100, ANYTHING, grey(255)) == 46
+            &&& of(grey(0), 80, ANYTHING, grey(255)) == 32
+            &&& of(grey(0), 54, ANYTHING, grey(255)) == 0
+            &&& of(grey(255), 100, ANYTHING, grey(0)) == 54
+            &&& of(grey(255), 80, ANYTHING, grey(0)) == 42
+            &&& of(grey(0), 100, ANYTHING, grey(0x76)) == 1
+            &&& of(grey(0x77), 100, ANYTHING, grey(255)) == 0
+            &&& of(dark, 90, ANYTHING, on_dark) == 5
+            &&& of(dark, 85, ANYTHING, on_dark) == 0
+            &&& of(dark, 80, picture, on_dark) == 6
+            &&& of(dark, 0, pattern, on_dark) == 4
+            &&& of(light, 100, ANYTHING, on_light) == 18
+            &&& of(light, 90, ANYTHING, on_light) == 9
+            &&& of(light, 82, ANYTHING, on_light) == 0
+            &&& most(100, 100) == 15
+            &&& most(100, 255) == 15
+            &&& most(255, 15) == 15
+            &&& most(100, 10) == 10
+            &&& most(100, 0) == 0
+        }),
+{
+    lemma_grains_on_greys();
+    lemma_grains_with_the_dark_muted_text();
+    lemma_grains_over_a_picture();
+    lemma_grains_with_the_light_muted_text();
+    lemma_grains_on_the_dark_surface(100);
+    lemma_grains_on_the_dark_surface(255);
+}
+
+/// TW-14 with TW-5. Something of a colour of its own, such as a card, lies at
+/// its cover on a panel with a grain. An ink reads on it over the shades that
+/// are seen of the panel exactly when it has the contrast on whatever is seen
+/// after all three mixes: the panel's, the speck's and the card's.
+pub proof fn lemma_tw14_a_card_on_a_panel(
+    ink: Rgb,
+    card: Rgb,
+    percent: int,
+    need: Contrast,
+    panel: Ground,
+    strength: int,
+)
+    requires
+        0 <= strength <= 100,
+    ensures
+        spec_reads_over(ink, card, percent, need, spec_seen_on(panel, strength)) <==> forall|
+            shade: Rgb,
+            seen: Rgb,
+            speck: Rgb,
+            strong: int,
+            speckled: Rgb,
+            shown: Rgb,
+        |
+            spec_can_be_behind(panel.behind, shade) && #[trigger] spec_shows(
+                panel.colour,
+                spec_percent(panel),
+                shade,
+                seen,
+            ) && 0 <= strong <= strength && #[trigger] spec_shows(speck, strong, seen, speckled)
+                && #[trigger] spec_shows(card, percent, speckled, shown) ==> spec_contrasts(
+                ink,
+                shown,
+                need,
+            ),
+{
+    let shades = spec_seen_on(panel, strength);
+    lemma_seen_is_shown();
+    if spec_reads_over(ink, card, percent, need, shades) {
+        assert forall|shade: Rgb, seen: Rgb, speck: Rgb, strong: int, speckled: Rgb, shown: Rgb|
+            spec_can_be_behind(panel.behind, shade) && #[trigger] spec_shows(
+                panel.colour,
+                spec_percent(panel),
+                shade,
+                seen,
+            ) && 0 <= strong <= strength && #[trigger] spec_shows(speck, strong, seen, speckled)
+                && #[trigger] spec_shows(card, percent, speckled, shown) implies spec_contrasts(
+            ink,
+            shown,
+            need,
+        ) by {
+            lemma_shown_is_among_the_shades(panel, strength, shade, seen, speck, strong, speckled);
+            assert(spec_seen(card, percent, speckled, shown));
+        }
+    } else {
+        let (speckled, shown) = choose|speckled: Rgb, shown: Rgb|
+            spec_can_be_behind(shades, speckled) && #[trigger] spec_seen(
+                card,
+                percent,
+                speckled,
+                shown,
+            ) && !spec_contrasts(ink, shown, need);
+        let below = lemma_shown_with_a_grain(panel, strength, speckled);
+        assert(spec_shows(panel.colour, spec_percent(panel), below.0, below.1));
+        assert(spec_shows(below.2, strength, below.1, speckled));
+        assert(spec_shows(card, percent, speckled, shown));
+    }
+}
+
+/// TW-14 with TW-10 and TW-13. Of a ground with fewer shades behind it and a
+/// weaker grain on it no colour is seen that is not seen with more of both.
+pub proof fn lemma_tw14_a_grain_never_shows_less(
+    ground: Ground,
+    more: Behind,
+    strength: int,
+    stronger: int,
+    colour: Rgb,
+)
+    requires
+        forall|shade: Rgb| #[trigger]
+            spec_can_be_behind(ground.behind, shade) ==> spec_can_be_behind(more, shade),
+        0 <= strength <= stronger <= 100,
+        spec_can_be_behind(spec_seen_on(ground, strength), colour),
+    ensures
+        spec_can_be_behind(spec_seen_on(Ground { behind: more, ..ground }, stronger), colour),
+{
+    let shown = lemma_shown_with_a_grain(ground, strength, colour);
+    lemma_shown_is_among_the_shades(
+        Ground { behind: more, ..ground },
+        stronger,
+        shown.0,
+        shown.1,
+        shown.2,
+        strength,
+        colour,
+    );
+}
+
+/// TW-14, in values, on the surface of Kyubi's own dark theme (TW-10). Two
+/// mixes are not one: 80 percent of the surface with a grain of 10 percent show
+/// `#101214` to `#595c5d`, and 72 percent of it alone `#101314` to `#585b5d`.
+/// A solid surface with a grain of 20 percent shows what 80 percent of it show
+/// over anything. A cover of 0 without a grain shows the picture.
+///
+/// Its raised surface, `#1f2427`, on which cards lie, needs 89 percent for the
+/// muted text over anything. On a panel at 85 percent it needs none, on one at
+/// 60 percent 69, with a grain of 10 percent on that 74, and over a picture
+/// from `#101010` to `#808080` with that grain 50.
+pub proof fn lemma_tw14_shades_in_values()
+    ensures
+        ({
+            let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+            let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+            let picture = Behind { darkest: grey(0x10), lightest: grey(0x80) };
+            let on = |cover: u8, behind: Behind, strength: int|
+                spec_seen_on(Ground { colour: rgb(0x17, 0x1b, 0x1d), cover, behind }, strength);
+            let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+            let card = |behind: Behind|
+                spec_cover(
+                    rgb(0x1f, 0x24, 0x27),
+                    seq![rgb(0x9c, 0xaa, 0xb0)],
+                    Contrast::FourAndAHalf,
+                    0,
+                    behind,
+                );
+            &&& on(85, ANYTHING, 0) == shades(rgb(0x13, 0x16, 0x18), rgb(0x3a, 0x3e, 0x3f))
+            &&& on(80, ANYTHING, 10) == shades(rgb(0x10, 0x12, 0x14), rgb(0x59, 0x5c, 0x5d))
+            &&& on(72, ANYTHING, 0) == shades(rgb(0x10, 0x13, 0x14), rgb(0x58, 0x5b, 0x5d))
+            &&& on(100, ANYTHING, 20) == on(80, ANYTHING, 0)
+            &&& on(60, picture, 10) == shades(rgb(0x12, 0x13, 0x14), rgb(0x54, 0x57, 0x58))
+            &&& on(0, picture, 0) == picture
+            &&& on(255, picture, 0) == on(100, ANYTHING, 0)
+            &&& card(ANYTHING) == 89
+            &&& card(on(85, ANYTHING, 0)) == 0
+            &&& card(on(60, ANYTHING, 0)) == 69
+            &&& card(on(60, ANYTHING, 10)) == 74
+            &&& card(on(60, picture, 10)) == 50
+        }),
+{
+    lemma_shades_on_the_dark_surface();
+    lemma_cards_on_the_dark_surface();
 }
 
 } // verus!
