@@ -391,6 +391,9 @@ for a token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
+`ReachPermit` (an invite or a direct chat to one user) is such a token
+too.
+
 `WorkTicket` is one more: one step of the renaming or deletion of a
 profile, or the move of an account, which `Work::done` takes back.
 `RemovalPermit` is one more: it takes the name of an account's device
@@ -1981,6 +1984,9 @@ that every other statement named. What that means in kyubi:
 Component 92 (profiles) is there with three more statements: PF-18 and
 PF-23, a rename's steps and end, and PF-19 to PF-21, when a profile may
 be deleted and when its settings, "require Tor" among them, go.
+
+Component 25 (verification actions) is there with KV-23 to KV-25 as
+well, an invite between two of the user's own accounts.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
