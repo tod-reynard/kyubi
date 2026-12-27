@@ -154,10 +154,12 @@ fn in_view(cx: &mut VisualTestContext, key: &str) -> bool {
 
 /// Every setting can be selected with `j`, and is then drawn whole inside
 /// the panel; `k` from the end does the same on the way back (B100: the
-/// settings past the panel's edge could not be reached).
-#[gpui::test]
-fn every_setting_is_scrolled_into_view(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
+/// settings past the panel's edge could not be reached). One pass only, as
+/// [`the_list_of_sections_follows_the_wheel`].
+#[test]
+fn every_setting_is_scrolled_into_view() {
+    let mut app = TestAppContext::single();
+    let (workspace, dir, cx) = editor(&mut app, Keymap::vim(KeymapPreset::Standard));
     let all: Vec<&str> = shown(&workspace, cx).rows.iter().map(|r| r.key).collect();
     assert!(all.len() > 50, "the registry is linked: {}", all.len());
     assert_eq!(shown(&workspace, cx).total, all.len());
@@ -257,9 +259,14 @@ fn entry_in_view(cx: &mut VisualTestContext, section: &str) -> bool {
 /// D661: the wheel alone marks each section in its turn, down to the last
 /// ones, which are too short to reach the top, and back. The marked entry
 /// stays in view, and the selected setting stays selected.
-#[gpui::test]
-fn the_list_of_sections_follows_the_wheel(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
+///
+/// Not a `gpui::test`, which CI repeats under 50 seeds: the walk through
+/// the whole page grows with every setting, and no order of tasks changes
+/// what it sees.
+#[test]
+fn the_list_of_sections_follows_the_wheel() {
+    let mut app = TestAppContext::single();
+    let (workspace, dir, cx) = editor(&mut app, KeymapPreset::Standard);
     let all = sections(&workspace, cx);
     let selected = shown(&workspace, cx).selected();
     let mut there = vec![marked(&workspace, cx)];

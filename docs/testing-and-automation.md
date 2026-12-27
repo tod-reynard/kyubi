@@ -461,7 +461,11 @@ wiring tests among them, runs under 50 seeds of the test dispatcher
 (locally, 2026-12-13: `kyubi-ui`'s 190 tests in 113 s, against 18 s at
 one). Since 2026-12-22 the dev profile optimizes GPUI and its component
 crates, which halves the time these tests take
-([D222](architecture.md#decision-records)).
+([D222](architecture.md#decision-records)). A test that walks through
+all there is of something, such as every setting or every palette entry,
+takes longer with each one added, and 50 of its passes reach nextest's
+limit of 20 minutes. If no order of tasks changes what it sees, it is a
+plain `#[test]` over `TestAppContext::single()`, which runs once.
 
 **The accessibility contract** (built 2026-12-22, answering
 [Q75](open-questions.md#settled-by-a-test-or-prototype)).

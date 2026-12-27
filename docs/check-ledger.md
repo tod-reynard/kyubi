@@ -8641,3 +8641,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the walk through the settings takes 20 minutes, wrong test
+
+- **Check**: `test-ui (ubuntu-26.04, 1/2)` of the landing run
+  `5cbb6748b`, with `ITERATIONS=50`.
+- **Change under test**: nine features, none of them at fault.
+- **What failed**: `the_list_of_sections_follows_the_wheel` (D661) was
+  ended after 1,200 seconds, in its 43rd pass.
+- **Cause**: a pass turns the wheel through the whole settings page and
+  back, about 1,200 turns, and the page grows with every new setting. In
+  the run before, its 50 passes took 1,068 seconds on Windows and 705 on
+  Linux; this run's machine was slower, by 1.9 times in the median of
+  627 tests.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test, and `every_setting_is_scrolled_into_view`
+  with it (504 seconds), are plain tests that run once: their result
+  does not depend on the order of tasks, which is all the passes vary.
+- **Model**: Claude Opus 5.6 in Claude Code.
