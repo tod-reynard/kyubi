@@ -1295,6 +1295,18 @@ What M6 built is under Done. What is left of the rules in
       well under the limit when unrelated functions are added to the
       module.
 
+- [ ] The independent test of changed identities (CK-1 to CK-8 and
+      CK-10, component 155;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::identity_change`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D870 to D873](docs/architecture.md#decision-records) and
+      [When somebody's identity changes](docs/accounts-and-crypto.md#when-somebodys-identity-changes).
+      What it compares is in the row "Changed identities" of that table.
+      Done when it passes on the proved bodies, fails on the frozen
+      spec's stubs, and the row says so.
+
 - [ ] Person panel, the profile's other accounts (component 111, PV-18
       to PV-29;
       [verification.md §111](docs/verification.md#111-person-panel),

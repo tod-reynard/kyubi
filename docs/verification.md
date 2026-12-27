@@ -159,6 +159,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [153. The decoding process](#153-the-decoding-process)
   - [154. Key badges](#154-key-badges)
+  - [155. Changed identities](#155-changed-identities)
   - [156. Theme lookup](#156-theme-lookup)
   - [157. The message index](#157-the-message-index)
   - [158. Which browser a link opens in](#158-which-browser-a-link-opens-in)
@@ -309,6 +310,7 @@ attempt, successful or not, is recorded in
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-13 | A request to decode a received file, or to clean a font file that a theme brings, is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a cleaned font is asked for only of a file of at most 32 MiB, and one of at least a byte and at most the bound asked for, itself at most 64 MiB, is taken; no picture answers a request for a file, nor a file one for a picture; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850, D888](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25; DC-11 to DC-13 and the clauses of DC-3 that they touch specified, audited and proved 2026-12-26 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 155 | Changed identities | `kyubi-core::identity_change` | CK-1 to CK-10 | A person whose identity the user should look at again is told apart as reset, broken or lapsed, by five facts of matrix-sdk's store and what kyubi wrote down of a verification that is owed; a room known not to be encrypted says nothing, any other names its first broken member, else all that lapsed, else all that were reset; while a member is broken, nothing encrypted goes out into the room, and under `cross-signed-devices` neither while one has lapsed, and whatever is held back the room says why; an answer to a notice does something only while the key and the standing are the ones that were shown, and then settles it, or, where a new verification is asked for, leaves the person standing as they did until they are verified; the key of a verified person is remembered at the first reading of a run and when they were verified again; and the alert about the account's own identity stands while it is replaced and no reset runs here ([D870 to D873](architecture.md#decision-records)); specified 2026-12-25, not proved |
 | 156 | Theme lookup | `kyubi-core::theme_lookup` | TV-1 to TV-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 158 | Which browser a link opens in | `kyubi-core::link_browser` | LB-1 to LB-14 | A link in a message opens at once only in what the user chose, and where that would leave Tor or the account's proxy behind only in Tor Browser or with a consent stored for that; else a panel asks, warns, and marks no browser but Tor Browser where the link would leave Tor; what the panel offers opens under every connection, unless the link would by then leave more behind than the panel said; a browser gets `http` and `https` links alone, and a Tor Browser that runs and takes no links gets none; the links of a pooled message open nowhere; "Don't ask again" raises the consent to what the panel warned of and never lowers it ([D900, D901, D902](architecture.md#decision-records)); LB-1 to LB-14 verified 2026-12-25 |
@@ -686,6 +688,7 @@ existing one:
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
 | Which servers an access list lets in, what an edit makes of it, and whether it may be sent | [115. Moderation](#115-moderation), MO-16 to MO-20 and MO-23 | [D472](architecture.md#decision-records) |
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
+| Whether a changed identity is a reset, broken or lapsed; what a room says about its members' identities; whether something that goes out into it is held back for them; what the user's answer does; until when a verification that was asked for again is owed; when the key of a verified person is remembered; and whether the alert about the account's own identity is shown | [155. Changed identities](#155-changed-identities) | [accounts-and-crypto.md](accounts-and-crypto.md#when-somebodys-identity-changes), [D870 to D873](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
 | Which samples of a re-encoded picture are cleared before it is written, whether a pixel of it is transparent, and what a kept original name becomes | [96. What a re-encoded picture is written with](#96-what-a-re-encoded-picture-is-written-with) | [D290](architecture.md#decision-records) |
 | Whether a file claims to be text or Markdown, whether it is read from the account's store, fetched, not loaded or too large, for its preview and for the viewer, and which body is accepted | [124. Text files](#124-text-files), TF-1 to TF-9 | [D570, D571](architecture.md#decision-records), [Q860](open-questions.md#for-the-user) |
@@ -44691,6 +44694,245 @@ timer) fail both contracts.
 
 **Effort.** The ledger entry gives it.
 
+### 155. Changed identities
+
+**Purpose.** A person's cross-signing identity changes when they reset
+it, and when somebody else puts another key in its place. "Nobody but
+the person can tell the two apart, so kyubi says that it changed and
+lets the user decide"
+([accounts-and-crypto.md](accounts-and-crypto.md#when-somebodys-identity-changes)).
+Which changes are told, what is held back meanwhile and what the user's
+answer does are decisions over plain data, so under D15 the core makes
+them ([D870 to D873](architecture.md#decision-records), proposed):
+`kyubi-core::identity_change`.
+
+**Status.** Specified on 2026-12-25 by the verus-specifier, audited, and
+frozen a second time with the answers to the audit; not proved (ledger
+entry "Changed identities, not verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Owed { Broken, Lapsed }
+pub struct IdentityFacts { pub known: bool, pub verified: bool, pub was_verified: bool, pub new_key: bool, pub own_verified: bool, pub owed: Option<Owed> }
+pub enum Standing { Fine, Reset, Broken, Lapsed }
+pub enum Notice { Nothing, Broken(usize), Lapsed(Vec<usize>), Reset(Vec<usize>) }
+pub enum Outgoing { Message, Edit, File, Sticker, Poll, Vote, SendAgain, Reaction, Deletion, Pin, Invite, Verification, Other }
+pub enum Hold { Broken, Lapsed }
+pub struct Seen { pub key: u64, pub standing: Standing }
+pub enum Answer { Dismiss, GoOn, VerifyAgain }
+pub enum Settlement { Nothing, Remember, Withdraw, Owe(Owed) }
+
+pub fn standing(facts: IdentityFacts) -> (stands: Standing);
+pub fn notice(standings: &[Standing], encryption: RoomEncryption) -> (says: Notice);
+pub fn held(what: Outgoing, standings: &[Standing], send_to: SendTo, encryption: RoomEncryption) -> (hold: Option<Hold>);
+pub fn settle(answer: Answer, shown: Seen, now: Seen) -> (does: Settlement);
+pub fn remembers(before: Option<Seen>, key: u64, now: IdentityFacts) -> (r: bool);
+pub fn still_owed(facts: IdentityFacts) -> (r: bool);
+pub fn own_alert(replaced: bool, resetting: bool) -> (r: bool);
+```
+
+`RoomEncryption` is `kyubi-core::notify`'s and `SendTo` is
+`kyubi-core::person`'s.
+
+**What the shell supplies** (`kyubi-matrix`'s `account/identities.rs`,
+being written at the same time as this specification), assumed and not
+proved:
+
+- The facts, read at one time from one `UserIdentity` and the own one,
+  as matrix-sdk-crypto 0.20.1 gives them *[source]*
+  (`identities/user.rs`). `identity_needs_user_approval` is false for a
+  verified person, so the store does not say whether the key of a
+  verified person is the one remembered. `was_previously_verified` is a
+  latch: a key query sets it when the account's own trusted identity has
+  signed the key, and only `withdraw_verification` clears it. So it
+  comes back with the new signature, and is there again once the record
+  of what was owed is dropped. The facts are the SDK's as they are, and
+  `owed` is kyubi's own record as it is (D873): the core puts the two
+  together. No identity in the store gives `known` as false. A read that
+  fails is none of these: what is about to be sent then fails with an
+  error and does not go out.
+- The members a standing is given for: those joined to the room or
+  invited to it, but for the account's own user, once the member list is
+  loaded (`Room::members`, which asks the homeserver where it is not).
+  matrix-sdk loads it before it encrypts
+  (`ensure_room_encryption_ready`), so a list taken from the store alone
+  can miss somebody whom the message then goes to. matrix-sdk leaves the
+  invited ones out where the history is visible to joined members only
+  (`share_room_key`, matrix-sdk-base 0.20.1); the design does not.
+- An order of the members that stays the same between two reads, so that
+  the one broken person the notice names does not change by itself.
+- `Seen::key`: one number for one pair of a person and a master key, and
+  never one for two pairs in a run of the app.
+- `Outgoing`, named for each command of the window through a `match`
+  with no wildcard, before anything reaches the send queue, for each
+  room it goes to. Dropping a message that was never sent sends nothing,
+  and is not asked about.
+- What it does with an answer. `Remember`, `Withdraw` and the second
+  half of `Owe` are carried out on the very `UserIdentity` that `now`
+  was read from, since the SDK writes back the whole identity it was
+  called on. `Withdraw` also drops the record of what is owed. `Owe`
+  writes that record first, with the kind it carries and over an older
+  one, in the account's own encrypted store, and goes on only once it is
+  written; the verification is asked for after both. A notice about
+  several people is settled one by one, only for those it named. The
+  answer carries what the notice showed then, not what it shows by now.
+- `VerifyAgain` for whatever starts a verification with a person, their
+  own request that the account accepts among them. Where no notice was
+  answered, `shown` is `now`, and `Nothing` says that nothing has to be
+  done first. Where a notice was, `Nothing` says that it was stale, and
+  no verification starts from it.
+- What it does with `still_owed`, asked at each reading of a person for
+  whom something is owed: where it says no, the record is dropped.
+- `before` in `remembers`: what was last read of the person in this run,
+  replaced at each read, and none before the first.
+
+**Properties.**
+
+- CK-1. Where a person stands. Nothing is to say where no identity is
+  known, where the person is verified, where they never were and the key
+  is the one remembered, and where they were, the key is the one
+  remembered and this device does not trust the account's own identity.
+  Else a new key is a reset where they never were verified and broken
+  where they were, and the remembered key with a verification that does
+  not count has lapsed. A person whose verification is owed counts as
+  one who was verified, and as one with a new key where they were
+  broken, whatever the SDK says. Second statements: a literal clause of
+  `standing` for each of the four standings, the design's table row by
+  row with what is owed; `lemma_ck5_holds_where_the_sdk_refuses`; and
+  the two values lemmas of CK-10.
+- CK-2. What a room says. Nothing in a room known not to be encrypted or
+  where there is nothing to say of anybody; else its notice is about the
+  gravest standing there: broken, else lapsed, else reset. Second
+  statements: a literal clause of `notice` for each kind, as "exactly
+  when" (a reset is what is left), and `lemma_ck3_a_room_in_values`.
+- CK-3. Whom it names. Of the broken ones the first alone; of those that
+  lapsed or were reset every one and nobody else, in the order given.
+  Second statements: the clauses on `Notice::Broken`, `Notice::Lapsed`
+  and `Notice::Reset`, the last two through `spec_names_all`, which says
+  so in literal terms and not by the recursive `spec_places`; and
+  `lemma_ck3_a_room_in_values`, a room of six settled one step after the
+  other.
+- CK-4. What can be held back: a message, an edit, a file, a sticker, a
+  poll, a vote and what is sent again, in a room that is encrypted or
+  not known to be otherwise. A reaction, a deletion, a pin, an
+  invitation, a step of a verification and anything else never are.
+  Second statements: the literal clauses of `held`, those that name what
+  is never held back and those that name the seven that are.
+- CK-5. When it is. While a member is broken, under every value of
+  `encryption.send_to`, for that reason; else, under
+  `cross-signed-devices` alone, while one has lapsed, for that one. A
+  reset holds nothing back. Second statements: the two literal clauses
+  of `held`, as "exactly when"; the values lemma, one room under all
+  three settings; `lemma_ck5_holds_where_the_sdk_refuses`, that on a
+  device that trusts the account's own identity everybody for whom
+  matrix-sdk refuses to encrypt (`has_identity_verification_violation`)
+  is broken or lapsed, that nobody else is while nothing is owed, and
+  that a person whose verification is owed still is though matrix-sdk
+  then refuses nothing; and `lemma_ck5_what_is_held_is_told`, that
+  whatever is held back the room's notice is about the same standing, so
+  the user always sees how to settle it.
+- CK-6. What an answer does. Dismissing a reset has its key remembered,
+  going on without a broken or a lapsed person takes their verification
+  back and drops what was owed, and asking for a new one makes it owed,
+  as the kind the person stands in, before it is taken back. Nothing is
+  done where the key or the standing is another one than was shown, nor
+  for an answer that does not fit. Second statements: the literal
+  clauses of `settle`, and `lemma_ck6_what_an_answer_leads_to`: by what
+  the SDK does for each, the person stands `Fine` after the first two
+  and exactly as before after the third, both once the record is written
+  and once the verification is taken back; and remembering the key of a
+  broken person would not settle it.
+- CK-7. Remembering a verified key. Exactly where the person is verified
+  now, but for when they were read before in this run with the same key
+  and nothing was to say about them. Second statements: the literal
+  clauses of `remembers`; `lemma_ck7_a_reverified_person_in_values`, the
+  design's first reason: after a later reset of the account's own
+  identity the person has lapsed if the key was remembered, and else is
+  broken; and `lemma_ck7_the_first_reading_in_values`, its second: an
+  old key that is brought back is told as broken if the present one was
+  remembered at the first reading, and else as lapsed.
+- CK-8. The account's own alert. It stands exactly while the identity is
+  replaced and no reset runs in this kyubi. The contract names no
+  specification function; its three clauses are the cases.
+- CK-9. Totality. The functions have no precondition and never panic.
+- CK-10. Until when a verification is owed. What was written down is
+  kept exactly while the person is not verified; going on without ends
+  it too (CK-6). Second statements: the literal clauses of `still_owed`,
+  and two lemmas in values. `lemma_ck10_an_owed_verification_in_values`
+  takes a broken person through being asked and being verified: they
+  hold the room back until then, nothing would be said of them were the
+  record dropped at once, and were it kept afterwards a later reset of
+  the account's own identity would tell them as broken.
+  `lemma_ck10_an_owed_lapsed_person_in_values` does so for a lapsed one,
+  whose key may change meanwhile.
+
+**Readings chosen**, where the design is silent:
+
+1. **Facts that contradict each other** cannot come from the SDK. The
+   core takes "no identity" first and "verified" next, whatever the
+   others say.
+2. **Whether this device trusts the account's own identity** counts for
+   a lapsed person alone, as the design's table has it: a broken one and
+   a reset are told on an unverified device too.
+3. **A room whose encryption is not known yet also shows its notice.**
+   The design says that such a room counts as encrypted where it speaks
+   of holding back.
+4. **The first broken person** is the first in the order the shell
+   gives.
+5. **What is a message.** One in a thread, one sent to several rooms and
+   a forwarded one are messages, and ending a poll goes with starting
+   one: all are sent encrypted.
+6. **A verification is never held back** by this rule, since it is one
+   of the ways to settle it. matrix-sdk may still refuse it:
+   [Q1160](open-questions.md#for-the-user).
+7. **An answer to a notice about a lapsed person does nothing** once
+   this device stopped trusting the account's own identity: the standing
+   is another one then.
+8. **A lapsed person who is verified again** has their key remembered
+   too, though it is the one remembered already. The design says it of
+   everybody who was not verified at the last reading, and it changes
+   nothing.
+9. **A key that changed and was verified between two reads** is
+   remembered as well, though nothing was ever said about it.
+10. **The first reading of a person in a run** has the key of a verified
+    one remembered, whether or not it is remembered already: the store
+    does not say which it is. So each verified person costs one write at
+    each start.
+11. **An alert that stands goes away while a reset runs here** and comes
+    back if the reset leaves the identity replaced. The design says that
+    none is raised meanwhile.
+12. **An owed lapsed person on a device that does not trust the
+    account's own identity** has nothing said about them, like any other
+    lapsed one, and it stays owed. An owed broken one stays broken.
+13. **A key that changes while a lapsed person's verification is owed**
+    makes them broken, as it does without the record. The record stays
+    as it was written until the user answers anew.
+14. **Asking to verify again twice** writes the same once more, and does
+    no harm.
+15. **Verifying somebody whose identity was reset**, or about whom there
+    is nothing to say, needs no step before it: the SDK refuses nothing
+    for them, and nothing is owed.
+16. **An identity that the store no longer has** ends nothing that is
+    owed. Nothing is said about the person meanwhile.
+
+**Not proved.** What the shell supplies, above. That a verified person's
+key is remembered where the app ends, or the write fails, before it is
+written: the next start's first reading makes up for it, unless the
+account's own identity was reset or the person's key changed in between.
+That a key which changes between the check and the sending is noticed:
+matrix-sdk asks for changed keys as it sends, and refuses under the
+default value alone. That a message already in the send queue is checked
+again
+([Which strategy](accounts-and-crypto.md#when-somebodys-identity-changes)).
+matrix-sdk refuses one under the default value while the person is
+broken or lapsed, but no longer once a new verification is owed: what
+was queued before the user asked to verify again can then go out, before
+the person is verified. Accepted, since it was checked when it was sent.
+
+**Effort.** Small: six functions, one of them with a loop over a list
+that builds what it names, one induction over that list.
+
 ### 156. Theme lookup
 
 **Purpose.** A theme is a directory, may extend another, and gives its
@@ -47951,6 +48193,7 @@ island lands.
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | Quick reactions | `kyubi-ui` for what is offered and the menu, `kyubi-matrix` for the counts | Not built: an open item of [TODO.md](../TODO.md) ("The property test of quick reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D515, D516 and the prose of QR-1 to QR-10 and not from the specification functions: random lists of up to ten entries over few reactions, some not to be had, with random most used and hidden ones and every setting from 0 to 9, against a model with the standard library's sets, and each button against the key of its place; random runs of some hundred sent reactions, of few and of more than 64 kinds, against a model that keeps count and time of last use and sorts, halving as D516 says; stored counts that break one rule each; and every step from every place, in and just outside the menu, for up to three quick reactions and three entries, the steps listed through a `match` with no wildcard, against a table written by hand, with the place the menu opens at for each of these sizes; and what becomes of the counts for every pair of settings from 0 to 6, against a table written by hand. In the shell: where the setting is 0 for the room nothing is counted, and where it is 0 for the account the counts are gone and nothing is counted, also in a room with a value of its own |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
+| Changed identities | `kyubi-matrix` for the decisions and the store, `kyubi-ui` for the notice | Not built: `kyubi-core::identity_change` is specified (2026-12-25). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from accounts-and-crypto.md's "When somebody's identity changes" and D870 to D873 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `standing` over all 32 facts and the three states of what is owed against the design's table; `notice` over every room of up to four members and every state of its encryption; `held` over the same rooms, every kind of thing that goes out and every value of `encryption.send_to`; `settle` over the three answers, two keys and every pair of standings; `remembers` over what was read before, two keys and the same 96 facts; `still_owed` over them too; `own_alert` over its four inputs. And in the shell: against matrix-sdk's own store, that a person who was verified and has a new key, one never verified, and one whose verification went with the account's own identity read as broken, reset and lapsed, that dismissing and going on without leave them with nothing to say, that asking for a new verification leaves them standing as they did, over a restart too, while matrix-sdk then sends its steps, and that matrix-sdk refuses to encrypt where `held` says so and nothing is owed; and that each command of the window counts as what D871 names |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
 | The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified and proved (2026-12-26). An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |

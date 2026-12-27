@@ -119,6 +119,8 @@ properties are `RV-`, and `PreviewPermit` (one request of a preview) is
 one more of the capability tokens below. Text files (component 124) are
 `text_file`'s. Smooth scrolling (component 179) is `glide`'s.
 
+Changed identities (component 155) are `identity_change`'s.
+
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
@@ -2028,6 +2030,9 @@ Component 183 (the profile network map) is on it too: NM-1, that only
 accounts of the active profile contribute nodes, edges or `seen_by`
 entries, and NM-10, that opening a room visible to two or more active
 accounts under `All accounts` asks instead of picking one silently.
+Component 155 (changed identities) is on it too: CK-4 and CK-5, when
+nothing encrypted goes out into a room, CK-6, what takes a verification
+back, and CK-10, until when one that is owed keeps the room held.
 
 ### Checking a spec by mutating it
 
