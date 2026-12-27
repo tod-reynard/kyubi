@@ -8496,6 +8496,61 @@ Reason: the owner asked on 2026-12-22 for what the design holds and the
 code lacks, and prefers to correct a working choice over waiting for it.
 The setting said that it did something, and did not.
 
+### D773. A key the backup did not have is asked for again after an hour, or when the user asks (accepted; every reading in it is proposed)
+
+2026-12-26, amends D391 and readings (3) and (6) of
+[Q308](open-questions.md#for-the-user). Under D391 a session whose key
+the backup lacked was as one never asked: each other message of it asked
+the homeserver again as it came on screen. A room with a hundred
+messages of one such session made a hundred requests, each naming the
+session and the moment a message was shown, for an answer that rarely
+changes from one message to the next.
+
+- **One question, then an hour's rest.** Once the backup has answered
+  that it holds no key for a session, no row of the session asks again
+  for an hour, counted from that answer.
+- **After the hour, the next time one of its messages is shown asks
+  again**, a message shown before included. Another device may have
+  written the key to the backup in between. Under D391 a message had its
+  one turn at its first sight, which would leave the messages kept back
+  during the hour without any. Nothing asks by a timer: a request goes
+  out only when an open timeline reports a message of the session, as it
+  does when it is opened and when something about the message changes.
+  So a message that stays unchanged on screen does not ask again, and
+  one whose readers change does, once an hour at the most for its
+  session. An open timeline also reports its messages again when another
+  account of the profile starts or the key pool is turned on (KS-45), at
+  the account's own turn (D11).
+- **Only that answer rests a session.** A request that failed, and one
+  that sent nothing because the account has no backup key, say nothing
+  about what the backup holds. What it had answered before stands, and a
+  session it never answered for still asks at the first sight of another
+  message. Once the backup returned a key, no message asks on its own
+  again.
+- **The user may ask by hand, at any time**:
+  *Look for the key in the backup* on a message that cannot be
+  decrypted. It asks within the hour, after a key came that did not
+  help, and under `encryption.backup_download = once` too. That setting
+  keeps kyubi from telling the homeserver by itself when a message is
+  read; here the user asks for that one request. It does not send a
+  second request while one for the session is out: that one's answer is
+  the answer. A message that no key would cure (its sender's device is
+  not trusted) sends nothing and says so.
+- **The answer is told**: a key came, the backup has none, this device
+  has no key backup to ask, or the request failed.
+- **Never for a pooled attempt** (D46), by hand or otherwise: the
+  request is always the account's whose message it is.
+- **The hour runs on the computer's steady clock and is kept in memory
+  only**, like the records themselves: a new run starts every session
+  unasked. A clock that reads earlier than the answer keeps the session
+  at rest.
+
+Reason: the setting exists because another device may write the key to
+the backup later, which takes minutes or days, not the time between two
+messages on one screen. An hour keeps that use and takes away nearly all
+the requests. The hour is a constant of the core, no setting, until
+someone needs another.
+
 ### D392. Without a keyring, one passphrase opens the installation's keys (accepted; details of D14)
 
 [D14](#decision-records) decided on a passphrase where no keyring
@@ -15017,6 +15072,37 @@ layout that could not be written had the level of one that was.
 The default filter stays `warn,kyubi=info` (D34). Reason: the default
 log then holds what happened and what went wrong, in few enough lines to
 read, and the filter opens the rest.
+
+### D774. What a library says again is counted, not written again (proposed)
+
+The user's log of 2026-12-26 held some sixty records of failed
+decryption, most of them within a few seconds, and the same list of
+devices without one-time keys over and over. Each was true, and together
+they hid everything else. None may be lost either: a message that can't
+be decrypted has to be found in the log.
+
+- **The first is written at once.** The ones that follow and say the
+  same are held back, and after ten seconds one more record says how
+  many there were, in `repeated`, and over how many `seconds`.
+- **What goes on is said less and less often**: after 40 s, 160 s, and
+  so on by four, up to an hour. That holds for one that comes in bursts
+  and for one that comes now and then. Once such an interval has passed
+  and another hour with nothing, the next one is a first one again.
+- **The same** means the same module, level and fields, of the same
+  account and room. The message it is about differs within a burst, so
+  it doesn't count; the first record names it.
+- **Only warnings and errors of libraries.** Each event of kyubi's own
+  says something that happened once, and the timeline of a failure is
+  read from them.
+- **Nothing is lost.** What is held back when kyubi quits is said then.
+  A crash loses the number of at most the last interval, never a first
+  record.
+
+When a record is written is decided by `kyubi_core::log_repeat`
+([147. What a library says again](verification.md#147-what-a-library-says-again)).
+Rejected: a longer list of harmless records (D772), since these report
+something; and writing the number into the record that is already there,
+which a log file can't do and a reader who has seen it would miss.
 
 ### D780. A view that belongs in a dock goes back there when it is closed elsewhere (accepted; the choices listed as proposed are proposed)
 
