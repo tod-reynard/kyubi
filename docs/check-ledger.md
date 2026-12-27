@@ -8623,6 +8623,23 @@ Backfilled on 2026-12-19 (issue 2).
   poll".
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, the move to the next unread thread before its rows came, flake
+
+- **Check**:
+  `gui::with_the_threads_module_threads_open_as_tabs_and_next_unread_moves`
+  of `kyubi-e2e`, in the job `gui-linux` of the shared landing run
+  52032537765.
+- **Change under test**: four features in one run, none of which changes
+  threads.
+- **What failed**: "the first thread's rows, with the peer's reply": the
+  panel showed the right thread and no rows.
+- **Cause**: the test read the rows in the snapshot in which the panel
+  first named the thread. They come after that, since an account's asks
+  for a thread's rows wait for their turn (D332).
+- **Bug**: none in kyubi.
+- **Follow-up**: the test waits up to 30 s for the rows.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, two tests of moderation after `--yes` answers for patterns, conflict of two features
 
 - **Check**: `moderation_props::only_what_the_design_names_asks_first`
