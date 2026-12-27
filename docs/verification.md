@@ -166,6 +166,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [172. Strengthened colour schemes](#172-strengthened-colour-schemes)
   - [173. Fonts a theme brings](#173-fonts-a-theme-brings)
   - [176. Deleting many messages](#176-deleting-many-messages)
+  - [181. The poll form](#181-the-poll-form)
   - [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -313,6 +314,7 @@ attempt, successful or not, is recorded in
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 176 | Deleting many messages | `kyubi-core::sweep` | DL-1 to DL-10 | How far back `/delete` goes is one of a span, a number and everything, and leaving all three out is refused, never read as everything; of what a room holds only a message or an edit of somebody named is deleted, never a setting of the room, what is deleted already or what was sent before the span; `--last` takes exactly the newest messages that count, and a larger number takes the same ones first; a run ends once it has them or after 200 events in a row older than the span, and `--all` never by itself; an edit that does not go alone is on the list exactly where its message is, and every message stands before every edit; and one message is deleted only by the right that fits its sender, with the user's agreement to a list that had its place or `--yes`, under a permit that names its place in the list ([D467, D468](architecture.md#decision-records)); specified and proved 2026-12-26 |
+| 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified 2026-12-26, not proved |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
@@ -593,6 +595,7 @@ existing one:
 | The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | Which key an element shows while a modifier is held, and when such badges are on screen | [154. Key badges](#154-key-badges) | [D861](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#key-badges) |
+| Which answer fields the form of a new poll has, which one the keys go to, which are answers, and how many a person may choose | [181. The poll form](#181-the-poll-form) | [D1050](architecture.md#decision-records) |
 | The keymap's conflict findings and their severities | [15. Keyboard tools](#15-keyboard-tools), KT-12 to KT-18 | [ui-and-keyboard.md](ui-and-keyboard.md#conflict-detection) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, the four ways of naming an uploaded file, `body` and `filename`, fixed-language generated text, the attachment send permit; what is done with an attachment (re-encode, strip, leave as it is, ask, refuse), which segments, chunks and blocks of a stripped image are kept, the flags of a stripped WebP file, the orientation transform and the orientation block kyubi writes; the name the save dialog offers for an inbound file; the size a re-encoded image is scaled to and the format it is written in; which parts of an image are benign and which are findings | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
@@ -45709,6 +45712,154 @@ long.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 181. The poll form
+
+**Purpose.** The dialog of a new poll is a form in which every answer is
+a field ([D1050](architecture.md#decision-records)). Which fields there
+are, which one the keys go to next, which are answers, and how many a
+person may choose are choices over plain data, so under D15 the core
+makes them: `kyubi-core::poll`, in its `form` module, specified on
+2026-12-26 by the verus-specifier (ledger entry "The poll form, not
+verified") and not proved yet. Whether the poll can be sent stays
+`check_poll_draft`'s to say
+([PL-17](#26-poll-tally)).
+
+*Sketch (as frozen):*
+
+```rust
+pub enum PollField { Question, Answer(u64) }
+pub struct PollForm { /* private: Vec<(u64, bool)>, the next key, several, a number */ }
+impl PollForm {
+    pub fn new() -> (form: PollForm);
+    pub fn rows(&self) -> (rows: Vec<u64>);
+    pub fn filled(&self, row: u64) -> (filled: bool);
+    pub fn write(&mut self, row: u64, text: &str);
+    pub fn remove(&mut self, row: u64) -> (keys: Option<u64>);
+    pub fn place(&mut self, row: u64, to: usize) -> (moved: bool);
+    pub fn next(&self, from: PollField) -> (field: Option<PollField>);
+    pub fn previous(&self, from: PollField) -> (field: Option<PollField>);
+    pub fn several(&self) -> (several: bool);
+    pub fn toggle_several(&mut self);
+    pub fn may_more(&self) -> (may: bool);
+    pub fn more(&mut self);
+    pub fn may_fewer(&self) -> (may: bool);
+    pub fn fewer(&mut self);
+    pub fn is_any(&self) -> (any: bool);
+    pub fn max_selections(&self) -> (most: u64);
+    pub fn answers(&self) -> (answers: Vec<u64>);
+}
+```
+
+**The caller** is `kyubi-ui`'s poll dialog, in the same feature. What it
+is to do, which nothing here checks:
+
+- It keeps one text field for each key of `rows`, and reads `rows` again
+  after every call that changes the form.
+- It calls `write` with the whole text of a field on every change of it,
+  so also when it puts a text there itself.
+- **The texts it sends are those it gave to `write`**, for the rows of
+  `answers`, in that order. If it trims them, it may take off only the
+  four blank bytes of PL-17: Rust's `str::trim` also takes off others,
+  such as a no-break space, so a text of nothing else would be an answer
+  here and blank to `check_poll_draft`.
+- `to` of `place` is the index that the row has among all rows once it
+  has moved, not the gap in the list before.
+
+**Properties.** The first clause of each contract names a specification
+function; what is listed as the second statement says the rule again in
+other terms. "Holds text" is "not blank" as PL-17 has it.
+
+- PO-1. The rows. 2 to 20, each under a key of its own that no row of
+  this form had before. A new form has two empty ones. Second
+  statements: the literal clauses of `rows` and `new`; those of `write`
+  and `remove` that a row which comes has a key from the old next one
+  up; `lemma_po2_the_end_in_order`.
+- PO-2. The end. After every call the last row is empty unless there are
+  20, and with more than two rows the last two are not both empty.
+  Superfluous empty rows go from the end, the last first; a lacking one
+  comes at the end. An empty row that has an answer after it stays.
+  Second statements: the literal clauses of `rows`;
+  `lemma_po2_the_end_in_order`, that nothing but the end is touched and
+  that a form in order stays as it is; and `lemma_po2_twenty_rows`.
+- PO-3. Writing. The row holds text exactly when the text is not blank.
+  The row written in never goes, whatever stands beside it: where the
+  end has an empty row too many, another goes. No other row that holds
+  text changes, and the order stays. A key that the form does not have
+  changes nothing. Second statements: the clauses of `write`, for the
+  row and for the others, and `lemma_po3_written_in_values`.
+- PO-4. Taking out. The row goes, whether it holds text or not, and the
+  others stay but for the end. The keys go to the row that stood before
+  it, or for the first to the one that is first then; the answer always
+  names a row that the form has. A key that the form does not have gives
+  `None` and changes nothing. Second statements: the clauses of
+  `remove`, by the place it stood at, and `lemma_po4_removed_in_values`.
+- PO-5. Moving. A row that holds text goes to the place named, and
+  behind all answers where that place is past the last of them, so no
+  answer comes to stand after the empty row at the end. The others keep
+  their order. The answer is true exactly when the order changed, and
+  otherwise nothing did. Second statements: the clauses of `place`,
+  `lemma_po5_placed_in_values`, and `lemma_po5_down_and_up_again`.
+- PO-6. Going through. The question, then the rows in their order;
+  `None` past either end and for a key that the form does not have.
+  Second statements: the clauses of `next` and `previous` over
+  `spec_follows`, that one field stands straight after another, and
+  `lemma_po6_the_way_through`, that each is the way back of the other.
+- PO-7. The answers are exactly the rows that hold text, in their order.
+  Second statements: the last two clauses of `answers`.
+- PO-8. How many may be chosen. One; where several may be, as many as
+  there are answers, or the number that was set where it is lower. Never
+  less than one, and never more than the answers there are, if there is
+  one. So PL-17 can refuse a poll that this form gives only for its
+  question or for having no answer. Second statements: the literal
+  clauses of `max_selections` and `is_any`, `lemma_po8_only_two_faults`
+  over `spec_draft_fault`, and `lemma_po8_the_number_in_values`.
+- PO-9. Changing it. "Fewer" goes one down from what is in force, and
+  never below two; "more" goes one up, and at the number of the answers
+  it is as many as there are again. Each is offered exactly when it
+  changes something. The tick turns over and forgets the number. No
+  change of the rows changes either. Second statements: the clauses of
+  these functions by what `max_selections` answers before and after,
+  those of `write`, `remove` and `place` over `several` and `most`, and
+  `lemma_po8_the_number_in_values`.
+- PO-10. Totality. No function has a precondition, and none panics.
+  Verus checks it at every call, so it has no second statement.
+
+**Readings chosen**, where D1050 is silent:
+
+- **The keys run out** after 2^64 - 1 of them, in no form that a person
+  fills in. Then no row is added any more, so the form may have fewer
+  than two rows, or none that is empty at the end; `remove` may then
+  answer `None` for the only row. Everything else holds on.
+- **An answer emptied right after an empty row**, as the last answer:
+  that row and the one after both go, and the one being typed in stays,
+  so it moves up by one. The other way, to keep both, would leave two
+  empty rows at the end.
+- **The row before one that is taken out may go too**, when it is empty
+  and the end reaches it. The keys then go to the last row.
+- **Rows are kept in the middle** in any number, also several empty ones
+  side by side, until the end reaches them.
+- **An empty row cannot be moved**, and other rows can be moved past it.
+- **A number that is not lower than the answers there are** is not in
+  force: `is_any` is true, and "fewer" starts from the answers there
+  are. It is not forgotten: with more answers it is in force again, so
+  that an answer cleared to be written anew does not lose the number.
+- **The 20 are fields.** With empty ones in between, a form of 20 fields
+  has fewer answers and no empty field at its end, but always an empty
+  field to write in.
+- **The field that is missing** is the shell's to look up: the question
+  where PL-17 finds none, and `next` of the question where it finds no
+  answer.
+- **With no answer yet** one may be chosen. `is_any` says what the tick
+  says all the same.
+- **With one or two answers** and several to choose, neither "more" nor
+  "fewer" does anything.
+
+**Not proved.**
+
+- That the shell calls `write` for every change, and sends the texts of
+  the rows that `answers` names.
+- That the keys on screen go where `remove`, `next` and `previous` say.
+
 ### 182. The account's own name and picture in one room
 
 **Purpose.** `/myroomnick <name>` and `/myroomavatar` give the user
@@ -46110,6 +46261,7 @@ island lands.
 | Quick reactions | `kyubi-ui` for what is offered and the menu, `kyubi-matrix` for the counts | Not built: an open item of [TODO.md](../TODO.md) ("The property test of quick reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D515, D516 and the prose of QR-1 to QR-10 and not from the specification functions: random lists of up to ten entries over few reactions, some not to be had, with random most used and hidden ones and every setting from 0 to 9, against a model with the standard library's sets, and each button against the key of its place; random runs of some hundred sent reactions, of few and of more than 64 kinds, against a model that keeps count and time of last use and sorts, halving as D516 says; stored counts that break one rule each; and every step from every place, in and just outside the menu, for up to three quick reactions and three entries, the steps listed through a `match` with no wildcard, against a table written by hand, with the place the menu opens at for each of these sizes; and what becomes of the counts for every pair of settings from 0 to 6, against a table written by hand. In the shell: where the setting is 0 for the room nothing is counted, and where it is 0 for the account the counts are gone and nothing is counted, also in a room with a value of its own |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
+| The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified (2026-12-26) and not proved. An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
