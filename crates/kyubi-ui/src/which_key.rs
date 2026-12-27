@@ -158,6 +158,11 @@ impl WhichKey {
         cx.notify();
     }
 
+    /// Whether it is drawn, over the lower part of the window.
+    pub(crate) const fn shown(&self) -> bool {
+        self.rows.is_some()
+    }
+
     /// What it shows: each hint's key and label.
     #[cfg(test)]
     pub(crate) fn hints(&self) -> Option<Vec<(String, String)>> {

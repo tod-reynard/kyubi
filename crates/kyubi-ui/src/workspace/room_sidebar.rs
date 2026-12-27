@@ -277,6 +277,14 @@ impl Workspace {
         )
     }
 
+    /// Whether timeline panel `panel`'s list is drawn over its messages, as
+    /// the panel was last laid out.
+    pub(super) fn sidebar_covers(&self, panel: u64) -> bool {
+        let held = self.held_sidebar(panel);
+        let fits = held.is_none_or(|s| self.sidebars.fits(panel, s.list));
+        placement(held, fits) == SidebarPlace::Over
+    }
+
     /// The list that has timeline panel `panel`'s keys, if one has.
     pub(super) fn active_list(&self, panel: u64) -> Option<SidebarList> {
         self.held_sidebar(panel).filter(|s| s.keys).map(|s| s.list)
