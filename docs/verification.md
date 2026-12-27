@@ -309,7 +309,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 156 | Theme lookup | `kyubi-core::theme_lookup` | TV-1 to TV-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
-| 158 | Which browser a link opens in | `kyubi-core::link_browser` | LB-1 to LB-14 | A link in a message opens at once only in what the user chose, and where that would leave Tor or the account's proxy behind only in Tor Browser or with a consent stored for that; else a panel asks, warns, and marks no browser but Tor Browser where the link would leave Tor; what the panel offers opens under every connection, unless the link would by then leave more behind than the panel said; a browser gets `http` and `https` links alone, and a Tor Browser that runs and takes no links gets none; the links of a pooled message open nowhere; "Don't ask again" raises the consent to what the panel warned of and never lowers it ([D900, D901, D902](architecture.md#decision-records)); LB-1 to LB-13 verified 2026-12-25; LB-14, the part of LB-8 about pooled messages and a new clause of LB-6 specified 2026-12-25, not verified |
+| 158 | Which browser a link opens in | `kyubi-core::link_browser` | LB-1 to LB-14 | A link in a message opens at once only in what the user chose, and where that would leave Tor or the account's proxy behind only in Tor Browser or with a consent stored for that; else a panel asks, warns, and marks no browser but Tor Browser where the link would leave Tor; what the panel offers opens under every connection, unless the link would by then leave more behind than the panel said; a browser gets `http` and `https` links alone, and a Tor Browser that runs and takes no links gets none; the links of a pooled message open nowhere; "Don't ask again" raises the consent to what the panel warned of and never lowers it ([D900, D901, D902](architecture.md#decision-records)); LB-1 to LB-14 verified 2026-12-25 |
 | 163 | Which form of a room's topic is shown | `kyubi-core::topic` | TP-1 to TP-4 | A room whose `topic` is blank has no topic, whatever `m.topic` holds, and no other room has none; otherwise the first form of the list that is plain text or HTML with text in it is shown, and `topic` where there is no such form ([D950](architecture.md#decision-records)); specified and proved 2026-12-25 |
 | 164 | How a sum is spelled | `kyubi-core::sums` | SU-1 to SU-7 | Before the calculator reads a sum, a comma between two digits separates thousands in strict groups of three or refuses the text; the edits written into it are exactly the `in` that are the inch and the `fl oz`, in order, and nothing else changes; the last separator with something before it splits an amount from its target; and no offset cuts a character ([D464, D465](architecture.md#decision-records)); specified and proved 2026-12-25 |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
@@ -44806,15 +44806,17 @@ For links in messages it takes the place of LA-2, LA-6 and LA-11 of
 [component 13](#link-actions), whose `link_action` and `link_action_for`
 stay for the page of a browser login and of an identity reset.
 
-**Status.** LB-1 to LB-13 verified on 2026-12-25 (ledger entry "Which
-browser a link opens in, verified"), against the spec frozen the same
-day, audited (D89) and frozen again with the answers of
-[D902](architecture.md#decision-records). A second audit the same day
-led to additions, which are frozen and not verified: LB-14 with
-`consent_after`, `pooled` for `may_open` (LB-8), a general clause for
-the marked browser outside Tor (LB-6), and `lemma_lb5_dont_ask_again` as
-D902 was reworded. Its mutants are not run by the independent pass
-(D84), and its property test is not written (D77)
+**Status.** LB-1 to LB-14 verified on 2026-12-25. LB-1 to LB-13 came
+first (ledger entry "Which browser a link opens in, verified"), against
+the spec frozen the same day, audited (D89) and frozen again with the
+answers of [D902](architecture.md#decision-records). A second audit the
+same day led to additions, frozen in `d18a077` and verified after it
+(ledger entry "Which browser a link opens in, additions of the second
+audit, verified"): LB-14 with `consent_after`, `pooled` for `may_open`
+(LB-8), a general clause for the marked browser outside Tor (LB-6), and
+`lemma_lb5_dont_ask_again` as D902 was reworded. The additions
+themselves have not been audited. Its mutants are not run by the
+independent pass (D84), and its property test is not written (D77)
 ([TODO.md](../TODO.md)).
 
 *Sketch (as frozen):*
@@ -44872,10 +44874,11 @@ feature. What it is to do:
 4. On `Ask` and `AskSystem` it draws the panel: what `offered` lists, or
    the system's program alone; what is marked; and the warning of
    `leaves`, which it keeps with the panel. When the user presses, it
-   asks `may_open` with the warning the panel showed, the browsers and
-   the policy as they are then, and `pooled` as it is then for the
-   message. On `true` it goes on to step 6 with the link the panel
-   showed.
+   asks `may_open` with the warning the panel showed, the browsers it
+   was drawn with, the policy as it is then, and `pooled` as it is then
+   for the message. A browser that was removed since then does not
+   start, and the shell says so. On `true` it goes on to step 6 with the
+   link the panel showed.
 5. Where `may_open` says no, it opens nothing and calls `decide` anew
    with `ask` set, so that the panel says what is so now.
 6. It asks `start` with whether the target is a Tor Browser among those
@@ -44891,11 +44894,18 @@ feature. What it is to do:
    and for the same account or room `links.leave_unasked` to what
    `consent_after` answers, where that is another than `agreed`; where
    it is the same, nothing is written. `agreed` is the consent as
-   resolved in the panel's room, `warned` what the panel warned of, and
-   `tor` whether the browser that was chosen is a Tor Browser among
-   those found. For the profile the answer is always `agreed`, since the
-   panel did not warn. The panel for `mailto` and `ftp` does not offer
-   "Don't ask again": such a link is asked about at every click (LB-3).
+   resolved for the account or room that is being set, `warned` what the
+   panel warned of, and `tor` whether the browser that was chosen is a
+   Tor Browser among those found. For the profile the answer is always
+   `agreed`, since the panel did not warn. A narrower place, which is
+   the panel's room for the account, and the account and the room for
+   the profile, would hide the choice with a value of its own: one that
+   resolves to something else gets the same browser, and for the account
+   the consent that `consent_after` answers for the room; any other
+   loses its own value and follows. The panel for `mailto` and `ftp`
+   does not offer "Don't ask again", since such a link is asked about at
+   every click (LB-3), nor does any panel while the policy is `Unknown`
+   (D904).
 
 **Properties to prove** (proposed, D900, D901 and D902).
 
@@ -45061,14 +45071,10 @@ audit; numbers 1 to 3 were readings of the first frozen text:
     Tor covers. The second is the rule here, as in the answer to Q1191.
 13. **Consent changes neither the warning nor what is marked**: a panel
     that is drawn all the same, for doubt or on request, warns as ever.
-14. **The consent that is raised is the one resolved in the panel's
-    room**, also when the choice is for the account. Where that room has
-    a consent of its own that is lower than the account's, a choice for
-    the account can store less for the account than it had, though D902
-    says that a consent is never lowered. Its other rooms then ask more
-    often, and nothing opens that was not agreed to. To pass what the
-    account's own scope resolves to would avoid it, and would change
-    this step of the caller and no contract.
+14. **The consent that is raised is the one of the account or room that
+    is being set**, not the one of the panel's room, which may be lower:
+    else a choice for the account could store less than it had, and D902
+    says that a consent is never lowered.
 
 **Not proved.**
 

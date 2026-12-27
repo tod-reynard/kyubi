@@ -21,6 +21,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+mod browsers;
 mod confined;
 #[cfg(target_os = "macos")]
 pub mod dock;
@@ -38,6 +39,9 @@ mod wake;
 #[cfg(windows)]
 mod windows;
 
+pub use browsers::{
+    BrowserIcon, FoundBrowser, IconFormat, TOR_BROWSER, TorRunning, browser_at, find_browsers,
+};
 pub use confined::{
     Attempts, Confined, Pipes, Reach, STARTED_BY_REACH, confine_self, reach, spawn_confined,
 };

@@ -20,6 +20,7 @@ use serde_json::json;
 use super::super::context_menu_tests::{bounds, click, drawn};
 use super::super::topic::actions as topic;
 use super::super::{PanelKind, Workspace};
+use super::link_panel::Browsers;
 use super::links::shown;
 use super::rich::{draw, status};
 use super::{moderation, search, vim_workspace};
@@ -287,6 +288,36 @@ fn links_and_spoilers_act_wherever_a_topic_is_drawn(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(cx.opened_url().as_deref(), Some(HREF));
+}
+
+/// A topic's link has the panel that asks which browser opens it, with its
+/// keys, in the room info and the Manage view too (D900).
+#[gpui::test]
+fn a_topics_link_opens_in_the_browser_chosen(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = open(cx);
+    let browsers = Browsers::found(cx, true);
+    let opened = |cx: &mut VisualTestContext, view: &str| {
+        draw(cx);
+        let at = drawn(cx, &format!("kyubi.panel.{view}."), ".topic_text.link.0");
+        click(cx, at);
+        assert!(has(cx, "link.browser.2"), "{view}: the browsers");
+        cx.simulate_keystrokes("2");
+        cx.run_until_parked();
+        assert!(!asks(&workspace, cx), "{view}");
+        let [_, wolf, _] = browsers.opened();
+        wolf
+    };
+    let once = (HREF.to_owned(), false);
+    read(&workspace, cx, Some(rich()), false);
+    cx.dispatch_action(topic::ShowTopic);
+    assert_eq!(opened(cx, "timeline"), std::slice::from_ref(&once));
+    cx.dispatch_action(crate::workspace::room_info_actions::Open);
+    cx.run_until_parked();
+    assert_eq!(opened(cx, "room_info").len(), 2);
+    cx.dispatch_action(crate::workspace::manage_actions::Open);
+    cx.run_until_parked();
+    manage(&workspace, cx, Some(rich()), 0);
+    assert_eq!(opened(cx, "manage"), vec![once; 3]);
 }
 
 /// A link a spoiler hides is opened by nothing until it is revealed (B38).

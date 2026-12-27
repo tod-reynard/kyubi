@@ -84,14 +84,17 @@ pub mod actions {
     use schemars::JsonSchema;
     use serde::Deserialize;
 
-    /// Open a link of the document in the media viewer, as the core says for
-    /// the network policy of the viewer's account.
+    /// Open a link of the document in the media viewer, as a link of the
+    /// message with the file opens.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = media_viewer)]
     pub struct OpenLink {
         /// The link's place among the document's, from 0.
         #[serde(default)]
         pub link: usize,
+        /// Whether to ask which browser, whatever the settings say.
+        #[serde(default)]
+        pub ask: bool,
     }
 
     actions!(
@@ -279,6 +282,9 @@ pub(crate) struct MediaViewer {
     /// Whether a reaction was sent from here, whose question, if it has one,
     /// the panel under the viewer asks.
     reacted: bool,
+    /// Whether only another account could read the message (D46), as its row
+    /// said when it was last loaded.
+    pub(super) pooled: bool,
     /// What a touchpad has scrolled since the last step of the zoom.
     scrolled: f32,
     pub(super) focus: FocusHandle,
@@ -382,7 +388,9 @@ impl Workspace {
         let workspace = cx.entity();
         let viewer = cx.new(|cx| {
             let watch = cx.observe_in(&workspace, window, |this: &mut MediaViewer, ws, w, cx| {
-                if this.is_gone(ws.read(cx)) {
+                let ws = ws.read(cx);
+                this.pooled = this.is_pooled(ws).unwrap_or(this.pooled);
+                if this.is_gone(ws) {
                     this.close(w, cx);
                 }
             });
@@ -398,6 +406,7 @@ impl Workspace {
                 press: None,
                 pressed: false,
                 reacted: false,
+                pooled: true,
                 scrolled: 0.,
                 focus: cx.focus_handle(),
                 back: window.focused(cx),
@@ -854,6 +863,17 @@ impl MediaViewer {
             cx.notify();
         });
         cx.notify();
+    }
+
+    /// Whether only another account could read the message; none where its
+    /// row is not loaded. A picture of a person view is no message's.
+    fn is_pooled(&self, ws: &Workspace) -> Option<bool> {
+        let Some(key) = self.at.row else {
+            return Some(false);
+        };
+        let (_, _, rows) = ws.message_rows(self.panel)?;
+        let row = rows.iter().find(|row| row.key == key)?;
+        Some(row.pool.is_some())
     }
 
     /// Whether the image is no longer the message's, as after it is deleted
@@ -1693,15 +1713,16 @@ impl Render for MediaViewer {
             .map(|answered| self.render_answers(answered, ws, &t, cx));
         // A press beside the open picker closes it, and does no more.
         let picking = ws.emoji_picker.is_some();
-        let asks = ws.link_asking(self.panel.raw());
         let ask = ws.render_link_ask(self.panel.raw(), true);
         let mut context = gpui::KeyContext::default();
         context.add(CONTEXT);
         if self.at.is_text() {
             context.add("text_file");
         }
-        if asks {
+        if ws.link_asking(self.panel.raw()) {
+            let words = ["link_asking", "link_browsers", "link_copied"];
             context.add("link_asking");
+            context.add(ws.link_context(words, self.panel.raw()));
         }
         let head = self.render_head(viewed, window.scale_factor(), ws, &t);
         let under = under.into_iter().flatten().map(|text| {

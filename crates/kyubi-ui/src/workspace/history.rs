@@ -110,6 +110,7 @@ impl Workspace {
         let panel = self.layout.focused_panel().raw();
         self.palette.is_some()
             || self.menu.is_some()
+            || self.links.panel.is_some()
             || self.viewer.is_some()
             || self.quiet.dialog.is_some()
             || self.room_picker.is_some()

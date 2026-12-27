@@ -51,6 +51,7 @@ two-face.workspace = true
 unicode-properties.workspace = true
 unicode-segmentation.workspace = true
 unicode_names2.workspace = true
+url.workspace = true
 zeroize.workspace = true
 
 # SetWindowDisplayAffinity on the window kyubi-ui holds (D35, D42).
@@ -68,6 +69,8 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsA
 # The marked secret copy (`secret_clipboard`): the general pasteboard on
 # macOS.
 [target.'cfg(target_os = "macos")'.dependencies]
+# The icons of applications, which the system draws as TIFF (D901).
+image = { workspace = true, features = ["tiff"] }
 # The Dock icon's label and bounce (`taskbar`, D832).
 kyubi-platform.workspace = true
 objc2-app-kit.workspace = true

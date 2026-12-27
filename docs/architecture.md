@@ -123,7 +123,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-platform` (the browsers links open in, D901), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-feature-api`, `url`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
@@ -134,7 +134,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-fonts` | lib | Cleaning a font file of somebody else's before the system reads it (D1005): which tables are kept, no program in any glyph, a name that Kyubi gave; and the check of the result, which runs in Kyubi's own process | `fontsan`, `write-fonts` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832); finding and starting the computer's browsers (D901). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `ashpd`, `zbus-secret-service-keyring-store` | lib, vendored | The calls of the desktop portal that GPUI and kyubi make, and the keyring of Linux and the BSDs, over a connection kyubi gives them (D990); copied from the releases in use, with a function added to each | `zbus` and what upstream uses |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
@@ -16814,6 +16814,45 @@ panel sets it by itself.
 Reason: a second setting is one more thing to explain, but it is the
 only place that can say what the user was told. Without it Kyubi would
 ask too often, or open too much.
+
+### D903. On Windows a Tor Browser that Kyubi did not start counts as taking no links (accepted)
+
+D902 has Kyubi start Tor Browser with the link where it cannot tell
+whether the one that runs takes links. On Windows the lock of the
+profile says that a Tor Browser runs, and nothing without administrator
+rights or reading another process says how it was started. Kyubi knows
+only of the one it started itself, by the time the lock was made.
+
+- **The one that Kyubi did not start** counts as taking none, so the
+  link is copied and the panel says so (LB-13). Nearly always the user
+  started it from its shortcut, which has no `--allow-remote`. A second
+  start would then show an "already running" error, and the link would
+  be gone.
+- **What it costs**: whoever starts Tor Browser with that option
+  themselves gets the link by the clipboard all the same.
+- **On Linux** the arguments of the process are read, and on macOS the
+  system hands the link to the application, so both stay as D902 says.
+
+Found by the review of the finished shell (2026-12-26). It takes the
+place of D902's "where Kyubi cannot tell" for Windows alone.
+
+### D904. No lasting choice while the connection is not known (accepted)
+
+D902 has "Don't ask again" raise the consent to what the panel warned
+of, and a connection that is not known counts as Tor. An account that
+connects directly and was left stopped by a change of its connection is
+in that state until it connects again. "Don't ask again" would then
+store consent for Tor, though the panel said only that Kyubi cannot tell
+how the account connects.
+
+- **The panel does not offer "Don't ask again"** while the connection is
+  not known. The link opens in any browser the user presses, as before.
+- **Consent for Tor that was given earlier** still counts then, as D902
+  says.
+
+Found by the audit of the last additions to
+[component 158](verification.md#158-which-browser-a-link-opens-in)
+(2026-12-26). It narrows D902 for this one case.
 
 ### D930. Received SVG pictures are drawn, whole, each in a decoding process with a short time limit; Mermaid stays code (accepted; the choices listed as proposed are proposed)
 

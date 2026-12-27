@@ -84,6 +84,9 @@ pub mod actions {
         /// The link's place among the topic's links, from 0.
         #[serde(default)]
         pub link: usize,
+        /// Ask which browser opens it, whatever is set.
+        #[serde(default)]
+        pub ask: bool,
     }
 
     /// Reveal the spoilers of the topic a panel shows, or mask them again.

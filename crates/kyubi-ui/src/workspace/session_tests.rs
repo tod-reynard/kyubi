@@ -247,6 +247,7 @@ fn every_kind() -> WindowFile {
         }),
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
     }
@@ -665,6 +666,7 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 window: None,
                 layouts: SavedLayouts::default(),
                 dismissed: Dismissals::default(),
+                link_browser: None,
                 tasks: KeptTasks::default(),
                 homes: Homes::of(&HomeNetworks::restored(&homes)),
             },
@@ -1321,6 +1323,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
     };
@@ -1512,6 +1515,7 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
     }
@@ -2513,6 +2517,7 @@ fn each_profile_keeps_its_own_dismissals(cx: &mut TestAppContext) {
     };
     let entry = |profile, marks: &[Mark]| WindowFile {
         dismissed: Dismissals::of(marks),
+        link_browser: None,
         homes: Homes::default(),
         ..entry_of(profile, "log")
     };

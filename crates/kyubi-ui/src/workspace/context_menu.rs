@@ -1012,6 +1012,17 @@ impl Workspace {
             );
             items.line();
         }
+        let link = super::rich_rows::actions::OpenLink {
+            panel: Some(panel),
+            row: Some(key.0),
+            link: Self::link_under(panel, key, window, cx),
+            ask: true,
+        };
+        let found = self.find_link(&link);
+        if found.is_ok_and(|found| super::link_opener::is_web(&found.href)) {
+            items.on_chosen("open_link_with", "Open link with\u{2026}", link);
+            items.line();
+        }
         if let Some(file) = super::media::file_of(row) {
             use super::file_facts::actions as facts;
             use super::media::actions as media;

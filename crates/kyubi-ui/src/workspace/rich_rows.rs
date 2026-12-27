@@ -59,7 +59,7 @@ use gpui::{
 };
 use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::copied::copied_pieces;
-use kyubi_core::egress::{LinkAction, LinkShows, link_action_for, link_shows};
+use kyubi_core::egress::{LinkShows, link_shows};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::OpenKind;
 use kyubi_core::message_text::{looked_through, only_emoji};
@@ -86,7 +86,8 @@ use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
 use super::knocking::{From, Wish};
-use super::link_opener::{LINK_DONE, LinkAsk, facts};
+use super::link_opener::{LINK_DONE, LinkAsk};
+use super::link_panel::Followed;
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
@@ -117,10 +118,10 @@ pub mod actions {
     use schemars::JsonSchema;
     use serde::Deserialize;
 
-    /// Open a link of a message as the core says for the panel's network
-    /// policy: a Matrix link in the app, through the panel's account; a web
-    /// link in the browser after a confirmation, or only copied. With no
-    /// arguments, the first link of the selected message.
+    /// Open a link of a message: a Matrix link in the app, through the
+    /// panel's account; a web link in the browser that the settings name, or
+    /// in the one chosen in a panel at the link. With no arguments, the
+    /// first link of the selected message.
     #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = timeline)]
     pub struct OpenLink {
@@ -135,6 +136,9 @@ pub mod actions {
         /// The link's place among the row's links, from 0.
         #[serde(default)]
         pub link: usize,
+        /// Whether to ask which browser, whatever the settings say.
+        #[serde(default)]
+        pub ask: bool,
     }
 
     /// Reveal a message's spoilers, or mask them again. With no arguments,
@@ -738,6 +742,15 @@ impl Prepared {
             details: self.details,
             labelled: self.labelled.as_deref().map(led),
         }
+    }
+
+    /// What the message shows for link `place`.
+    fn link_text(&self, place: usize) -> String {
+        let shown = self.blocks.iter().flat_map(|block| {
+            let links = block.links.iter().filter(move |(_, at)| *at == place);
+            links.filter_map(|(range, _)| block.text.get(range.clone()))
+        });
+        shown.collect::<Vec<_>>().join(" ")
     }
 
     /// Whether any of link `place`'s text is inside a spoiler, which hides
@@ -1693,11 +1706,15 @@ pub(super) fn pill_pieces(
 /// what a click on it dispatches.
 type RichPress = (String, Range<usize>, Box<dyn gpui::Action>);
 
+/// What a press on the link at a place dispatches; see [`Presses`].
+pub(super) type OpensLink = Rc<dyn Fn(usize, bool) -> Box<dyn gpui::Action>>;
+
 /// What a press on a part of a drawn block does.
 #[derive(Clone)]
 struct Presses {
-    /// What opens the link at a place among the text's.
-    link: Rc<dyn Fn(usize) -> Box<dyn gpui::Action>>,
+    /// What opens the link at a place among the text's, asking for a browser
+    /// in any case with `true`.
+    link: OpensLink,
     /// What reveals its spoilers.
     spoiler: Rc<dyn Fn() -> Box<dyn gpui::Action>>,
 }
@@ -1750,7 +1767,7 @@ fn rich_pressables(
         parts.push((
             format!("{id}.link.{place}"),
             range.clone(),
-            (spot.presses.link)(*place),
+            (spot.presses.link)(*place, false),
         ));
     }
     parts
@@ -2339,11 +2356,12 @@ impl Workspace {
         let name = format!("{p}-{}", key.0);
         let id = format!("kyubi.panel.{view}.{p}.row.{}", key.0);
         let presses = Presses {
-            link: Rc::new(move |link| {
+            link: Rc::new(move |link, ask| {
                 Box::new(actions::OpenLink {
                     panel: Some(p),
                     row: Some(key.0),
                     link,
+                    ask,
                 })
             }),
             spoiler: Rc::new(move || {
@@ -2634,7 +2652,8 @@ impl Workspace {
             // The click is the link's, and not the row's too.
             cx.stop_propagation();
             let action: Box<dyn gpui::Action> = match targets.get(ix) {
-                Some(Some(link)) => (presses.link)(*link),
+                // With the key that makes a click another: which browser?
+                Some(Some(link)) => (presses.link)(*link, window.modifiers().secondary(cx)),
                 Some(None) => (presses.spoiler)(),
                 None => return,
             };
@@ -3084,76 +3103,36 @@ impl Workspace {
         RichSource::of(self.row_at(found)?)
     }
 
-    /// `timeline::OpenLink`: shows what a link to something in Kyubi names
-    /// (D710), and does with any other link of a message, in the panel
-    /// that shows it, what the core's `link_action_for` answers for the panel's
-    /// network policy (LA-1 to LA-11): a Matrix link opens in the app
-    /// through the panel's account; a link to confirm or to copy waits
-    /// behind the link opener's question; a refused link opens nothing.
+    /// `timeline::OpenLink`: does with a link of a message, in the panel
+    /// that shows it, what the core says, or shows what a link to something
+    /// in Kyubi names (D710; [`Self::open_followed`]).
     pub(super) fn open_link(
         &mut self,
         action: &actions::OpenLink,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let (panel, account, href) = match self.find_link(action) {
-            Ok(found) => found,
-            Err(why) => {
-                self.status = Some(why.into());
-                cx.notify();
-                return;
-            }
-        };
-        let row = self.message_row(action.panel, action.row).ok();
-        let from = (panel, row.map(|found| found.row));
-        self.act_on_link(from, account, href, window, cx);
-    }
-
-    /// Does with the link `href` that panel `panel` shows, in the message
-    /// `row` if it is in one, what the core answers for `account`'s network
-    /// policy.
-    fn act_on_link(
-        &mut self,
-        (panel, row): (u64, Option<RowKey>),
-        account: usize,
-        href: String,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if let Some(link) = app_link::parse(&href) {
-            self.open_app_link(&link, window, cx);
-            return;
-        }
-        let policy = self.panel_policy(account, cx);
-        match link_action_for(&facts(&href), policy) {
-            LinkAction::OpenInApp if names_a_person(&href) => {
-                self.show_linked_person(panel, account, href, window, cx);
-            }
-            LinkAction::OpenInApp => {
-                self.send_link_from((panel, row), account, href, false, window, cx);
-            }
-            LinkAction::Confirm { bypasses_proxy } => self.ask_link(
-                panel,
-                LinkAsk::Open {
-                    href,
-                    bypasses_proxy,
-                },
-                cx,
-            ),
-            LinkAction::CopyOnly => self.ask_link(panel, LinkAsk::Copy { href }, cx),
-            LinkAction::Refuse => {
-                self.status = Some("Refused: this link is never opened".into());
-                cx.notify();
-            }
+        match self.find_link(action) {
+            Ok(link) => self.open_followed(link, action.ask, window, cx),
+            Err(why) => self.say(why, cx),
         }
     }
 
-    /// The panel, account and target of the link `action` names, which no
-    /// masked spoiler hides (B38).
-    pub(super) fn find_link(
-        &self,
-        action: &actions::OpenLink,
-    ) -> Result<(u64, usize, String), &'static str> {
+    /// The link of message `row` in `panel` whose drawn text is under the
+    /// pointer, by its place; the first where none is.
+    pub(super) fn link_under(panel: u64, row: RowKey, window: &Window, cx: &App) -> usize {
+        let within = format!(".{panel}.row.{}.link.", row.0);
+        let pointer = window.mouse_position();
+        crate::a11y::Pressables::drawn(window, cx)
+            .into_iter()
+            .filter(|pressed| pressed.bounds.contains(&pointer))
+            .find_map(|pressed| pressed.id.split_once(&within)?.1.parse().ok())
+            .unwrap_or_default()
+    }
+
+    /// The link `action` names, with the panel and the account it is
+    /// followed from. No masked spoiler hides it (B38).
+    pub(super) fn find_link(&self, action: &actions::OpenLink) -> Result<Followed, &'static str> {
         let found = self.message_row(action.panel, action.row)?;
         let row = self.row_at(found);
         // Following it would act for this account on what only another
@@ -3174,7 +3153,20 @@ impl Workspace {
         if rich.in_spoiler(action.link) && !self.spoilers_revealed(found.at.panel, found.row) {
             return Err(HIDDEN_LINK);
         }
-        Ok((found.at.panel, found.at.account, href.clone()))
+        Ok(Followed {
+            panel: found.at.panel,
+            account: found.at.account,
+            room: found.at.room,
+            thread: matches!(found.at.shows, Shows::Thread(_)),
+            row: Some(found.row),
+            href: href.clone(),
+            text: Some(rich.link_text(action.link)),
+            drawn: format!(
+                ".{}.row.{}.link.{}",
+                found.at.panel, found.row.0, action.link
+            ),
+            pooled: false,
+        })
     }
 
     /// [`Self::send_link_from`] for a link that is in no message of `panel`.
@@ -3196,7 +3188,7 @@ impl Workspace {
     /// the link names, or asks the user before a join or a chat. With
     /// `confirmed`, the user agreed to the join or the chat this link asked
     /// about (LA-9).
-    fn send_link_from(
+    pub(super) fn send_link_from(
         &mut self,
         (panel, row): (u64, Option<RowKey>),
         account: usize,

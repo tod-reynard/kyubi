@@ -360,8 +360,7 @@ fn a_drag_over_a_link_does_not_open_it(cx: &mut TestAppContext) {
             "<a href=\"https://example.org/\">a linked page</a>",
         )],
     );
-    let asked =
-        |cx: &mut VisualTestContext| cx.update(|_, cx| ws.read(cx).timeline_ui[&p].link.is_some());
+    let asked = |cx: &mut VisualTestContext| cx.update(|_, cx| ws.read(cx).link_asking(p));
     let text = bounds(cx, &format!("text-{p}-6-0"));
     let from = point(text.left() + px(0.5), text.center().y);
     drag(cx, from, from + point(px(40.), px(0.)));

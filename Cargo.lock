@@ -5260,6 +5260,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "windows 0.62.2",
+ "windows-registry",
  "zeroize",
 ]
 
@@ -5360,6 +5361,7 @@ dependencies = [
  "unicode-properties",
  "unicode-segmentation",
  "unicode_names2",
+ "url",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",

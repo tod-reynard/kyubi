@@ -75,12 +75,12 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `kept_read`,
 `database`, `room_sidebar`, `lock`, `log_file`, `image_packs`,
-`command_search`, `account_edit`, `reactions`, `topic`, `knocking`,
-`taskbar`, `log_badge`, `app_link`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
+`command_search`, `account_edit`, `reactions`, `link_browser`, `topic`,
+`knocking`, `taskbar`, `log_badge`, `app_link`, plus `trusted`. The
+names for components 8 to 18 are **proposed**. A new decision gets its
+own module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it. Kept sends (component
+99) are `send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s. What a file gives away (component 125) is

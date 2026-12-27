@@ -44,6 +44,9 @@ fn inventory_collects_every_first_setting() {
         "timeline.unsupported_events",
         "broadcast.confirm_accounts",
         "broadcast.preselect",
+        "links.open_with",
+        "links.leave_unasked",
+        "links.browsers",
         "privacy.device_name",
         "privacy.expect_vpn",
         "privacy.media.autoload",
@@ -105,6 +108,9 @@ fn defaults_are_the_documented_ones() {
         .expect("every default should serialize");
     let expect = [
         ("log.filter", json!("warn,kyubi=info")),
+        ("links.open_with", json!("ask")),
+        ("links.leave_unasked", json!("never")),
+        ("links.browsers", json!([])),
         ("appearance.mode", json!("system")),
         ("appearance.contrast", json!("system")),
         ("appearance.zoom", json!(100)),
@@ -763,6 +769,11 @@ fn free_text_says_whether_it_identifies_someone() {
                 "{} takes free text: declare `identifies`",
                 meta.key
             );
+        }
+        // A browser the user added is named by its place, their home folder.
+        if meta.key == "links.open_with" {
+            assert_eq!(meta.identifies, Some(true));
+            continue;
         }
         if meta.identifies == Some(true) {
             identifying.push(meta.key);

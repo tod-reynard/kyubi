@@ -134,6 +134,7 @@ fn fallback() -> kyubi_core::layout::LayoutDesc {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
     };

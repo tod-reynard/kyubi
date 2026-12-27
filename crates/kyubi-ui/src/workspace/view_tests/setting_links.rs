@@ -376,6 +376,7 @@ fn a_question_is_not_replaced(cx: &mut TestAppContext) {
         panel: Some(panel),
         row: Some(5),
         link: 0,
+        ask: false,
     });
     cx.run_until_parked();
     assert!(waits(cx), "and stays");

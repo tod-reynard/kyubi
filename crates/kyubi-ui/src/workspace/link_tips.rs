@@ -491,6 +491,7 @@ impl Workspace {
                         panel: Some(p),
                         row: row.map(|row| row.key.0),
                         link: place,
+                        ask: false,
                     };
                     div()
                         .id(SharedString::from(id.clone()))

@@ -13,10 +13,11 @@ use gpui::{
 };
 use kyubi_core::app_link::{AppLink, parse, setting_link};
 use kyubi_core::layout::PanelId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::{Keymap, KeymapPreset, LinkBrowser};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
+use super::link_panel::Browsers;
 use super::workspace_in;
 use crate::a11y::Pressables;
 use crate::actions;
@@ -196,13 +197,14 @@ fn sections_are_reached_by_key_and_by_press(cx: &mut TestAppContext) {
     keys(cx, "{");
     let now = shown(&workspace, cx);
     assert_eq!(now.row(now.selected()).section, first);
-    click(cx, ".section.navigator");
+    // One near the top, which stays in the window as sections are added.
+    click(cx, ".section.mouse");
     let now = shown(&workspace, cx);
     let key = now.selected();
-    assert_eq!(now.row(key).section, "navigator");
+    assert_eq!(now.row(key).section, "mouse");
     assert!(in_view(cx, key));
     // The heading alone stands between the scope tabs and the row.
-    let row = drawn(cx, ".setting.navigator.sort").expect("the row is drawn");
+    let row = drawn(cx, ".setting.mouse.fast_scroll").expect("the row is drawn");
     let tab = drawn(cx, ".target.profile").expect("the tab is drawn");
     assert!(row.top() - tab.bottom() < px(60.), "{row:?} {tab:?}");
     let _removed = std::fs::remove_dir_all(&dir);
@@ -661,10 +663,10 @@ fn the_window_bars_button_opens_the_settings(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click(cx, "kyubi.bar.settings");
     let _open = shown(&workspace, cx);
-    assert!(drawn(cx, ".section.navigator").is_some());
+    assert!(drawn(cx, ".section.mouse").is_some());
     cx.simulate_resize(size(px(560.), px(500.)));
     cx.run_until_parked();
-    assert!(drawn(cx, ".section.navigator").is_none());
+    assert!(drawn(cx, ".section.mouse").is_none());
     let key = shown(&workspace, cx).selected();
     assert!(in_view(cx, key));
     let _removed = std::fs::remove_dir_all(&dir);
@@ -710,6 +712,64 @@ fn do_not_disturb_is_switched_by_mouse(cx: &mut TestAppContext) {
         choose(cx, "quiet");
         assert_eq!(cx.update(|_, cx| do_not_disturb(cx)), on);
     }
+}
+
+/// The browsers that open links have a line each (D900): whether it is
+/// offered, its private window and its place are written by a press, and one
+/// that is not on this computer can be removed. `links.open_with` offers
+/// them by name.
+#[gpui::test]
+fn the_browsers_for_links_are_a_list(cx: &mut TestAppContext) {
+    let (workspace, _dir, cx) = editor(cx, KeymapPreset::Kyubi);
+    let _browsers = Browsers::found(cx, true);
+    select(cx, "links.browsers");
+    cx.update(|window, cx| {
+        window.refresh();
+        cx.refresh_windows();
+    });
+    cx.run_until_parked();
+    let has = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| -> Vec<String> {
+        let value = shown(workspace, cx).row("links.browsers").value.clone();
+        let list: Vec<LinkBrowser> = serde_json::from_str(&value).expect("the list");
+        let line = |one: LinkBrowser| {
+            let private = if one.private { " private" } else { "" };
+            let show = if one.show { "" } else { " hidden" };
+            one.browser + show + private
+        };
+        list.into_iter().map(line).collect()
+    };
+    assert_eq!(has(&workspace, cx), <[String; 0]>::default());
+    click(cx, ".browser.1.show");
+    assert_eq!(has(&workspace, cx), ["fox", "wolf hidden"]);
+    click(cx, ".browser.0.private");
+    assert_eq!(has(&workspace, cx), ["fox private", "wolf hidden"]);
+    assert!(
+        drawn(cx, ".browser.2.private").is_none(),
+        "Tor Browser is always private"
+    );
+    click(cx, ".browser.2.up");
+    assert_eq!(has(&workspace, cx), ["fox private", "tor", "wolf hidden"]);
+    assert!(drawn(cx, ".browser.2.down").is_none(), "it is the last");
+    assert!(drawn(cx, ".browser.0.remove").is_none(), "it is installed");
+
+    let gone = r#"[{ "browser": "gone", "show": true, "private": false }, { "browser": "tor", "show": true, "private": false }]"#;
+    cx.dispatch_action(Set {
+        key: "links.browsers".to_owned(),
+        value: gone.to_owned(),
+    });
+    cx.run_until_parked();
+    click(cx, ".browser.0.remove");
+    assert_eq!(has(&workspace, cx), ["tor"]);
+
+    cx.dispatch_action(Set {
+        key: "links.open_with".to_owned(),
+        value: "wolf".to_owned(),
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        shown(&workspace, cx).row("links.open_with").value,
+        "\"wolf\""
+    );
 }
 
 /// D710: `shift-y` and the button beside a setting's title copy a link that

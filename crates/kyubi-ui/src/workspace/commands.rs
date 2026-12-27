@@ -530,6 +530,7 @@ impl Workspace {
             self.find_link(&OpenLink::default()).is_ok(),
             &["timeline::OpenLink"],
         );
+        needs(self.links_open_unasked(), &["link::AskAgain"]);
         needs(
             self.find_spoilers(&ToggleSpoilers::default(), cx).is_ok(),
             &["timeline::ToggleSpoilers"],

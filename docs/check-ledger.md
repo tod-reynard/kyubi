@@ -7332,6 +7332,42 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, clippy on the proved body of which browser a link opens in, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets -- -D warnings`,
+  in a cloud container, after the module had verified.
+- **Change under test**: the bodies of `link_browser.rs` (component
+  158).
+- **What failed**: `collapsible_if`, twice, on an `if let` inside an
+  `if` in `decide_web`.
+- **Cause**: clippy asks for a `let` chain there, which Verus refuses.
+  [verus.md](implementation/verus.md) says so already, in its findings
+  of 2026-12-05 and 2026-12-07.
+- **Bug**: none.
+- **Follow-up**: one `match` with a guard, in this entry's commit.
+- **Model**: Claude Opus 5.6 as the verus-prover, in Claude Code.
+
+### 2026-12-25, Verus on two unchanged lemmas of LB-10, flake
+
+- **Check**: Verus on `kyubi-core::link_browser`, in a cloud container:
+  the module's run on the frozen spec, and then a run with another
+  solver seed.
+- **Change under test**: `d18a077`, the additions to component 158,
+  which touch neither lemma.
+- **What failed**: `lemma_lb10_one_site_in_every_form`, proved in
+  `83d5ffe`, went over the resource limit. With it repaired,
+  `lemma_lb10_by_example` did so under seed 4, at half the default
+  limit, and passed under the others.
+- **Cause**: unstable proofs. Each asked for many cases over
+  concatenated byte sequences in one query, so what the solver tried
+  first, which edits elsewhere and the seed change, decided whether it
+  finished.
+- **Bug**: none, the statements hold.
+- **Follow-up**: both are split into small lemmas, in this entry's
+  commit; the module passes with six seeds at half the limit. A run with
+  several seeds before `83d5ffe` would probably have shown both.
+- **Model**: Claude Opus 5.6 as the verus-prover, in Claude Code.
+
 ### 2026-12-25, the Manage view moves as a save asks, bug
 
 - **Check**:
@@ -7747,21 +7783,6 @@ Backfilled on 2026-12-19 (issue 2).
   up to ten seconds, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-25, clippy on the proved body of which browser a link opens in, slip
-
-- **Check**: `cargo clippy -p kyubi-core --all-targets -- -D warnings`,
-  in a cloud container, after the module had verified.
-- **Change under test**: the bodies of `link_browser.rs` (component
-  158).
-- **What failed**: `collapsible_if`, twice, on an `if let` inside an
-  `if` in `decide_web`.
-- **Cause**: clippy asks for a `let` chain there, which Verus refuses.
-  [verus.md](implementation/verus.md) says so already, in its findings
-  of 2026-12-05 and 2026-12-07.
-- **Bug**: none.
-- **Follow-up**: one `match` with a guard, in this entry's commit.
-- **Model**: Claude Opus 5.6 as the verus-prover, in Claude Code.
-
 ### 2026-12-25, the inventory test does not know the decoding process, wrong check
 
 - **Check**: `kyubi-e2e`'s `inventory` tests,
@@ -7808,6 +7829,24 @@ Backfilled on 2026-12-19 (issue 2).
   passed three times of three.
 - **Bug**: none.
 - **Follow-up**: none; run these tests one to a process.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the panel at a link against the rules for every action, real
+
+- **Check**: `kyubi-ui`'s unit tests of the keymap and the palette, in a
+  cloud container.
+- **Change under test**: the panel at a link and its actions (D900).
+- **What failed**:
+  `the_standard_preset_has_no_bare_key_or_space_binding` (the digits of
+  the browsers), `every_entry_does_something_*` (a look for browsers
+  that found none said nothing, and "ask again" was offered where links
+  ask already), and `the_first_entries_are_the_ones_everyone_needs`
+  ("open l" found an entry about links before "Open the log").
+- **Cause**: rules that hold for every new action, met only halfway.
+- **Bug**: none, the change had not left its branch.
+- **Follow-up**: `alt` with the digit in the standard preset, a line in
+  the status bar for every look, `needs(..)` for `link::AskAgain`, and
+  other titles, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-25, a sent picture's preview is not in the log, wrong check
@@ -7930,6 +7969,40 @@ Backfilled on 2026-12-19 (issue 2).
   nothing received.
 - **Follow-up**: it is listed, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the inventory and Clippy after the panel at a link, slip
+
+- **Check**: `check.yml` on GitHub: the inventory test of `kyubi-e2e`,
+  and Clippy.
+- **Change under test**: the choice of a browser for links (D900 to
+  D903), before landing.
+- **What failed**: `every_place_that_writes_a_file_is_listed` named
+  `kyubi-platform`'s `browsers.rs`,
+  `inventory_rows_name_code_that_exists` found no file for
+  `FoundBrowser::open`, and Clippy a closure that a method's name
+  replaces.
+- **Cause**: the lock of Tor Browser was opened to be read through
+  `OpenOptions`, which the test takes for a write. The inventory's row
+  named a method, and the test reads each path as a function of a
+  module. The test had not been run with the change.
+- **Bug**: none.
+- **Follow-up**: `File::open`, and other words in the row, in this
+  entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the lock file of the `tor` workspace, slip
+
+- **Check**: Clippy of the `tor` workspace in `check.yml` on GitHub.
+- **Change under test**: the choice of a browser for links (D900 to
+  D903), before landing.
+- **What failed**: `--locked` refused `tor/Cargo.lock`.
+- **Cause**: `kyubi-platform` got `windows-registry`, and the other
+  workspace that uses the crate has a lock file of its own.
+- **Bug**: none.
+- **Follow-up**: that one package was added to it, in this entry's
+  commit. The first failure of the same run hid it, since the stages
+  stop at one.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, the random walk with the badge of the log's button, code bug
 
@@ -8568,6 +8641,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: with no such group the test takes the centre's first.
   Its first repair counted all groups not looked at, and failed the next
   run: a preview that stands in one is not replaced (LT-35).
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `sections_are_reached_by_key_and_by_press`, wrong check
+
+- **Check**: that test and `the_window_bars_button_opens_the_settings`,
+  view tests of the settings editor, in a cloud container.
+- **Change under test**: the choice of a browser for links merged with
+  the theme system. Each passed them alone.
+- **What failed**: "`.section.composer` is drawn".
+- **Cause**: both changes add sections before "Composer", which left its
+  entry below the end of the test's window. The list scrolls there.
+- **Bug**: none.
+- **Follow-up**: the tests press "Mouse", which stands near the top.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, `a_wait_that_slept_ends_a_random_time_after_waking` drew no time, wrong check

@@ -35,10 +35,10 @@ use kyubi_automation_proto::{
     EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
     InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot, LeavingSnapshot,
-    LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot,
-    MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
-    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot,
-    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    LinkAskSnapshot, LinkBrowserSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
+    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
+    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
     PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
     QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
     ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
@@ -1143,8 +1143,20 @@ fn link_ask(
 ) -> LinkAskSnapshot {
     LinkAskSnapshot {
         ask: asked.ask.to_owned(),
-        bypasses_proxy: asked.bypasses_proxy,
         text: shown(&asked.text, clear),
+        browser: asked.browser.as_ref().map(|panel| LinkBrowserSnapshot {
+            leaves: panel.leaves.to_owned(),
+            doubtful: panel.doubtful,
+            offers: panel.offers.iter().map(|one| one.name.clone()).collect(),
+            marked: panel
+                .offers
+                .iter()
+                .position(|one| one.marked)
+                .map(|at| at + 1),
+            remember: panel.remember,
+            scope: panel.scope.to_owned(),
+            copied: panel.copied,
+        }),
     }
 }
 

@@ -195,7 +195,10 @@ mod layout_swap_tests;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
+mod link_address;
+mod link_browsers;
 mod link_opener;
+mod link_panel;
 mod link_tips;
 mod log_view;
 mod long_message;
@@ -412,7 +415,9 @@ pub use forward::actions as forward_actions;
 pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
 pub use key_lookup::actions as key_lookup_actions;
+pub(crate) use link_browsers::{Arranged, LinkBrowsers, browser_icon};
 pub use link_opener::actions as link_actions;
+pub(crate) use link_panel::settings as link_settings;
 pub use log_view::actions as log_actions;
 pub use manage::actions as manage_actions;
 pub use media::SaveFolder;
@@ -631,6 +636,9 @@ pub struct Workspace {
     menu: Option<Entity<context_menu::ContextMenu>>,
     /// Timed mutes, and why something notified (`quiet.rs`).
     quiet: quiet::QuietUi,
+    /// The panel at a link, and what is known of the links before it
+    /// (D900).
+    links: link_panel::LinkUi,
     which_key: Entity<WhichKey>,
     /// Every account, in the order they were added; a panel's account is
     /// its index here plus one, as an `AcctRef`.
@@ -970,6 +978,10 @@ impl Workspace {
             this.window_bounds_changed(cx);
         });
         let settings = cx.observe_global::<SettingsGlobal>(|this: &mut Self, cx| {
+            if !this.editors.is_empty() {
+                // A program may have been added by its path.
+                this.look_for_browsers(false, cx);
+            }
             this.say_lost(cx);
             this.report_rooms(cx);
             this.privacy_changed(cx);
@@ -1005,6 +1017,7 @@ impl Workspace {
             palette_back: None,
             menu: None,
             quiet: quiet::QuietUi::default(),
+            links: link_panel::LinkUi::default(),
             which_key,
             accounts: Vec::new(),
             timeline_contexts: HashMap::new(),
@@ -3550,7 +3563,14 @@ impl Workspace {
                 {
                     "Timeline send_confirming"
                 }
-                PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
+                PanelKind::Timeline(..) if self.link_asking(panel.raw()) => self.link_context(
+                    [
+                        "Timeline link_asking",
+                        "Timeline link_asking link_browsers",
+                        "Timeline link_asking link_copied",
+                    ],
+                    panel.raw(),
+                ),
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
                 PanelKind::Timeline(..) if self.topics.is_open(panel.raw()) => {
                     "Timeline topic_open"
@@ -3579,23 +3599,49 @@ impl Workspace {
                 PanelKind::Thread(..) if self.thread_send_confirming(panel.raw()) => {
                     "ThreadPanel send_confirming"
                 }
-                PanelKind::Thread(..) if self.link_asking(panel.raw()) => "ThreadPanel link_asking",
+                PanelKind::Thread(..) if self.link_asking(panel.raw()) => self.link_context(
+                    [
+                        "ThreadPanel link_asking",
+                        "ThreadPanel link_asking link_browsers",
+                        "ThreadPanel link_asking link_copied",
+                    ],
+                    panel.raw(),
+                ),
                 PanelKind::Thread(..) if self.card_open(panel.raw()) => {
                     "ThreadPanel reactions_open"
                 }
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
-                PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
+                PanelKind::Event(..) if self.link_asking(panel.raw()) => self.link_context(
+                    [
+                        "EventPanel link_asking",
+                        "EventPanel link_asking link_browsers",
+                        "EventPanel link_asking link_copied",
+                    ],
+                    panel.raw(),
+                ),
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) => self.members_key_context(panel.raw()),
-                PanelKind::Manage(..) if self.link_asking(panel.raw()) => "Manage link_asking",
+                PanelKind::Manage(..) if self.link_asking(panel.raw()) => self.link_context(
+                    [
+                        "Manage link_asking",
+                        "Manage link_asking link_browsers",
+                        "Manage link_asking link_copied",
+                    ],
+                    panel.raw(),
+                ),
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
                 PanelKind::Manage(..) => "Manage",
                 PanelKind::Search(..) => "Navigation MessageSearch",
-                PanelKind::RoomInfo(..) if self.link_asking(panel.raw()) => {
-                    "Navigation RoomInfo link_asking"
-                }
+                PanelKind::RoomInfo(..) if self.link_asking(panel.raw()) => self.link_context(
+                    [
+                        "Navigation RoomInfo link_asking",
+                        "Navigation RoomInfo link_asking link_browsers",
+                        "Navigation RoomInfo link_asking link_copied",
+                    ],
+                    panel.raw(),
+                ),
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
                 PanelKind::Person(..) if self.person_chat_asking(panel.raw()) => {
                     "Navigation Person chat_asking"
@@ -4299,6 +4345,7 @@ impl Render for Workspace {
         self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(window.rem_size()).into());
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
+        self.reconcile_link_panel();
         self.reconcile_navigator(window, cx);
         self.follow_open_room(None, cx);
         self.reconcile_composers(window, cx);
@@ -5498,6 +5545,51 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
+                cx.listener(|this, a: &link_opener::actions::OpenWith, w, cx| {
+                    this.link_open_with(a.nth, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::NextBrowser, _, cx| {
+                    this.link_mark(true, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::PrevBrowser, _, cx| {
+                    this.link_mark(false, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::ToggleRemember, _, cx| {
+                    this.link_toggle_remember(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::NextScope, _, cx| {
+                    this.link_next_scope(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::ChooseAnother, _, cx| {
+                    this.link_choose_another(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::FindBrowsers, _, cx| {
+                    this.look_for_browsers(true, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|_, a: &link_opener::actions::AddBrowser, w, cx| {
+                    Self::add_browser(a.path.clone(), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &link_opener::actions::AskAgain, w, cx| {
+                    this.link_ask_again(w, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, a: &link_opener::actions::OpenUri, w, cx| {
                     this.open_uri(&a.uri, w, cx);
                 }),
@@ -6427,6 +6519,7 @@ impl Render for Workspace {
             .child(self.which_key.clone())
             .children(self.palette.clone())
             .children(self.viewer.clone())
+            .children(self.render_link_panel(window, cx))
             // Over the viewer, whose elements it labels too.
             .children(self.render_hints(cx))
             .children(self.render_pointing(window))

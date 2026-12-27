@@ -620,6 +620,7 @@ pub fn decide(link: &LinkFacts, browsers: &[Browser], click: Click) -> (r: Decis
         lemma_schemes_are_told_apart(link@.scheme);
         lemma_what_is_found(browsers@);
         lemma_what_is_shown(browsers@);
+        lemma_the_first_shown(browsers@);
     }
     if click.pooled {
         return Decision::Refuse;
@@ -935,7 +936,7 @@ pub fn may_open(
         lemma_schemes_are_told_apart(link@.scheme);
         lemma_what_is_found(browsers@);
     }
-    if link.matrix {
+    if pooled || link.matrix {
         return false;
     }
     let scheme = utf8(link.scheme.as_str());
@@ -971,8 +972,8 @@ pub fn may_set_for_profile(policy: PanelPolicy) -> (r: bool)
 
 /// Decides what the user agreed to once they pressed "Don't ask again" in a
 /// panel that warned of `warned`: the `links.leave_unasked` to store. `agreed`
-/// is what it resolves to in the panel's room, and `tor` whether the browser
-/// they chose is Tor Browser.
+/// is what it resolves to for the account or room that is set, and `tor`
+/// whether the browser they chose is Tor Browser.
 ///
 /// LB-14: the consent is raised to what the panel warned of, and never
 /// lowered. It stays as it was where the panel warned of nothing, and where Tor
@@ -991,8 +992,11 @@ pub fn consent_after(agreed: Leaves, warned: Leaves, tor: bool) -> (r: Leaves)
         agreed is Tor ==> r is Tor,
         agreed is Proxy ==> !(r is Nothing),
 {
-    // The stub of the frozen specification: it raises nothing.
-    agreed
+    if tor || covers(agreed, warned) {
+        agreed
+    } else {
+        warned
+    }
 }
 
 /// Decides whether a link may pass one site off as another. `shown` is the
@@ -1267,6 +1271,26 @@ proof fn lemma_what_is_shown(browsers: Seq<Browser>)
     }
 }
 
+/// LB-6. The first browser that is shown leads what the panel offers.
+proof fn lemma_the_first_shown(browsers: Seq<Browser>)
+    ensures
+        forall|i: int| #[trigger]
+            counts(browsers, i) && browsers[i].shown && (forall|j: int|
+                0 <= j < i && #[trigger] counts(browsers, j) ==> !browsers[j].shown)
+                ==> spec_offered(browsers)[0] == Target::Browser(browsers[i].key),
+{
+    lemma_shown_places(browsers);
+    let places = shown_places(browsers);
+    assert forall|i: int| #[trigger]
+        counts(browsers, i) && browsers[i].shown && (forall|j: int|
+            0 <= j < i && #[trigger] counts(browsers, j)
+                ==> !browsers[j].shown) implies spec_offered(browsers)[0] == Target::Browser(
+        browsers[i].key,
+    ) by {
+        assert(counts(browsers, places[0]));
+    }
+}
+
 /// LB-6. Where the first Tor Browser of a list stands, or that there is none.
 proof fn lemma_first_tor(shown: Seq<Browser>) -> (at: int)
     ensures
@@ -1429,6 +1453,77 @@ proof fn lemma_site_with_www(prefix: Seq<u8>, site: Seq<u8>)
     let dotted = name + seq![0x2eu8];
     lemma_www(name);
     assert(dotted.drop_last() =~= name);
+}
+
+/// LB-10. The site of a name without `www.` before it and without a final dot,
+/// as it is and with one dot after it.
+proof fn lemma_site_without_www(site: Seq<u8>)
+    requires
+        site.len() > 0,
+        site.last() != 0x2eu8,
+        !(site.len() >= 4 && same_folded(site.take(4), www())),
+    ensures
+        spec_site(site) == site,
+        spec_site(site + seq![0x2eu8]) == site,
+{
+    assert((site + seq![0x2eu8]).drop_last() =~= site);
+}
+
+/// LB-10. Of two dots after a name without `www.` before it, one is dropped.
+proof fn lemma_site_with_two_dots(site: Seq<u8>)
+    requires
+        site.len() >= 4,
+        !same_folded(site.take(4), www()),
+    ensures
+        spec_site(site + seq![0x2eu8] + seq![0x2eu8]) == site + seq![0x2eu8],
+{
+    let once = site + seq![0x2eu8];
+    assert((once + seq![0x2eu8]).drop_last() =~= once);
+    assert(once.take(4) =~= site.take(4));
+}
+
+/// LB-10. Of two `www.` before a name, one is dropped.
+proof fn lemma_site_with_two_www(prefix: Seq<u8>, site: Seq<u8>)
+    requires
+        prefix.len() == 4,
+        fold(prefix[0]) == 0x77,
+        fold(prefix[1]) == 0x77,
+        fold(prefix[2]) == 0x77,
+        prefix[3] == 0x2eu8,
+        site.len() > 0,
+        site.last() != 0x2eu8,
+    ensures
+        spec_site(prefix + prefix + site) == prefix + site,
+{
+    lemma_site_with_www(prefix, prefix + site);
+    assert(prefix + prefix + site =~= prefix + (prefix + site));
+}
+
+/// LB-10. The site of a name that begins with another letter than `w` and has
+/// no final dot.
+proof fn lemma_site_of_another_letter(host: Seq<u8>)
+    requires
+        host.len() > 0,
+        host[0] != 0x77u8,
+        host[0] != 0x57u8,
+        host.last() != 0x2eu8,
+    ensures
+        spec_site(host) == host,
+{
+    lemma_www(host);
+}
+
+/// LB-10. Two names of another length, or with another byte at `i`, are not
+/// the same, whichever comes first.
+proof fn lemma_told_apart(a: Seq<u8>, b: Seq<u8>, i: int)
+    requires
+        a.len() != b.len() || (0 <= i < a.len() && fold(a[i]) != fold(b[i])),
+    ensures
+        !same_folded(a, b),
+        !same_folded(b, a),
+{
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(a, b);
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(b, a);
 }
 
 /// LB-1. A pooled message's links are all refused. For every other message,
@@ -2141,19 +2236,15 @@ pub proof fn lemma_lb10_one_site_in_every_form(site: Seq<u8>)
             &&& site.len() > 3 ==> spec_site(site + dot + dot) == site + dot
         }),
 {
-    let dot = seq![0x2eu8];
     let small = seq![0x77u8, 0x77u8, 0x77u8, 0x2eu8];
     let large = seq![0x57u8, 0x57u8, 0x57u8, 0x2eu8];
-    lemma_www(site);
-    assert((site + dot).drop_last() =~= site);
+    lemma_www(small);
+    lemma_site_without_www(site);
     lemma_site_with_www(small, site);
     lemma_site_with_www(large, site);
-    lemma_site_with_www(small, small + site);
-    assert(small + small + site =~= small + (small + site));
+    lemma_site_with_two_www(small, site);
     if site.len() > 3 {
-        let once = site + dot;
-        lemma_www(once);
-        assert((once + dot).drop_last() =~= once);
+        lemma_site_with_two_dots(site);
     }
 }
 
@@ -2190,18 +2281,19 @@ pub proof fn lemma_lb10_by_example()
     let below = seq![0x78u8, 0x2eu8, 0x61u8, 0x62u8, 0x2eu8, 0x63u8];
     let longer = seq![0x61u8, 0x62u8, 0x2eu8, 0x63u8, 0x2eu8, 0x64u8];
     lemma_www(named);
-    lemma_www(bare);
-    lemma_www(ends_in_d);
-    lemma_www(below);
-    lemma_www(longer);
+    lemma_site_of_another_letter(named);
+    lemma_site_of_another_letter(bare);
+    lemma_site_of_another_letter(ends_in_d);
+    lemma_site_of_another_letter(below);
+    lemma_site_of_another_letter(longer);
     let www = seq![0x77u8, 0x77u8, 0x77u8, 0x2eu8];
     lemma_site_with_www(www, bare);
     assert(www + bare + seq![0x2eu8] =~= dotted);
-    lemma_words(named);
-    lemma_words(bare);
-    lemma_words(ends_in_d);
-    lemma_words(below);
-    lemma_words(longer);
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(named, bare);
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(bare, named);
+    lemma_told_apart(named, ends_in_d, 3);
+    lemma_told_apart(named, below, 0);
+    lemma_told_apart(named, longer, 0);
 }
 
 /// LB-11, in values: of two entries with one key the first counts, for

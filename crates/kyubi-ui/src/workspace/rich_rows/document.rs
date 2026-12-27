@@ -198,6 +198,11 @@ impl Document {
     pub(in crate::workspace) fn link(&self, at: usize) -> Option<&str> {
         self.rich.links.get(at).map(String::as_str)
     }
+
+    /// What the document shows for link `at`.
+    pub(in crate::workspace) fn link_text(&self, at: usize) -> String {
+        self.rich.link_text(at)
+    }
 }
 
 /// How large a heading of `level` is drawn, and how far from what is above.
@@ -219,7 +224,7 @@ impl Workspace {
         (document, ix): (&Document, usize),
         (p, key): (u64, RowKey),
         picked: &Picked,
-        link: Rc<dyn Fn(usize) -> Box<dyn gpui::Action>>,
+        link: super::OpensLink,
         workspace: &WeakEntity<Self>,
         cx: &App,
     ) -> AnyElement {

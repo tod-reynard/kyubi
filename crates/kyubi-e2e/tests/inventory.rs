@@ -59,6 +59,8 @@ enum Class {
     /// The one hand-over of a link to the operating system's browser, on
     /// the core's `Confirm` (inventory row 9).
     LinkOpener,
+    /// Decodes the icon of a browser installed on this computer (D841).
+    InstalledIcon,
     /// A folder Kyubi made, shown in the file manager: no address, no
     /// browser (rust.md, `open_with_system`).
     OwnFolder,
@@ -201,6 +203,17 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-ui/src/workspace/link_opener.rs",
         "open_in_browser",
         Class::LinkOpener,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/link_opener.rs",
+        "hand_over",
+        Class::LinkOpener,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/link_browsers.rs",
+        // Attributes inside `pixels` and `tiff`.
+        "crate",
+        Class::InstalledIcon,
     ),
     (
         "crates/kyubi-ui/src/workspace/commands.rs",

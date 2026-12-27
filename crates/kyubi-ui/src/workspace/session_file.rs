@@ -101,6 +101,10 @@ pub(crate) struct WindowFile {
     /// What the user dismissed on its privacy dashboard (D593).
     #[serde(default, skip_serializing_if = "Dismissals::is_empty")]
     pub(crate) dismissed: Dismissals,
+    /// The browser a link was opened in last, by its name in the settings
+    /// (D900).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) link_browser: Option<String>,
     /// The background tasks that had not ended, or were cut off (D682).
     #[serde(default, skip_serializing_if = "KeptTasks::is_empty")]
     pub(crate) tasks: KeptTasks,
@@ -164,6 +168,7 @@ impl LayoutFile {
             window: None,
             layouts: SavedLayouts::default(),
             dismissed: Dismissals::default(),
+            link_browser: None,
             tasks: KeptTasks::default(),
             homes: Homes::default(),
         }
@@ -1336,6 +1341,13 @@ impl Windows {
             .marks()
     }
 
+    /// The browser that profile `profile` opened a link in last (D900), read
+    /// as [`Self::layouts`] is.
+    pub(crate) fn link_browser(&self, profile: Option<&str>) -> Option<String> {
+        let own = self.windows.iter().find(|e| entry_names(e, profile))?;
+        Some(own.get("link_browser")?.as_str()?.to_owned())
+    }
+
     /// The commands that profile `profile` had not ended (D682), read as
     /// [`Self::layouts`] is.
     pub(crate) fn tasks(&self, profile: Option<&str>) -> KeptTasks {
@@ -1618,6 +1630,7 @@ pub(crate) fn to_file(
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        link_browser: None,
         tasks: KeptTasks::default(),
         homes: Homes::default(),
     })

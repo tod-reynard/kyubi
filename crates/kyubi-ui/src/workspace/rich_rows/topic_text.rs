@@ -23,6 +23,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::topic::Topic;
 
 use super::super::Workspace;
+use super::super::link_panel::Followed;
 use super::super::topic::actions;
 use super::{
     HIDDEN_LINK, Prepared, Presses, RichSource, Slot, Spot, cached, clear_text, draw_blocks,
@@ -118,10 +119,11 @@ impl Workspace {
         let t = &self.tokens;
         let name = format!("{p}-topic");
         let presses = Presses {
-            link: Rc::new(move |link| {
+            link: Rc::new(move |link, ask| {
                 Box::new(actions::OpenLink {
                     panel: Some(p),
                     link,
+                    ask,
                 })
             }),
             spoiler: Rc::new(move || Box::new(actions::ToggleSpoilers { panel: Some(p) })),
@@ -184,12 +186,12 @@ impl Workspace {
             .ok_or("Refused: the topic has no spoilers")
     }
 
-    /// The panel, the account and the target of the link `action` names,
-    /// which no masked spoiler hides (B38).
+    /// The link `action` names, with the panel and the account it is
+    /// followed from. No masked spoiler hides it (B38).
     pub(in crate::workspace) fn find_topic_link(
         &self,
         action: &actions::OpenLink,
-    ) -> Result<(u64, usize, String), &'static str> {
+    ) -> Result<Followed, &'static str> {
         let (panel, at, topic) = self.topic_shown(action.panel)?;
         let rich = prepared_now(&source(topic), reading(&self.tokens));
         let rich = rich.ok_or("Refused: the topic has no links")?;
@@ -200,7 +202,17 @@ impl Workspace {
         if rich.in_spoiler(action.link) && !self.topics.revealed(panel.raw(), at) {
             return Err(HIDDEN_LINK);
         }
-        Ok((panel.raw(), at.0, href.clone()))
+        Ok(Followed {
+            panel: panel.raw(),
+            account: at.0,
+            room: at.1,
+            thread: false,
+            row: None,
+            href: href.clone(),
+            text: Some(rich.link_text(action.link)),
+            drawn: format!(".{}.topic_text.link.{}", panel.raw(), action.link),
+            pooled: false,
+        })
     }
 
     /// `topic::OpenLink`: does with a link of the topic what
@@ -213,14 +225,14 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         match self.find_topic_link(action) {
-            Ok((panel, account, href)) => {
-                if self.topics.close(panel) {
+            Ok(link) => {
+                if self.topics.close(link.panel) {
                     // Whatever pressed the link: a question it asks is
                     // answered with the keys, which a composer would take.
-                    self.activate_panel(panel, window, cx);
+                    self.activate_panel(link.panel, window, cx);
                 }
                 self.data_revision += 1;
-                self.act_on_link((panel, None), account, href, window, cx);
+                self.open_followed(link, action.ask, window, cx);
             }
             Err(why) => self.refuse(why, cx),
         }
