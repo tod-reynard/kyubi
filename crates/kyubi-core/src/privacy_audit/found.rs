@@ -508,6 +508,7 @@ pub(super) proof fn lemma_audit_holds_what_is_found(facts: Facts, line: ListedMo
             let at = |s: int| spec_relaxed_at(facts, s);
             assert(at(setting) == spec_relaxed_at(facts, setting));
         },
+        FindingModel::NoPassphrase => {},
     }
 }
 

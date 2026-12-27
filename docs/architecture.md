@@ -17230,6 +17230,39 @@ showed every address and went unseen.
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
 
+### D985. The dashboard says that Kyubi has no passphrase (proposed)
+
+2026-12-26, adds a finding to those of D590.
+
+- **Once for the whole window.** Without a passphrase of its own (D634)
+  Kyubi's keys lie in the system's keyring, which other programs of the
+  user may be able to read. This is a fact of the installation and not
+  of an account, so the finding names none, and it is there as well for
+  a profile without accounts.
+
+  | Finding | Severity |
+  |---|---|
+  | Kyubi has no passphrase of its own | Info |
+
+- **It is Info**, because nobody outside sees it, and it may be wanted:
+  the keyring is the default, and a passphrase has to be typed at each
+  start and cannot be recovered. The window bar does not count it.
+
+- **What is not known gives no finding**, and neither does a run that
+  can have no passphrase, such as a test session.
+
+- **It stands last**, in the section of settings and chats, so the order
+  of the other findings stays as it is.
+
+- **A dismissal covers it for good** in that profile, whichever accounts
+  come and go: it has no number that could grow. This holds too when the
+  user sets a passphrase and later goes back to the keyring, since that
+  is their own choice. Another profile has its own dismissals (D593),
+  and shows the finding until it is dismissed there.
+
+- **The core decides** (`kyubi_core::privacy_audit`, PD-20 in
+  [verification.md §126](verification.md#126-the-privacy-audit)).
+
 ### D990. On Linux kyubi's memory is closed too, and a second process connects it to the message bus (accepted; supersedes the part of D632 on `kyubi` and dumpability)
 
 D632 left `kyubi` dumpable, so that on a system without Yama's

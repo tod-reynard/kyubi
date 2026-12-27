@@ -9321,7 +9321,7 @@ impl fmt::Debug for crate::text_file::RowModel {
     }
 }
 
-// The privacy audit (PD-1 to PD-19). What stands for an address, a name or a
+// The privacy audit (PD-1 to PD-20). What stands for an address, a name or a
 // server, and the time a device was seen, are not printed, and neither is the
 // number an account or a device has beyond this start of the app (D22, D30).
 debug_variants!(crate::privacy_audit::Severity { High, Medium, Info });
@@ -9365,7 +9365,8 @@ debug_variants!(crate::privacy_audit::Kind {
     PlainChats,
     Pictures,
     HomeNetwork,
-    Relaxed
+    Relaxed,
+    NoPassphrase
 });
 
 debug_model!(
@@ -9447,6 +9448,7 @@ impl fmt::Debug for crate::privacy_audit::Facts {
             .field("rooms_count", &self.rooms.len())
             .field("devices_count", &self.devices.len())
             .field("settings_count", &self.settings.len())
+            .field("passphrase", &self.passphrase)
             .finish()
     }
 }
@@ -9533,6 +9535,7 @@ impl fmt::Debug for crate::privacy_audit::Finding {
                 .field("room_accounts", room_accounts)
                 .field("in_rooms", in_rooms)
                 .finish(),
+            Self::NoPassphrase => f.write_str("NoPassphrase"),
         }
     }
 }

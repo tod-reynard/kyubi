@@ -77632,3 +77632,119 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `Ghost(filter)`.
 - **Trusted assumptions added**: none.
 - **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-26, The privacy audit, no passphrase, not verified
+
+- **Component and properties**: PD-20 of
+  [126. The privacy audit](verification.md#126-the-privacy-audit), for
+  [D985](architecture.md#decision-records) (proposed): the fact
+  `Facts::passphrase`, the finding `NoPassphrase` and its mark.
+  Specified and frozen with stub bodies in the commit "Freeze the spec
+  of the missing passphrase on the privacy dashboard". Not proved yet.
+  The contracts and lemmas of PD-1 to PD-19 say of every other finding
+  what they said; those of `audit`, `section` and `mark` have the new
+  finding's arm or clause, so these three are to be proved again.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell's
+  part (Claude Code harness, cloud container). It is not shown its
+  effort setting. No switch of model.
+
+- **Size**: 188 lines more and 14 less in `privacy_audit.rs`, comments
+  among them: one specification function, three lemmas with empty
+  bodies, two clauses in `audit`, two arms in `mark` and one in
+  `section`, and the new finding's arm or run in seven specification
+  functions that were there. `found.rs` has an empty arm more, without
+  which it does not compile, and `fmt.rs` the `Debug` of the new
+  variants and field.
+
+- **Effort**: one session, with Verus in its own container and not on
+  CI. `cargo verus focus` over `privacy_audit` and its submodules
+  `found`, `order` and `walk`, on the frozen text: 125 verified and 10
+  errors, all for want of the new finding's code and proof: `audit`,
+  `section`, `mark`, `same_kind`, `add_settings`,
+  `lemma_audit_holds_what_is_found`, `lemma_audit_holds_what_is_given`,
+  `lemma_audit_in_order`, `lemma_pd20_no_passphrase_in_values` and
+  `lemma_pd20_one_line_more_and_no_other`.
+  `lemma_pd20_dismissed_for_good` verifies with its empty body. The rest
+  of the crate was not run. Clippy with warnings denied, `cargo doc` and
+  `scripts/verus-api-check.py` pass for the core. `kyubi-ui` does not
+  build until it names the field and the variants, which is the
+  feature's.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: the row of `spec_is_found`; the two clauses of
+  `audit` that its last line, and no other, says it; the clause of
+  `section`; the clauses of `mark`;
+  `lemma_pd20_no_passphrase_in_values`;
+  `lemma_pd20_one_line_more_and_no_other`, a relation over any facts;
+  and `lemma_pd20_dismissed_for_good`.
+
+- **Mutants**: planned. The specifier ran the misreadings, in the body
+  and the specification function together, in scratch copies that held
+  bodies and proofs, four runs with one to three of them each, and Verus
+  rejected every run. *Misreadings*: (1) what is not known counts as no
+  passphrase: `lemma_audit_holds_what_is_found` and the lemmas in values
+  of PD-1, PD-2, PD-3 and PD-5; (2) the mark holds the number the shell
+  passes: the clause of `mark`; (3) a check ends the dismissal: the loop
+  of `is_over`, whose clause says that only `HomeNetwork`'s ends, and,
+  with (2) in the same run, `lemma_pd20_dismissed_for_good`; (4) the
+  finding is *Medium*, and (5) it is one line for each account:
+  `lemma_pd20_no_passphrase_in_values`, and the helper that the clauses
+  of `audit` on its last line and
+  `lemma_pd20_one_line_more_and_no_other` rest on; (6) it stands first
+  in its section, and (7) that section is the first, in one run:
+  `lemma_audit_in_order`, the clauses of `section`, and
+  `lemma_pd20_no_passphrase_in_values`. *Slips* in the body, not run:
+  `Some(true)` for `Some(false)`; the run left out of `add_settings`;
+  the run made as long as the accounts; `kind` left as it was in `mark`;
+  the pair left out of `same_kind`, so that no dismissal covers it.
+
+- **Second check**: missing. The row "The privacy audit" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  now asks for PD-20 too, and so does its item in `TODO.md`, for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. The container has no `verusfmt`,
+  so the layout inside `verus!` is by hand and has to pass `just fmt`
+  before it lands.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked against D985, D590, D593 and D634, and
+  against the shell code that calls `audit`, `mark` and `covers`. A
+  frozen stub that leaves the finding out, or gives it no mark, fails
+  its contract. In a scratch copy, thrown away, bodies and proofs met
+  every clause and lemma: 140 verified, 0 errors. Seven lemmas in values
+  of PD-1 to PD-5 and PD-17, and the private `spec_apart`, ask since now
+  that `passphrase` is not `Some(false)`: without it they would be false
+  and not merely unproved, and `lemma_pd20_one_line_more_and_no_other`
+  gives the case that is left out. Reading the caller found that
+  `drop_dismissals` in `kyubi-ui` forgets every mark that has no
+  accounts, at each start, which would undo a dismissal of this finding;
+  section 126 says what it has to do. Not on the high-stakes list. Not
+  audited yet (D89). The owner has not read it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: PD-20, until the prover has done its part, and
+  what section 126 lists under *Not proved*; that `passphrase` says what
+  this run did is the shell's.
+
+- **Notes** for the prover: `walk.rs` needs a run of length 1 behind
+  that of the settings, `order.rs` its key (section 4, Info, row 13),
+  and `found.rs` its disjunct and the arm's walk at place 0. The clauses
+  of `audit` on the last line follow from the order and the row: two
+  lines that say it would be equal, and no line stands before itself.
+  For `lemma_pd20_one_line_more_and_no_other` each closure over the
+  facts has to be shown equal (`=~=`) between the two facts, the inner
+  ones first (rooms, sharers, holders); one lemma did that within an
+  `rlimit` of 30, and whether it needs that much was not tried.

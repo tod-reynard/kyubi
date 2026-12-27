@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The privacy dashboard's decisions (D590 to D593, D982): what of the accounts of
-//! the window's profile is a finding, how serious it is and in which order it
-//! stands; whether a setting is less safe than its default and how that is
+//! The privacy dashboard's decisions (D590 to D593, D982, D985): what of the
+//! accounts of the window's profile is a finding, and that kyubi has no
+//! passphrase, how serious it is and in which order it stands; whether a setting is less safe than its default and how that is
 //! undone; what a device's public name gives away; and what a dismissal
 //! covers.
 //!
 //! Component 126 of [verification.md](../../../docs/verification.md),
-//! properties PD-1 to PD-19.
+//! properties PD-1 to PD-20.
 //!
 //! No text and no identifier enters [`audit`]. An account, a device and a
 //! setting are their places in the shell's lists, and an address, a display
@@ -160,6 +160,8 @@ pub ghost enum FindingModel {
         /// How many rooms do, at most the largest `u32`.
         in_rooms: int,
     },
+    /// [`Finding::NoPassphrase`].
+    NoPassphrase,
 }
 
 /// A [`Listed`] as the specification reads it.
@@ -524,6 +526,14 @@ pub closed spec fn spec_relaxed_at(facts: Facts, at: int) -> Option<FindingModel
     }
 }
 
+/// PD-20. That kyubi has no passphrase, where that is known.
+pub closed spec fn spec_no_passphrase(facts: Facts) -> Option<FindingModel> {
+    match facts.passphrase {
+        Some(false) => Some(FindingModel::NoPassphrase),
+        _ => None,
+    }
+}
+
 /// PD-1, PD-2, PD-6, PD-7. What links accounts, the most serious first.
 pub closed spec fn spec_between(facts: Facts) -> Seq<ListedModel> {
     let n = facts.accounts@.len() as int;
@@ -569,7 +579,7 @@ pub closed spec fn spec_profile(facts: Facts) -> Seq<ListedModel> {
     ) + spec_collect(|a: int| spec_bound_at(facts, a), Severity::Info, n)
 }
 
-/// PD-5, PD-6, PD-7. What is less safe than it could be here, the most
+/// PD-5, PD-6, PD-7, PD-20. What is less safe than it could be here, the most
 /// serious first.
 pub closed spec fn spec_settings(facts: Facts) -> Seq<ListedModel> {
     spec_collect(
@@ -580,10 +590,10 @@ pub closed spec fn spec_settings(facts: Facts) -> Seq<ListedModel> {
         |s: int| spec_relaxed_at(facts, s),
         Severity::Medium,
         facts.settings@.len() as int,
-    )
+    ) + spec_collect(|once: int| spec_no_passphrase(facts), Severity::Info, 1)
 }
 
-/// PD-1 to PD-7. The list of the dashboard.
+/// PD-1 to PD-7, PD-17, PD-20. The list of the dashboard.
 pub closed spec fn spec_audit(facts: Facts) -> Seq<ListedModel> {
     spec_between(facts) + spec_devices(facts) + spec_profile(facts) + spec_settings(facts)
 }
@@ -602,6 +612,7 @@ pub closed spec fn spec_section(finding: FindingModel) -> Section {
         FindingModel::HomeNetwork { .. } => Section::Profile,
         FindingModel::PlainChats { .. } => Section::Settings,
         FindingModel::Relaxed { .. } => Section::Settings,
+        FindingModel::NoPassphrase => Section::Settings,
     }
 }
 
@@ -792,6 +803,11 @@ pub closed spec fn spec_is_found(facts: Facts, line: ListedModel) -> bool {
             }
             &&& line.severity is Medium
         },
+        FindingModel::NoPassphrase => {
+            &&& facts.passphrase is Some
+            &&& !facts.passphrase->0
+            &&& line.severity is Info
+        },
     }
 }
 
@@ -815,7 +831,8 @@ pub closed spec fn spec_weight(severity: Severity) -> int {
 }
 
 /// PD-7. Where a finding's row stands in D590's table, among the rows of its
-/// section that can be as serious. What D982 added stands behind them (PD-17).
+/// section that can be as serious. What D982 and D985 added stands behind
+/// them (PD-17, PD-20).
 pub closed spec fn spec_row(finding: FindingModel) -> int {
     match finding {
         FindingModel::Common { what: Shared::Address, .. } => 1,
@@ -831,6 +848,7 @@ pub closed spec fn spec_row(finding: FindingModel) -> int {
         FindingModel::Relaxed { .. } => 10,
         FindingModel::KeyPool { .. } => 11,
         FindingModel::HomeNetwork { .. } => 12,
+        FindingModel::NoPassphrase => 13,
     }
 }
 
@@ -849,6 +867,7 @@ pub closed spec fn spec_input_place(finding: FindingModel) -> int {
         FindingModel::Pictures { account, .. } => account,
         FindingModel::HomeNetwork { account, .. } => account,
         FindingModel::Relaxed { setting, .. } => setting,
+        FindingModel::NoPassphrase => 0,
     }
 }
 
@@ -1188,10 +1207,12 @@ pub closed spec fn spec_kind(finding: FindingModel) -> Kind {
         FindingModel::Pictures { .. } => Kind::Pictures,
         FindingModel::HomeNetwork { .. } => Kind::HomeNetwork,
         FindingModel::Relaxed { .. } => Kind::Relaxed,
+        FindingModel::NoPassphrase => Kind::NoPassphrase,
     }
 }
 
-/// PD-11. The accounts a finding is about.
+/// PD-11, PD-20. The accounts a finding is about: none for the passphrase,
+/// which is that of the whole installation.
 pub closed spec fn spec_concerned(finding: FindingModel) -> Seq<int> {
     match finding {
         FindingModel::Common { accounts, .. } => accounts,
@@ -1205,6 +1226,7 @@ pub closed spec fn spec_concerned(finding: FindingModel) -> Seq<int> {
         FindingModel::Pictures { account, .. } => seq![account],
         FindingModel::HomeNetwork { account, .. } => seq![account],
         FindingModel::Relaxed { accounts, .. } => accounts,
+        FindingModel::NoPassphrase => Seq::empty(),
     }
 }
 
@@ -1487,6 +1509,11 @@ pub struct Facts {
     pub devices: Vec<DeviceFacts>,
     /// The settings that are compared with their defaults.
     pub settings: Vec<SettingFacts>,
+    /// Whether kyubi's keys are behind a passphrase of its own (D634): for the
+    /// whole installation, whatever the accounts are. `Some(false)` when they
+    /// lie in the system's keyring, and `None` when that is not known or there
+    /// can be no passphrase, as in a test session.
+    pub passphrase: Option<bool>,
 }
 
 /// One thing that is exposed. Accounts, devices and settings are places in
@@ -1585,6 +1612,10 @@ pub enum Finding {
         /// largest number there is when there are more.
         in_rooms: u32,
     },
+    /// Kyubi has no passphrase of its own, so its keys lie in the system's
+    /// keyring, which other programs of the user may be able to read (D985).
+    /// It is about the installation, and names no account.
+    NoPassphrase,
 }
 
 impl View for Finding {
@@ -1644,6 +1675,7 @@ impl View for Finding {
                 room_accounts: spec_ints(room_accounts@),
                 in_rooms: in_rooms as int,
             },
+            Finding::NoPassphrase => FindingModel::NoPassphrase,
         }
     }
 }
@@ -1675,7 +1707,7 @@ pub enum Section {
     /// The public profiles, bound addresses, pictures, and where a homeserver
     /// saw the user.
     Profile,
-    /// Chats without encryption and settings.
+    /// Chats without encryption, settings, and that kyubi has no passphrase.
     Settings,
 }
 
@@ -1756,6 +1788,8 @@ pub enum Kind {
     HomeNetwork,
     /// [`Finding::Relaxed`].
     Relaxed,
+    /// [`Finding::NoPassphrase`].
+    NoPassphrase,
 }
 
 /// What a dismissal keeps of the finding it is of. It holds nothing that is
@@ -1770,7 +1804,8 @@ pub struct Mark {
     /// homeserver that accounts have in common, or for the network that a
     /// homeserver saw. 0 for every other finding.
     pub subject: u64,
-    /// The stable numbers of the accounts it is about.
+    /// The stable numbers of the accounts it is about: none for
+    /// [`Finding::NoPassphrase`], nor for a setting that only rooms loosen.
     pub accounts: Vec<u64>,
     /// For a setting, those of the accounts with rooms that loosen it.
     pub room_accounts: Vec<u64>,
@@ -1830,6 +1865,8 @@ impl View for Mark {
 /// - PD-6: each is as serious as D590's table says.
 /// - PD-17: that a homeserver saw an account from the user's home network, or
 ///   from no VPN where one is expected, one finding for each account.
+/// - PD-20: that kyubi is known to have no passphrase, as the last line, once
+///   whatever the accounts are, and also where there are none.
 /// - PD-7: the list holds everything that is a finding, nothing else and
 ///   nothing twice, by section, the more serious first, then by the rows of
 ///   the table and the order of the shell's lists.
@@ -1848,6 +1885,12 @@ pub fn audit(facts: &Facts) -> (listed: Vec<Listed>)
                 (#[trigger] listed@[j])@,
                 (#[trigger] listed@[k])@,
             ),
+        // PD-20. The last line says that there is no passphrase, exactly when
+        // that is known, and no other line does.
+        forall|i: int|
+            0 <= i < listed@.len() ==> ((#[trigger] listed@[i]).finding is NoPassphrase
+                <==> facts.passphrase == Some(false) && i == listed@.len() - 1),
+        facts.passphrase == Some(false) ==> listed@.len() > 0 && listed@.last().severity is Info,
 {
     let listed = walk(facts);
     proof {
@@ -1882,13 +1925,15 @@ pub fn section(finding: &Finding) -> (part: Section)
         part is Devices <==> finding is Device,
         part is Profile <==> finding is TimeZone || finding is Bound || finding is Pictures
             || finding is HomeNetwork,
-        part is Settings <==> finding is PlainChats || finding is Relaxed,
+        part is Settings <==> finding is PlainChats || finding is Relaxed
+            || finding is NoPassphrase,
 {
     match finding {
         Finding::Common { .. }
         | Finding::SharedRooms { .. }
         | Finding::RoomsElsewhere { .. }
-        | Finding::KeyPool { .. } => Section::Between,
+        | Finding::KeyPool { .. }
+        | Finding::NoPassphrase => Section::Between,
         Finding::Device { .. } => Section::Devices,
         Finding::TimeZone { .. }
         | Finding::Bound { .. }
@@ -2186,6 +2231,8 @@ fn number_of(place: usize, ids: &[u64]) -> (numbers: Option<Vec<u64>>)
 ///   share is not one of those (D593), so it is not kept.
 /// - PD-18: for a network a homeserver saw it holds that network, and whether
 ///   the user marked it.
+/// - PD-20: that there is no passphrase has a mark whatever `ids` holds, and
+///   it holds nothing but its kind and severity.
 /// - PD-14: the function has no precondition and never panics.
 pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
     ensures
@@ -2211,6 +2258,8 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
             Finding::PlainChats { account, .. } => account < ids@.len(),
             Finding::Pictures { account, .. } => account < ids@.len(),
             Finding::HomeNetwork { account, .. } => account < ids@.len(),
+            // PD-20. It concerns no account that could lack one.
+            Finding::NoPassphrase => true,
         },
         // PD-11. What it holds, finding by finding.
         mark matches Some(m) ==> {
@@ -2307,6 +2356,11 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
                     &&& m.count == in_rooms && m.others == 0
                     &&& no_reason
                 },
+                Finding::NoPassphrase => {
+                    &&& m.kind is NoPassphrase
+                    &&& m.accounts@.len() == 0
+                    &&& plain && no_reason && no_subject
+                },
             }
         },
 {
@@ -2391,6 +2445,7 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
             mark.room_accounts = numbers_of(room_accounts, ids)?;
             mark.count = *in_rooms;
         },
+        Finding::NoPassphrase => return None,
     }
     Some(mark)
 }
@@ -2778,7 +2833,8 @@ proof fn lemma_four_collected(at: spec_fn(int) -> Option<FindingModel>, severity
 }
 
 /// Whether the accounts have nothing in common, with each other or with
-/// another profile, and there are no rooms, devices or settings.
+/// another profile, there are no rooms, devices or settings, and kyubi is not
+/// known to have no passphrase.
 spec fn spec_apart(facts: Facts) -> bool {
     &&& forall|a: int|
         0 <= a < facts.accounts@.len() ==> {
@@ -2792,6 +2848,7 @@ spec fn spec_apart(facts: Facts) -> bool {
     &&& facts.rooms@.len() == 0
     &&& facts.devices@.len() == 0
     &&& facts.settings@.len() == 0
+    &&& facts.passphrase != Some(false)
 }
 
 /// Accounts that are apart have nothing in common that is a finding.
@@ -2879,6 +2936,7 @@ pub proof fn lemma_pa1_in_common_in_values(facts: Facts)
         facts.rooms@.len() == 0,
         facts.devices@.len() == 0,
         facts.settings@.len() == 0,
+        facts.passphrase != Some(false),
     ensures
         spec_audit(facts) == seq![
             ListedModel {
@@ -2951,6 +3009,7 @@ pub proof fn lemma_pa2_rooms_in_values(facts: Facts)
         facts.rooms@[5].elsewhere,
         facts.devices@.len() == 0,
         facts.settings@.len() == 0,
+        facts.passphrase != Some(false),
     ensures
         spec_audit(facts) == seq![
             ListedModel {
@@ -3009,6 +3068,7 @@ pub proof fn lemma_pa2_key_pool_in_values(facts: Facts, third: bool)
         facts.rooms@.len() == 0,
         facts.devices@.len() == 0,
         facts.settings@.len() == 0,
+        facts.passphrase != Some(false),
     ensures
         spec_audit(facts) == if third {
             seq![
@@ -3045,6 +3105,7 @@ pub proof fn lemma_pa3_devices_in_values(facts: Facts)
         facts.elsewhere.names@.len() == 0,
         facts.rooms@.len() == 0,
         facts.settings@.len() == 0,
+        facts.passphrase != Some(false),
         facts.devices@ == {
             let other = DeviceFacts {
                 account: 0,
@@ -3101,6 +3162,7 @@ pub proof fn lemma_pa4_profiles_in_values(facts: Facts)
         facts.rooms@.len() == 0,
         facts.devices@.len() == 0,
         facts.settings@.len() == 0,
+        facts.passphrase != Some(false),
     ensures
         spec_audit(facts) == seq![
             ListedModel {
@@ -3167,6 +3229,7 @@ pub proof fn lemma_pd17_home_networks_in_values(facts: Facts)
         facts.rooms@.len() == 0,
         facts.devices@.len() == 0,
         facts.settings@.len() == 0,
+        facts.passphrase != Some(false),
     ensures
         spec_audit(facts) == seq![
             ListedModel {
@@ -3247,6 +3310,7 @@ pub proof fn lemma_pa5_settings_in_values(facts: Facts)
             SettingAt { looser: false, rooms: 0 },
         ],
         facts.settings@[4].accounts@ == seq![SettingAt { looser: false, rooms: 0 }],
+        facts.passphrase != Some(false),
     ensures
         ({
             let line = |setting: int, accounts: Seq<int>, room_accounts: Seq<int>, in_rooms: int|
@@ -3301,6 +3365,83 @@ pub proof fn lemma_pa5_settings_in_values(facts: Facts)
             in_rooms: 0,
         },
     ));
+}
+
+/// PD-20, PD-6 and PD-7 in values, of two accounts and one setting. The first
+/// account has two bound addresses, and the second a chat without encryption
+/// and a looser value. That there is no passphrase is the last line, behind
+/// them all; that there is one, and that it is not known, is none.
+pub proof fn lemma_pd20_no_passphrase_in_values(facts: Facts)
+    requires
+        facts.accounts@ == seq![
+            AccountFacts { bound: 2, ..spec_quiet(1) },
+            AccountFacts { plain_chats: 1, ..spec_quiet(2) },
+        ],
+        facts.elsewhere.servers@.len() == 0,
+        facts.elsewhere.addresses@.len() == 0,
+        facts.elsewhere.names@.len() == 0,
+        facts.rooms@.len() == 0,
+        facts.devices@.len() == 0,
+        facts.settings@.len() == 1,
+        facts.settings@[0].accounts@ == seq![
+            SettingAt { looser: false, rooms: 0 },
+            SettingAt { looser: true, rooms: 0 },
+        ],
+    ensures
+        ({
+            let bound = ListedModel {
+                finding: FindingModel::Bound { account: 0, count: 2 },
+                severity: Severity::Info,
+            };
+            let chats = ListedModel {
+                finding: FindingModel::PlainChats { account: 1, count: 1 },
+                severity: Severity::Medium,
+            };
+            let relaxed = ListedModel {
+                finding: FindingModel::Relaxed {
+                    setting: 0,
+                    accounts: seq![1int],
+                    room_accounts: Seq::empty(),
+                    in_rooms: 0,
+                },
+                severity: Severity::Medium,
+            };
+            let open = ListedModel {
+                finding: FindingModel::NoPassphrase,
+                severity: Severity::Info,
+            };
+            &&& facts.passphrase == Some(false) ==> spec_audit(facts) == seq![
+                bound,
+                chats,
+                relaxed,
+                open,
+            ]
+            &&& facts.passphrase == Some(true) ==> spec_audit(facts) == seq![bound, chats, relaxed]
+            &&& facts.passphrase is None ==> spec_audit(facts) == seq![bound, chats, relaxed]
+        }),
+{
+}
+
+/// PD-20. Nothing else of the list depends on the passphrase, whatever the
+/// facts are: without one the list is the same, line by line, with one more at
+/// its end; and that there is one, and that it is not known, are the same. Of
+/// a profile without accounts it is the only line.
+pub proof fn lemma_pd20_one_line_more_and_no_other(facts: Facts)
+    ensures
+        ({
+            let without = spec_audit(Facts { passphrase: Some(false), ..facts });
+            let with = spec_audit(Facts { passphrase: Some(true), ..facts });
+            let unknown = spec_audit(Facts { passphrase: None, ..facts });
+            let line = ListedModel {
+                finding: FindingModel::NoPassphrase,
+                severity: Severity::Info,
+            };
+            &&& without == with.push(line)
+            &&& unknown == with
+            &&& facts.accounts@.len() == 0 && facts.devices@.len() == 0 && facts.settings@.len()
+                == 0 ==> without == seq![line]
+        }),
+{
 }
 
 /// PD-6. The account of another profile alone makes a finding between
@@ -3961,6 +4102,39 @@ pub proof fn lemma_pd19_seen_at_home_again(home: u64, marked: bool)
     lemma_two_filtered(sighting, zone, |one: MarkModel| !spec_over(one, seq![zone], seq![10u64]));
     assert(spec_covers(kept[0], sighting) && spec_covers(kept[1], zone));
     assert(spec_covers(seq![zone][0], zone));
+}
+
+/// PD-20, from the finding to its dismissal. There is a mark of it whatever
+/// numbers the accounts have. Once dismissed it stays so, also when accounts
+/// come and go, which changes `ids`, and whatever number the shell passes for
+/// what it is about; and no check ends its dismissal. It covers no other
+/// finding, and the dismissal of no other covers it.
+pub proof fn lemma_pd20_dismissed_for_good(
+    ids: Seq<u64>,
+    subject: u64,
+    later_ids: Seq<u64>,
+    later_subject: u64,
+    now: Seq<MarkModel>,
+    checked: Seq<u64>,
+    other: ListedModel,
+)
+    requires
+        !(other.finding is NoPassphrase),
+    ensures
+        ({
+            let line = ListedModel {
+                finding: FindingModel::NoPassphrase,
+                severity: Severity::Info,
+            };
+            let kept = spec_mark(line, ids, subject);
+            let later = spec_mark(line, later_ids, later_subject);
+            &&& kept is Some && later is Some
+            &&& spec_covers(kept->0, later->0)
+            &&& !spec_over(kept->0, now, checked)
+            &&& spec_mark(other, ids, subject) matches Some(mark) ==> !spec_covers(kept->0, mark)
+                && !spec_covers(mark, kept->0)
+        }),
+{
 }
 
 /// PD-11. An account without a stable number leaves the finding without a

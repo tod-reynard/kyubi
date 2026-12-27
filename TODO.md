@@ -1044,13 +1044,14 @@ What M6 built is under Done. What is left of the rules in
       somebody who has not (D77) goes through the oracle, and it is run
       on the frozen spec's stub bodies, where it must fail.
 
-- [ ] The property test of the privacy audit (PD-1 to PD-14, component
-      126;
+- [ ] The property test of the privacy audit (PD-1 to PD-14 and PD-20,
+      component 126;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read
       `kyubi-core::privacy_audit`'s specification functions (D77),
-      written from [D590 to D593](docs/architecture.md#decision-records)
-      in `kyubi-ui`. What it covers is in the row. Done when it fails on
+      written from
+      [D590 to D593 and D985](docs/architecture.md#decision-records) in
+      `kyubi-ui`. What it covers is in the row. Done when it fails on
       the frozen spec's stub bodies and passes on the proved ones.
 
 - [ ] One member's changed identity stops the message to everybody
