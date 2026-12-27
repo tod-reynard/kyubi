@@ -3786,12 +3786,12 @@ while the panel shows the room, with these parts:
 
 Which fields there are, where the keys go and how many may be chosen is
 the core's ([verification.md §181](verification.md#181-the-poll-form)).
-The draft is kept for the panel and the room it was begun in, in memory
-alone, and goes with either; the button in the composer then says "Go on
-with the poll". Writing in it keeps a preview (D99). The panel's
-snapshot gives the question's length, how many answers hold text,
-whether the results wait and how many may be chosen, while the dialog is
-open.
+The draft is its room's, in memory alone: when its panel closes or shows
+another room, it waits for the room's next panel (D1051). The button in
+the composer then says "Go on with the poll". Writing in it keeps a
+preview (D99). The panel's snapshot gives the question's length, how
+many answers hold text, whether the results wait and how many may be
+chosen, while the dialog is open.
 
 The composer's `secondary-u` (`composer::Attach`) attaches a file: the
 platform's file dialog asks for it, or the action's `path` argument

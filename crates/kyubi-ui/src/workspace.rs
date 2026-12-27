@@ -2482,7 +2482,7 @@ impl Workspace {
         self.deleting.keep(&live);
         self.knocking.keep(&live);
         self.file_facts.keep(&live);
-        self.keep_poll_dialogs(&live);
+        self.keep_poll_dialogs(&live, cx);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
         self.keep_paste(&panels);

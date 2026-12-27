@@ -17985,6 +17985,25 @@ Reason: the owner's request. A form in which each answer is a field is
 what WhatsApp, Telegram and Discord have, and what D200's newcomer
 expects; the keys are those of a list that is typed.
 
+### D1051. A poll that was begun is its room's, whichever panel shows it (proposed)
+
+2026-12-27. D1050 kept a draft while its panel was open, and it was lost
+with the panel. A message's draft is its room's (D412), and so is a
+poll's now: when its panel closes or shows another room, the draft waits
+for the next panel of the same account and room, whose composer's button
+says "Go on with the poll". The dialog does not open by itself, since it
+lies over the messages. A draft in which nothing was written or chosen
+is dropped, and all of an account's go when it is removed. Of two drafts
+of one room, begun in two panels, the one whose panel went last waits.
+
+It is kept in memory alone, unlike a message's draft: a poll is short,
+and a file of drafts would be one more place that holds message content.
+This replaces D1050's "while the panel is open".
+
+Reason: where only asking makes a tab (D960), a click on another room
+takes the panel's place while a poll is being written, and nothing that
+was written may be lost by that.
+
 ### D1060. In `standard` what is typed outside a field goes into the composer, and browsers' keys do what they do there (accepted; the keys chosen are proposed)
 
 The owner on 2026-12-26: a key without a modifier should type in the

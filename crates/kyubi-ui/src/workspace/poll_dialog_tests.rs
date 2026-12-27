@@ -14,15 +14,19 @@ use gpui::{
     VisualTestContext,
 };
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::layout::OpenKind;
 use kyubi_feature_api::ModuleId;
 use kyubi_matrix::account::facts::ServerFactsData;
+use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
-use super::drag_tests::press;
+use super::drag_tests::{open, press, run};
 use super::guard_tests::two;
+use super::open_by_mouse_tests::click_room;
 use super::poll_dialog::PollDraftSnap;
 use super::view_tests::{active, click};
 use crate::accounts::composer;
+use crate::actions::panel;
 
 /// The test's stand-in for the polls module's `polls::Create`, which the
 /// dialog dispatches by name; the module crate is not linked into
@@ -309,6 +313,95 @@ fn closing_keeps_the_draft_and_discard_does_not(cx: &mut TestAppContext) {
     click(cx, ".poll.cancel");
     assert_eq!(kept(&workspace, cx), 0, "nothing was written");
     assert_eq!(sent(&created), []);
+}
+
+/// A draft is its room's (D1051): closing its panel leaves it for the next
+/// panel of the room, with the keys in the answer that had them, and no
+/// other room or account gets it. It goes with its account.
+#[gpui::test]
+fn a_draft_waits_for_its_rooms_next_panel(cx: &mut TestAppContext) {
+    let (workspace, panel, created, cx) = room(cx);
+    let button = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext, at| {
+        cx.update(|_, cx| workspace.read(cx).poll_button(u64::MAX, at).0)
+    };
+    let waits = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).poll_dialogs.waits_in(0, RoomKey(1)))
+    };
+    let reopen = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(crate::accounts::FocusComposer);
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw())
+    };
+    draft(cx, &["Pizza", "Soup"]);
+    press(cx, "alt-d");
+    run(cx, panel::Close { panel });
+    assert!(waits(&workspace, cx));
+    let own = (0, RoomKey(1));
+    assert_eq!(button(&workspace, cx, own), "Go on with the poll");
+    for other in [(0, RoomKey(2)), (1, RoomKey(1))] {
+        assert_eq!(button(&workspace, cx, other), "Create a poll");
+    }
+
+    let next = reopen(cx);
+    assert_ne!(next, panel);
+    assert_eq!(snap(&workspace, next, cx), None, "it is not in the way");
+    press(cx, "ctrl-l");
+    assert!(!waits(&workspace, cx));
+    write(cx, "!");
+    press(cx, "enter");
+    write(cx, "Cake");
+    assert!(drawn(cx, &format!(".{next}.poll.answer_3")));
+    press(cx, "ctrl-enter");
+    assert_eq!(
+        sent(&created),
+        [(texts(&["Pizza", "Soup!", "Cake"]), true, 1)]
+    );
+
+    // A blank one leaves nothing, and an account takes its own along.
+    press(cx, "ctrl-l");
+    run(cx, panel::Close { panel: next });
+    assert!(!waits(&workspace, cx));
+    let last = reopen(cx);
+    draft(cx, &["Pizza"]);
+    run(cx, panel::Close { panel: last });
+    assert!(waits(&workspace, cx));
+    workspace.update(cx, |ws, cx| ws.account_removed(0, cx));
+    cx.run_until_parked();
+    assert!(!waits(&workspace, cx));
+}
+
+/// A preview that shows another room leaves the draft with the room it was
+/// begun in.
+#[gpui::test]
+fn a_draft_stays_with_its_room_when_the_preview_moves_on(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = two(cx);
+    offer(&workspace, cx);
+    click_room(cx, 0);
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    press(cx, "ctrl-l");
+    // Choosing keeps no preview, writing does.
+    press(cx, "alt-m");
+    click_room(cx, 1);
+    assert_eq!(open(&workspace, cx), [(2, true)], "the one preview");
+    press(cx, "ctrl-l");
+    let several = |cx: &mut VisualTestContext, panel| {
+        cx.update(|_, cx| {
+            let dialogs = &workspace.read(cx).poll_dialogs.dialogs;
+            dialogs
+                .get(&panel)
+                .map(super::poll_dialog::PollDraft::several)
+        })
+    };
+    let other = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    assert_eq!(several(cx, other), Some(false), "a new one");
+    click_room(cx, 0);
+    press(cx, "ctrl-l");
+    let back = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    assert_eq!(several(cx, back), Some(true), "panel {panel}, then {back}");
 }
 
 /// An answer is taken out by `alt-x`, or by `backspace` once it is empty,

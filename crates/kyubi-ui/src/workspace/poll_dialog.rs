@@ -14,8 +14,9 @@
 //! the keys go to next, which of them are answers and how many one person
 //! may choose is the core's [`PollForm`] (component 181); this file keeps
 //! the text field of each of its rows, tells it of every change, and draws
-//! what it says. Closing the dialog keeps the draft while the panel shows
-//! the room, and `Discard` empties it.
+//! what it says. Closing the dialog keeps the draft, and `Discard` empties
+//! it. A draft is its room's (D1051): when its panel closes or shows
+//! another room it waits, in memory alone, for the next panel of the room.
 //!
 //! Whether the draft may be sent is the core's `check_poll_draft` (PL-17),
 //! asked before the dialog lets it go: what is missing stands beside the
@@ -32,10 +33,10 @@ use std::collections::HashMap;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, Entity, FocusHandle,
-    Focusable as _, FontWeight, InteractiveElement as _, IntoElement as _, MouseButton,
-    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div,
+    Action, AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, Entity, EntityId,
+    FocusHandle, Focusable as _, FontWeight, InteractiveElement as _, IntoElement as _,
+    MouseButton, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use gpui_component::input::Input;
@@ -153,6 +154,9 @@ pub(super) struct PollDraft {
 #[derive(Default)]
 pub(super) struct PollDialogs {
     pub(super) dialogs: HashMap<u64, PollDraft>,
+    /// The drafts whose panel is gone or shows another room, by their room:
+    /// its next panel takes them up (D1051).
+    waiting: HashMap<(usize, RoomKey), PollDraft>,
 }
 
 impl PollDialogs {
@@ -163,6 +167,30 @@ impl PollDialogs {
 
     fn open(&self, panel: u64) -> Option<&PollDraft> {
         self.dialogs.get(&panel).filter(|draft| draft.open)
+    }
+
+    /// The panel whose dialog has `input` as its field `at`. A draft moves
+    /// between panels with its fields, so they don't know their panel.
+    fn panel_of(&self, at: PollField, input: EntityId) -> Option<u64> {
+        let mut dialogs = self.dialogs.iter();
+        let (panel, _) = dialogs.find(|(_, draft)| {
+            draft
+                .field(at)
+                .is_some_and(|field| field.entity_id() == input)
+        })?;
+        Some(*panel)
+    }
+
+    /// Forgets the drafts of a removed account, which no room is left for.
+    pub(super) fn forget_account(&mut self, account: usize) {
+        self.dialogs.retain(|_, draft| draft.room.0 != account);
+        self.waiting.retain(|(of, _), _| *of != account);
+    }
+
+    /// Whether a draft waits for the next panel of (`account`, `room`).
+    #[cfg(test)]
+    pub(super) fn waits_in(&self, account: usize, room: RoomKey) -> bool {
+        self.waiting.contains_key(&(account, room))
     }
 
     /// Forgets which answer was dragged, once no drag is on.
@@ -321,9 +349,9 @@ impl Workspace {
     }
 
     /// Opens the poll dialog in timeline panel `panel`, with the draft kept
-    /// there if there is one, and focuses the field that was written in
-    /// last: the question of a new one. Refused where the account only
-    /// reads.
+    /// there or waiting for the room if there is one, and focuses the field
+    /// that was written in last: the question of a new one. Refused where
+    /// the account only reads.
     pub(super) fn open_poll_dialog(
         &mut self,
         panel: u64,
@@ -346,22 +374,11 @@ impl Workspace {
             .get(&panel)
             .is_some_and(|draft| draft.room == (account, room));
         if !kept {
-            let mut question = Self::poll_field(panel, PollField::Question, window, cx);
-            name_field(
-                &mut question,
-                FieldName {
-                    label: "Question".into(),
-                    hint: "What do you want to ask?".into(),
-                    id: format!("{}.question", dialog_id(panel)).into(),
-                },
-                window,
-                cx,
-            );
-            self.poll_dialogs.dialogs.insert(
-                panel,
-                PollDraft {
+            let draft = match self.poll_dialogs.waiting.remove(&(account, room)) {
+                Some(draft) => draft,
+                None => PollDraft {
                     room: (account, room),
-                    question,
+                    question: Self::poll_field(PollField::Question, window, cx),
                     form: PollForm::new(),
                     answers: HashMap::new(),
                     undisclosed: false,
@@ -370,7 +387,8 @@ impl Workspace {
                     from_composer,
                     dragged: None,
                 },
-            );
+            };
+            self.poll_dialogs.dialogs.insert(panel, draft);
             self.follow_poll_form(panel, window, cx);
         }
         if let Some(draft) = self.poll_dialogs.dialogs.get_mut(&panel) {
@@ -428,19 +446,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A text field of panel `panel`'s dialog, which tells the draft what
-    /// is typed in it and that the keys came to it.
-    fn poll_field(
-        panel: u64,
-        at: PollField,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> Field {
+    /// A text field of a dialog, which tells the draft what is typed in it
+    /// and that the keys came to it.
+    fn poll_field(at: PollField, window: &mut Window, cx: &mut Context<'_, Self>) -> Field {
         let input = cx.new(|cx| InputState::new(window, cx));
-        let typed = cx.subscribe_in(
-            &input,
-            window,
-            move |this, _, event, window, cx| match event {
+        let typed = cx.subscribe_in(&input, window, move |this, input, event, window, cx| {
+            let Some(panel) = this.poll_dialogs.panel_of(at, input.entity_id()) else {
+                return;
+            };
+            match event {
                 InputEvent::Change => this.poll_typed(panel, at, window, cx),
                 InputEvent::Focus => {
                     if let Some(draft) = this.poll_dialogs.dialogs.get_mut(&panel) {
@@ -449,8 +463,8 @@ impl Workspace {
                     }
                 }
                 InputEvent::PressEnter { .. } | InputEvent::Blur => {}
-            },
-        );
+            }
+        });
         Field {
             input,
             named: FieldName::default(),
@@ -483,16 +497,26 @@ impl Workspace {
     }
 
     /// Makes the answer fields of `panel`'s dialog those of its form's
-    /// rows, and names each by its place.
+    /// rows, and names the question and each answer, by its place.
     fn follow_poll_form(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(draft) = self.poll_dialogs.dialogs.get_mut(&panel) else {
             return;
         };
+        name_field(
+            &mut draft.question,
+            FieldName {
+                label: "Question".into(),
+                hint: "What do you want to ask?".into(),
+                id: format!("{}.question", dialog_id(panel)).into(),
+            },
+            window,
+            cx,
+        );
         let rows = draft.form.rows();
         draft.answers.retain(|row, _| rows.contains(row));
         for row in &rows {
             if !draft.answers.contains_key(row) {
-                let field = Self::poll_field(panel, PollField::Answer(*row), window, cx);
+                let field = Self::poll_field(PollField::Answer(*row), window, cx);
                 draft.answers.insert(*row, field);
             }
         }
@@ -716,18 +740,33 @@ impl Workspace {
         }
     }
 
-    /// Forgets the dialogs of panels that are gone, or that show another
-    /// room by now. `live` lists the open panels' raw IDs.
-    pub(super) fn keep_poll_dialogs(&mut self, live: &[u64]) {
-        let mut dialogs = std::mem::take(&mut self.poll_dialogs.dialogs);
-        dialogs.retain(|raw, draft| {
-            live.contains(raw)
-                && self.panel_numbered(*raw).is_some_and(|panel| {
-                    matches!(self.panel_kind(panel),
-                        PanelKind::Timeline(account, room) if (account, room) == draft.room)
-                })
-        });
-        self.poll_dialogs.dialogs = dialogs;
+    /// Closes the dialogs of panels that are gone, or that show another room
+    /// by now. What was written in them waits for the room's next panel.
+    /// `live` lists the open panels' raw IDs.
+    pub(super) fn keep_poll_dialogs(&mut self, live: &[u64], cx: &App) {
+        let gone: Vec<u64> = self
+            .poll_dialogs
+            .dialogs
+            .iter()
+            .filter(|(raw, draft)| {
+                !live.contains(raw)
+                    || !self.panel_numbered(**raw).is_some_and(|panel| {
+                        matches!(self.panel_kind(panel),
+                            PanelKind::Timeline(account, room) if (account, room) == draft.room)
+                    })
+            })
+            .map(|(raw, _)| *raw)
+            .collect();
+        for raw in gone {
+            let Some(mut draft) = self.poll_dialogs.dialogs.remove(&raw) else {
+                continue;
+            };
+            if !draft.is_blank(cx) {
+                draft.open = false;
+                draft.dragged = None;
+                self.poll_dialogs.waiting.insert(draft.room, draft);
+            }
+        }
     }
 
     /// The handlers of the dialog's actions, on the whole window.
@@ -762,11 +801,14 @@ impl Workspace {
     }
 
     /// The composer's button that opens and closes the poll dialog of
-    /// timeline panel `p`: what it says, and whether it is on.
-    pub(super) fn poll_button(&self, p: u64) -> (&'static str, bool) {
-        match self.poll_dialogs.dialogs.get(&p) {
+    /// timeline panel `p`, which shows `room`: what it says, and whether it
+    /// is on.
+    pub(super) fn poll_button(&self, p: u64, room: (usize, RoomKey)) -> (&'static str, bool) {
+        let polls = &self.poll_dialogs;
+        match polls.dialogs.get(&p) {
             Some(draft) if draft.open => ("Close the poll", true),
             Some(_) => ("Go on with the poll", false),
+            None if polls.waiting.contains_key(&room) => ("Go on with the poll", false),
             None => ("Create a poll", false),
         }
     }
@@ -1284,6 +1326,11 @@ impl PollDraft {
     /// How many answer fields there are.
     pub(super) fn fields(&self) -> usize {
         self.answers.len()
+    }
+
+    /// Whether several answers may be chosen.
+    pub(super) fn several(&self) -> bool {
+        self.form.several()
     }
 }
 

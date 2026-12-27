@@ -1315,7 +1315,7 @@ impl Workspace {
         let offered = place == ComposerPlace::Timeline
             && (self.features.offered(account, room, "polls") || self.poll_dialogs.is_open(p));
         let poll = offered.then(|| {
-            let (label, on) = self.poll_button(p);
+            let (label, on) = self.poll_button(p, (account, room));
             let toggle = vec![Box::new(composer::TogglePoll) as Box<dyn Action>];
             button("poll", Icon::Poll, label, toggle).when(on, |d| d.bg(t.selection))
         });
