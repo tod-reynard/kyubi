@@ -118,9 +118,8 @@ const BACKUP_DOWNLOAD: &str = "encryption.backup_download";
 const RECEIVE_FROM: &str = "encryption.receive_from";
 const SEND_TO: &str = "encryption.send_to";
 
-/// The threads module's flag and its subscriptions setting, which fix each
-/// new account's client's threading support (features-and-mscs.md, Threads).
-const THREADS_FLAG: &str = "features.threads";
+/// The threads module's subscriptions setting, which fixes each new
+/// account's client's threading support (features-and-mscs.md, Threads).
 const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
 
 /// The longest start delay of an account (D11).
@@ -629,25 +628,18 @@ fn resolved_send_to(settings: &Settings, context: &Context<'_>) -> Result<SendTo
 }
 
 /// The threading support a client is built with: on when the threads
-/// module is linked and `features.threads` resolves true in `context`, with
-/// subscriptions when `threads.subscriptions` does too. Without the module
-/// neither key is registered, and threading is off.
+/// module is linked, with subscriptions when `threads.subscriptions`
+/// resolves true in `context`. Without the module the key is not
+/// registered, and threading is off.
 fn resolved_threading(settings: &Settings, context: &Context<'_>) -> Threading {
     let Ok(stack) = settings.stack(context) else {
         return Threading::Off;
     };
-    let on = |key: &str| {
-        stack
-            .get(key)
-            .is_ok_and(|resolved| resolved.value.as_bool() == Some(true))
-    };
-    if on(THREADS_FLAG) {
-        Threading::On {
-            subscriptions: on(THREADS_SUBSCRIPTIONS),
-        }
-    } else {
-        Threading::Off
-    }
+    stack
+        .get(THREADS_SUBSCRIPTIONS)
+        .map_or(Threading::Off, |resolved| Threading::On {
+            subscriptions: resolved.value.as_bool() == Some(true),
+        })
 }
 
 /// Whether nobody can read stderr: a release build on Windows, a windowed
@@ -2651,11 +2643,11 @@ mod tests {
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
-    /// The restore resolves `features.threads` and `threads.subscriptions`
-    /// in each account's own context (TODO.md, threads at restore): one
-    /// account's layer turns subscriptions on where its profile has them
-    /// off, another's turns threads off, and the window's context, which a
-    /// new login takes, keeps the profile's values.
+    /// The restore resolves `threads.subscriptions` in each account's own
+    /// context (TODO.md, threads at restore): one account's layer turns
+    /// subscriptions on where its profile has them off, and another account
+    /// and the window's context, which a new login takes, keep the profile's
+    /// value.
     #[cfg(feature = "feature-threads")]
     #[test]
     fn the_restore_resolves_threading_in_each_accounts_own_context() {
@@ -2673,8 +2665,8 @@ mod tests {
             .expect("an empty config loads")
             .with_memory_accounts();
         let subscribed = kyubi_matrix::storage::AcctId::new_random().to_string();
-        let unthreaded = kyubi_matrix::storage::AcctId::new_random().to_string();
-        for acct in [&subscribed, &unthreaded] {
+        let other = kyubi_matrix::storage::AcctId::new_random().to_string();
+        for acct in [&subscribed, &other] {
             settings.set_account(
                 acct,
                 AccountInfo {
@@ -2685,14 +2677,12 @@ mod tests {
         }
         let profile = || Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned());
         for edit in [
-            set(profile(), THREADS_FLAG, true),
             set(profile(), THREADS_SUBSCRIPTIONS, false),
             set(
                 Target::Account(subscribed.clone()),
                 THREADS_SUBSCRIPTIONS,
                 true,
             ),
-            set(Target::Account(unthreaded.clone()), THREADS_FLAG, false),
         ] {
             settings.write(&edit).expect("the layer is written");
         }
@@ -2702,9 +2692,9 @@ mod tests {
             Threading::On {
                 subscriptions: false
             },
-            "the profile's values"
+            "the profile's value"
         );
-        let inputs = restore_inputs(&settings, &[subscribed.clone(), unthreaded.clone()])
+        let inputs = restore_inputs(&settings, &[subscribed.clone(), other.clone()])
             .expect("the accounts restore");
         let threading = |acct: &str| {
             let id = kyubi_matrix::storage::AcctId::parse(acct).expect("an acct-id");
@@ -2718,9 +2708,11 @@ mod tests {
             "the account's own subscriptions"
         );
         assert_eq!(
-            threading(&unthreaded),
-            Some(Threading::Off),
-            "the account's own flag"
+            threading(&other),
+            Some(Threading::On {
+                subscriptions: false
+            }),
+            "the profile's value"
         );
         let _removed = std::fs::remove_dir_all(&dir);
     }

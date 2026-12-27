@@ -16,7 +16,7 @@ use kyubi_feature_api::events::{EventKind, EventRole};
 use kyubi_feature_api::gate::{DestinationClass, TransportNeeds};
 use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
 use kyubi_feature_polls::{
-    Create, End, ID, POLLS_FLAG, Polls, Vote, create_command, end_command, names, vote_command,
+    Create, End, ID, Polls, Vote, create_command, end_command, names, vote_command,
 };
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::facts::ServerFactsData;
@@ -94,7 +94,9 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].flag_key.as_deref(), Some("features.polls"));
+    // Kyubi supports polls, so nothing turns them off (D651).
+    assert_eq!(found[0].flag_key, None);
+    assert_eq!(Polls.settings().len(), 0);
     assert_eq!(Polls.info().mscs, &[3381]);
 }
 
@@ -152,18 +154,6 @@ fn the_module_claims_the_start_and_aggregates_the_rest() {
         modules.check(&CoreDefaults::default(), true).is_ok(),
         "no clash with itself"
     );
-}
-
-/// The flag: `features.polls`, on by default (D49).
-#[test]
-fn the_flag_is_on_by_default() {
-    let meta = POLLS_FLAG.metas.first().expect("one setting");
-    assert_eq!(meta.key, "features.polls");
-    assert_eq!(
-        (meta.default_value)().expect("default"),
-        serde_json::Value::Bool(true)
-    );
-    assert_eq!(POLLS_FLAG.feature, Some("polls"));
 }
 
 /// Egress: the account's homeserver over TCP, no switch, HTTP only.

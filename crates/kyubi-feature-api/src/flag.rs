@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The `features.<id>` flag a module declares when Kyubi is whole without it
+//! The `labs.<id>` flag of a module that is still an experiment
 //! ([features-and-mscs.md, Flag tier](../../../docs/features-and-mscs.md#flag-tier)).
 //!
 //! [`feature_flag!`](crate::feature_flag) registers a one-setting group,
-//! prefix `features`, with the metadata `#[derive(Setting)]` would give a
+//! prefix `labs`, with the metadata `#[derive(Setting)]` would give a
 //! `bool` field: max scope `room` unless a wider one is given, the merge
 //! kind given, a safety order with `false` as the safe end when the merge
 //! is `tighten-only`. It builds
@@ -13,10 +13,12 @@
 //! its flag needs no `kyubi-settings` dependency, which the derive's
 //! `::kyubi_settings` paths would require.
 //!
-//! A module without a flag has no switch and runs wherever its gate lets it
-//! (D650). A flag goes no narrower than its *off* is kept: one that governs
-//! anything account-wide gives `max_scope: Account`. Its description says
-//! what off means, in a sentence that starts with "When off".
+//! Only a module that is `Experimental` has a flag, and it is off by
+//! default. The flag goes when the proposal the module implements is
+//! accepted, and the module then runs wherever its gate lets it (D651). A
+//! flag goes no narrower than its *off* is kept: one that governs anything
+//! account-wide gives `max_scope: Account`. Its description says what off
+//! means, in a sentence that starts with "When off".
 //!
 //! The macro takes the default and the merge kind as written. Whether they
 //! agree with the module's gate (maturity, transport, third-party egress:
@@ -114,7 +116,7 @@ pub const fn flag_meta(
         storage: Storage::Files,
         tags,
         order: 0,
-        keywords: &["feature", "module"],
+        keywords: &["feature", "module", "experimental"],
         deprecated: None,
         default_value: if default { on } else { off },
         schema,
@@ -125,18 +127,18 @@ pub const fn flag_meta(
 /// The order of flag groups among setting groups: after the core's.
 pub const FLAG_GROUP_ORDER: u32 = 2000;
 
-/// Declares and registers a module's `features.<id>` flag as a static
+/// Declares and registers a module's `labs.<id>` flag as a static
 /// `SettingGroup`, for [`crate::FeatureModule::settings`].
 ///
 /// ```ignore
 /// kyubi_feature_api::feature_flag! {
-///     pub static POLLS_FLAG: polls {
-///         title: "Polls",
-///         description: "Create, answer and end polls. When off, a poll shows as text.",
-///         default: true,
+///     pub static BOTS_FLAG: bots {
+///         title: "Commands of bots",
+///         description: "List the commands of a room's bots. When off, only Kyubi's own are listed.",
+///         default: false,
 ///         merge: Replace,
 ///         restricted: false,
-///         tags: [],
+///         tags: [Experimental],
 ///     }
 /// }
 /// ```
@@ -145,7 +147,7 @@ pub const FLAG_GROUP_ORDER: u32 = 2000;
 /// `kyubi_settings::Tag` variants, such as `Experimental` or `ThirdParty`.
 /// After `tags`, `max_scope` may name a `kyubi_settings::Scope` wider than
 /// `Room`, such as `Account`, for a flag whose *off* cannot be kept in one
-/// room alone (D650).
+/// room alone (D651).
 #[macro_export]
 macro_rules! feature_flag {
     (
@@ -182,13 +184,13 @@ macro_rules! feature_flag {
         }
     ) => {
         $vis static $name: $crate::__private::SettingGroup = $crate::__private::SettingGroup {
-            prefix: "features",
+            prefix: "labs",
             title: $title,
             description: $description,
             order: $crate::flag::FLAG_GROUP_ORDER,
             feature: ::core::option::Option::Some(::core::stringify!($id)),
             metas: &[$crate::flag::flag_meta(
-                ::core::concat!("features.", ::core::stringify!($id)),
+                ::core::concat!("labs.", ::core::stringify!($id)),
                 $title,
                 $description,
                 $default,

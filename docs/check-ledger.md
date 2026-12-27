@@ -3776,6 +3776,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: fixed before the commit; clippy clean.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the palette's first entries after "Open Labs", slip
+
+- **Check**: `the_first_entries_are_the_ones_everyone_needs` in
+  `kyubi-ui`, run in the cloud container.
+- **Change under test**: only experiments have a switch, and the
+  Features view is the Labs view (D651).
+- **What failed**: `open l` listed "Open Labs" before "Open the log".
+- **Cause**: the entry's new title was the shorter one that begins with
+  the same words, and the log is what more people look for.
+- **Bug**: none, it was never committed to `master`.
+- **Follow-up**: the entry is "See the experiments in Labs".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, the test of lost space tables, slip
 
 - **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud

@@ -25,7 +25,7 @@
 //!
 //! The feature modules add three notes, from their declarations and the
 //! account's resolutions ([`ModuleNotes`]): an `Experimental` module's
-//! settings are listed last, under "Experimental"; a setting read when an
+//! settings are listed last, under "Labs"; a setting read when an
 //! account's client is built says that a change takes effect at the
 //! account's next start; and in an account's editor a module whose gate is
 //! closed for the account marks its settings "inactive here"
@@ -146,7 +146,7 @@ pub struct Select {
 #[action(namespace = settings_editor)]
 pub struct SelectSection {
     /// The section's name: its settings' common prefix, such as
-    /// `composer`, or `experimental`.
+    /// `composer`, or `labs`.
     pub section: String,
 }
 
@@ -619,7 +619,7 @@ pub struct RowView {
     /// Other file sections that set the key ("Also set in").
     pub also_set_in: Vec<String>,
     /// The title of the setting's group when a feature module contributes
-    /// it, such as a module's `features.<id>` flag (features-and-mscs.md,
+    /// it, such as a module's `labs.<id>` flag (features-and-mscs.md,
     /// Settings contributions).
     pub module: Option<&'static str>,
     /// The ID of that module, such as `polls`.
@@ -629,7 +629,7 @@ pub struct RowView {
     /// Settings contributions), from [`ModuleNotes::inactive`].
     pub inactive_here: bool,
     /// Whether the module's maturity is `Experimental`: the editor lists
-    /// the setting under "Experimental", after every other.
+    /// the setting under "Labs", after every other.
     pub experimental: bool,
     /// Whether the setting is read when an account's client is built, so
     /// that a change takes effect at the account's next start.
@@ -726,7 +726,7 @@ impl RowView {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModuleNotes {
     /// The IDs of the modules whose maturity is `Experimental`: their
-    /// settings are listed last, under "Experimental".
+    /// settings are listed last, under "Labs".
     pub experimental: Vec<&'static str>,
     /// The keys the modules read when an account's client is built: a
     /// change takes effect at the account's next start.
@@ -947,18 +947,13 @@ pub fn called(settings: &Settings, key: &str) -> Option<(&'static str, &'static 
     Some((section_of(Some(group), false).1, meta.title))
 }
 
-/// The prefix of every module's `features.<id>` flag, which are groups of
-/// one setting each.
-const FEATURES: &str = "features";
-
 /// The section a group's settings are listed under: its name and heading.
 fn section_of(
     group: Option<&'static SettingGroup>,
     experimental: bool,
 ) -> (&'static str, &'static str) {
     match group {
-        _ if experimental => ("experimental", EXPERIMENTAL),
-        Some(group) if group.prefix == FEATURES => (FEATURES, "Features"),
+        _ if experimental => ("labs", LABS),
         Some(group) => (group.prefix, group.title),
         None => ("", ""),
     }
@@ -1637,8 +1632,8 @@ const FROM_A_LINK: &str = "A link opened this setting. Press again to change it"
 /// Said about a second change to a room's settings while the first is out.
 pub const STILL_SAVING: &str = "The last change is still being saved";
 
-/// The heading of the `Experimental` modules' settings.
-pub const EXPERIMENTAL: &str = "Experimental";
+/// The heading of the `Experimental` modules' settings (D651).
+pub const LABS: &str = "Labs";
 
 /// The note on a setting read when an account's client is built.
 pub const NEXT_START: &str = "Takes effect at the account's next start";
@@ -2588,13 +2583,13 @@ mod tests {
     /// when an account's client is built says so; and a module whose gate is
     /// closed for the account is inactive here. The test binary links one
     /// module, `kyubi_test` (`features::tests`), whose flag is
-    /// `features.kyubi_test`.
+    /// `labs.kyubi_test`.
     #[test]
     fn module_settings_are_grouped_and_noted() {
         let dir = config("modules", &[]);
         let settings = load(&dir);
         let subject = account();
-        let flag = "features.kyubi_test";
+        let flag = "labs.kyubi_test";
 
         let plain = shown_in(&settings, &subject, 2, "");
         let module = row(&plain, flag);
@@ -2626,7 +2621,7 @@ mod tests {
             .expect("an experimental row");
         assert!(noted.rows[first..].iter().all(|r| r.experimental));
         assert!(first > 0, "the core's settings come first");
-        assert_eq!(noted.sections().last().map(|s| s.title), Some(EXPERIMENTAL));
+        assert_eq!(noted.sections().last().map(|s| s.title), Some(LABS));
         // The same order is the one selection moves through.
         let keys: Vec<&str> = ordered(&settings, &notes).iter().map(|m| m.key).collect();
         let shown: Vec<&str> = noted.rows.iter().map(|r| r.key).collect();

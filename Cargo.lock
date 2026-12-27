@@ -5071,7 +5071,6 @@ dependencies = [
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",
- "kyubi-settings",
  "schemars",
  "serde",
  "serde_json",
@@ -5085,7 +5084,6 @@ dependencies = [
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",
- "kyubi-settings",
  "serde_json",
 ]
 
@@ -5097,7 +5095,6 @@ dependencies = [
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",
- "kyubi-settings",
  "proptest",
  "ruma",
  "schemars",
@@ -5113,7 +5110,6 @@ dependencies = [
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",
- "kyubi-settings",
  "serde_json",
 ]
 

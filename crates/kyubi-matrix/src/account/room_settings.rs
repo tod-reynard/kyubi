@@ -4,7 +4,7 @@
 //! Room-scope settings lookups through the account actor
 //! ([D54](../../../docs/architecture.md#decision-records)).
 //!
-//! A setting whose max scope is `room` (a module's `features.<id>` flag,
+//! A setting whose max scope is `room` (a module's `labs.<id>` flag,
 //! `timeline.unsupported_events`) resolves for a room only with the room's
 //! ID, its condition facts and the account's space graph. `kyubi-ui`
 //! holds rooms as `RoomKey`s, so the actor reads those inputs here, sends

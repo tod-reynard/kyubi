@@ -121,7 +121,7 @@ fn a_new_tab_lists_what_opens_and_opens_a_room_in_its_place(cx: &mut TestAppCont
             ("tasks", None, None, "Background tasks"),
             ("theme_editor", None, None, "Theme"),
             ("log", None, None, "Log"),
-            ("features", None, None, "Features"),
+            ("features", None, None, "Labs"),
         ],
         "the room, then each view no panel shows"
     );

@@ -88,6 +88,24 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "calls.enabled": {
+      "type": "boolean",
+      "title": "Enabled",
+      "description": "Calls.",
+      "markdownDescription": "Calls.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "third-party"
+      ],
+      "x-kyubi-restricted": true,
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "composer.confirm_send": {
       "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
       "type": "string",
@@ -390,24 +408,6 @@ expression: s
           "cross-signed-devices",
           "all-devices"
         ]
-      }
-    },
-    "features.calls": {
-      "type": "boolean",
-      "title": "Calls",
-      "description": "Calls.",
-      "markdownDescription": "Calls.",
-      "default": false,
-      "x-kyubi-max-scope": "room",
-      "x-kyubi-merge": "tighten-only",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "privacy",
-        "third-party"
-      ],
-      "x-kyubi-restricted": true,
-      "x-kyubi-safe-order": {
-        "safe": false
       }
     },
     "fixture.derive.velocity": {
@@ -1529,6 +1529,30 @@ expression: s
       },
       "additionalProperties": false
     },
+    "calls": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Enabled",
+          "description": "Calls.",
+          "markdownDescription": "Calls.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "third-party"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "composer": {
       "type": "object",
       "properties": {
@@ -1937,30 +1961,6 @@ expression: s
               "cross-signed-devices",
               "all-devices"
             ]
-          }
-        }
-      },
-      "additionalProperties": false
-    },
-    "features": {
-      "type": "object",
-      "properties": {
-        "calls": {
-          "type": "boolean",
-          "title": "Calls",
-          "description": "Calls.",
-          "markdownDescription": "Calls.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "tighten-only",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy",
-            "third-party"
-          ],
-          "x-kyubi-restricted": true,
-          "x-kyubi-safe-order": {
-            "safe": false
           }
         }
       },
@@ -3576,6 +3576,24 @@ expression: s
     "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
       "type": "object",
       "properties": {
+        "calls.enabled": {
+          "type": "boolean",
+          "title": "Enabled",
+          "description": "Calls.",
+          "markdownDescription": "Calls.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "third-party"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "composer.confirm_send": {
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
@@ -3768,24 +3786,6 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
           "x-kyubi-sync": "never"
-        },
-        "features.calls": {
-          "type": "boolean",
-          "title": "Calls",
-          "description": "Calls.",
-          "markdownDescription": "Calls.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "tighten-only",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy",
-            "third-party"
-          ],
-          "x-kyubi-restricted": true,
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "fixture.derive.velocity": {
           "type": "integer",
@@ -4613,6 +4613,30 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "calls": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Calls.",
+              "markdownDescription": "Calls.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "third-party"
+              ],
+              "x-kyubi-restricted": true,
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "composer": {
           "type": "object",
           "properties": {
@@ -4905,30 +4929,6 @@ expression: s
                 }
               },
               "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        },
-        "features": {
-          "type": "object",
-          "properties": {
-            "calls": {
-              "type": "boolean",
-              "title": "Calls",
-              "description": "Calls.",
-              "markdownDescription": "Calls.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "tighten-only",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy",
-                "third-party"
-              ],
-              "x-kyubi-restricted": true,
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             }
           },
           "additionalProperties": false
@@ -6230,6 +6230,24 @@ expression: s
     "room": {
       "type": "object",
       "properties": {
+        "calls.enabled": {
+          "type": "boolean",
+          "title": "Enabled",
+          "description": "Calls.",
+          "markdownDescription": "Calls.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "third-party"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "composer.confirm_send": {
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
@@ -6422,24 +6440,6 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
           "x-kyubi-sync": "never"
-        },
-        "features.calls": {
-          "type": "boolean",
-          "title": "Calls",
-          "description": "Calls.",
-          "markdownDescription": "Calls.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "tighten-only",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy",
-            "third-party"
-          ],
-          "x-kyubi-restricted": true,
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "fixture.derive.velocity": {
           "type": "integer",
@@ -7266,6 +7266,30 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "calls": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Calls.",
+              "markdownDescription": "Calls.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "third-party"
+              ],
+              "x-kyubi-restricted": true,
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "composer": {
           "type": "object",
           "properties": {
@@ -7558,30 +7582,6 @@ expression: s
                 }
               },
               "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        },
-        "features": {
-          "type": "object",
-          "properties": {
-            "calls": {
-              "type": "boolean",
-              "title": "Calls",
-              "description": "Calls.",
-              "markdownDescription": "Calls.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "tighten-only",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy",
-                "third-party"
-              ],
-              "x-kyubi-restricted": true,
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             }
           },
           "additionalProperties": false
@@ -8894,6 +8894,24 @@ expression: s
         "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
           "type": "object",
           "properties": {
+            "calls.enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Calls.",
+              "markdownDescription": "Calls.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "third-party"
+              ],
+              "x-kyubi-restricted": true,
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
             "composer.confirm_send": {
               "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "type": "string",
@@ -9086,24 +9104,6 @@ expression: s
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
               "x-kyubi-sync": "never"
-            },
-            "features.calls": {
-              "type": "boolean",
-              "title": "Calls",
-              "description": "Calls.",
-              "markdownDescription": "Calls.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "tighten-only",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy",
-                "third-party"
-              ],
-              "x-kyubi-restricted": true,
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "fixture.derive.velocity": {
               "type": "integer",
@@ -9930,6 +9930,30 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "calls": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Enabled",
+                  "description": "Calls.",
+                  "markdownDescription": "Calls.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "tighten-only",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "third-party"
+                  ],
+                  "x-kyubi-restricted": true,
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
             "composer": {
               "type": "object",
               "properties": {
@@ -10222,30 +10246,6 @@ expression: s
                     }
                   },
                   "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            },
-            "features": {
-              "type": "object",
-              "properties": {
-                "calls": {
-                  "type": "boolean",
-                  "title": "Calls",
-                  "description": "Calls.",
-                  "markdownDescription": "Calls.",
-                  "default": false,
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "tighten-only",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy",
-                    "third-party"
-                  ],
-                  "x-kyubi-restricted": true,
-                  "x-kyubi-safe-order": {
-                    "safe": false
-                  }
                 }
               },
               "additionalProperties": false
@@ -11546,6 +11546,24 @@ expression: s
     "space": {
       "type": "object",
       "properties": {
+        "calls.enabled": {
+          "type": "boolean",
+          "title": "Enabled",
+          "description": "Calls.",
+          "markdownDescription": "Calls.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "third-party"
+          ],
+          "x-kyubi-restricted": true,
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "composer.confirm_send": {
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
@@ -11738,24 +11756,6 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
           "x-kyubi-sync": "never"
-        },
-        "features.calls": {
-          "type": "boolean",
-          "title": "Calls",
-          "description": "Calls.",
-          "markdownDescription": "Calls.",
-          "default": false,
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "tighten-only",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy",
-            "third-party"
-          ],
-          "x-kyubi-restricted": true,
-          "x-kyubi-safe-order": {
-            "safe": false
-          }
         },
         "fixture.derive.velocity": {
           "type": "integer",
@@ -12607,6 +12607,30 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "calls": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Calls.",
+              "markdownDescription": "Calls.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "third-party"
+              ],
+              "x-kyubi-restricted": true,
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "composer": {
           "type": "object",
           "properties": {
@@ -12899,30 +12923,6 @@ expression: s
                 }
               },
               "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        },
-        "features": {
-          "type": "object",
-          "properties": {
-            "calls": {
-              "type": "boolean",
-              "title": "Calls",
-              "description": "Calls.",
-              "markdownDescription": "Calls.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "tighten-only",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy",
-                "third-party"
-              ],
-              "x-kyubi-restricted": true,
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             }
           },
           "additionalProperties": false
@@ -14266,6 +14266,24 @@ expression: s
         "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
           "type": "object",
           "properties": {
+            "calls.enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "description": "Calls.",
+              "markdownDescription": "Calls.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "third-party"
+              ],
+              "x-kyubi-restricted": true,
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
             "composer.confirm_send": {
               "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "type": "string",
@@ -14458,24 +14476,6 @@ expression: s
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
               "x-kyubi-sync": "never"
-            },
-            "features.calls": {
-              "type": "boolean",
-              "title": "Calls",
-              "description": "Calls.",
-              "markdownDescription": "Calls.",
-              "default": false,
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "tighten-only",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy",
-                "third-party"
-              ],
-              "x-kyubi-restricted": true,
-              "x-kyubi-safe-order": {
-                "safe": false
-              }
             },
             "fixture.derive.velocity": {
               "type": "integer",
@@ -15302,6 +15302,30 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "calls": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Enabled",
+                  "description": "Calls.",
+                  "markdownDescription": "Calls.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "tighten-only",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "third-party"
+                  ],
+                  "x-kyubi-restricted": true,
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
             "composer": {
               "type": "object",
               "properties": {
@@ -15594,30 +15618,6 @@ expression: s
                     }
                   },
                   "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            },
-            "features": {
-              "type": "object",
-              "properties": {
-                "calls": {
-                  "type": "boolean",
-                  "title": "Calls",
-                  "description": "Calls.",
-                  "markdownDescription": "Calls.",
-                  "default": false,
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "tighten-only",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy",
-                    "third-party"
-                  ],
-                  "x-kyubi-restricted": true,
-                  "x-kyubi-safe-order": {
-                    "safe": false
-                  }
                 }
               },
               "additionalProperties": false
