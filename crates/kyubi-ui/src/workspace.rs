@@ -972,7 +972,8 @@ impl Workspace {
         // that shows where the keys are now.
         cx.on_focus_lost(window, |_: &mut Self, window, cx| {
             cx.defer_in(window, |this, window, cx| {
-                if window.focused(cx).is_none() {
+                // Something may hold the handle for a moment longer.
+                if window.focused(cx).is_none_or(|at| !at.is_rendered(window)) {
                     this.sync_focus(window, cx);
                 }
             });

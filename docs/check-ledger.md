@@ -9271,6 +9271,43 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both repaired. The walk passes with the seeds 1 to 24.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, more seeds of the random walk, and a test that relied on lost focus, bug
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` with
+  about 400 seeds on Linux and 60 on Windows, and then all tests of
+  `kyubi-ui`.
+- **Change under test**: the repairs of B626 and B569.
+- **What failed**: the walk, with "nothing has the keys", "the focused
+  element is not in the frame drawn" and "ctrl-w leads no window keys".
+  After the repairs of these,
+  `paging::a_focused_row_scrolled_off_screen_is_not_counted`.
+- **Cause**: three faults of the focus that CI's one seed did not meet.
+  The test on paging focused a handle that no element draws, from which
+  the workspace takes the keys now.
+- **Bug**: B1350, B1351, B1352.
+- **Follow-up**: repaired, each with a test that replays the steps. The
+  test on paging judges the frame before the workspace answers. Of the
+  last 70 seeds, two fail, on causes that other changes repair: the
+  log's pause between two frames (D814), and the gap that a theme leaves
+  around the panels.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, a scroll bar that hides by another clock fails the random walk, slip
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` with
+  the seed 601, on the repairs of the focus merged with the features of
+  a landing run.
+- **Change under test**: none of them.
+- **What failed**: "stale frame", with a scroll bar only in the frame
+  drawn, in three of five runs of the same seed.
+- **Cause**: gpui-base takes a bar's age from the wall clock, and the
+  timer that draws it hidden from the executor's, which stands still in
+  a test. On a slow machine a bar grew too old within a walk.
+- **Bug**: none, in the app both clocks are one.
+- **Follow-up**: the walk keeps the bars shown; twelve of twelve runs of
+  the seed pass.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-25, clippy on the names of uploaded files, slip
 
 - **Check**: clippy over the workspace with warnings denied, in the

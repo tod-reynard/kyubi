@@ -60,6 +60,7 @@ use gpui::{
     Action, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
     TestAppContext, TestDispatcher, VisualTestContext, point, px,
 };
+use gpui_component::scroll::ScrollbarMode;
 use kyubi_core::layout::{AcctRef, Drawn, PanelId, Region};
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, Tab,
@@ -590,6 +591,10 @@ impl Running {
             // the test platform does not tick: a scrollbar fading in would
             // differ between two frames. Reduced motion settles them at once.
             cx.set_reduce_motion(true);
+            // A bar hides a while after the last scroll: how long ago that was
+            // it reads from the wall clock, and the timer that draws it hidden
+            // goes by the walk's clock. So they stay.
+            gpui_component::Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
             crate::keymap::bind_preset(cx, preset);
             cx.set_global(FilterReloadGlobal(reload));
             cx.set_global(ClipboardGlobal(plain));
@@ -1889,4 +1894,48 @@ fn a_press_ends_the_hints_and_leaves_a_way_out() {
     take(&mut running, &Step::Press(0, 0));
     running.has_a_way_out();
     end(running);
+}
+
+/// B1350, as the walk found it: a menu that was open while a key went to
+/// the next tab gave the keys back to the field of the tab before.
+#[test]
+fn a_menu_gives_the_keys_to_the_tab_that_is_shown_now() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::NewTab));
+    act(&mut running, Box::new(crate::actions::NewTab));
+    take(&mut running, &Step::Press(972, 981));
+    act(&mut running, Box::new(crate::actions::NextTab));
+    take(&mut running, &Step::Race(Event::Reorder(0), 0, 976));
+    end(running);
+}
+
+/// B1352, as the walk found it on Windows: something still held the handle of
+/// what had the keys as GPUI said that they were lost.
+#[test]
+fn keys_that_a_gone_panel_still_holds_go_to_another() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    take(&mut running, &Step::Key("right"));
+    take(&mut running, &Step::Move(939, 937));
+    take(&mut running, &Step::Race(Event::Remove(0), 151, 35));
+    end(running);
+}
+
+/// B1351, as the walk found it: a search opened over the list of layouts
+/// left the list open behind it, and `escape` led out of its field no more.
+#[test]
+fn a_search_closes_the_list_it_was_opened_over() {
+    let lists: [Box<dyn Action>; 2] = [
+        Box::new(crate::actions::OpenLayout::default()),
+        Box::new(crate::actions::palette::Open),
+    ];
+    for list in lists {
+        let mut running = Running::start(KeymapPreset::Vim, 0);
+        act(&mut running, list);
+        act(
+            &mut running,
+            Box::new(crate::workspace::search::actions::InRoom),
+        );
+        running.has_a_way_out();
+        end(running);
+    }
 }

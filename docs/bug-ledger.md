@@ -9353,6 +9353,62 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: a press ends the hints first, the
   overlay takes no press, and keys go back only to what is drawn.
 
+### B1350. 2026-12-27, a menu gives the keys to a tab that is hidden by then
+
+- **Found by**: the random walk of the workspace, over 120 seeds after
+  the repair of B626 and B569.
+- **Where**: `kyubi-ui`'s `workspace/context_menu.rs` and
+  `workspace/quiet.rs`, unverified shell.
+- **What goes wrong**: with a menu open over a new tab, `ctrl-tab` or
+  another key shows the next tab under it. When the menu closed, it gave
+  the keys back to the field of the tab before, which no frame draws, so
+  no key worked until the next press. The dialog for quiet hours and
+  mutes closes in the same way.
+- **Since**: the menus and that dialog.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)) with more seeds than the one that
+  CI runs.
+- **Regression test**: `kyubi-ui`'s
+  `walk_tests::a_menu_gives_the_keys_to_the_tab_that_is_shown_now`. The
+  dialog has none of its own.
+- **Fixed by**: this entry's commit: both give the keys back only to
+  what is drawn, and else to the focused panel.
+
+### B1351. 2026-12-27, a search opened over a list cannot be left by `escape`
+
+- **Found by**: the random walk of the workspace, over 160 seeds after
+  the repair of B1350.
+- **Where**: `kyubi-ui`'s `workspace/search.rs`, unverified shell.
+- **What goes wrong**: a search opened while the list of layouts or the
+  palette is open left that list open. While one is open the workspace
+  gives the keys to no panel, so `escape` in the search's field did
+  nothing, and with Vim's keys no window key could be reached.
+- **Since**: the search panel (D360).
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)) with more seeds than the one that
+  CI runs.
+- **Regression test**: `kyubi-ui`'s
+  `walk_tests::a_search_closes_the_list_it_was_opened_over`.
+- **Fixed by**: this entry's commit: a search closes the list first.
+
+### B1352. 2026-12-27, a panel that goes can still keep the keys
+
+- **Found by**: the random walk of the workspace on Windows, seed 29 of
+  60, on the repair of B626.
+- **Where**: `kyubi-ui`'s `workspace.rs`, unverified shell.
+- **What goes wrong**: as B626, more rarely. When GPUI said that the
+  focus was lost, the workspace asked whether anything has it. Something
+  can hold the handle of the element that went for a moment longer, so
+  the workspace left the keys with an element that no frame draws.
+- **Since**: the repair of B626.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)) with more seeds than the one that
+  CI runs.
+- **Regression test**: `kyubi-ui`'s
+  `walk_tests::keys_that_a_gone_panel_still_holds_go_to_another`.
+- **Fixed by**: this entry's commit: the workspace asks whether what has
+  the focus is drawn.
+
 ### B570. 2026-12-23, one HTML tag in a Markdown file holds a thread up for 44 seconds
 
 - **Found by**: a hostile file among the change's own tests, before it

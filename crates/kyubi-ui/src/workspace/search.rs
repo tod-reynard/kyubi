@@ -706,6 +706,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // An open list would keep the workspace from moving the keys on from
+        // the search's field (B1351).
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        self.close_layout_list(window, cx);
         let from = self.layout.focused_panel();
         if let PanelKind::Search(..) = self.panel_kind(from) {
             self.set_search_scope(reach, cx);

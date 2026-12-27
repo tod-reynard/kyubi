@@ -1830,8 +1830,9 @@ impl Workspace {
     ) {
         self.menu = None;
         match back {
-            Some(back) => window.focus(back, cx),
-            None => self.sync_focus(window, cx),
+            // A key can have changed the tab under it (B1350).
+            Some(back) if back.is_rendered(window) => window.focus(back, cx),
+            _ => self.sync_focus(window, cx),
         }
         cx.notify();
     }
