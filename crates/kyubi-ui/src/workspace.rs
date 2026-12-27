@@ -202,6 +202,7 @@ mod link_browsers;
 mod link_opener;
 mod link_panel;
 mod link_tips;
+mod log_tip;
 mod log_view;
 mod long_message;
 mod manage;

@@ -8889,6 +8889,20 @@ Backfilled on 2026-12-19 (issue 2).
   steps that need no second frame. The lints are settled.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, a test looks at fields that are not shown yet, wrong check
+
+- **Check**: `kyubi-ui`'s view tests on Windows (CI run 51951392219) and
+  in the cloud container, and clippy's `string_slice` there.
+- **Change under test**: the tooltips of the log viewer's cells.
+- **What failed**: `a_cells_whole_value_is_in_its_tooltip`: no line over
+  the fields. Clippy: a test of `details_text` sliced a string.
+- **Cause**: the view test selected a record without showing its fields
+  (`log::ToggleDetail`); it had not been run since that part was added.
+- **Bug**: none.
+- **Follow-up**: the test shows the fields first, and the other one uses
+  `get`; both fixed in the commit that adds them.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `message_search_rules::a_place_is_wanted_by_every_word_about_it`, bug
 
 - **Check**: property test of the core's rules in `kyubi-matrix`, in a
