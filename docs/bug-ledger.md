@@ -61,11 +61,11 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 230: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B742, B746, B748, B757, B780, B782, B801, B820, B821, B920, B930, B931, B934, B935, B936, B961, B962, B963, B964, B965, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1071, B1073, B1100, B1116, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1272 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 231: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B742, B746, B748, B757, B780, B782, B801, B820, B821, B920, B930, B931, B934, B935, B936, B961, B962, B963, B964, B965, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1071, B1073, B1100, B1116, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1269, B1272 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 63: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B512, B740, B747, B1011, B1017, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 23: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 30: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B1112, B1117, B1260, B1261, B1262, B1263, B1264, B1267, B1268 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 8: B1, B91, B251, B457, B759, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 27: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B745, B863, B901, B903, B1023, B1026, B1072 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 29: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B745, B863, B901, B903, B1023, B1026, B1072, B1265, B1266 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 16: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B1012, B1080, B1217 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 7: B11, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 7: B810, B811, B812, B813, B814, B932, B966 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
@@ -14599,6 +14599,179 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: raised the workspace `zbus`
   requirement to `5.19.2` and updated `Cargo.lock` to `zbus` `5.19.2`
   and `6.10.0` with `zvariant` `5.15.2`.
+
+### B1260. 2026-12-26, a read receipt the server does not take holds back every message
+
+- **Found by**: the owner using the app, whose homeserver was down;
+  cause read in the source and reproduced.
+- **Where**: `kyubi-matrix`'s `account/actor.rs` and
+  `account/receipts.rs`, unverified shell.
+- **What goes wrong**: the loop that takes an account's commands waited
+  for the answer to each read receipt and typing notice. matrix-sdk
+  repeats such a request for up to 15 minutes while a gateway answers
+  5xx, and nothing the user sent meanwhile was taken: the draft stayed
+  in the composer and nothing was said.
+- **Since**: the first automatic receipts; the commit was not looked up.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) whose faults hit single requests,
+  judged also by "a message is taken at once, or the window says why
+  not". It does not exist.
+- **Regression test**: `a_message_is_taken_while_a_read_receipt_waits`,
+  `read_receipts_take_turns_and_the_newest_is_enough`.
+- **Fixed by**: this entry's commit
+  ([D1110](architecture.md#decision-records)): they are sent from tasks.
+
+### B1261. 2026-12-26, opening a room or a thread holds back every message until its older ones are there
+
+- **Found by**: the owner using the app, whose homeserver was down;
+  cause read in the source and reproduced.
+- **Where**: `kyubi-matrix`'s `account/actor.rs` and
+  `account/threads.rs`, unverified shell.
+- **What goes wrong**: as B1260, with the request for the first messages
+  of the room or the thread.
+- **Since**: not looked up.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) whose faults hit single requests,
+  judged also by "a message is taken at once, or the window says why
+  not". It does not exist.
+- **Regression test**:
+  `a_message_is_taken_while_a_room_waits_for_its_older_ones`,
+  `a_message_is_taken_while_a_thread_waits`.
+- **Fixed by**: this entry's commit
+  ([D1110](architecture.md#decision-records)): the loop waits a second
+  at most.
+
+### B1262. 2026-12-26, reading what the server can do holds back every message
+
+- **Found by**: reading the loop for more of B1260.
+- **Where**: `kyubi-matrix`'s `account/actor/gate.rs`, unverified shell.
+- **What goes wrong**: as B1260, with `/versions` and `/capabilities`,
+  which are read at each start, once a day and after each outage.
+- **Since**: the feature gate; the commit was not looked up.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) whose faults hit single requests,
+  judged also by "a message is taken at once, or the window says why
+  not". It does not exist.
+- **Regression test**:
+  `a_message_is_taken_while_the_servers_abilities_are_read`.
+- **Fixed by**: this entry's commit
+  ([D1110](architecture.md#decision-records)): they are read on a task,
+  and only the last reading counts.
+
+### B1263. 2026-12-26, nothing says that a message was not taken, or that the server is away
+
+- **Found by**: the owner using the app, whose homeserver was down;
+  cause read in the source and reproduced.
+- **Where**: `kyubi-ui`'s `workspace.rs` and `workspace/threads.rs`,
+  unverified shell.
+- **What goes wrong**: while the account had not answered for a message,
+  Enter returned without a word, and the panel said nothing of an
+  account that is offline; only the status bar did, in one word.
+- **Since**: the composer's drafts that wait for their answer.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) whose faults hit single requests,
+  judged also by "a message is taken at once, or the window says why
+  not". It does not exist.
+- **Regression test**: `an_outage_is_said_over_the_composer`,
+  `a_message_that_is_not_taken_is_said_to_wait`.
+- **Fixed by**: this entry's commit
+  ([D1110](architecture.md#decision-records)): a line over the composer
+  says both.
+
+### B1264. 2026-12-26, "Mark read" on a thread holds back every message
+
+- **Found by**: reading the loop for more of B1260.
+- **Where**: `kyubi-matrix`'s `account/threads.rs`, unverified shell.
+- **What goes wrong**: as B1260, with the receipt the user asked for.
+- **Since**: the threads module; the commit was not looked up.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) whose faults hit single requests,
+  judged also by "a message is taken at once, or the window says why
+  not". It does not exist.
+- **Regression test**: `a_message_is_taken_while_a_thread_waits`.
+- **Fixed by**: this entry's commit
+  ([D1110](architecture.md#decision-records)): it is sent from a task.
+
+### B1265. 2026-12-26, the end of a typing notice ends the one after it
+
+- **Found by**: the shell review (D90) of D1110, before it landed.
+- **Where**: `kyubi-matrix`'s `account/receipts.rs`, unverified shell.
+- **What goes wrong**: each command about typing had a task of its own,
+  and the last one started ran first. So going from one room to another
+  and typing there turned the new notice on and off again.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: every order of the tasks a loop
+  starts, judged by the result of the same commands one after another
+  ([C](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**: `typing_notices_keep_their_order`.
+- **Fixed by**: this entry's commit: a command gets its place before its
+  task starts.
+
+### B1266. 2026-12-26, a room opens at a message that was read just before
+
+- **Found by**: the shell review (D90) of D1110, before it landed.
+- **Where**: `kyubi-matrix`'s `account/receipts.rs`, unverified shell.
+- **What goes wrong**: a receipt was noted by its task, and a question
+  about where reading stopped could be answered before that.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: every order of the tasks a loop
+  starts, judged by the result of the same commands one after another
+  ([C](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**: `kyubi-matrix`'s `tests/unread.rs` asks right
+  behind the receipt.
+- **Fixed by**: this entry's commit: it is noted before its task starts.
+
+### B1267. 2026-12-26, "require Tor" leaves receipts and first pages running for a moment
+
+- **Found by**: the shell review (D90) of D1110, before it landed.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: what had moved to tasks ended only after sync had
+  stopped, about a second later, and could send another request over the
+  direct connection until then.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: a faulty network
+  ([N](#checks-the-entries-call-for)) while the setting is turned on,
+  judged by "no request leaves after it". It does not exist.
+- **Regression test**: none for the moment itself, too short for a test
+  over the network to hit. The four `a_message_is_taken_while_…` tests
+  hold that no request follows the stop, and all of it goes through
+  `Actor::beside`.
+- **Fixed by**: this entry's commit: such a task ends itself on the
+  signal that ends the command being carried out.
+
+### B1268. 2026-12-26, a server that fails keeps an account from pausing or moving to Tor
+
+- **Found by**: the shell review (D90) of D1110, before it landed.
+- **Where**: `kyubi-matrix`'s `account/actor/gate.rs` and
+  `account/threads.rs`, unverified shell.
+- **What goes wrong**: the reading of what the server can do counted as
+  something under way, for up to 15 minutes, while "Mark read" and a
+  thread's first messages no longer did.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: a faulty network
+  ([N](#checks-the-entries-call-for)) with random actions of the user,
+  judged by "an account can be paused unless something of the user's is
+  under way". It does not exist.
+- **Regression test**:
+  `a_message_is_taken_while_the_servers_abilities_are_read` and
+  `a_message_is_taken_while_a_thread_waits` read how busy the account
+  says it is.
+- **Fixed by**: this entry's commit: the first counts no more, and the
+  others do again.
+
+### B1269. 2026-12-26, a sticker is said to wait as soon as it is sent
+
+- **Found by**: the shell review (D90) of D1110, before it landed.
+- **Where**: `kyubi-ui`'s `workspace/outages.rs` and
+  `workspace/stickers.rs`, unverified shell.
+- **What goes wrong**: the note of the text sent before it in the same
+  room was still there, and a sticker never had one of its own.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an account that answers late,
+  judged by "what is said to wait has waited". It does not judge that.
+- **Regression test**: `a_sticker_that_is_not_taken_is_said_to_wait`.
+- **Fixed by**: this entry's commit: a sticker is watched as a text is.
 
 ### B1270. 2026-12-27, a redacted source implies another account of the user's
 

@@ -400,6 +400,13 @@ account's network is cut and restored at the harness relay, and it shows
 back before its delay; a signed-out account sends no sync again; and
 after a long outage the next one starts again from the shortest delay.
 
+*Built 2026-12-26* ([D1110][dr]): what an account does by itself never
+holds back what the user sends. Its loop waits for no answer to a read
+receipt, a typing notice or a question about the server, and one second
+at most for the first messages of a room or a thread. Tested by the
+`outage` module too, with a server that answers 502 and one that says
+nothing.
+
 *Pausing, built 2026-12-25* ([D594, D595][dr]; the core's
 `connect_when`,
 [verification.md §146](verification.md#146-when-an-account-is-connected)).

@@ -34,8 +34,21 @@
 //! neither. In a read-only room no receipt is public and there is no typing
 //! notice, whatever the settings say (`super::read_only`, WA-2). This file
 //! decides nothing (D15).
+//!
+//! No command of the account waits for the server's answer to one of these
+//! (D1110, B1260): the actor runs what [`Receipts::command`] gives it on a
+//! task of its own. The read receipts of one timeline still go out one after
+//! another, and so do the typing notices of the account, in the order they
+//! were asked for (`Lane`). One that something newer was asked for after,
+//! before its turn came, is left out: a newer read receipt covers it, and a
+//! typing notice says what is so now.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use kyubi_core::key_pool::AcctId as CoreAcct;
 use kyubi_core::send::{
@@ -47,19 +60,23 @@ use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Timeline;
+use tokio::sync::{OwnedMutexGuard, watch};
 
 use super::own_reads::{self, KeptNews};
 use super::read_only;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::RoomKey;
 use super::threads::ThreadKey;
-use super::unread::{SentReceipts, would_send};
+use super::unread::{SentReceipt, SentReceipts, would_send};
 use crate::fault::{self, Cause};
 use crate::log_events;
 use crate::storage::AcctId;
 
 /// The setting that allows typing notices.
 const TYPING_SEND: &str = "privacy.typing.send";
+/// How long a typing notice may take. The SDK repeats one for up to 15
+/// minutes while a server fails, and one that comes that late is wrong.
+const TYPING_WAITS: Duration = Duration::from_secs(10);
 
 /// An automatic receipt command from the UI.
 #[derive(Debug)]
@@ -86,6 +103,9 @@ pub enum ReceiptError {
     /// The typing notice's request failed.
     #[error("the typing notice could not be sent")]
     Typing(#[source] Box<matrix_sdk::Error>),
+    /// The typing notice was not answered in time.
+    #[error("the typing notice was not answered in time")]
+    TypingLate,
 }
 
 impl ReceiptError {
@@ -96,6 +116,7 @@ impl ReceiptError {
             Self::NotOpen => "not_open",
             Self::Receipt(_) => "receipt",
             Self::Typing(_) => "typing",
+            Self::TypingLate => "typing_late",
         }
     }
 }
@@ -159,9 +180,87 @@ pub(super) const fn of_thread(root: OwnedEventId) -> ReceiptThread {
     ReceiptThread::Thread(root)
 }
 
+/// The timeline a read receipt is for: a room's main one, or a thread's.
+type ReadOf = (RoomKey, Option<ThreadKey>);
+
+/// Requests that go out one after another, in the order they were asked for.
+/// `T` is what they share.
+struct Lane<T> {
+    turn: Arc<tokio::sync::Mutex<T>>,
+    asked: Arc<AtomicU64>,
+}
+
+impl<T> Clone for Lane<T> {
+    fn clone(&self) -> Self {
+        Self {
+            turn: Arc::clone(&self.turn),
+            asked: Arc::clone(&self.asked),
+        }
+    }
+}
+
+impl<T: Default> Default for Lane<T> {
+    fn default() -> Self {
+        Self {
+            turn: Arc::default(),
+            asked: Arc::default(),
+        }
+    }
+}
+
+impl<T: Send + 'static> Lane<T> {
+    /// A place at the end of the lane.
+    fn queue(&self) -> Place<T> {
+        let number = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        // The mutex is fair, and a lock has its place from its first poll
+        // on. That is here, not in the task, whose start has no order. The
+        // task's own poll sets the waker.
+        let mut lock: Lock<T> = Box::pin(tokio::task::unconstrained(
+            Arc::clone(&self.turn).lock_owned(),
+        ));
+        let turn = match lock.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(turn) => Turn::Here(turn),
+            Poll::Pending => Turn::Awaited(lock),
+        };
+        Place {
+            lane: self.clone(),
+            number,
+            turn,
+        }
+    }
+}
+
+type Lock<T> = Pin<Box<dyn Future<Output = OwnedMutexGuard<T>> + Send>>;
+
+enum Turn<T> {
+    Here(OwnedMutexGuard<T>),
+    Awaited(Lock<T>),
+}
+
+/// A place in a [`Lane`].
+struct Place<T> {
+    lane: Lane<T>,
+    number: u64,
+    turn: Turn<T>,
+}
+
+impl<T> Place<T> {
+    /// Waits for the turn, and says whether this is still the newest.
+    async fn come(self) -> (OwnedMutexGuard<T>, bool) {
+        let turn = match self.turn {
+            Turn::Here(turn) => turn,
+            Turn::Awaited(lock) => lock.await,
+        };
+        let newest = self.lane.asked.load(Ordering::SeqCst) == self.number;
+        (turn, newest)
+    }
+}
+
 /// The account's automatic receipts: the route its settings are read
-/// through, and the room whose typing notice it turned on. Public so tests
-/// can drive it against a mock server without a running actor.
+/// through, and the room whose typing notice it turned on. A clone is the
+/// same receipts. Public so tests can drive it against a mock server
+/// without a running actor.
+#[derive(Clone)]
 pub struct Receipts {
     /// The account's own `acct-id`, as the core takes it: what a permit is
     /// compared with, never what the permit says (SA-16).
@@ -169,8 +268,14 @@ pub struct Receipts {
     /// The account's `acct-id` and its room-scope settings route; `None`
     /// reads nothing, so both settings take their safe end.
     settings: Option<(String, RoomSettingsLookups)>,
-    /// The room whose typing notice is on, with its key.
-    typing: Option<(RoomKey, Room)>,
+    /// The commands about typing notices, and the room whose notice is on,
+    /// with its key.
+    typing: Lane<Option<(RoomKey, Room)>>,
+    /// The number of the newest end of a typing notice among them, which
+    /// ends the wait for one that is being turned on.
+    ended: Arc<watch::Sender<u64>>,
+    /// The read receipts of each timeline.
+    reading: Arc<Mutex<HashMap<ReadOf, Lane<()>>>>,
     /// The receipt sent last for each room's main timeline, for where the
     /// account stopped reading (`super::unread`).
     sent: SentReceipts,
@@ -181,6 +286,30 @@ pub struct Receipts {
     client: Client,
 }
 
+/// What a command came to, before anything is asked of the server.
+enum Work {
+    /// Nothing is sent.
+    Refused(&'static str, ReceiptError),
+    /// A read receipt on the timeline.
+    Read(Box<Reading>),
+    /// A typing notice.
+    Type(OwnReceipt, Arc<Timeline>, Place<Option<(RoomKey, Room)>>),
+    /// The end of one.
+    StopTyping(TypingStop, Place<Option<(RoomKey, Room)>>),
+}
+
+/// A read receipt that waits for its turn.
+struct Reading {
+    permit: OwnReceipt,
+    on: Receiving,
+    /// The timeline's newest event when it was asked for: the user has seen
+    /// nothing after it.
+    event: Option<OwnedEventId>,
+    /// What is noted for a room's main timeline while it is on its way.
+    ahead: Option<SentReceipt>,
+    place: Place<()>,
+}
+
 impl Receipts {
     /// The receipts of the account `acct`, whose client is `client`, with
     /// its room-scope settings route.
@@ -189,7 +318,9 @@ impl Receipts {
         Self {
             acct: CoreAcct::new(acct.as_u128()),
             settings: lookups.map(|l| (acct.to_string(), l)),
-            typing: None,
+            typing: Lane::default(),
+            ended: Arc::new(watch::Sender::new(0)),
+            reading: Arc::default(),
             sent: SentReceipts::default(),
             threaded: false,
             news: None,
@@ -212,40 +343,91 @@ impl Receipts {
         self.sent.clone()
     }
 
-    /// Carries out one command. `main` gives a room's open live timeline
-    /// and `thread` a thread's open timeline, each with what its receipts
-    /// are for.
+    /// Takes one command, and gives what carries it out. `main` gives a
+    /// room's open live timeline and `thread` a thread's open timeline, each
+    /// with what its receipts are for.
+    /// Taking it asks the server nothing: a read receipt gets its event and
+    /// is noted as on its way, and each command gets its place.
     ///
     /// # Errors
     ///
-    /// [`ReceiptError::NotOwnAccount`] for a permit or an end that names
-    /// another account, [`ReceiptError::NotOpen`] for a permit whose
-    /// timeline is not open,
-    /// and the request's error when one fails.
+    /// The future it gives fails with [`ReceiptError::NotOwnAccount`] for a
+    /// permit or an end that names another account, with
+    /// [`ReceiptError::NotOpen`] for a permit whose timeline is not open, and
+    /// with the request's error when one fails.
     pub async fn command(
-        &mut self,
+        &self,
         command: ReceiptCommand,
-        main: impl Fn(RoomKey) -> Option<Receiving> + Sync,
-        thread: impl Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync,
-    ) -> Result<Done, ReceiptError> {
+        main: &(dyn Fn(RoomKey) -> Option<Receiving> + Sync),
+        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync),
+    ) -> impl Future<Output = Result<Done, ReceiptError>> + Send + use<> {
+        let work = self.work(command, main, thread).await;
+        self.clone().carry_out(work)
+    }
+
+    /// What `command` comes to.
+    async fn work(
+        &self,
+        command: ReceiptCommand,
+        main: &(dyn Fn(RoomKey) -> Option<Receiving> + Sync),
+        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync),
+    ) -> Work {
+        let permit = match command {
+            ReceiptCommand::StopTyping(stop) => {
+                let place = self.typing.queue();
+                self.ended.send_replace(place.number);
+                return Work::StopTyping(stop, place);
+            }
+            ReceiptCommand::Permitted(permit) => permit,
+        };
+        // Asked before anything else is done with the permit: one that names
+        // another account sends nothing (SA-16).
+        let Some(own) = receipt_check(permit, self.acct) else {
+            return Work::Refused("not_own", ReceiptError::NotOwnAccount);
+        };
+        match (own.kind(), named(&own, main, thread)) {
+            (ReceiptKind::Read, None) => Work::Refused("read", ReceiptError::NotOpen),
+            (ReceiptKind::Typing, None) => Work::Refused("typing", ReceiptError::NotOpen),
+            (ReceiptKind::Read, Some(on)) => Work::Read(Box::new(self.reading(own, on).await)),
+            (ReceiptKind::Typing, Some(on)) => Work::Type(own, on.timeline, self.typing.queue()),
+        }
+    }
+
+    /// The read receipt `permit` allows on `timeline`, noted as on its way.
+    async fn reading(&self, permit: OwnReceipt, on: Receiving) -> Reading {
+        let room = RoomKey(permit.room());
+        let thread = permit.thread().map(ThreadKey);
+        let (event, ahead) = if thread.is_none() {
+            let ahead = would_send(&on.timeline).await;
+            self.sent.goes_out(room, ahead.clone());
+            (ahead.as_ref().map(|ahead| ahead.event.clone()), ahead)
+        } else {
+            (on.timeline.latest_event_id().await, None)
+        };
+        let mut lanes = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        let place = lanes.entry((room, thread)).or_default().queue();
+        Reading {
+            permit,
+            on,
+            event,
+            ahead,
+            place,
+        }
+    }
+
+    /// Carries `work` out, and logs what came of it.
+    async fn carry_out(self, work: Work) -> Result<Done, ReceiptError> {
         let mut on_thread = false;
-        let (kind, result) = match command {
-            ReceiptCommand::StopTyping(stop) => ("typing_stop", self.end_typing(stop).await),
-            ReceiptCommand::Permitted(permit) => {
-                // Asked before anything else is done with the permit: one
-                // that names another account sends nothing (SA-16).
-                match receipt_check(permit, self.acct) {
-                    None => ("not_own", Err(ReceiptError::NotOwnAccount)),
-                    Some(own) => {
-                        on_thread = own.thread().is_some();
-                        match own.kind() {
-                            ReceiptKind::Read => ("read", self.read(own, &main, &thread).await),
-                            ReceiptKind::Typing => {
-                                ("typing", self.type_in(own, &main, &thread).await)
-                            }
-                        }
-                    }
-                }
+        let (kind, result) = match work {
+            Work::Refused(kind, why) => (kind, Err(why)),
+            Work::StopTyping(stop, place) => ("typing_stop", self.end_typing(stop, place).await),
+            Work::Read(reading) => {
+                on_thread = reading.permit.thread().is_some();
+                ("read", self.read(*reading).await)
+            }
+            Work::Type(own, timeline, place) => {
+                on_thread = own.thread().is_some();
+                ("typing", self.type_in(own, &timeline, place).await)
             }
         };
         match &result {
@@ -279,66 +461,75 @@ impl Receipts {
         result
     }
 
-    /// Sends the read receipt `permit` allows on the timeline it names.
-    /// The permit is taken by value: it is spent here.
-    async fn read(
-        &mut self,
-        permit: OwnReceipt,
-        main: &(dyn Fn(RoomKey) -> Option<Receiving> + Sync),
-        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync),
-    ) -> Result<Done, ReceiptError> {
-        let on = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
-        let timeline = on.timeline;
+    /// Sends a read receipt once its turn comes, unless a newer one for the
+    /// same timeline was asked for. Its permit is spent here.
+    async fn read(&self, reading: Reading) -> Result<Done, ReceiptError> {
+        let Reading {
+            permit,
+            on,
+            event,
+            ahead,
+            place,
+        } = reading;
+        let (_turn, newest) = place.come().await;
+        // Where it goes is asked now: the setting may have changed.
         let target = LookupFor::of(permit.thread().as_ref());
         let settings = self.settings.as_ref();
-        let goes = own_reads::goes(&self.client, settings, timeline.room(), target).await;
-        let Some(receipt) = own_reads::sent_as(goes) else {
-            return self.keep(&timeline, &on.thread).await;
+        let goes = own_reads::goes(&self.client, settings, on.timeline.room(), target).await;
+        let done = match own_reads::sent_as(goes) {
+            None if newest => self.keep(&on, event).await,
+            None => Ok(Done::Kept { news: false }),
+            Some(receipt) => {
+                let sent = match event {
+                    _ if !newest => Ok(false),
+                    // What came while it waited was not read.
+                    Some(event) if on.timeline.latest_event_id().await.as_ref() != Some(&event) => {
+                        on.timeline.send_single_receipt(receipt, event).await
+                    }
+                    _ => on.timeline.mark_as_read(receipt).await,
+                };
+                let public = goes == ReceiptGoes::Public;
+                sent.map(|sent| Done::Read { sent, public })
+            }
         };
-        // Read before the request, which other events may arrive during.
-        let ahead = match permit.thread() {
-            None => would_send(&timeline).await,
-            Some(_) => None,
-        };
-        let sent = timeline
-            .mark_as_read(receipt)
-            .await
-            .map_err(|e| ReceiptError::Receipt(Box::new(e)))?;
-        if sent && let Some(ahead) = ahead {
-            self.sent.went_out(RoomKey(permit.room()), ahead);
+        if let Some(ahead) = ahead {
+            let taken = matches!(done, Ok(Done::Read { sent: true, .. }));
+            self.sent.ended(RoomKey(permit.room()), ahead, taken);
         }
-        let public = goes == ReceiptGoes::Public;
-        Ok(Done::Read { sent, public })
+        done.map_err(|e| ReceiptError::Receipt(Box::new(e)))
     }
 
-    /// Keeps on this computer that the account has read `timeline` up to its
-    /// newest event, which a receipt would name.
+    /// Keeps on this computer that the account has read the timeline `on` up
+    /// to `event`, which a receipt would name.
     async fn keep(
         &self,
-        timeline: &Timeline,
-        thread: &ReceiptThread,
-    ) -> Result<Done, ReceiptError> {
-        let Some(event) = timeline.latest_event_id().await else {
+        on: &Receiving,
+        event: Option<OwnedEventId>,
+    ) -> Result<Done, matrix_sdk::Error> {
+        let Some(event) = event else {
             return Ok(Done::Kept { news: false });
         };
-        let room = timeline.room();
-        let news = own_reads::keep(room, self.threaded, thread, &event, self.news.as_ref())
-            .await
-            .map_err(|e| ReceiptError::Receipt(Box::new(e)))?;
+        let (room, told) = (on.timeline.room(), self.news.as_ref());
+        let news = own_reads::keep(room, self.threaded, &on.thread, &event, told).await?;
         Ok(Done::Kept { news })
     }
 
     /// Turns on the typing notice `permit` allows in its room, ending one
     /// that is on in another room first, when `privacy.typing.send` is
-    /// `true` there.
+    /// `true` there. Nothing where another command about typing notices came
+    /// before the turn of this one, and an end that comes later stops it.
     async fn type_in(
-        &mut self,
+        &self,
         permit: OwnReceipt,
-        main: &(dyn Fn(RoomKey) -> Option<Receiving> + Sync),
-        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Receiving> + Sync),
+        timeline: &Timeline,
+        place: Place<Option<(RoomKey, Room)>>,
     ) -> Result<Done, ReceiptError> {
-        let on = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
-        let room = on.timeline.room().clone();
+        let number = place.number;
+        let (mut typing, newest) = place.come().await;
+        if !newest {
+            return Ok(Done::TypingOff { ended: false });
+        }
+        let room = timeline.room().clone();
         let target = LookupFor::of(permit.thread().as_ref());
         // A notice withheld in a read-only room (WA-2) is one its setting
         // turns off: one that is on is still ended.
@@ -350,42 +541,47 @@ impl Receipts {
         };
         // Which notice is ended, and whether one is turned on, is the
         // core's (SA-10).
-        let on = self.typing.as_ref().map(|(key, _)| key.0);
+        let on = typing.as_ref().map(|(key, _)| key.0);
         let step = typing_step(on, &permit, read);
-        let ended = step.stop && self.stop_typing().await?;
+        let ended = step.stop && stop_typing(&mut typing).await?;
         if !step.start {
             return Ok(Done::TypingOff { ended });
         }
-        room.typing_notice(true)
-            .await
-            .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
-        self.typing = Some((RoomKey(permit.room()), room));
-        Ok(Done::Typing)
+        let mut ends = self.ended.subscribe();
+        let started = tokio::select! {
+            biased;
+            // The sender lives as long as `self`. A request that was cut off
+            // may have arrived, so the notice counts as on for the end.
+            _ = ends.wait_for(|end| *end > number) => {
+                *typing = Some((RoomKey(permit.room()), room));
+                return Ok(Done::TypingOff { ended });
+            }
+            started = notice(&room, true) => started,
+        };
+        // One that was not answered may be on, and is ended like any other.
+        if matches!(started, Ok(()) | Err(ReceiptError::TypingLate)) {
+            *typing = Some((RoomKey(permit.room()), room));
+        }
+        started.map(|()| Done::Typing)
     }
 
     /// Ends the typing notice that is on when the core says so: `stop`
     /// names this account and one is on (SA-17).
-    async fn end_typing(&mut self, stop: TypingStop) -> Result<Done, ReceiptError> {
-        let on = self.typing.as_ref().map(|(key, _)| key.0);
+    async fn end_typing(
+        &self,
+        stop: TypingStop,
+        place: Place<Option<(RoomKey, Room)>>,
+    ) -> Result<Done, ReceiptError> {
+        let (mut typing, _) = place.come().await;
+        let on = typing.as_ref().map(|(key, _)| key.0);
         match typing_end(on, stop, self.acct) {
             TypingEnd::End => {
-                let ended = self.stop_typing().await?;
+                let ended = stop_typing(&mut typing).await?;
                 Ok(Done::Stopped { ended })
             }
             TypingEnd::NoneOn => Ok(Done::Stopped { ended: false }),
             TypingEnd::NotOwnAccount => Err(ReceiptError::NotOwnAccount),
         }
-    }
-
-    /// Ends the typing notice that is on, and says whether one was.
-    async fn stop_typing(&mut self) -> Result<bool, ReceiptError> {
-        let Some((_, room)) = self.typing.take() else {
-            return Ok(false);
-        };
-        room.typing_notice(false)
-            .await
-            .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
-        Ok(true)
     }
 
     /// What reading a boolean room-scope setting gave for `room`, or for a
@@ -394,6 +590,23 @@ impl Receipts {
     async fn privacy(&self, target: LookupFor, room: &Room, key: &str) -> PrivacyRead {
         room_settings::privacy(&self.client, self.settings.as_ref(), room, target, key).await
     }
+}
+
+/// Ends the typing notice that is on, and says whether one was.
+async fn stop_typing(typing: &mut Option<(RoomKey, Room)>) -> Result<bool, ReceiptError> {
+    let Some((_, room)) = typing.take() else {
+        return Ok(false);
+    };
+    notice(&room, false).await?;
+    Ok(true)
+}
+
+/// Turns the typing notice of `room` on or off, within [`TYPING_WAITS`].
+async fn notice(room: &Room, on: bool) -> Result<(), ReceiptError> {
+    tokio::time::timeout(TYPING_WAITS, room.typing_notice(on))
+        .await
+        .map_err(|_elapsed| ReceiptError::TypingLate)?
+        .map_err(|e| ReceiptError::Typing(Box::new(e)))
 }
 
 /// The open timeline a permit names: the room's main timeline, or the

@@ -23,6 +23,7 @@ use tracing::Instrument as _;
 
 use super::space_settings::SpaceWatch;
 use super::{AccountEvent, Actor, Stepped};
+use crate::account::crypto::Incoming;
 use crate::account::facts::{self, SendType, ServerFactsData};
 use crate::account::levels::{LevelWatch, Levels};
 use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSettingsLookups};
@@ -119,6 +120,9 @@ pub(super) struct GateInputs {
     facts_inputs: Option<(kyubi_core::egress::NetworkPolicy, Vec<String>)>,
     /// The facts last sent, so an unchanged reading sends nothing.
     last_facts: Option<ServerFactsData>,
+    /// The reading of the facts under way, and how many were begun.
+    reading: Option<JoinHandle<()>>,
+    readings: u64,
     /// The room-facts watch of each watched room.
     room_watches: HashMap<RoomKey, JoinHandle<()>>,
     /// Each module's running services.
@@ -148,6 +152,8 @@ impl GateInputs {
             timer: timer.map(FactsTimer::interval),
             facts_inputs: None,
             last_facts: None,
+            reading: None,
+            readings: 0,
             room_watches: HashMap::new(),
             services: HashMap::new(),
             lookups: lookups.map(|l| (acct.to_string(), l)),
@@ -226,6 +232,12 @@ impl GateInputs {
 
     /// Stops every service and every watch, when the actor stops.
     pub(super) async fn stop_all(&mut self) {
+        if let Some(reading) = self.reading.take() {
+            reading.abort();
+            // It holds the client, which has to be gone before the stop is
+            // answered.
+            let _ended = reading.await;
+        }
         if let Some(watch) = self.spaces.take() {
             watch.stop().await;
         }
@@ -243,14 +255,35 @@ impl GateInputs {
 }
 
 impl Actor {
-    /// Reads the server facts with the last inputs the UI sent, and sends
-    /// them if they differ from the last ones sent.
-    pub(super) async fn refresh_server_facts(&mut self) {
-        let Some((policy, keys)) = &self.gate.facts_inputs else {
+    /// Reads the server facts with the last inputs the UI sent, on a task of
+    /// its own, so that a homeserver that does not answer holds no command
+    /// back (B1262). [`Actor::server_facts_read`] takes them. A reading still
+    /// under way ends: it was asked for with older inputs, or before what
+    /// made this one due.
+    pub(super) fn refresh_server_facts(&mut self) {
+        let Some((policy, keys)) = self.gate.facts_inputs.clone() else {
             return;
         };
-        let read = facts::server_facts(&self.client, *policy, keys).await;
-        if self.gate.last_facts.as_ref() == Some(&read) {
+        if let Some(older) = self.gate.reading.take() {
+            older.abort();
+        }
+        self.gate.readings += 1;
+        let number = self.gate.readings;
+        let client = self.client.clone();
+        let incoming = self.incoming.clone();
+        self.gate.reading = Some(tokio::spawn(
+            async move {
+                let read = facts::server_facts(&client, policy, &keys).await;
+                let _taken = incoming.send(Incoming::ServerFacts(number, read));
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// Takes the server facts reading `number` gave, unless a later one was
+    /// begun, and sends them if they differ from the last ones sent.
+    pub(super) fn server_facts_read(&mut self, number: u64, read: ServerFactsData) {
+        if number != self.gate.readings || self.gate.last_facts.as_ref() == Some(&read) {
             return;
         }
         tracing::debug!(

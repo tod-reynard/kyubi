@@ -2586,6 +2586,7 @@ pub async fn start_prepared(
     )
     .with_ids(ids)
     .with_active(threads_active)
+    .with_busy(busy.clone())
     .with_polls(polls.watch())
     .with_seat(seat.clone())
     .with_numbers(options.notify.clone())
@@ -3171,7 +3172,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     actor.polls.returned();
                 }
                 if stepped.refresh_facts {
-                    actor.refresh_server_facts().await;
+                    actor.refresh_server_facts();
                 }
                 continue;
             }
@@ -3186,7 +3187,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 continue;
             }
             () = gate::facts_due(&mut actor.gate.timer) => {
-                actor.refresh_server_facts().await;
+                actor.refresh_server_facts();
                 continue;
             }
             Some(signal) = actor.restart.signals.recv() => {
@@ -3602,7 +3603,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 capabilities,
             } => {
                 actor.gate.set_facts_inputs(policy, capabilities);
-                actor.refresh_server_facts().await;
+                actor.refresh_server_facts();
             }
             Command::CountWaiting { done } => {
                 let _answered = done.send(held::count(&actor.client).await);
@@ -4073,7 +4074,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 // facts are read again (features-and-mscs.md, When the gate
                 // is re-evaluated).
                 if unsupported {
-                    actor.refresh_server_facts().await;
+                    actor.refresh_server_facts();
                 }
             }
             Command::Quiet(command) => actor.quiet(command).await,
@@ -4083,29 +4084,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     put_out.seen(&rooms).await;
                 }
             }
-            Command::Receipts(command) => {
-                let timelines = &actor.timelines;
-                let threads = &actor.threads;
-                // The outcome is logged by its kind and reason; the UI asks
-                // again on its next focus change.
-                let _done = actor
-                    .receipts
-                    .command(
-                        command,
-                        |room| {
-                            timelines.get(&room).map(|open| Receiving {
-                                timeline: Arc::clone(&open.timeline),
-                                thread: if open.hides {
-                                    ReceiptThread::Main
-                                } else {
-                                    ReceiptThread::Unthreaded
-                                },
-                            })
-                        },
-                        |room, thread| threads.receiving(room, thread),
-                    )
-                    .await;
-            }
+            Command::Receipts(command) => actor.receipt(command).await,
             Command::Unread(command) => {
                 let _busy = actor.busy.raise();
                 actor.unread(command).await;
@@ -4556,6 +4535,7 @@ impl Actor {
             }
             Incoming::OwnKeysMoved => self.own_keys(OwnKeysInput::Read).await,
             Incoming::OwnKeysAnswered(number) => self.own_keys_answered(number).await,
+            Incoming::ServerFacts(number, read) => self.server_facts_read(number, read),
             Incoming::Ended(flow) => {
                 if self.flow_rooms.remove(&flow).is_some() {
                     self.subscribe_rooms().await;
@@ -5415,6 +5395,8 @@ impl Actor {
     /// on a background task and only with no subscriber left, else every
     /// event it held. The fill reads the event-cache store and asks the
     /// homeserver nothing (Q47, measured in `tests/actor_timelines.rs`).
+    /// A room opened for the first time may need the homeserver for its first
+    /// messages, which this waits [`GOES_FIRST`] for at most (B1261).
     async fn open_timeline(&mut self, room: RoomKey, claims: TimelineClaims) {
         let hides = self.threads.hide_threaded();
         // A timeline closed before continues its generations.
@@ -5510,15 +5492,6 @@ impl Actor {
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
         let forward = task.abort_handle();
         self.tasks.push(task);
-        // Fill the first screen from the event cache or the server. Where
-        // that brought nothing to show, more is loaded on a task of its own,
-        // so that no command waits for it.
-        if fill(room, &timeline).await {
-            let empty = Arc::downgrade(&timeline);
-            self.tasks.push(tokio::spawn(
-                fill_while_empty(room, empty).in_current_span(),
-            ));
-        }
         // Sliding sync leaves out the members it has no reason to send, and
         // a sender among them would show as a user ID. The SDK asks the
         // homeserver for a room's members once, and the rows come again
@@ -5538,6 +5511,7 @@ impl Actor {
             ));
         }
         self.closed.remove(&room);
+        let opened = Arc::clone(&timeline);
         self.timelines.insert(
             room,
             OpenTimeline {
@@ -5554,6 +5528,22 @@ impl Actor {
         if !rebuilt {
             self.subscribe_rooms().await;
         }
+        // Fill the first screen from the event cache or the server. Where
+        // that brought nothing to show, more is loaded after it, and no
+        // command waits for that.
+        let (filled, fills) = oneshot::channel();
+        let busy = self.busy.raise();
+        self.beside(async move {
+            let older = fill(room, &opened).await;
+            drop(busy);
+            let _heard = filled.send(());
+            let empty = Arc::downgrade(&opened);
+            drop(opened);
+            if older {
+                fill_while_empty(room, empty).await;
+            }
+        });
+        goes_first(fills).await;
     }
 
     /// Closes `room`'s live timeline: its forwarding task ends, the room
@@ -5609,6 +5599,48 @@ impl Actor {
                 };
                 drop(busy);
                 let _answered = done.send(answer);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::Receipts`]. What asks the server goes on a task of its own,
+    /// so one that does not answer holds no other command back (B1260). The
+    /// outcome is logged by its kind and reason; the UI asks again on its
+    /// next focus change.
+    async fn receipt(&mut self, command: ReceiptCommand) {
+        let timelines = &self.timelines;
+        let threads = &self.threads;
+        let main = |room| {
+            timelines.get(&room).map(|open| Receiving {
+                timeline: Arc::clone(&open.timeline),
+                thread: if open.hides {
+                    ReceiptThread::Main
+                } else {
+                    ReceiptThread::Unthreaded
+                },
+            })
+        };
+        let thread = |room, thread| threads.receiving(room, thread);
+        let work = self.receipts.command(command, &main, &thread).await;
+        self.beside(async move {
+            let _done = work.await;
+        });
+    }
+
+    /// Runs `work`, which the account does by itself, beside the commands.
+    /// It ends at once when the account is told to end, as a command being
+    /// carried out does (NP-4), and not only when its task is aborted.
+    fn beside(&mut self, work: impl Future<Output = ()> + Send + 'static) {
+        let halts = self.halts.clone();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                tokio::select! {
+                    biased;
+                    () = halts.wait() => {}
+                    () = work => {}
+                }
             }
             .in_current_span(),
         ));
@@ -6786,6 +6818,18 @@ struct Forward {
 /// How many events opening a timeline paginates back, to fill the first
 /// screen; the same fill runs again after the SDK resets the list.
 pub const FIRST_SCREEN: u16 = 30;
+
+/// How long the command that opens a timeline waits for its first messages
+/// (D1110).
+const GOES_FIRST: Duration = Duration::from_secs(1);
+
+/// Waits for `filled`, the first messages of a timeline just opened, for
+/// [`GOES_FIRST`] at most. What a healthy server answers in that time is
+/// there before the next command, and one that does not answer holds back
+/// neither that nor a message the user sends (B1261).
+pub(super) async fn goes_first(filled: oneshot::Receiver<()>) {
+    let _in_time = tokio::time::timeout(GOES_FIRST, filled).await;
+}
 
 /// How long a loaded page may take to reach the timeline, which the SDK
 /// brings it to on a task of its own.

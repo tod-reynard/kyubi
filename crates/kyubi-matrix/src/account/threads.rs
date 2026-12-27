@@ -35,7 +35,6 @@ use kyubi_core::send::{ReceiptGoes, SendPermit};
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::event_cache::ThreadEventCache;
 use matrix_sdk::room::reply::{EnforceThread, Reply};
-use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
@@ -61,7 +60,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
-use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer, SendError};
+use super::actor::{AccountEvent, Busy, BusyGuard, PAGE, PageAnswer, SendError, goes_first};
 use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
 use super::long_messages::Composed;
@@ -686,7 +685,8 @@ pub struct Threads {
     /// `hide`, shared with the notification task (`super::notify`).
     active: super::notify::ThreadsActive,
     timelines: HashMap<(RoomKey, ThreadKey), OpenThread>,
-    /// The pages of older messages being loaded.
+    /// The pages of older messages being loaded, and the receipts the user
+    /// asked for being sent: what the homeserver may be slow to answer.
     pages: JoinSet<()>,
     /// How many thread timelines were built.
     opened: u64,
@@ -703,6 +703,8 @@ pub struct Threads {
     /// The profile's interner, by which the UI names a thread's root.
     numbers: Option<super::notify::ProfileIds>,
     news: Option<own_reads::KeptNews>,
+    /// The account's counter of what is under way.
+    busy: Busy,
 }
 
 impl Threads {
@@ -732,6 +734,7 @@ impl Threads {
             settings: None,
             numbers: None,
             news: None,
+            busy: Busy::default(),
         }
     }
 
@@ -793,6 +796,14 @@ impl Threads {
     pub fn with_active(mut self, active: super::notify::ThreadsActive) -> Self {
         active.set(self.hide);
         self.active = active;
+        self
+    }
+
+    /// Counts what goes on beside the commands in `busy`, the account's own
+    /// counter.
+    #[must_use]
+    pub(crate) fn with_busy(mut self, busy: Busy) -> Self {
+        self.busy = busy;
         self
     }
 
@@ -861,8 +872,7 @@ impl Threads {
                 let _answered = done.send(logged("thread_send", result));
             }
             ThreadCommand::MarkRead { room, thread, done } => {
-                let result = self.mark_read(room, thread).await;
-                let _answered = done.send(logged("thread_mark_read", result));
+                self.mark_read(room, thread, done);
             }
             ThreadCommand::SetSubscription {
                 room,
@@ -1002,8 +1012,6 @@ impl Threads {
             read_by: ReadBy::new(self.keys.clone(), None),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
-        // The newest messages; `page` loads the older ones.
-        let _filled = load_older(room, &sdk_room, &root, Older::Fill(FIRST_PAGE)).await;
         self.timelines.insert(
             (room, thread),
             OpenThread {
@@ -1012,6 +1020,19 @@ impl Threads {
                 forward: task,
             },
         );
+        // The newest messages; `page` loads the older ones.
+        let (filled, fills) = oneshot::channel();
+        let busy = self.busy.raise();
+        while self.pages.try_join_next().is_some() {}
+        self.pages.spawn(
+            async move {
+                let _loaded = load_older(room, &sdk_room, &root, Older::Fill(FIRST_PAGE)).await;
+                drop(busy);
+                let _heard = filled.send(());
+            }
+            .in_current_span(),
+        );
+        goes_first(fills).await;
     }
 
     /// Loads up to [`PAGE`] more of thread `thread`'s older messages on a task
@@ -1209,37 +1230,33 @@ impl Threads {
         key_pool::provenance_of(self.seat.as_ref(), Some(root), found.unwrap_or(true))
     }
 
-    async fn mark_read(&self, room: RoomKey, thread: ThreadKey) -> ThreadOutcome {
-        let open = self
-            .timelines
-            .get(&(room, thread))
-            .ok_or(ThreadError::NotOpen)?;
-        let timeline = Arc::clone(&open.timeline);
-        let settings = self.settings.as_ref();
-        let of = timeline.room();
-        let goes = own_reads::goes(&self.client, settings, of, LookupFor::Thread).await;
-        let told: Option<ReceiptType> = own_reads::sent_as(goes);
-        let Some(receipt) = told else {
-            if let Some(event) = timeline.latest_event_id().await {
-                let (_, root) = self.room(room, thread)?;
-                let on = of_thread(root);
-                // Whether threads are apart matters to a room's counts alone.
-                let _news = own_reads::keep(of, true, &on, &event, self.news.as_ref())
-                    .await
-                    .map_err(|e| ThreadError::Request(Box::new(e)))?;
-            }
-            self.send_info(room, thread).await;
-            return Ok(());
+    fn mark_read(
+        &mut self,
+        room: RoomKey,
+        thread: ThreadKey,
+        done: oneshot::Sender<ThreadOutcome>,
+    ) {
+        let Some(on) = self.receiving(room, thread) else {
+            let _answered = done.send(logged("thread_mark_read", Err(ThreadError::NotOpen)));
+            return;
         };
-        let public = goes == ReceiptGoes::Public;
-        let sent = open
-            .timeline
-            .mark_as_read(receipt)
-            .await
-            .map_err(|e| ThreadError::Request(Box::new(e)))?;
-        tracing::debug!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
-        self.send_info(room, thread).await;
-        Ok(())
+        let client = self.client.clone();
+        let settings = self.settings.clone();
+        let news = self.news.clone();
+        let info = self.info_of(room, thread);
+        let busy = self.busy.raise();
+        while self.pages.try_join_next().is_some() {}
+        self.pages.spawn(
+            async move {
+                let result = read_up(&client, settings.as_ref(), &on, news.as_ref()).await;
+                if result.is_ok() {
+                    info.await;
+                }
+                drop(busy);
+                let _answered = done.send(logged("thread_mark_read", result));
+            }
+            .in_current_span(),
+        );
     }
 
     async fn set_subscription(
@@ -1265,16 +1282,28 @@ impl Threads {
 
     /// Sends an open thread's facts again.
     async fn send_info(&self, room: RoomKey, thread: ThreadKey) {
-        let Ok((sdk_room, root)) = self.room(room, thread) else {
-            return;
-        };
-        let info = read_info(&self.client, &self.memory, &sdk_room, &root, false, false).await;
-        let _sent = self.events.send(AccountEvent::Threads(ThreadEvent::Info {
-            room,
-            thread,
-            root: None,
-            info,
-        }));
+        self.info_of(room, thread).await;
+    }
+
+    /// The work of [`Threads::send_info`], which borrows nothing, so that a
+    /// task can do it.
+    fn info_of(&self, room: RoomKey, thread: ThreadKey) -> impl Future<Output = ()> + Send + use<> {
+        let found = self.room(room, thread).ok();
+        let client = self.client.clone();
+        let memory = self.memory.clone();
+        let events = self.events.clone();
+        async move {
+            let Some((sdk_room, root)) = found else {
+                return;
+            };
+            let info = read_info(&client, &memory, &sdk_room, &root, false, false).await;
+            let _sent = events.send(AccountEvent::Threads(ThreadEvent::Info {
+                room,
+                thread,
+                root: None,
+                info,
+            }));
+        }
     }
 
     fn open_list(&mut self, room: RoomKey) {
@@ -1672,6 +1701,32 @@ pub(crate) async fn subscription_of(
         },
         Ok(None) | Err(_) => Subscription::Unknown,
     }
+}
+
+/// Says that the thread `on` is read up to its newest event: to the
+/// homeserver, or only here, as `privacy.receipts.send` has it (D522).
+async fn read_up(
+    client: &Client,
+    settings: Option<&(String, RoomSettingsLookups)>,
+    on: &Receiving,
+    told: Option<&own_reads::KeptNews>,
+) -> ThreadOutcome {
+    let failed = |e| ThreadError::Request(Box::new(e));
+    let room = on.timeline.room();
+    let goes = own_reads::goes(client, settings, room, LookupFor::Thread).await;
+    let Some(receipt) = own_reads::sent_as(goes) else {
+        if let Some(event) = on.timeline.latest_event_id().await {
+            // Whether threads are apart matters to a room's counts alone.
+            let _news = own_reads::keep(room, true, &on.thread, &event, told)
+                .await
+                .map_err(failed)?;
+        }
+        return Ok(());
+    };
+    let public = goes == ReceiptGoes::Public;
+    let sent = on.timeline.mark_as_read(receipt).await.map_err(failed)?;
+    tracing::debug!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
+    Ok(())
 }
 
 /// Reads a thread's facts: its subscription from the local store, its

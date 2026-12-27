@@ -3584,8 +3584,15 @@ and says so. A message that is held back stays in the composer, with the
 reason in the status line. The snapshot has the timeline's and the
 thread's `identity`: `change`, `people` as a number and `holds`
 (automation protocol 84).
-
-*Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
+*Built (2026-12-26, [D1110](architecture.md#decision-records)):* what
+does not go out (`workspace/outages.rs`). Where that bar tells of no
+failure, a `Status` in its place (`kyubi.panel.<view>.<p>.outage`) says
+that the account's homeserver can't be reached or answers with errors,
+once that has lasted four seconds, or that the message or sticker just
+sent was not taken within two. The panel of a room where nothing can be
+written shows none. Another `enter` while a message is not taken sends
+nothing and says in the status bar that the last one is still being
+sent. *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
 which the panel's account writes through the core's `of_event` and
 `format_matrix_to` (ID-13, ID-14) from the room ID, the event ID and the

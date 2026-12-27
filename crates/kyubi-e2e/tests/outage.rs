@@ -17,12 +17,20 @@ use std::time::Duration;
 
 use kyubi_core::account_state::AccountState;
 use kyubi_core::egress::Stage;
+use kyubi_core::layout::AcctRef;
 use kyubi_core::network::Environment;
+use kyubi_core::send::{FocusFacts, PanelContext, ReceiptKind, ReceiptPermit, receipt_permit};
 use kyubi_e2e_peer::relay::Relay;
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle, ActorHandle, Command, Options, RestartBounds, SessionWriter,
 };
 use kyubi_matrix::account::polls::PollCommand;
+use kyubi_matrix::account::read_only::READ_ONLY;
+use kyubi_matrix::account::receipts::ReceiptCommand;
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowThread};
+use kyubi_matrix::account::send_as::{CONFIRM_SEND, MARKDOWN, SendAs};
+use kyubi_matrix::account::threads::{self, ThreadCommand, ThreadKey};
 use kyubi_matrix::account::wake::{self, WakeCause};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
@@ -144,6 +152,7 @@ impl Account {
         };
         let options = Options {
             restart_bounds: Some(bounds),
+            room_settings: Some(private_receipts()),
             ..Options::default()
         };
         let (handle, events) = actor::start_with(acct, client.clone(), writer, options)
@@ -244,6 +253,27 @@ impl Account {
             .expect("the actor stopped");
         self.disk
     }
+}
+
+/// Settings under which read receipts are private, no room is read-only and
+/// no message is asked about.
+fn private_receipts() -> RoomSettingsLookups {
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            if let Some(lookup) = request.into_lookup() {
+                let answer = lookup.keys.iter().map(|key| match key.as_str() {
+                    READ_ONLY => Some(json!(false)),
+                    CONFIRM_SEND => Some(json!("never")),
+                    MARKDOWN => Some(json!(true)),
+                    "privacy.receipts.send" => Some(json!("private")),
+                    _ => None,
+                });
+                let _answered = lookup.reply.send(answer.collect());
+            }
+        }
+    });
+    route
 }
 
 /// The mock server with `/versions`, and a relay in front of it.
@@ -1201,4 +1231,332 @@ async fn a_stop_ends_an_account_in_the_middle_of_a_request() {
     let before = syncs(&server).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(syncs(&server).await, before, "no sync after the stop");
+}
+
+/// [`synced_room`] with a message in its timeline, whose older messages the
+/// server has not sent.
+fn synced_message() -> serde_json::Value {
+    let mut answer = synced_room(1);
+    let room = &mut answer["rooms"][kept_room().as_str()];
+    room["limited"] = json!(true);
+    room["prev_batch"] = json!("older");
+    room["timeline"] = json!([{
+        "type": "m.room.message",
+        "event_id": "$heard:hs.test",
+        "sender": "@other:hs.test",
+        "origin_server_ts": 2_000,
+        "content": { "msgtype": "m.text", "body": "heard" },
+    }]);
+    answer
+}
+
+/// What an ailing server does with a request.
+#[derive(Clone, Copy, Debug)]
+enum Ails {
+    /// What stands before it answers that it is not there.
+    Gateway,
+    /// It takes the request and says nothing.
+    Silent,
+}
+
+impl Ails {
+    fn answer(self) -> ResponseTemplate {
+        match self {
+            Self::Gateway => ResponseTemplate::new(502),
+            Self::Silent => ResponseTemplate::new(200)
+                .set_body_json(json!({}))
+                .set_delay(Duration::from_secs(300)),
+        }
+    }
+}
+
+/// Waits until a request whose path holds `part` has reached the server.
+async fn until_asked(server: &MatrixMockServer, part: &str) {
+    let asked = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let requests = server.server().received_requests().await;
+            let requests = requests.expect("wiremock records requests");
+            if requests.iter().any(|r| r.url.path().contains(part)) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(asked.is_ok(), "nothing asked for {part}");
+}
+
+/// Asserts that no request whose path holds `part` reaches the server now
+/// that the account has stopped (NP-4). A gateway's answer is met with
+/// another request within two seconds.
+async fn no_more_asked(server: &MatrixMockServer, part: &str) {
+    let count = async || {
+        let requests = server.server().received_requests().await;
+        let requests = requests.expect("wiremock records requests");
+        requests
+            .iter()
+            .filter(|r| r.url.path().contains(part))
+            .count()
+    };
+    // A request that left before the stop may still be on its way through the
+    // relay.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = count().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(count().await, before, "{part} is asked for after the stop");
+}
+
+impl Account {
+    /// The key of the test's room, once it is listed.
+    async fn listed(&mut self) -> RoomKey {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let mut rooms = eyeball_im::Vector::new();
+            loop {
+                if let Some(AccountEvent::Rooms(diffs)) = self.events.recv().await {
+                    for diff in diffs {
+                        diff.apply(&mut rooms);
+                    }
+                    if let Some(entry) = rooms.iter().next() {
+                        return entry.room;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the room is listed")
+    }
+
+    /// Opens the room, waits until its message is in its timeline, and gives
+    /// the thread the message is a reply in, if it is one.
+    async fn open(&mut self, room: RoomKey) -> Option<ThreadKey> {
+        self.handle
+            .command(Command::OpenTimeline {
+                room,
+                claims: kyubi_matrix::account::filter::TimelineClaims::none(),
+            })
+            .expect("the actor runs");
+        tokio::time::timeout(Duration::from_secs(20), async {
+            // An opening starts with all rows. What comes before that belongs
+            // to an earlier one.
+            let mut shown = None;
+            loop {
+                if let Some(AccountEvent::Timeline { diffs, .. }) = self.events.recv().await {
+                    for diff in diffs {
+                        if matches!(diff, eyeball_im::VectorDiff::Reset { .. }) {
+                            shown = Some(eyeball_im::Vector::new());
+                        }
+                        if let Some(rows) = &mut shown {
+                            diff.apply(rows);
+                        }
+                    }
+                    let mut rows = shown.iter().flatten();
+                    if let Some(row) =
+                        rows.find(|row| matches!(row.content, RowContent::Message { .. }))
+                    {
+                        return match &row.thread {
+                            Some(RowThread::Reply { thread }) => Some(*thread),
+                            _ => None,
+                        };
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the message is shown")
+    }
+
+    /// Sends `body` as the composer does. The account must take it soon,
+    /// whatever its server does: until then the draft stays in the composer
+    /// and nothing on screen says that it was sent.
+    async fn compose(&self, room: RoomKey, body: &str) {
+        let (done, taken) = actor::send_reply();
+        self.handle
+            .command(Command::SendText {
+                send_as: SendAs::new(self.disk.acct),
+                room,
+                body: body.into(),
+                done,
+            })
+            .expect("the actor runs");
+        tokio::time::timeout(Duration::from_secs(5), taken)
+            .await
+            .expect("the message is taken within the time")
+            .expect("the actor answers")
+            .expect("the message is queued");
+    }
+
+    /// The permit of the read receipt that the focused panel of `room` asks
+    /// for.
+    fn read(&self, room: RoomKey) -> ReceiptPermit {
+        let panel = PanelContext {
+            account: AcctRef::new(1),
+            acct: kyubi_core::key_pool::AcctId::new(self.disk.acct.as_u128()),
+            room: room.0,
+            thread: None,
+        };
+        let focus = FocusFacts {
+            panel: Some(panel),
+            composer_focused: true,
+            draft_nonempty: false,
+            at_tail: true,
+            window_active: true,
+            covered: false,
+        };
+        receipt_permit(focus, panel, ReceiptKind::Read).expect("a permit")
+    }
+}
+
+/// B1260: a read receipt the server does not take holds no message back. It
+/// went out from the loop that takes the user's messages, and the SDK
+/// repeats it for up to 15 minutes while a gateway answers for the server.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_taken_while_a_read_receipt_waits() {
+    for ails in [Ails::Gateway, Ails::Silent] {
+        let (server, relay) = server().await;
+        server
+            .mock_sliding_sync()
+            .ok_json(synced_message())
+            .mount()
+            .await;
+        server.mock_room_state_encryption().plain().mount().await;
+        Mock::given(method("POST"))
+            .and(path_regex("/receipt/"))
+            .respond_with(ails.answer())
+            .mount(server.server())
+            .await;
+        let mut account = Account::start(relay.url(), QUICK).await;
+        let room = account.listed().await;
+        let _thread = account.open(room).await;
+        account
+            .handle
+            .command(Command::Receipts(ReceiptCommand::Permitted(
+                account.read(room),
+            )))
+            .expect("the actor runs");
+        until_asked(&server, "/receipt/").await;
+        account.compose(room, "said").await;
+        let _disk = account.stop().await;
+        no_more_asked(&server, "/receipt/").await;
+    }
+}
+
+/// B1261: a room whose older messages the server does not send can be
+/// written in: opening it waited for them, and so did every message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_taken_while_a_room_waits_for_its_older_ones() {
+    for ails in [Ails::Gateway, Ails::Silent] {
+        let (server, relay) = server().await;
+        server
+            .mock_sliding_sync()
+            .ok_json(synced_message())
+            .mount()
+            .await;
+        server.mock_room_state_encryption().plain().mount().await;
+        Mock::given(method("GET"))
+            .and(path_regex("/messages$"))
+            .respond_with(ails.answer())
+            .mount(server.server())
+            .await;
+        let mut account = Account::start(relay.url(), QUICK).await;
+        let room = account.listed().await;
+        let _thread = account.open(room).await;
+        until_asked(&server, "/messages").await;
+        account.compose(room, "said").await;
+        // Closed and opened again while the first request is still out.
+        account
+            .handle
+            .command(Command::CloseTimeline { room })
+            .expect("the actor runs");
+        let _thread = account.open(room).await;
+        account.compose(room, "said again").await;
+        let _disk = account.stop().await;
+        no_more_asked(&server, "/messages").await;
+    }
+}
+
+/// B1261, B1264: so it is with a thread, both while its replies are awaited
+/// and while the receipt of a press of "Mark read" is out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_taken_while_a_thread_waits() {
+    for ails in [Ails::Gateway, Ails::Silent] {
+        let (server, relay) = server().await;
+        let mut answer = synced_message();
+        answer["rooms"][kept_room().as_str()]["timeline"][0]["content"]["m.relates_to"] =
+            json!({ "rel_type": "m.thread", "event_id": "$root:hs.test" });
+        server.mock_sliding_sync().ok_json(answer).mount().await;
+        server.mock_room_state_encryption().plain().mount().await;
+        for (asks, part) in [("GET", "/relations/"), ("POST", "/receipt/")] {
+            Mock::given(method(asks))
+                .and(path_regex(part))
+                .respond_with(ails.answer())
+                .mount(server.server())
+                .await;
+        }
+        let mut account = Account::start(relay.url(), QUICK).await;
+        let room = account.listed().await;
+        let thread = account.open(room).await.expect("a reply in a thread");
+        account
+            .handle
+            .command(Command::Threads(ThreadCommand::Open { room, thread }))
+            .expect("the actor runs");
+        until_asked(&server, "/relations/").await;
+        account.compose(room, "said").await;
+        let (done, read) = threads::reply();
+        account
+            .handle
+            .command(Command::Threads(ThreadCommand::MarkRead {
+                room,
+                thread,
+                done,
+            }))
+            .expect("the actor runs");
+        until_asked(&server, "/receipt/").await;
+        account.compose(room, "said too").await;
+        // The user waits for both, so the account is not paused under them.
+        assert!(account.handle.busy() > 0, "{ails:?}");
+        let _disk = account.stop().await;
+        assert!(read.await.is_err(), "nothing says that it was sent");
+        no_more_asked(&server, "/receipt/").await;
+    }
+}
+
+/// B1262: nor does a message wait for what the server says it can do, which
+/// is read at each start and after each outage.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_taken_while_the_servers_abilities_are_read() {
+    for ails in [Ails::Gateway, Ails::Silent] {
+        let (server, relay) = server().await;
+        server
+            .mock_sliding_sync()
+            .ok_json(synced_message())
+            .mount()
+            .await;
+        server.mock_room_state_encryption().plain().mount().await;
+        Mock::given(method("GET"))
+            .and(path_regex("/capabilities$"))
+            .respond_with(ails.answer())
+            .mount(server.server())
+            .await;
+        let mut account = Account::start(relay.url(), QUICK).await;
+        let room = account.listed().await;
+        let _thread = account.open(room).await;
+        account
+            .handle
+            .command(Command::RefreshServerFacts {
+                policy: kyubi_core::egress::NetworkPolicy::Direct,
+                capabilities: vec!["m.change_password".to_owned()],
+            })
+            .expect("the actor runs");
+        until_asked(&server, "/capabilities").await;
+        account.compose(room, "said").await;
+        // Nobody waits for them, so they keep no account from being paused.
+        let idle = tokio::time::timeout(Duration::from_secs(5), async {
+            while account.handle.busy() > 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+        assert!(idle.await.is_ok(), "{ails:?}: still busy");
+        let _disk = account.stop().await;
+        no_more_asked(&server, "/capabilities").await;
+    }
 }

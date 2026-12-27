@@ -40,6 +40,17 @@ pub(super) struct Sticker {
 }
 
 impl Sticker {
+    /// `image` as the messages of `at` get it, answering nothing.
+    #[cfg(test)]
+    pub(super) fn to(at: MessagesAt, image: PackImage) -> Self {
+        Self {
+            at,
+            image: Box::new(image),
+            reply: None,
+            root_confirmed: false,
+        }
+    }
+
     /// Has it wait in panel `now`, which a loaded layout carried its panel
     /// into.
     pub(super) const fn move_to(&mut self, now: PanelId) {
@@ -147,6 +158,7 @@ impl Workspace {
         self.keep_preview(at.panel.raw(), cx);
         self.drafts
             .begin_send(at.account, at.place(), sticker.reply);
+        self.watch_send(at.account, at.place(), cx);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(SendError::Gone));
             let _updated = this.in_place(cx, |this, window, cx| {

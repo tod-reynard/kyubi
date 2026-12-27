@@ -134,6 +134,13 @@ impl Workspace {
         Some((at, *held))
     }
 
+    /// Whether something failed that holds back the sends of the room in
+    /// panel `p`.
+    pub(super) fn failed_in(&self, p: u64) -> bool {
+        let held = self.panel_numbered(p).and_then(|panel| self.held_in(panel));
+        held.is_some_and(|(_, held)| held.why.is_some())
+    }
+
     /// [`Self::held_in`] the focused panel, where it failed, so that it can be
     /// sent again or given up.
     fn failed_here(&self) -> Option<(MessagesAt, Held)> {
@@ -205,7 +212,7 @@ impl Workspace {
 
     /// The bar over panel `p`'s composer that says what holds back its room's
     /// sends, while something does.
-    pub(super) fn render_held(&self, p: u64) -> Option<AnyElement> {
+    pub(super) fn render_unsent(&self, p: u64) -> Option<AnyElement> {
         let (at, held) = self.held_in(self.panel_numbered(p)?)?;
         let t = &self.tokens;
         let text = said(held);

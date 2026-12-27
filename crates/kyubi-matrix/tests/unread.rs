@@ -214,16 +214,12 @@ async fn a_room_from_the_last_run_is_answered_for_as_it_is_now() {
         let sends = ReceiptCommand::Permitted(permit.expect("a permit"));
         let sends = Command::Receipts(sends);
         handle.command(sends).expect("the actor runs");
-        loop {
-            let (done, answer) = receipt_reply();
-            let asked = Command::Unread(UnreadCommand::Receipt { room, done });
-            handle.command(asked).expect("the actor runs");
-            let answer = answer.await.expect("answered");
-            if stands_at(&rows, answer) == Some("night") {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        // A question right behind it gets that answer too (D1110).
+        let (done, answer) = receipt_reply();
+        let asked = Command::Unread(UnreadCommand::Receipt { room, done });
+        handle.command(asked).expect("the actor runs");
+        let answer = answer.await.expect("answered");
+        assert_eq!(stands_at(&rows, answer), Some("night"));
     });
     answered.await.expect("the answers are about the night too");
 

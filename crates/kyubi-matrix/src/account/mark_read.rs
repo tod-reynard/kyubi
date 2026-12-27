@@ -180,13 +180,14 @@ impl MarkReader {
             let done = if let Some(kind) = kind {
                 // Until the homeserver returns it, a room that is opened
                 // goes by it, as by an automatic one.
+                let last = self.sent.of(key);
                 let ahead = match thread {
                     ReceiptThread::Thread(_) => None,
-                    _ => will_send(&room, &event, self.sent.of(key)).await,
+                    _ => will_send(&room, &event, last.clone()).await,
                 };
                 let done = send(&room, kind, thread, event).await;
                 if let (Ok(()), Some(ahead)) = (&done, ahead) {
-                    self.sent.went_out(key, ahead);
+                    self.sent.went_out(key, ahead, last.as_ref());
                 }
                 done
             } else {

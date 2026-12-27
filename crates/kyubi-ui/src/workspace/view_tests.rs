@@ -2067,6 +2067,7 @@ mod paging;
 
 /// The turns several accounts' requests for older rows take
 /// (`view_tests/page_turns.rs`).
+mod outages;
 mod page_turns;
 
 /// How the wheel and a jump to a message glide (`view_tests/smooth.rs`).

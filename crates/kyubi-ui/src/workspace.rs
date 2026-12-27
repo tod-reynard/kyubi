@@ -234,6 +234,7 @@ mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
 mod open_by_mouse_tests;
+mod outages;
 mod own_asks;
 #[cfg(test)]
 mod own_asks_tests;
@@ -710,6 +711,8 @@ pub struct Workspace {
     composer_marks: composer_marks::ComposerMarks,
     /// Each room's and thread's draft (`drafts.rs`).
     drafts: drafts::DraftsUi,
+    /// The accounts and sends that do not get through (`outages.rs`).
+    outages: outages::Outages,
     /// The composers' completion menu (D410).
     completion: completion::CompletionUi,
     /// `/calculate` and `/convert`.
@@ -1106,6 +1109,7 @@ impl Workspace {
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
+            outages: outages::Outages::default(),
             completion: completion::CompletionUi::default(),
             sums: sums::Sums::default(),
             vim: vim::VimUi::default(),
@@ -2279,9 +2283,14 @@ impl Workspace {
         };
         // The draft stays until its message is queued; a second send of it,
         // from any panel of the room, waits for that answer.
-        let Some(at) = self.messages_at(panel).filter(|at| !self.sending_at(*at)) else {
+        let Some(at) = self.messages_at(panel) else {
             return;
         };
+        if self.sending_at(at) {
+            self.status = Some(outages::STILL_SENDING.into());
+            cx.notify();
+            return;
+        }
         let Some(composer) = self.composers.get(&panel.raw()).cloned() else {
             return;
         };
@@ -7126,6 +7135,7 @@ impl Workspace {
         if let Some(state) = state {
             this.hear_tor(index, state, cx);
             this.photos_follow(index, state);
+            this.hear_outage(index, state, cx);
             this.look_whether_unused(index, cx);
         }
         this.data_revision += 1;

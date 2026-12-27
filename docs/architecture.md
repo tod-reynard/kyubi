@@ -18348,6 +18348,61 @@ person's edges outside each room's top `max_people_per_room`.
   fresh OS randomness (D11, D134). Once fetched, `matrix-sdk` persists
   members in SQLite so later opens stay zero-egress.
 
+### D1110. No message waits for a homeserver that does not answer, and an outage is said over the composer (proposed)
+
+Chosen on 2026-12-26, after the owner's homeserver went down and Enter
+in a composer did nothing, with nothing said (bugs B1260 to B1264 in
+[bug-ledger.md](bug-ledger.md)). An account carries out its commands one
+after another, and some of them waited for the homeserver on the way.
+The SDK repeats a request for up to 15 minutes while a server answers
+5xx or 429, and waits 30 seconds for a silent one, so a read receipt
+could hold back every message after it. The draft stays in the composer
+until the account takes it, as it should, but nothing said why.
+
+- **What nobody pressed for waits outside the loop.** Read receipts,
+  typing notices, the first messages of a room or a thread and the
+  reading of what the server can do run on tasks that end with the
+  account, at once when "require Tor" stops it (NP-4). So does the
+  receipt of "Mark read". Taking a message asks the server nothing: it
+  goes to the store and the SDK's queue, which sends it when it can
+  (D320).
+- **The first messages have a second.** Opening a room or a thread waits
+  that long for them before the next command, so with a server that
+  answers nothing about the order changes.
+- **They keep their order.** The read receipts of one timeline go out
+  one after another, and so do the account's typing notices, in the
+  order they were asked for. Of the receipts asked for while one is out
+  only the newest goes, for the event that was the newest at that
+  moment: what came later was not read. One that is out is not cut off,
+  so that a server that asks for a pause gets it (429). A question about
+  where reading stopped counts a receipt that is still on its way.
+- **A typing notice that is out of date is not sent.** One that waits
+  for its turn is left out once something newer was asked for, the end
+  of a notice cuts off one that is being turned on, and none waits more
+  than 10 seconds. Putting these in order is the shell's; whether one
+  may go, and which is ended, stays the core's (SA-9, SA-10, SA-17).
+- **Only what the user would miss counts as busy**: "Mark read" and the
+  first messages of a room or a thread, but not the questions about the
+  server, which would hold up a pause or a move to Tor.
+- **A panel says that its account does not get through**, in a line over
+  the composer, once that has lasted four seconds: the homeserver can't
+  be reached (`Offline`), or it answers with errors (`Error`), and what
+  is sent waits. A shorter break shows nothing, since the line moves the
+  messages up. Where a send has failed, the bar of D251 stands there
+  instead, which says more. The line itself stands in the place of a bar
+  that says something is still on its way (D794): it says why.
+- **A message or a sticker that is not taken after two seconds is said
+  to wait.** An attachment has its own dialog until it is taken.
+  Commands the user gives, such as joining a room, still wait for the
+  server in the loop (`TODO.md`, "Commands that wait for the homeserver
+  in the account's loop"), and whatever holds a message back, it is
+  never silent. Another press of Enter meanwhile is answered in the
+  status bar and sends nothing twice.
+
+A limit for all of the client's requests was the other way out. It would
+also end what the user asked for, such as a join that a busy server
+finishes late, and it changes how soon a sync gives up (D107).
+
 ### D1120. A message's source can be copied redacted, and the panel shows the copy first (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-26 for a copy of a message's source that can

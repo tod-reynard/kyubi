@@ -130,7 +130,7 @@ impl AccountHandle for Account {
     }
 }
 
-fn image(key: u64, name: &str, emoji: bool, sticker: bool) -> PackImage {
+pub(super) fn image(key: u64, name: &str, emoji: bool, sticker: bool) -> PackImage {
     PackImage {
         uri: format!("mxc://example.org/{name}").into(),
         picture: PreviewKey(key),

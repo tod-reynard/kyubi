@@ -331,6 +331,7 @@ impl Workspace {
         }
         if let PendingSend::Text { reply, .. } = &pending {
             self.drafts.begin_send(account, whole(room), *reply);
+            self.watch_send(account, whole(room), cx);
         }
         let number = self.next_send();
         let ui = self.timeline_ui.entry(panel).or_default();

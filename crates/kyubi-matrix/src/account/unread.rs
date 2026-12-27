@@ -82,22 +82,64 @@ impl SentReceipt {
 /// The receipts of one account that the homeserver has not returned yet, as
 /// everything that sends them knows them.
 #[derive(Clone, Default)]
-pub struct SentReceipts(Arc<Mutex<HashMap<RoomKey, SentReceipt>>>);
+pub struct SentReceipts(Arc<Mutex<HashMap<RoomKey, Sent>>>);
+
+/// What was sent last for a room's main timeline.
+#[derive(Default)]
+struct Sent {
+    /// The receipt the server took last.
+    taken: Option<SentReceipt>,
+    /// The one that is on its way and not answered.
+    out: Option<SentReceipt>,
+}
 
 impl SentReceipts {
-    fn held(&self) -> MutexGuard<'_, HashMap<RoomKey, SentReceipt>> {
+    fn change(&self, room: RoomKey, change: impl FnOnce(&mut Sent)) {
+        change(self.held().entry(room).or_default());
+    }
+
+    fn held(&self) -> MutexGuard<'_, HashMap<RoomKey, Sent>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The one sent last for `room`.
+    /// The one sent last for `room`, or on its way.
     #[must_use]
     pub fn of(&self, room: RoomKey) -> Option<SentReceipt> {
-        self.held().get(&room).cloned()
+        let held = self.held();
+        let last = held.get(&room)?;
+        last.out.clone().or_else(|| last.taken.clone())
     }
 
-    /// `sent` went out for `room`.
-    pub(super) fn went_out(&self, room: RoomKey, sent: SentReceipt) {
-        self.held().insert(room, sent);
+    /// `sent` went out for `room`. It is for a later event than `last`, what
+    /// [`Self::of`] gave before.
+    pub(super) fn went_out(&self, room: RoomKey, sent: SentReceipt, last: Option<&SentReceipt>) {
+        self.change(room, |held| {
+            if held.out.as_ref() == last {
+                held.out = None;
+            }
+            held.taken = Some(sent);
+        });
+    }
+
+    /// `sent` is on its way for `room`, and is told of again when it
+    /// [`ended`](Self::ended).
+    pub(super) fn goes_out(&self, room: RoomKey, sent: Option<SentReceipt>) {
+        self.change(room, |held| held.out = sent);
+    }
+
+    /// `sent`, which was on its way for `room`, is so no more: the
+    /// homeserver has `taken` it, or it was not sent.
+    pub(super) fn ended(&self, room: RoomKey, sent: SentReceipt, taken: bool) {
+        self.change(room, |held| {
+            // With none on its way, a later one went out meanwhile.
+            let passed = held.out.is_none();
+            if held.out.as_ref() == Some(&sent) {
+                held.out = None;
+            }
+            if taken && !passed {
+                held.taken = Some(sent);
+            }
+        });
     }
 }
 

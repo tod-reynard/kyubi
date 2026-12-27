@@ -2469,9 +2469,14 @@ impl Workspace {
         let Some(composer) = self.thread_composer(panel) else {
             return true;
         };
-        let Some(at) = self.messages_at(panel).filter(|at| !self.sending_at(*at)) else {
+        let Some(at) = self.messages_at(panel) else {
             return true;
         };
+        if self.sending_at(at) {
+            self.status = Some(super::outages::STILL_SENDING.into());
+            cx.notify();
+            return true;
+        }
         let body = self.draft_in(&composer, account, cx);
         if body.text.trim().is_empty() {
             return true;
@@ -2558,6 +2563,7 @@ impl Workspace {
             thread: Some(thread),
         };
         self.drafts.begin_send(account, place, None);
+        self.watch_send(account, place, cx);
         let number = self.next_send();
         let ui = self.threads.panels.entry(panel.raw()).or_default();
         ui.sends.push(number);

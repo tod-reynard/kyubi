@@ -456,6 +456,8 @@ pub(super) enum Incoming {
     OwnKeysMoved,
     /// The request for the account's own keys with this number ended.
     OwnKeysAnswered(u64),
+    /// The reading of the server facts with this number ended.
+    ServerFacts(u64, super::facts::ServerFactsData),
 }
 
 /// One flow the actor holds.

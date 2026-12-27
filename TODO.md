@@ -1232,6 +1232,21 @@ What M6 built is under Done. What is left of the rules in
       against sets of record numbers kept with the standard library.
       *Done when:* the test is in CI.
 
+- [ ] Commands that wait for the homeserver in the account's loop
+      ([D1110](docs/architecture.md#decision-records), B1260). What the
+      app does by itself no longer does. What the user asks for still
+      does in `run` of `account/actor.rs`: joining a room, inviting,
+      creating a room, pins, reports, renaming a device, a
+      verification's steps, recovery, following a thread, opening an
+      event's panel, locating a search result, mutes, and taking a
+      message back. While the server answers 5xx each can hold back
+      later commands for up to 15 minutes, and a message sent then is
+      only said to wait. Move each to a task the actor keeps, as
+      `Actor::start` does, with a second press refused where two at once
+      would do harm. Done when a test gives each such command to an
+      account whose server answers 502, and a message is taken within
+      five seconds each time.
+
 - [ ] The owner's reading of copied text, component 86 (PC-1 to PC-9;
       [verification.md §86](docs/verification.md#86-copied-text),
       [D207](docs/architecture.md#decision-records)), and of the person

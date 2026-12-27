@@ -33,6 +33,8 @@ use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{owned_event_id, room_id};
 use matrix_sdk::test_utils::mocks::RoomRelationsResponseTemplate;
+use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_ui::timeline::{
@@ -211,6 +213,15 @@ impl Room {
         Arc::new(timeline)
     }
 
+    /// Waits until `count` requests whose path holds `part` have come.
+    async fn until(&self, part: &str, count: usize) {
+        let mut tries = 0..200;
+        while self.requests(part).await.len() < count {
+            assert!(tries.next().is_some(), "fewer than {count} for {part}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     /// The bodies of the requests whose path holds `part`.
     async fn requests(&self, part: &str) -> Vec<(String, Value)> {
         self.server
@@ -232,7 +243,7 @@ impl Room {
 
 /// Sends `permit` with `main` as the room's only open timeline.
 async fn send(
-    receipts: &mut Receipts,
+    receipts: &Receipts,
     permit: ReceiptPermit,
     main: Option<&Arc<Timeline>>,
     thread: Option<&Arc<Timeline>>,
@@ -240,19 +251,10 @@ async fn send(
     receipts
         .command(
             ReceiptCommand::Permitted(permit),
-            |_| {
-                main.cloned().map(|timeline| Receiving {
-                    timeline,
-                    thread: ReceiptThread::Main,
-                })
-            },
-            |_, _| {
-                thread.cloned().map(|timeline| Receiving {
-                    timeline,
-                    thread: ReceiptThread::Thread(owned_event_id!("$root:hs.test")),
-                })
-            },
+            &|_| main.map(on_room),
+            &|_, _| thread.map(on_thread),
         )
+        .await
         .await
 }
 
@@ -284,9 +286,9 @@ async fn a_read_receipt_goes_only_under_the_focused_panels_permit() {
             hide_threaded_events: false,
         })
         .await;
-    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
+    let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
-    let done = send(&mut receipts, permit, Some(&timeline), None).await;
+    let done = send(&receipts, permit, Some(&timeline), None).await;
     assert!(matches!(
         done,
         Ok(Done::Read {
@@ -316,9 +318,9 @@ async fn a_timeline_without_thread_replies_marks_the_main_thread() {
         })
         .await;
     let route = lookups(&[("privacy.receipts.send", json!("public"))]);
-    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
+    let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
-    let done = send(&mut receipts, permit, Some(&timeline), None).await;
+    let done = send(&receipts, permit, Some(&timeline), None).await;
     assert!(matches!(done, Ok(Done::Read { public: true, .. })));
     let sent = r.requests("/receipt/").await;
     assert_eq!(sent.len(), 1, "one receipt");
@@ -347,9 +349,9 @@ async fn a_thread_panels_receipt_carries_its_root() {
     // has focus.
     let room_context = context(PANEL_ACCOUNT, r.room, None);
     assert!(receipt_permit(focus(Some(panel)), room_context, ReceiptKind::Read).is_none());
-    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
+    let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
     let permit = receipt_permit(focus(Some(panel)), panel, ReceiptKind::Read).expect("a permit");
-    let done = send(&mut receipts, permit, Some(&main), Some(&in_thread)).await;
+    let done = send(&receipts, permit, Some(&main), Some(&in_thread)).await;
     assert!(
         matches!(done, Ok(Done::Read { sent: true, .. })),
         "{done:?}"
@@ -364,15 +366,15 @@ async fn a_thread_panels_receipt_carries_its_root() {
 async fn a_permit_without_an_open_timeline_sends_nothing() {
     let r = room().await;
     let ours = context(PANEL_ACCOUNT, r.room, None);
-    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), None);
+    let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), None);
     let read = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
     assert!(matches!(
-        send(&mut receipts, read, None, None).await,
+        send(&receipts, read, None, None).await,
         Err(ReceiptError::NotOpen)
     ));
     let typing = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
     assert!(matches!(
-        send(&mut receipts, typing, None, None).await,
+        send(&receipts, typing, None, None).await,
         Err(ReceiptError::NotOpen)
     ));
     assert_eq!(r.requests("/receipt/").await.len(), 0);
@@ -398,36 +400,38 @@ async fn typing_follows_the_setting_and_stops_only_what_it_started() {
     };
     assert!(receipt_permit(empty, ours, ReceiptKind::Typing).is_none());
 
-    let mut off = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
+    let off = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
     assert!(matches!(
-        send(&mut off, permit, Some(&timeline), None).await,
+        send(&off, permit, Some(&timeline), None).await,
         Ok(Done::TypingOff { ended: false })
     ));
     let stopped = off
         .command(
             ReceiptCommand::StopTyping(stop(ours)),
-            |_| None,
-            |_, _| None,
+            &|_| None,
+            &|_, _| None,
         )
+        .await
         .await;
     assert!(matches!(stopped, Ok(Done::Stopped { ended: false })));
     assert_eq!(r.requests("/typing/").await.len(), 0, "nothing while off");
 
     let route = lookups(&[("privacy.typing.send", json!(true))]);
-    let mut on = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
+    let on = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
     assert!(matches!(
-        send(&mut on, permit, Some(&timeline), None).await,
+        send(&on, permit, Some(&timeline), None).await,
         Ok(Done::Typing)
     ));
     for was_on in [true, false] {
         let stopped = on
             .command(
                 ReceiptCommand::StopTyping(stop(ours)),
-                |_| None,
-                |_, _| None,
+                &|_| None,
+                &|_, _| None,
             )
+            .await
             .await;
         assert!(matches!(stopped, Ok(Done::Stopped { ended }) if ended == was_on));
     }
@@ -460,20 +464,20 @@ async fn a_read_only_room_shows_others_neither_receipt_nor_typing() {
             ("privacy.typing.send", json!(true)),
             (READ_ONLY, read_only),
         ]);
-        let mut receipts = Receipts::new(
+        let receipts = Receipts::new(
             r.client.clone(),
             AcctId::from_u128(PANEL_ACCOUNT.into()),
             Some(route),
         );
         let read = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
         assert!(matches!(
-            send(&mut receipts, read, Some(&timeline), None).await,
+            send(&receipts, read, Some(&timeline), None).await,
             Ok(Done::Read { public: false, .. })
         ));
         let typing =
             receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
         assert!(matches!(
-            send(&mut receipts, typing, Some(&timeline), None).await,
+            send(&receipts, typing, Some(&timeline), None).await,
             Ok(Done::TypingOff { ended: false })
         ));
     }
@@ -505,19 +509,19 @@ async fn a_typing_notice_ends_when_the_room_becomes_read_only() {
             let _answered = lookup.reply.send(lookup.keys.iter().map(value).collect());
         }
     });
-    let mut receipts = Receipts::new(
+    let receipts = Receipts::new(
         r.client.clone(),
         AcctId::from_u128(PANEL_ACCOUNT.into()),
         Some(route),
     );
     let permit = || receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
     assert!(matches!(
-        send(&mut receipts, permit(), Some(&timeline), None).await,
+        send(&receipts, permit(), Some(&timeline), None).await,
         Ok(Done::Typing)
     ));
     read_only.store(true, Ordering::SeqCst);
     assert!(matches!(
-        send(&mut receipts, permit(), Some(&timeline), None).await,
+        send(&receipts, permit(), Some(&timeline), None).await,
         Ok(Done::TypingOff { ended: true })
     ));
     let sent: Vec<Value> = r
@@ -543,7 +547,7 @@ async fn two_accounts_in_one_room_never_both_send() {
     let first = context(PANEL_ACCOUNT, r.room, None);
     let second = context(PANEL_ACCOUNT + 1, r.room, None);
     let state = focus(Some(second));
-    let mut accounts = [
+    let accounts = [
         (
             first,
             Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private())),
@@ -554,7 +558,7 @@ async fn two_accounts_in_one_room_never_both_send() {
         ),
     ];
     let mut permitted = 0;
-    for (asked, receipts) in &mut accounts {
+    for (asked, receipts) in &accounts {
         if let Some(permit) = receipt_permit(state, *asked, ReceiptKind::Read) {
             permitted += 1;
             let done = send(receipts, permit, Some(&timeline), None).await;
@@ -593,7 +597,7 @@ async fn a_thread_panels_settings_are_looked_up_for_a_thread() {
         }
     });
     let acct = AcctId::from_u128(u128::from(PANEL_ACCOUNT));
-    let mut receipts = Receipts::new(r.client.clone(), acct, Some(route));
+    let receipts = Receipts::new(r.client.clone(), acct, Some(route));
     let main = r
         .timeline(TimelineFocus::Live {
             hide_threaded_events: true,
@@ -607,14 +611,14 @@ async fn a_thread_panels_settings_are_looked_up_for_a_thread() {
     for (panel, public) in [(Some(thread), false), (None, true)] {
         let ours = context(PANEL_ACCOUNT, r.room, panel);
         let read = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
-        let done = send(&mut receipts, read, Some(&main), Some(&in_thread)).await;
+        let done = send(&receipts, read, Some(&main), Some(&in_thread)).await;
         assert!(
             matches!(done, Ok(Done::Read { public: p, .. }) if p == public),
             "{done:?}"
         );
         let typing =
             receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
-        let done = send(&mut receipts, typing, Some(&main), Some(&in_thread)).await;
+        let done = send(&receipts, typing, Some(&main), Some(&in_thread)).await;
         assert!(
             matches!(
                 (&done, public),
@@ -640,11 +644,11 @@ async fn what_names_another_account_sends_nothing() {
     let ours = context(PANEL_ACCOUNT, r.room, None);
     let theirs = context(PANEL_ACCOUNT + 1, r.room, None);
     let route = lookups(&[("privacy.typing.send", json!(true))]);
-    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
+    let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
     for kind in [ReceiptKind::Read, ReceiptKind::Typing] {
         let permit = receipt_permit(focus(Some(theirs)), theirs, kind).expect("a permit");
         assert!(matches!(
-            send(&mut receipts, permit, Some(&timeline), None).await,
+            send(&receipts, permit, Some(&timeline), None).await,
             Err(ReceiptError::NotOwnAccount)
         ));
     }
@@ -653,24 +657,26 @@ async fn what_names_another_account_sends_nothing() {
 
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
     assert!(matches!(
-        send(&mut receipts, permit, Some(&timeline), None).await,
+        send(&receipts, permit, Some(&timeline), None).await,
         Ok(Done::Typing)
     ));
     let refused = receipts
         .command(
             ReceiptCommand::StopTyping(stop(theirs)),
-            |_| None,
-            |_, _| None,
+            &|_| None,
+            &|_, _| None,
         )
+        .await
         .await;
     assert!(matches!(refused, Err(ReceiptError::NotOwnAccount)));
     assert_eq!(r.requests("/typing/").await.len(), 1, "the notice stays on");
     let stopped = receipts
         .command(
             ReceiptCommand::StopTyping(stop(ours)),
-            |_| None,
-            |_, _| None,
+            &|_| None,
+            &|_, _| None,
         )
+        .await
         .await;
     assert!(matches!(stopped, Ok(Done::Stopped { ended: true })));
     assert_eq!(r.requests("/typing/").await.len(), 2, "its own end ends it");
@@ -692,7 +698,7 @@ async fn sent_is_said_of_requests_alone() {
         async |r: &Room| r.requests("/receipt/").await.len() + r.requests("/typing/").await.len();
     for typing in [false, true] {
         let route = lookups(&[("privacy.typing.send", json!(typing))]);
-        let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
+        let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
         let permitted = |kind| {
             let permit = receipt_permit(focus(Some(ours)), ours, kind).expect("a permit");
             ReceiptCommand::Permitted(permit)
@@ -709,14 +715,15 @@ async fn sent_is_said_of_requests_alone() {
             let done = receipts
                 .command(
                     command,
-                    |_| {
+                    &|_| {
                         Some(Receiving {
                             timeline: Arc::clone(&timeline),
                             thread: ReceiptThread::Unthreaded,
                         })
                     },
-                    |_, _| None,
+                    &|_, _| None,
                 )
+                .await
                 .await
                 .expect("carried out");
             let requests = asked(&r).await - before;
@@ -772,7 +779,7 @@ async fn kept_and_not_sent(values: Option<Vec<(&'static str, Value)>>) {
     assert!(sdk_room.is_marked_unread());
     assert!(sdk_room.num_unread_messages() > 0);
     let (news, mut heard) = KeptNews::new();
-    let mut receipts = Receipts::new(
+    let receipts = Receipts::new(
         r.client.clone(),
         acct(PANEL_ACCOUNT),
         values.map(|values| lookups(&values)),
@@ -782,7 +789,7 @@ async fn kept_and_not_sent(values: Option<Vec<(&'static str, Value)>>) {
         let ours = context(PANEL_ACCOUNT, r.room, panel);
         let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read);
         let permit = permit.expect("a permit");
-        let done = send(&mut receipts, permit, Some(&main), Some(&in_thread)).await;
+        let done = send(&receipts, permit, Some(&main), Some(&in_thread)).await;
         assert!(
             matches!(done, Ok(Done::Kept { news }) if news == first),
             "{done:?}"
@@ -799,4 +806,179 @@ async fn kept_and_not_sent(values: Option<Vec<(&'static str, Value)>>) {
     for about in ["/receipt/", "/read_markers", "marked_unread"] {
         assert_eq!(r.requests(about).await.len(), 0, "{about}");
     }
+}
+
+/// Has the server answer a request whose path holds `part` after `delay`.
+async fn slow(r: &Room, part: &str, delay: Duration) {
+    let answer = ResponseTemplate::new(200)
+        .set_body_json(json!({}))
+        .set_delay(delay);
+    let mock = Mock::given(path_regex(part)).respond_with(answer);
+    mock.with_priority(1).mount(r.server.server()).await;
+}
+
+/// `timeline` as the receipts of its room are sent on it.
+fn on_room(timeline: &Arc<Timeline>) -> Receiving {
+    Receiving {
+        timeline: Arc::clone(timeline),
+        thread: ReceiptThread::Main,
+    }
+}
+
+/// `timeline` as those of the thread are.
+fn on_thread(timeline: &Arc<Timeline>) -> Receiving {
+    Receiving {
+        timeline: Arc::clone(timeline),
+        thread: ReceiptThread::Thread(owned_event_id!("$root:hs.test")),
+    }
+}
+
+/// Hands `command` to `receipts`, where the open timelines are `main` and
+/// `thread`, and gives what carries it out.
+async fn take(
+    receipts: &Receipts,
+    command: ReceiptCommand,
+    main: &Arc<Timeline>,
+    thread: Option<&Arc<Timeline>>,
+) -> impl Future<Output = Result<Done, ReceiptError>> + Send + use<> {
+    receipts
+        .command(command, &|_| Some(on_room(main)), &|_, _| {
+            thread.map(on_thread)
+        })
+        .await
+}
+
+/// The bodies' `typing`, with the room each request was for.
+fn notices(requests: Vec<(String, Value)>) -> Vec<(bool, bool)> {
+    let said = |(path, body): (String, Value)| {
+        let on = body["typing"].as_bool().expect("a typing notice");
+        (path.contains("other"), on)
+    };
+    requests.into_iter().map(said).collect()
+}
+
+/// B1260: a timeline's read receipts go out one after another. Of those
+/// asked for while one is out only the newest goes, for the event that was
+/// the newest when it was asked for and not for what came after. Another
+/// timeline's waits for none of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn read_receipts_take_turns_and_the_newest_is_enough() {
+    let r = room().await;
+    let ours = context(PANEL_ACCOUNT, r.room, None);
+    let theirs = context(PANEL_ACCOUNT, r.room, Some(ThreadKey(7)));
+    slow(&r, "/receipt/", Duration::from_secs(3)).await;
+    let timeline = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .await;
+    let replies = r
+        .timeline(TimelineFocus::Thread {
+            thread_id: owned_event_id!("$root:hs.test"),
+        })
+        .await;
+    let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
+    let ask = |of: PanelContext| {
+        let permit = receipt_permit(focus(Some(of)), of, ReceiptKind::Read);
+        let command = ReceiptCommand::Permitted(permit.expect("a permit"));
+        take(&receipts, command, &timeline, Some(&replies))
+    };
+    let hear = async |id: &str| {
+        let room = JoinedRoomBuilder::new(room_id!("!room:hs.test"))
+            .add_timeline_event(message(id, "more", None));
+        r.server.sync_room(&r.client, room).await;
+        let mut tries = 0..200;
+        while timeline.latest_event_id().await.is_none_or(|e| e != id) {
+            assert!(tries.next().is_some(), "{id} is not shown");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let first = tokio::spawn(ask(ours).await);
+    r.until("/receipt/", 1).await;
+    let thread = tokio::spawn(ask(theirs).await);
+    r.until("/receipt/", 2).await;
+    let covered = tokio::spawn(ask(ours).await);
+    hear("$seen:hs.test").await;
+    let newest = tokio::spawn(ask(ours).await);
+    hear("$unseen:hs.test").await;
+    for (waited, goes) in [
+        (first, true),
+        (thread, true),
+        (covered, false),
+        (newest, true),
+    ] {
+        let done = waited.await.expect("no panic").expect("carried out");
+        assert!(matches!(done, Done::Read { sent, .. } if sent == goes));
+    }
+    let sent = r.requests("/receipt/").await;
+    assert_eq!(sent.len(), 3);
+    let named = |id: &str| sent.iter().filter(|(path, _)| path.contains(id)).count();
+    assert_eq!((named("unseen"), named("seen:")), (0, 1), "{sent:?}");
+}
+
+/// B1260: typing notices go out in the order they were asked for, whichever
+/// task runs first. One that was ended before its turn came is never turned
+/// on, and the end does not wait for one the server does not answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn typing_notices_keep_their_order() {
+    let r = room().await;
+    let other = room_id!("!other:hs.test");
+    let joined = JoinedRoomBuilder::new(other).add_timeline_event(message("$o:hs.test", "o", None));
+    r.server.sync_room(&r.client, joined).await;
+    let live = TimelineFocus::Live {
+        hide_threaded_events: false,
+    };
+    let here = r.timeline(live.clone()).await;
+    let there = TimelineBuilder::new(&r.client.get_room(other).expect("joined"))
+        .with_focus(live)
+        .build()
+        .await;
+    let there = Arc::new(there.expect("a timeline"));
+    let in_here = context(PANEL_ACCOUNT, r.room, None);
+    let in_there = context(PANEL_ACCOUNT, RoomKey(r.room.0 + 1), None);
+    let route = lookups(&[("privacy.typing.send", json!(true))]);
+    let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
+    let types = |of: PanelContext| {
+        let permit = receipt_permit(focus(Some(of)), of, ReceiptKind::Typing);
+        ReceiptCommand::Permitted(permit.expect("a permit"))
+    };
+    let ends = || ReceiptCommand::StopTyping(stop(in_here));
+
+    assert_eq!(
+        take(&receipts, types(in_here), &here, None)
+            .await
+            .await
+            .ok(),
+        Some(Done::Typing)
+    );
+    let ended = take(&receipts, ends(), &here, None).await;
+    let typed = tokio::spawn(take(&receipts, types(in_there), &there, None).await);
+    // The later one has every chance to go first.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(ended.await.ok(), Some(Done::Stopped { ended: true }));
+    let typed = typed.await.expect("no panic");
+    assert_eq!(typed.ok(), Some(Done::Typing));
+    let mut said = vec![(false, true), (false, false), (true, true)];
+    assert_eq!(notices(r.requests("/typing/").await), said);
+
+    let _ended = take(&receipts, ends(), &here, None).await.await;
+    said.push((true, false));
+    slow(&r, "/typing/", Duration::from_secs(5)).await;
+    let asked = tokio::time::Instant::now();
+    let typed = tokio::spawn(take(&receipts, types(in_here), &here, None).await);
+    r.until("/typing/", said.len() + 1).await;
+    let outdated = tokio::spawn(take(&receipts, types(in_here), &here, None).await);
+    let ended = tokio::spawn(take(&receipts, ends(), &here, None).await);
+    let cut = typed.await.expect("no panic");
+    assert_eq!(cut.ok(), Some(Done::TypingOff { ended: false }));
+    r.until("/typing/", said.len() + 2).await;
+    assert!(asked.elapsed() < Duration::from_secs(4), "the end waited");
+    assert_eq!(
+        ended.await.expect("no panic").ok(),
+        Some(Done::Stopped { ended: true })
+    );
+    let outdated = outdated.await.expect("no panic");
+    assert_eq!(outdated.ok(), Some(Done::TypingOff { ended: false }));
+    said.extend([(false, true), (false, false)]);
+    assert_eq!(notices(r.requests("/typing/").await), said);
 }
