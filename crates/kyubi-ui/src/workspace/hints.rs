@@ -15,7 +15,7 @@
 //! inside a panel focuses that panel first, as the panel's own press does,
 //! and then the target's click handler runs. A label whose last letter was
 //! typed with `shift` runs the target's split instead, where it has one. A
-//! cancel puts focus back where it was. No shell code assigns or narrows a
+//! cancel, or a press of the mouse, puts focus back where it was. No shell code assigns or narrows a
 //! label.
 //!
 //! The labels are drawn from `keyboard.hint_alphabet` as the focused
@@ -464,9 +464,11 @@ impl Workspace {
 
     /// Gives the keys back to `back`, which had them when hint mode began.
     /// Where that is a panel's own element, the panel's rule says again who
-    /// takes them: a dialog may have opened in it meanwhile (B599).
+    /// takes them: a dialog may have opened in it meanwhile (B599). So does
+    /// it where `back` is no longer drawn (B569).
     fn leave_hints(&mut self, back: &FocusHandle, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let to = if self.focus_handles.values().any(|own| own == back) {
+        let own = self.focus_handles.values().any(|own| own == back);
+        let to = if own || !back.is_rendered(window) {
             self.focus_target(self.layout.focused_panel(), cx)
         } else {
             back.clone()
@@ -630,22 +632,38 @@ impl Workspace {
                 )
             })
             .collect();
+        // The element with the keys has no size: GPUI gives the keys to what
+        // is pressed, and a press goes to what lies under the labels (B569).
+        let keys = div()
+            .id("hint-mode")
+            .role(Role::Group)
+            .aria_label("Hint mode")
+            .accessibility_id("kyubi.hint_mode")
+            .key_context("HintMode")
+            .track_focus(&handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.hint_key_down(event, window, cx);
+            }))
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_0()
+            .children(labels);
         Some(
             div()
-                .id("hint-mode")
-                .role(Role::Group)
-                .aria_label("Hint mode")
-                .accessibility_id("kyubi.hint_mode")
-                .key_context("HintMode")
-                .track_focus(&handle)
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                    this.hint_key_down(event, window, cx);
-                }))
                 .absolute()
                 .top_0()
                 .left_0()
                 .size_full()
-                .children(labels)
+                // A press chooses without a label, so it ends the hints, and
+                // then does what it does without them.
+                .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                    if let Some(back) = this.hints.active.take().and_then(|a| a.back) {
+                        this.leave_hints(&back, window, cx);
+                    }
+                    cx.notify();
+                }))
+                .child(keys)
                 .into_any_element(),
         )
     }

@@ -995,7 +995,7 @@ impl Running {
         let workspace = self.workspace.clone();
         self.cx.update(|window, cx| {
             let Some(focused) = window.focused(cx) else {
-                return Ok(());
+                return Err("nothing has the keys".to_owned());
             };
             if !focused.is_rendered(window) {
                 return Err("the focused element is not in the frame drawn".to_owned());
@@ -1583,6 +1583,43 @@ fn a_list_at_a_new_width_keeps_its_scroll_bar() {
     end(running);
 }
 
+/// B626, as the walk found it: a press reached a panel in the moment its
+/// account was removed, took the keys to it, and no key did anything after.
+#[test]
+fn a_press_on_a_panel_that_goes_leaves_the_keys_with_another() {
+    let mut running = Walk::init_test(&Model {
+        vim: false,
+        seed: 0,
+        removed: [false; 2],
+    });
+    take(&mut running, &Step::Key("enter"));
+    take(&mut running, &Step::Race(Event::Remove(0), 151, 35));
+    end(running);
+}
+
+/// B626, as the walk found it: the hints' labels went while they had the
+/// keys, and the next key went nowhere. The frame that gives the keys back
+/// also draws what has them.
+#[test]
+fn the_keys_come_back_after_hints_and_are_drawn_where_they_are() {
+    let mut running = Walk::init_test(&Model {
+        vim: true,
+        seed: 0,
+        removed: [false; 2],
+    });
+    take(&mut running, &Step::Key("f"));
+    act(
+        &mut running,
+        Box::new(crate::actions::OpenLayout::default()),
+    );
+    act(&mut running, Box::new(crate::actions::ResetLayout));
+    take(&mut running, &Step::KeyRace(Event::Reorder(0), "enter"));
+    take(&mut running, &Step::Race(Event::Reorder(0), 151, 806));
+    take(&mut running, &Step::Race(Event::Reorder(0), 148, 0));
+    take(&mut running, &Step::Key("enter"));
+    end(running);
+}
+
 /// B279, as the walk found it: the form for a new account took the keys and
 /// left the switcher open, and while one is open the workspace gives focus to
 /// no panel, so a new tab over the form left the keys with its hidden field.
@@ -1799,5 +1836,28 @@ fn leaving_a_reason_that_is_not_there_moves_no_keys() {
     let mut running = Running::start(KeymapPreset::Kyubi, 0);
     act(&mut running, Box::new(crate::actions::NewTab));
     act(&mut running, Box::new(super::reason_field::actions::Leave));
+    end(running);
+}
+
+/// B569, as the walk found it: a press on a room left the hints' labels up.
+/// The menu opened next gave the keys back to them when it closed, and they
+/// gave them to the panel that the room had replaced.
+#[test]
+fn a_press_ends_the_hints_and_leaves_a_way_out() {
+    let mut running = Running::start(KeymapPreset::Vim, 0);
+    act(&mut running, Box::new(crate::actions::NextTab));
+    running.cx.simulate_keystrokes("space l f");
+    running.cx.run_until_parked();
+    let labelled = |running: &mut Running| {
+        let workspace = running.workspace.clone();
+        running
+            .cx
+            .update(|_, cx| workspace.read(cx).hints.running())
+    };
+    assert!(labelled(&mut running), "the labels are up");
+    take(&mut running, &Step::Press(29, 149));
+    assert!(!labelled(&mut running), "the press ended them");
+    take(&mut running, &Step::Press(0, 0));
+    running.has_a_way_out();
     end(running);
 }

@@ -9331,6 +9331,28 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: `opens_in` answers for the tab
   keys, the mark and typed text alike.
 
+### B569. 2026-12-27, the hints' labels outlive a press and lose the keys
+
+- **Found by**: the random walk of the workspace, in a landing run with
+  the features that were tried beside each other
+  ([check ledger](check-ledger.md), 2026-12-27, "the random walk with
+  the Vim preset in a landing run").
+- **Where**: `kyubi-ui`'s `workspace/hints.rs`, unverified shell.
+- **What goes wrong**: a press while hint mode's labels are up left them
+  up. What opened next gave the keys back to them when it closed, and
+  `escape` then gave the keys to what had them when the labels came, a
+  panel that the press had replaced: no key worked until the next press.
+  The overlay also took every press for itself, so a press on a text
+  field did not go to the field.
+- **Since**: hint mode (D122).
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)), had it refused a frame in which
+  nothing has the keys. It does now.
+- **Regression test**: `kyubi-ui`'s
+  `walk_tests::a_press_ends_the_hints_and_leaves_a_way_out`.
+- **Fixed by**: this entry's commit: a press ends the hints first, the
+  overlay takes no press, and keys go back only to what is drawn.
+
 ### B570. 2026-12-23, one HTML tag in a Markdown file holds a thread up for 44 seconds
 
 - **Found by**: a hostile file among the change's own tests, before it
@@ -9931,6 +9953,30 @@ found is answered under I or V, which would have come before it.
   `the_data_directory_does_not_roam` there, on Windows.
 - **Fixed by**: this entry's commit (D792), which also moves the data of
   earlier versions.
+
+### B626. 2026-12-27, no key does anything after a press on a panel that goes
+
+- **Found by**: the random walk of the workspace, as the editing was put
+  on top of the Vim preset: three more bindings gave the walk other
+  steps, and that preset's rule, that `escape` leads out of everywhere,
+  failed in them.
+- **Where**: `kyubi-ui`'s `workspace.rs`, unverified shell.
+- **What goes wrong**: an account is removed, and a press comes before
+  the next frame, on one of its panels. The press gives GPUI's focus to
+  the panel's element, after the workspace has given it to the next
+  panel. The element goes with the frame, nothing has the focus, and no
+  key works until the next press. The hints' labels (`f`) can go with
+  the keys in the same way.
+- **Since**: panels that close with their account.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)), which made the very steps and let
+  a frame in which nothing has the keys pass. It is refused now.
+- **Regression test**: `kyubi-ui`'s
+  `walk_tests::a_press_on_a_panel_that_goes_leaves_the_keys_with_another`
+  and `the_keys_come_back_after_hints_and_are_drawn_where_they_are`.
+- **Fixed by**: the commit that adds this entry: the workspace gives the
+  focus to its focused panel when GPUI says that it was lost with the
+  element that had it.
 
 ### B630. 2026-12-23, an error of a database's move holds the page key
 

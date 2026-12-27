@@ -9204,6 +9204,21 @@ Backfilled on 2026-12-19 (issue 2).
   does not depend on the order of tasks, which is all the passes vary.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, the random walk with the Vim preset in a landing run, bug
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` of
+  `kyubi-ui`, in the landing run b755ab402 on Windows. On Linux `master`
+  fails it with the seed 3.
+- **Change under test**: none of the run's. Their actions gave the walk
+  other steps than `master` alone.
+- **What failed**: "ctrl-w leads no window keys": after an account was
+  removed as its panel was pressed, and after a press while the hints'
+  labels were up.
+- **Cause**: nothing had the focus any more.
+- **Bug**: B626, B569.
+- **Follow-up**: both repaired. The walk passes with the seeds 1 to 24.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-25, clippy on the names of uploaded files, slip
 
 - **Check**: clippy over the workspace with warnings denied, in the

@@ -5092,18 +5092,19 @@ text too, so it starts from the composer; Vim keys have `f` and
 - **Input.** The overlay takes focus with key context `HintMode` and
   handles raw key-down events. Typing narrows the labels, `backspace`
   removes a letter, and `escape` or a letter that matches nothing
-  cancels. A letter matches without regard to case, and a chord with
-  `ctrl`, `alt`, `cmd` or `fn` is no letter. Completing a label does
-  what a click on its target does: a target inside a panel first focuses
-  that panel, as a press there does, and then its click handler runs. A
-  label whose last letter is typed with `shift` runs the target's "open
-  in a split" variant where it has one (a navigator room opens in a
-  group right of the target, as `v` does) and otherwise presses it;
-  `hint::StartSplit` (`shift-f` with Vim keys) does so whatever the last
-  letter. The narrowing state (typed letters in, the remaining labels or
-  a completed or cancelled result out) is part of the same core
-  function. `kyubi-ui` only forwards key-down events and runs the
-  result.
+  cancels. So does a press of the mouse, which then does what it does
+  without the labels (B569). A letter matches without regard to case,
+  and a chord with `ctrl`, `alt`, `cmd` or `fn` is no letter. Completing
+  a label does what a click on its target does: a target inside a panel
+  first focuses that panel, as a press there does, and then its click
+  handler runs. A label whose last letter is typed with `shift` runs the
+  target's "open in a split" variant where it has one (a navigator room
+  opens in a group right of the target, as `v` does) and otherwise
+  presses it; `hint::StartSplit` (`shift-f` with Vim keys) does so
+  whatever the last letter. The narrowing state (typed letters in, the
+  remaining labels or a completed or cancelled result out) is part of
+  the same core function. `kyubi-ui` only forwards key-down events and
+  runs the result.
 - **Focus.** On cancel, focus returns to where it was. On success, it
   goes back there before the target acts, and then wherever the action
   puts it.

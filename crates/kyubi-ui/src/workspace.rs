@@ -961,6 +961,18 @@ impl Workspace {
             this.window_activity(window, cx);
             this.see_focused_put_out(window, cx);
         });
+        // What had the keys is gone, such as a panel that a press still
+        // reached as its account was removed (B626).
+        // GPUI says so while it draws, when nothing can ask for the frame
+        // that shows where the keys are now.
+        cx.on_focus_lost(window, |_: &mut Self, window, cx| {
+            cx.defer_in(window, |this, window, cx| {
+                if window.focused(cx).is_none() {
+                    this.sync_focus(window, cx);
+                }
+            });
+        })
+        .detach();
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let looks = cx.observe_global_in::<os_window::Asked>(window, Self::apply_appearance);
         let fonts = cx.observe_global_in::<AssetsLooked>(window, Self::apply_appearance);
