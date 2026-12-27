@@ -9189,6 +9189,21 @@ Backfilled on 2026-12-19 (issue 2).
   which was under way, and is added with a later one.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, a link into a room before the leave was synced, flake
+
+- **Check**: the tests of `kyubi-matrix` on Windows, in the landing run
+  43d82c6de.
+- **Change under test**: none that the test reaches.
+- **What failed**:
+  `quotes::a_linked_message_of_a_room_left_since_is_not_asked_for`: the
+  account was still in the room it had left.
+- **Cause**: the test took 750 ms without news from the account for the
+  end of the sync, and the sync took longer on a busy runner.
+- **Bug**: none.
+- **Follow-up**: it waits until the room counts as left, in this entry's
+  commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `person::a_known_device_is_blocked_at_once`, wrong test
 
 - **Check**: the `it` tests of `kyubi-matrix` in a cloud container, with

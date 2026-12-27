@@ -1432,10 +1432,16 @@ async fn a_linked_message_of_a_room_left_since_is_not_asked_for() {
         "content": { "membership": "leave" },
     }]);
     run.syncs.push(left);
-    run.account.settle().await;
     let room = RoomId::parse(ROOM).expect("a room ID");
-    let state = run.account.client.get_room(&room).map(|room| room.state());
-    assert_eq!(state, Some(RoomState::Left));
+    let state = || run.account.client.get_room(&room).map(|room| room.state());
+    tokio::time::timeout(STEP, async {
+        while state() != Some(RoomState::Left) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the room is left");
+    run.account.settle().await;
     let (done, answer) = oneshot::channel();
     run.account
         .command(Command::Quotes(QuoteCommand::Turn { quote, done }));
