@@ -9104,6 +9104,25 @@ Backfilled on 2026-12-19 (issue 2).
   poll".
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, a stop for an account over Tor that has ended by itself, flake
+
+- **Check**: `edit_account::nothing_starts_in_a_profile_that_is_left` of
+  `kyubi-matrix`, once in a full run on a busy machine, not in 40 runs
+  alone.
+- **Change under test**: none that reaches it.
+- **What failed**: "the actor runs: ActorGone", at the stop that ends
+  the test.
+- **Cause**: the account uses Tor and the test runs no Tor helper, so
+  its actor reports that it waits for Tor and ends (AS-11). The test
+  asked it to stop and took for granted that it still ran. A pause of 1
+  s before the stop brought the same failure.
+- **Bug**: none in kyubi. The end is the designed one, and nothing is
+  sent around Tor.
+- **Follow-up**: the test waits until the account waits for Tor, and
+  accepts either order of the stop and the end. No other test stops an
+  account over Tor that has no helper.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-27, the move to the next unread thread before its rows came, flake
 
 - **Check**:

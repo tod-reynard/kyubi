@@ -558,11 +558,21 @@ fn nothing_starts_in_a_profile_that_is_left() {
                 RestoreInputs::default(),
                 seeds(vec![1, 2]),
             );
-            let again = step("the profile is active", again)
+            let mut again = step("the profile is active", again)
                 .await
                 .expect("the list");
             assert_eq!(again.len(), 1);
-            stop("the actor stops", &again[0].handle).await;
+            let account = &mut again[0];
+            while next_state(&mut account.events, STEP).await != Some(AccountState::WaitingForTor) {
+            }
+            // No helper runs in this test, so the actor now ends by itself
+            // (AS-11). It takes this stop only if it comes before that.
+            let (done, stopped) = oneshot::channel();
+            if account.handle.command(Command::Stop { done }).is_ok() {
+                step("the actor stops", stopped)
+                    .await
+                    .expect("the actor stopped");
+            }
             assert!(
                 rig.store
                     .get(kyubi_matrix::storage::SecretName::Session(rig.acct))
