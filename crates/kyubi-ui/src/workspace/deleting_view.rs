@@ -19,9 +19,8 @@ use super::labels::moment;
 use super::navigator_view::id_text;
 use super::questions::Answer as Button;
 use super::{Workspace, id_draw};
-use crate::assets::MONO;
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, fonts, scaled};
 
 /// How high one line of the list of people is, in design pixels.
 const LINE: f32 = 24.;
@@ -265,7 +264,7 @@ impl Workspace {
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .font_family(MONO)
+                                    .font_family(fonts::code())
                                     .text_size(scaled(11.))
                                     .text_color(t.text_muted)
                                     .child(id_text(id.clone(), &[id.as_str()]))

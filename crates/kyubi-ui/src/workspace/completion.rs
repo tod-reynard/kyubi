@@ -59,12 +59,11 @@ use super::slash::{self, Known};
 use super::sums::{Answer, SumKind};
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::composer;
-use crate::assets::MONO;
 use crate::live_region;
 use crate::palette::fold;
 use crate::snapshot::CompletionSnap;
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, row_height, scaled, shape::Depth as _,
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, fonts, row_height, scaled, shape::Depth as _,
 };
 
 /// How many entries the menu shows at once, and how many people, rooms or
@@ -1429,7 +1428,12 @@ impl Workspace {
                 let (name, id) = match named {
                     Some(named) => (
                         name(named, colour).flex_none().max_w(gpui::relative(0.6)),
-                        note(div().font_family(MONO).child(id()).into_any_element()),
+                        note(
+                            div()
+                                .font_family(fonts::code())
+                                .child(id())
+                                .into_any_element(),
+                        ),
                     ),
                     None => (
                         div().min_w_0().truncate().text_color(colour).child(id()),
@@ -1471,7 +1475,12 @@ impl Workspace {
                         .flex_none()
                         .max_w(gpui::relative(0.6))
                         .into_any_element(),
-                    note(div().font_family(MONO).child(address).into_any_element()),
+                    note(
+                        div()
+                            .font_family(fonts::code())
+                            .child(address)
+                            .into_any_element(),
+                    ),
                 )
             }
             Choice::Emoji(emoji) => (

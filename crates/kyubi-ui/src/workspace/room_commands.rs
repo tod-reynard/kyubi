@@ -66,8 +66,7 @@ use super::status::StatusLine;
 use super::tasks::{About, What, failed_item, with_ways};
 use super::typed_in::TypedIn;
 use super::{Workspace, id_draw};
-use crate::assets::MONO;
-use crate::theme::scaled;
+use crate::theme::{fonts, scaled};
 use kyubi_core::layout::OpenKind;
 
 /// The question's actions (D25).
@@ -1569,7 +1568,7 @@ impl Workspace {
                 Which::Link { address, .. } => (
                     format!("Room {}", n + 1),
                     div()
-                        .font_family(MONO)
+                        .font_family(fonts::code())
                         .child(id_text(address.clone(), &[address.as_str()]))
                         .into_any_element(),
                 ),

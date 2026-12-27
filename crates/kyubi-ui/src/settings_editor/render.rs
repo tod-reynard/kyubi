@@ -31,10 +31,10 @@ use super::{
 };
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{Reader, Text};
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::scroll::{Scrolled, list_scroll_bar_telling, scrolled};
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, scaled, shape::Depth as _, spaced,
+    OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, fonts, scaled, shape::Depth as _, spaced,
 };
 use crate::workspace::theme_editor_actions::Open as EditTheme;
 
@@ -351,7 +351,7 @@ fn header(
                 .border(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.surface_raised)
-                .font_family(MONO)
+                .font_family(fonts::code())
                 .text_size(scaled(10.5))
                 .text_color(t.text_muted)
                 .child(keys.clone())
@@ -907,7 +907,7 @@ impl Drawing {
                             .text_color(t.text_muted)
                             .child(
                                 div()
-                                    .font_family(MONO)
+                                    .font_family(fonts::code())
                                     .text_size(scaled(11.))
                                     .child(row.key),
                             )
@@ -1193,7 +1193,7 @@ impl Drawing {
             let mono = matches!(shape, Shape::Json);
             return self
                 .value_box(row, text, Role::Button)
-                .when(mono, |d| d.font_family(MONO))
+                .when(mono, |d| d.font_family(fonts::code()))
                 .pressable(
                     format!("kyubi.panel.settings.{p}.setting.{}.value", row.key),
                     press(p, vec![self.select(row), Box::new(Edit)]),

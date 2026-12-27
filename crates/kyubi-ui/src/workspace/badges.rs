@@ -215,7 +215,7 @@ fn draw(tokens: &Tokens, words: String, bright: bool) -> AnyElement {
         .border_color(if bright { back } else { tokens.divider })
         .bg(back)
         .text_color(text)
-        .font_family(crate::assets::MONO)
+        .font_family(crate::theme::fonts::code())
         .font_weight(gpui::FontWeight::BOLD)
         .text_size(scaled(10.5))
         .whitespace_nowrap()

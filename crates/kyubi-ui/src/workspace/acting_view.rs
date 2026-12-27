@@ -21,9 +21,8 @@ use super::navigator_view::id_text;
 use super::questions::Answer as Button;
 use super::{Workspace, id_draw, reason_field};
 use crate::a11y::{self, Pressable as _};
-use crate::assets::MONO;
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, fonts, scaled, spaced};
 
 /// How high one line of the list of people is, in design pixels.
 const LINE: f32 = 24.;
@@ -166,7 +165,7 @@ impl Workspace {
             .and_then(|l| l.target.id.clone())
             .map(|id| {
                 div()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(11.5))
                     .text_color(t.text_muted)
                     .child(id_text(id.clone(), &[id.as_str()]))
@@ -348,7 +347,7 @@ impl Workspace {
                                     div()
                                         .min_w_0()
                                         .truncate()
-                                        .font_family(MONO)
+                                        .font_family(fonts::code())
                                         .text_size(scaled(11.))
                                         .text_color(t.text_muted)
                                         .child(id_text(id.clone(), &[id.as_str()]))

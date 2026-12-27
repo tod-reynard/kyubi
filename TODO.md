@@ -285,6 +285,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the decisions `kyubi_media::ffmpeg` makes over plain data move to
     `kyubi-core` (D15): how the setting is read, which ffmpeg is offered
     and when it counts as approved;
+  - the program is refused where `kyubi_settings::here::leads_away` says
+    so, before anything touches it (D1007);
   - the actor reads the setting, makes the owner-only directory under
     the data root (`kyubi_platform::set_owner_only`) and builds the
     `Ffmpeg`;
@@ -774,20 +776,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       pinned list then draw such an ID in `MONO`; (2) the status line's
       last message and OS notifications draw text the window cannot set
       a face in, and a status message that names an ID stays in the text
-      face; (3) once a theme or a setting can change the monospace face,
-      the face is checked when it is loaded, as
-      `assets::tests::the_monospace_face_tells_look_alike_characters_apart`
-      checks the bundled one, and one that fails is refused with a
-      message rather than used; (4) a room alias may hold characters
-      outside ASCII, whose look-alikes in other scripts no face tells
-      apart ([Q397](docs/open-questions.md#for-the-user)); (5) see the
-      sender line drawn in a screenshot on CI at a narrow width, where
-      the view tests' text system gives every glyph one width. Done when
-      (1) carries no ID into a label or snapshot and draws it in `MONO`,
-      (3) is built or its setting does not exist, Q397 is answered and
-      built (answered 2026-12-20 as D124; built with the item
-      "Identifier escapes, component 48"), and (5) is recorded with its
-      date.
+      face; (3) settled 2026-12-26: a chosen code font is used without a
+      check, and the theme editor says what it has to tell apart
+      ([D1009](docs/architecture.md#decision-records)); (4) a room alias
+      may hold characters outside ASCII, whose look-alikes in other
+      scripts no face tells apart
+      ([Q397](docs/open-questions.md#for-the-user)); (5) see the sender
+      line drawn in a screenshot on CI at a narrow width, where the view
+      tests' text system gives every glyph one width. Done when (1)
+      carries no ID into a label or snapshot and draws it in the code
+      font, Q397 is answered and built (answered 2026-12-20 as D124;
+      built with the item "Identifier escapes, component 48"), and (5)
+      is recorded with its date.
 
 - [ ] Text geometry over every drawn row: the bug ledger's family G
       ([bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
@@ -3563,14 +3563,13 @@ What M6 built is under Done. What is left of the rules in
       mutant is fixed or explained.
 
 - [ ] The property test of see-through surfaces, component 171 (TW-1 to
-      TW-11;
+      TW-15;
       [verification.md §171](docs/verification.md#171-see-through-surfaces),
-      [D883, D884, D1000, D1004](docs/architecture.md#decision-records)),
+      [D883, D884, D1000, D1002, D1004, D1008](docs/architecture.md#decision-records)),
       and its independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). The component is
-      verified since 2026-12-26, for a ground over anything and over
-      known shades. Left: the test that the row "See-through surfaces"
-      of
+      ([D84](docs/architecture.md#decision-records)). TW-1 to TW-15 are
+      verified since 2026-12-26, with what D1008 changed. Left: the test
+      that the row "See-through surfaces" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, by neither Verus role and by somebody who has not read
       the specification functions (D77), and the mutants its ledger
@@ -5570,7 +5569,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and a11y tests pin `en`.
 
 - [ ] Themes ([plan](docs/plans/runtime-theming.md),
-      [D880 to D889, D1000 to D1003](docs/architecture.md#decision-records)).
+      [D880 to D889, D1000 to D1009](docs/architecture.md#decision-records)).
       *Problem:* Kyubi has one look, its four colour schemes are
       constants, and corners, spacing and fonts are too.
       *Intended outcome:* theme directories with colours, shape, fonts,
@@ -5593,9 +5592,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       pointing finds every colour (links in messages, names of buttons,
       the focus ring). *Built 2026-12-26:* see-through bars and
       navigator, the system's accent colour and grain (D1000 to D1002).
-      Left of the fourth step: background images. *Built 2026-12-26:*
-      the other thirteen themes, and high-contrast schemes made from
-      ordinary ones (D1003).
+      *Built 2026-12-26:* the other thirteen themes, and high-contrast
+      schemes made from ordinary ones (D1003); a theme's own pictures
+      and fonts (D1004 to D1006); and what was fixed as defaults, with
+      cards for panels and messages (D1008). Left over from the mockup
+      of Iron 98: the focused panel's header in the accent colour, a
+      second step in the raised edge, and a button that moves by a pixel
+      when pressed. Also left: the height of the inbox's rows, which is
+      a constant, and the dot on the first account's picture, which a
+      panel's corner covers in part when it is about as round as it can
+      be.
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),

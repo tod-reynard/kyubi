@@ -155,6 +155,8 @@ fn a_saved_picture_is_shown_at_once(cx: &mut TestAppContext) {
     let named = format!("{}[window]\npicture = \"sky.png\"\n", theme("#88c0d0"));
     config.write(MINE, &named);
     let (stage, cx) = staged(cx, &config, None);
+    // The picture is made as large as the window, slowly without optimization.
+    cx.simulate_resize(gpui::size(gpui::px(320.), gpui::px(240.)));
     let ws = show(&stage, cx, "default");
     cx.run_until_parked();
     let shown = |cx: &mut VisualTestContext| {

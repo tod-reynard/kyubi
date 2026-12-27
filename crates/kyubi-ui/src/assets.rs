@@ -32,10 +32,9 @@ use kyubi_settings::theme::ThemeIcon;
 
 /// The family name of the bundled sans-serif face.
 pub const SANS: &str = "Source Sans 3";
-/// The family name of the bundled monospace face, which every Matrix
-/// identifier drawn as text is drawn in (D123): a face that tells
-/// look-alike characters apart and gives every character one width, which
-/// `tests::the_monospace_face_tells_look_alike_characters_apart` checks.
+/// The family name of the bundled monospace face, the default font of code
+/// and of Matrix identifiers (D123, D1009): it tells look-alike characters
+/// apart and gives every character one width, which `tests::the_monospace_face_tells_look_alike_characters_apart` checks.
 pub const MONO: &str = "Source Code Pro";
 /// The family name of the bundled Twemoji face (D133).
 pub const TWEMOJI: &str = "Twemoji";

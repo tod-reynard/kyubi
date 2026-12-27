@@ -91,6 +91,7 @@ fn the_bundled_themes_are_whole() {
             "Clear Sight",
             "Dracula",
             "Dusk",
+            "Floating Cards",
             "Gruvbox",
             "Iron 98",
             "Nord",
@@ -111,6 +112,11 @@ fn the_bundled_themes_are_whole() {
         assert_eq!(library.troubles(&theme.id), Vec::<String>::new());
         let read = theme.theme();
         assert_eq!(read.extends, None, "{}", theme.id);
+        // One theme shows a shape and leaves every colour to Kyubi's own.
+        if theme.id == "floating-cards" {
+            assert!(read.schemes.is_empty() && !read.settings.is_empty());
+            continue;
+        }
         for kind in SchemeKind::ALL {
             let scheme = read.schemes.get(&kind);
             let strong = matches!(

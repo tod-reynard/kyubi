@@ -7252,7 +7252,7 @@ function renderThemeEditor(dock) {
     shape: () => `<label class="te-line"><input type="checkbox" data-te="bevel" ${teShape().bevel ? 'checked' : ''}> <span>Raised edges on buttons and fields</span></label>`,
     text: () => `
       <label class="te-line"><span>Interface font</span><select data-te="font" style="width:236px">${Object.entries(TE_FONTS).map(([id, [name]]) => `<option value="${id}" ${teOwn('font', 'text') === id ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
-      <div class="te-note">User IDs, room addresses and server names stay in Kyubi's own code font whatever the theme says, so that a look-alike still shows. You can change that font yourself in the settings.</div>`,
+      <div class="te-note">User IDs, room addresses and server names are drawn in the code font. One that draws l, I and 1 alike, or 0 and O, makes a look-alike hard to see.</div>`,
     icons: () => `<div class="te-note">A theme can bring its own icons. Any it leaves out come from Kyubi's set. The lock, shield and key always come from Kyubi, so no theme can make an unencrypted room look encrypted.</div>`,
     window: () => `
       <div class="te-line">${Object.entries(TE_WINDOWS).map(([id, [name]]) => btn(`win:${id}`, name, teOwn('win', 'window') === id)).join('')}</div>

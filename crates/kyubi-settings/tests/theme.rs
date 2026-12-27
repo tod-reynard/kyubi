@@ -355,7 +355,7 @@ fn a_theme_gives_settings_within_their_bounds() {
 name = "Test"
 [shape]
 corners = 0
-spacing = 60
+spacing = 40
 lines = 1.5
 raised = true
 focus_border = "dim"

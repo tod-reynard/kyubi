@@ -25,10 +25,9 @@ use gpui::{
 use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 
 use crate::a11y::Pressable as _;
-use crate::assets::MONO;
 use crate::picture::{self, Shown};
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, scaled, shape::Depth as _, spaced,
+    OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, fonts, scaled, shape::Depth as _, spaced,
 };
 
 /// The kit for one row: what its elements are named under.
@@ -275,7 +274,7 @@ impl WidgetKit for RowKit {
                     .children(detail.map(|detail| {
                         div()
                             .flex_none()
-                            .font_family(MONO)
+                            .font_family(fonts::code())
                             .text_size(scaled(11.))
                             .text_color(t.text_muted)
                             .child(detail)

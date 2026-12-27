@@ -32,9 +32,9 @@ use super::questions::Answer;
 use super::timeline_view::click_all;
 use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
-use crate::assets::{Icon, MONO};
+use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 
 /// How wide the lines get, in design pixels: a value is found beside its
 /// label, however wide the panel is.
@@ -444,7 +444,7 @@ impl Workspace {
                     div().child("Every other server")
                 } else {
                     div()
-                        .font_family(MONO)
+                        .font_family(fonts::code())
                         .child(id_text(text.clone(), &[text.as_str()]))
                 };
                 Some(
@@ -466,7 +466,7 @@ impl Workspace {
                         .gap(scaled(8.))
                         .child(
                             div()
-                                .font_family(MONO)
+                                .font_family(fonts::code())
                                 .child(id_text(server.name.clone(), &[server.name.as_str()])),
                         )
                         .child(div().text_color(t.text_muted).child(server_people(
@@ -480,7 +480,7 @@ impl Workspace {
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_family(MONO)
+                        .font_family(fonts::code())
                         .child(label.clone()),
                 ),
             ),
@@ -1058,7 +1058,7 @@ impl Workspace {
                                 .id(SharedString::from(format!("manage-{p}-question-{i}")))
                                 .max_h(scaled(120.))
                                 .overflow_y_scroll()
-                                .font_family(MONO)
+                                .font_family(fonts::code())
                                 .text_size(scaled(12.))
                                 .text_color(t.text)
                                 // Every one: this is what the user agrees to.

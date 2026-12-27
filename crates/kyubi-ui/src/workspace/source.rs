@@ -709,7 +709,7 @@ impl Workspace {
                             .child(
                                 div()
                                     .text_sm()
-                                    .when(!plain, |d| d.font_family(crate::assets::MONO))
+                                    .when(!plain, |d| d.font_family(crate::theme::fonts::code()))
                                     .when(plain, |d| d.text_color(t.text_muted))
                                     .child(crate::emoji::styled(
                                         SharedString::from(section.text),

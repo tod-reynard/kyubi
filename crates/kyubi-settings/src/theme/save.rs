@@ -13,6 +13,7 @@ use super::{
     theme_file, valid_theme_id,
 };
 use crate::edit::{EditError, EditOp, plan_at};
+use crate::here::theme_stays;
 use crate::schema::{FileFormat, SCHEMAS_DIR, THEME_SCHEMA};
 use crate::write::{WriteError, io, read_text, write_atomic};
 
@@ -57,6 +58,9 @@ pub enum SaveError {
     /// Reading or writing failed.
     #[error(transparent)]
     Write(#[from] WriteError),
+    /// Something in its folder leads to another computer (D1007).
+    #[error("the folder themes/{0} in your settings has a link to another computer in it")]
+    Away(String),
     /// The picture behind the window can't be copied into the theme.
     #[error("the picture can't be copied into the theme: {0}")]
     Picture(&'static str),
@@ -171,10 +175,13 @@ pub fn save_theme(
         return Err(SaveError::Id);
     }
     let dir = config.join(THEMES_DIR).join(id);
+    if !theme_stays(&dir, config) {
+        return Err(SaveError::Away(id.to_owned()));
+    }
     let mut changes = changes.to_vec();
     for change in &mut changes {
         if let Change::Setting(PICTURE, Some(value)) = change {
-            picture::bring(value, &dir)?;
+            picture::bring(value, &dir, config)?;
         }
     }
     let changes = changes.as_slice();
@@ -219,6 +226,17 @@ pub fn set_aside(config: &Path, id: &str) -> Result<PathBuf, SaveError> {
         .ok_or(SaveError::Id)?;
     std::fs::rename(themes.join(id), &free).map_err(io("move"))?;
     Ok(free)
+}
+
+/// The names of all that is in the folder of the user's themes, also of what
+/// is passed over as a theme.
+#[must_use]
+pub fn names_in_themes(config: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(config.join(THEMES_DIR));
+    let entries = entries.into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.file_name().to_string_lossy().to_lowercase())
+        .collect()
 }
 
 /// An id for a theme called `name` that is not among `taken`: the letters

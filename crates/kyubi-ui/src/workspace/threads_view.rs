@@ -40,13 +40,13 @@ use super::thread_rows::replies_text;
 use super::threads::{
     THREAD_LIST_VIEW, THREAD_VIEW, actions, badge_text, paging_name, room_badge_text, wants_reading,
 };
-use super::timeline_view::{ComposerPlace, ROW_ABOUT};
+use super::timeline_view::{ComposerPlace, ROW_ABOUT, RoundEdge, account_edge};
 use super::{PanelKind, Workspace};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 
 /// The height of the strip under a thread view's header, the member
 /// list's.
@@ -437,7 +437,9 @@ impl Workspace {
             .truncate()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colour)
-            .when(!named, |d| d.font_family(MONO).text_size(scaled(11.)))
+            .when(!named, |d| {
+                d.font_family(fonts::code()).text_size(scaled(11.))
+            })
             .child(if named {
                 crate::emoji::text(plain_name(&person.name))
             } else {
@@ -727,7 +729,7 @@ impl Workspace {
             .children(labels::lately(e.last_activity).map(|time| {
                 div()
                     .flex_none()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(10.5))
                     .text_color(t.text_muted)
                     .child(time)
@@ -818,16 +820,9 @@ impl Workspace {
                 d.when(open, |d| d.bg(t.hover)).hover(|d| d.bg(t.hover))
             })
             .when(open, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(scaled(6.))
-                        .bottom(scaled(6.))
-                        .w(scaled(2.5))
-                        .rounded(RADIUS_CONTROL)
-                        .bg(t.accent),
-                )
+                d.child(account_edge(t.accent, 2.5, RoundEdge::CONTROL, || {
+                    format!("thread-entry-{p}-{key}-edge")
+                }))
             })
             .child(self.person_avatar(
                 account,

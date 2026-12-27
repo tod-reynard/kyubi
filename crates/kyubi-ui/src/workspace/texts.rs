@@ -32,9 +32,8 @@ use tokio::sync::mpsc;
 use super::Workspace;
 use super::media::file_of;
 use super::text_line::line;
-use crate::assets::MONO;
 use crate::syntax::{self, FILE_TIME, Syntax};
-use crate::theme::{OUTLINE, Tokens, scaled, spaced};
+use crate::theme::{OUTLINE, Tokens, fonts, scaled, spaced};
 
 /// How many cards' lines a window keeps. Beyond it the ones drawn longest ago
 /// go, and are asked for again when they are drawn again, which the account's
@@ -315,7 +314,7 @@ fn draw_head(head: &Head, t: &Tokens) -> AnyElement {
         .bg(t.code_background)
         .flex()
         .flex_col()
-        .font_family(MONO)
+        .font_family(fonts::code())
         .text_size(scaled(11.5))
         .line_height(scaled(16.))
         .children(rows)

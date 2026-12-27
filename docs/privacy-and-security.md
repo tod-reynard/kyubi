@@ -1737,7 +1737,9 @@ links.
   opened, because a torrent client's DHT exposes the address (inferred).
 - `file:` URLs and UNC paths (`\\host\share`) are never linkified. On
   Windows, opening one can make the OS contact an attacker's host over
-  SMB and offer NTLM credentials (inferred).
+  SMB and offer NTLM credentials (inferred). For the same reason a file
+  that a setting or a theme names is read only from a drive of this
+  computer ([D1007](architecture.md#decision-records)).
 - Which action a click gets (open in the app, confirm, copy only,
   refuse) is a `kyubi-core` function of the parsed scheme and host and
   the account's network policy (D15). The shell parses the URL and asks

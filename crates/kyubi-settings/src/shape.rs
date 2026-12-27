@@ -15,6 +15,9 @@ use serde_json::{Map, Value};
 use crate::SettingMeta;
 use crate::schema::{enum_descriptions, plain_text};
 
+/// The word a number's setting takes for leaving it to Kyubi.
+pub const AUTO: &str = "auto";
+
 /// One value of a [`Shape::Choice`] or a [`Shape::Set`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
@@ -39,6 +42,8 @@ pub enum Shape {
         min: Option<i64>,
         /// The greatest value.
         max: Option<i64>,
+        /// Whether it can be `auto` too.
+        auto: bool,
     },
     /// Text.
     Text,
@@ -83,12 +88,26 @@ impl Shape {
                 .collect();
             return choices.map_or(Self::Json, Self::Choice);
         }
+        if let Some([number, other]) = schema
+            .get("anyOf")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            && let Some(Self::Number { min, max, .. }) = number.as_object().map(Self::read)
+            && other.get("const").is_some_and(|word| word == AUTO)
+        {
+            return Self::Number {
+                min,
+                max,
+                auto: true,
+            };
+        }
         let bound = |name: &str| schema.get(name).and_then(Value::as_i64);
         match schema.get("type").and_then(Value::as_str) {
             Some("boolean") => Self::Toggle,
             Some("integer") => Self::Number {
                 min: bound("minimum"),
                 max: bound("maximum"),
+                auto: false,
             },
             Some("string") => Self::Text,
             Some("array") => match schema.get("items").cloned() {

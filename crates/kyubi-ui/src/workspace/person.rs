@@ -68,12 +68,12 @@ use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text, UNNAMED_PERSON};
-use crate::assets::{Icon, MONO};
+use crate::assets::Icon;
 use crate::clipboard;
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
 
 /// Why a device of the user's own is not blocked.
 const OWN_DEVICE: &str = "Refused: this is a device of your own, which you can sign out instead";
@@ -2056,7 +2056,7 @@ impl Workspace {
                             .child(words)
                             .child(
                                 div()
-                                    .font_family(MONO)
+                                    .font_family(fonts::code())
                                     .child(id_text(device.id.clone(), &[&device.id])),
                             ),
                     )
@@ -2166,7 +2166,7 @@ impl Workspace {
                                 .flex_row()
                                 .flex_wrap()
                                 .gap_x(scaled(10.))
-                                .font_family(MONO)
+                                .font_family(fonts::code())
                                 .text_size(scaled(11.5))
                                 .child(div().text_color(t.text_muted).child(one_line(&field.name)))
                                 .child(

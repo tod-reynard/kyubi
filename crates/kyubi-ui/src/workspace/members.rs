@@ -107,10 +107,10 @@ use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{CLEAR_FILTER, PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::palette::fold;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, row_height, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, fonts, row_height, scaled, spaced};
 
 /// The view name in accessibility IDs, and its key context.
 pub(super) const MEMBERS_VIEW: &str = "members";
@@ -1901,7 +1901,7 @@ impl Workspace {
             .child(
                 div()
                     .truncate()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(if named { 10. } else { 11. }))
                     .line_height(scaled(14.))
                     .text_color(if named {

@@ -21,8 +21,7 @@ use super::identity::Element;
 use super::navigator_view::drawn_tip;
 use super::people::{Naming, label_of, listed};
 use super::{PanelKind, Workspace, labels, row_actions};
-use crate::assets::MONO;
-use crate::theme::scaled;
+use crate::theme::{fonts, scaled};
 
 /// The column's width, in design pixels: three overlapping avatars, or two
 /// and a count of two digits.
@@ -206,7 +205,7 @@ impl Workspace {
                         div()
                             .flex_none()
                             .mr(scaled(2.))
-                            .font_family(MONO)
+                            .font_family(fonts::code())
                             .text_size(scaled(8.5))
                             .line_height(scaled(FACE))
                             .text_color(self.tokens.text_muted)

@@ -45,7 +45,8 @@ impl Drop for Dir {
 }
 
 fn digest(folder: &Path) -> String {
-    read_font(folder).expect("one font").digest
+    let config = folder.ancestors().nth(4).expect("the settings");
+    read_font(folder, config).expect("one font").digest
 }
 
 /// A font is a folder of a plain name. A name with a space, as Kyubi's own
@@ -93,18 +94,18 @@ fn the_digest_is_of_the_bytes() {
 fn a_folder_that_is_no_font_says_so() {
     let dir = Dir::new("font-limits");
     dir.put("fonts/none/OFL.txt", b"the licence");
-    read_font(&dir.font("none")).expect_err("no file");
-    read_font(&dir.font("nowhere")).expect_err("no folder");
+    read_font(&dir.font("none"), &dir.0).expect_err("no file");
+    read_font(&dir.font("nowhere"), &dir.0).expect_err("no folder");
     for n in 0..16 {
         dir.put(&format!("fonts/many/{n}.ttf"), b"a");
     }
-    read_font(&dir.font("many")).expect("sixteen files");
+    read_font(&dir.font("many"), &dir.0).expect("sixteen files");
     dir.put("fonts/many/16.ttf", b"a");
-    read_font(&dir.font("many")).expect_err("seventeen");
+    read_font(&dir.font("many"), &dir.0).expect_err("seventeen");
     dir.put("fonts/large/a.ttf", b"");
     let large = std::fs::File::create(dir.font("large").join("a.ttf")).expect("made");
     large.set_len(32 * 1024 * 1024 + 1).expect("lengthened");
-    read_font(&dir.font("large")).expect_err("more than 32 MiB");
+    read_font(&dir.font("large"), &dir.0).expect_err("more than 32 MiB");
 }
 
 /// A link that leads out of the theme brings nothing in.
@@ -119,7 +120,7 @@ fn a_link_out_of_the_theme_is_no_font() {
     let file = dir.0.join("secret.ttf");
     std::fs::write(&file, b"not the theme's").expect("written");
     std::os::unix::fs::symlink(&file, dir.font("inter").join("b.ttf")).expect("linked");
-    read_font(&dir.font("inter")).expect_err("a file from elsewhere");
+    read_font(&dir.font("inter"), &dir.0).expect_err("a file from elsewhere");
 }
 
 /// The folders in which a change is one of a theme: a font's own among them,

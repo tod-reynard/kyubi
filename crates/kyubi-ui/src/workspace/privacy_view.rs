@@ -32,9 +32,9 @@ use super::timeline_view::click_all;
 use super::{PanelKind, Workspace, labels};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO};
+use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The widest the dashboard's lines are drawn, in design pixels.
@@ -137,7 +137,7 @@ impl Workspace {
             .child(name)
             .child(
                 div()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(11.))
                     .text_color(t.text_muted)
                     .child(count.to_string()),
@@ -571,11 +571,16 @@ impl Workspace {
             .text_size(scaled(12.))
             .hover(|d| d.bg(t.selection))
             .child(div().text_color(t.text_muted).child("IP"))
-            .child(div().font_family(MONO).text_color(t.text).child(if shown {
-                address.to_owned()
-            } else {
-                HIDDEN.to_owned()
-            }))
+            .child(
+                div()
+                    .font_family(fonts::code())
+                    .text_color(t.text)
+                    .child(if shown {
+                        address.to_owned()
+                    } else {
+                        HIDDEN.to_owned()
+                    }),
+            )
             .child(drawn(eye, 14.).text_color(t.text_muted))
             .into_any_element()
     }
@@ -667,7 +672,7 @@ impl Workspace {
             )
             .children(bound.into_iter().flatten().map(|address| {
                 div()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(12.))
                     .child(address)
             }))

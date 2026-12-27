@@ -68,8 +68,8 @@ use crate::snapshot::{
 };
 use crate::theme::brought::AssetsLooked;
 use crate::theme::live::ThemesRead;
-use crate::theme::shape::{self, Depth as _};
-use crate::theme::{OUTLINE, RADIUS_OVERLAY, RADIUS_SMALL, Tokens, Wanted, scaled, spaced};
+use crate::theme::shape::{self, Depth as _, InCorner as _};
+use crate::theme::{OUTLINE, Place, RADIUS_PANEL, RADIUS_SMALL, Tokens, Wanted, scaled, spaced};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 use chrome::TAB_BAR;
@@ -659,6 +659,8 @@ pub struct Workspace {
     /// How many pixels lie between two panels as of the last frame: the
     /// theme's gap, or a line.
     seam: f32,
+    /// Where the panels are drawn in this frame, for their shadows.
+    cards: shape::Cards,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
     /// What each composer's Markdown colours were made from
@@ -1009,6 +1011,7 @@ impl Workspace {
             window_units: window_units(window),
             strip: 0.,
             seam: 1.,
+            cards: shape::Cards::default(),
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
@@ -1333,7 +1336,8 @@ impl Workspace {
         let reshaped = shape::set(&wanted.shape) || fonts.changed;
         let look = crate::theme::Look::wanted(&wanted.appearance, window, cx);
         let ground = wanted.colour(look, Token::Background, cx);
-        let picture = (!look.high_contrast).then_some((&wanted.window, ground.into()));
+        let picture = (!look.high_contrast || wanted.window.in_high_contrast)
+            .then_some((&wanted.window, ground.into()));
         self.behind
             .ask(picture, Self::behind, Self::apply_appearance, window, cx);
         let (look, tokens, mut faults) =
@@ -3382,14 +3386,21 @@ impl Workspace {
         if shape::gap().is_none() {
             return group;
         }
+        // Beside other panels the corners are as the gaps are.
+        let behind = if self.tokens.made.is_through() && self.lies_beside(id) {
+            self.in_gaps()
+        } else {
+            Some(self.tokens.background)
+        };
         div()
             .relative()
             .size_full()
             .overflow_hidden()
             .child(group)
-            .child(shape::card(
-                (!self.tokens.made.has_picture()).then_some(self.tokens.background),
-            ))
+            .child(shape::card(behind))
+            .when(self.lies_beside(id), |d| {
+                d.child(shape::marks_card(&self.cards))
+            })
             .into_any_element()
     }
 
@@ -3424,11 +3435,7 @@ impl Workspace {
             // dashed, wider and in another colour.
             .border(OUTLINE)
             .border_color(self.group_frame(id, panels.get(active).copied()))
-            // Nothing can cover the corners of what is in it with a picture.
-            .when(
-                shape::gap().is_some() && !self.tokens.made.has_picture(),
-                |d| d.rounded(RADIUS_OVERLAY),
-            )
+            .when(shape::gap().is_some(), |d| d.rounded(RADIUS_PANEL))
             .debug_selector(|| format!("group-{}", node_name(id)))
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
@@ -3614,13 +3621,16 @@ impl Workspace {
                 .min_h_0()
                 .min_w_0()
                 .map(|d| {
-                    if !self.shows_through(panel) {
-                        d.bg(t.surface).children(t.grain())
-                    } else if kind == PanelKind::View(ViewKind::Navigator) {
+                    let place = self.place_of(panel);
+                    let at = self.corners_of(panel);
+                    let navigator = kind == PanelKind::View(ViewKind::Navigator);
+                    if navigator && !t.made.is_solid(place) {
                         // It paints its own grounds.
                         d
                     } else {
-                        d.bg(t.through(t.surface))
+                        d.in_corner(at)
+                            .bg(t.through(place, t.surface))
+                            .children(t.grain(place, at))
                     }
                 })
                 .shows(Token::Surface)
@@ -4050,25 +4060,30 @@ impl Workspace {
         &mut self.behind
     }
 
-    /// Whether something shows through the navigator (D884): where the
-    /// window is made so, but what is behind it not where panels have gaps
-    /// between them, whose colour covers the panels' corners. A picture does
-    /// there too (D1004).
-    fn is_through(&self) -> bool {
-        let made = self.tokens.made;
-        made.has_picture() || made.is_through() && shape::gap().is_none()
-    }
-
-    /// Whether something shows through panel `panel`: a picture through each,
-    /// and what is behind the window through the navigator in a dock.
-    fn shows_through(&self, panel: PanelId) -> bool {
-        let picture = self.tokens.made.has_picture();
-        let navigator = self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator);
+    /// Which part of the window `panel` is, for how opaque it is (D1008).
+    fn place_of(&self, panel: PanelId) -> Place {
         let Some(group) = self.layout.group_of(panel) else {
-            return false;
+            return Place::Over;
         };
         let docked = self.layout.region_of(group) != Some(Region::Centre);
-        self.is_through() && (picture || navigator && docked) && self.lies_beside(group)
+        let navigator = self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator);
+        if !self.lies_beside(group) {
+            Place::Over
+        } else if navigator && docked {
+            Place::Navigator
+        } else {
+            Place::Panel
+        }
+    }
+
+    /// The ground in the gaps between panels, or `None` where nothing is
+    /// painted there or one ground lies under everything.
+    fn in_gaps(&self) -> Option<gpui::Hsla> {
+        let made = self.tokens.made;
+        if !made.is_through() || shape::gap().is_none() {
+            return None;
+        }
+        self.tokens.in_gaps()
     }
 
     /// Whether tab group `group` is in the centre or in a dock beside it, and
@@ -4085,14 +4100,15 @@ impl Workspace {
         }
     }
 
-    /// `ground`, the background or the surface, as the tabs of group `group`
-    /// and the line in their place have it: a picture shows through.
-    fn ground_in(&self, group: NodeId, ground: gpui::Hsla) -> gpui::Hsla {
-        if self.tokens.made.has_picture() && self.lies_beside(group) {
-            self.tokens.through(ground)
-        } else {
-            ground
-        }
+    /// `ground`, the background or the surface, as the tabs of group `group`,
+    /// which shows `active`, and the line in their place have it.
+    fn ground_in(&self, group: NodeId, active: Option<PanelId>, ground: gpui::Hsla) -> gpui::Hsla {
+        let place = match active {
+            Some(panel) => self.place_of(panel),
+            None if self.lies_beside(group) => Place::Panel,
+            None => Place::Over,
+        };
+        self.tokens.through(place, ground)
     }
 
     /// Dock `r` as the core draws it in a window of `win` text units
@@ -4122,7 +4138,7 @@ impl Workspace {
             .accessibility_id(format!("kyubi.dock.{}", region_name(r)))
             .flex()
             .flex_shrink_0()
-            .when(extent.overlay || !self.is_through(), |d| {
+            .when(extent.overlay || !self.tokens.made.is_through(), |d| {
                 let gaps = shape::gap().is_some() && !extent.overlay;
                 d.bg(if gaps {
                     self.tokens.background
@@ -4242,6 +4258,7 @@ impl Render for Workspace {
         self.window_units = window_units(window);
         self.theme_editor.window = window.viewport_size();
         self.begin_pointing();
+        self.cards.borrow_mut().clear();
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
         self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(window.rem_size()).into());
         self.settle_drag(cx);
@@ -4295,6 +4312,20 @@ impl Render for Workspace {
         let centre = centre_root.map(|root| self.render_node(root, None, win, cx));
         self.time_message(window, cx);
         self.tasks_drawn(cx);
+        // Where nothing shows through, one ground lies under all panels and
+        // in the gaps between them. Elsewhere each paints its own.
+        let one_ground = !t.made.is_through();
+        let in_gaps = self.in_gaps();
+        let shadows =
+            |under: bool| (under == one_ground).then(|| shape::shadows(&self.cards, under))?;
+        let seam = |between: bool, axis: Axis| {
+            let gap = shape::gap().filter(|_| between)?;
+            let seam = div().flex_none().when_some(in_gaps, Styled::bg);
+            Some(match axis {
+                Axis::Horizontal => seam.h_full().w(scaled(gap)),
+                Axis::Vertical => seam.w_full().h(scaled(gap)),
+            })
+        };
         Self::drag_root(div().id("workspace"), cx)
             // The digits of a count, wherever no field takes them (D563).
             .on_key_down(cx.listener(|this, event, window, cx| {
@@ -6274,18 +6305,32 @@ impl Render for Workspace {
                     .flex_row()
                     .flex_grow(1.)
                     .min_h_0()
-                    // Only the bars and the navigator let anything through.
-                    .when(!self.is_through(), |d| d.bg(t.background))
+                    .relative()
+                    .when(one_ground, |d| d.bg(t.background))
                     .when_some(shape::gap(), |d, gap| {
                         // In a maximized window what is at the screen's edge
                         // stays there, where the pointer finds it without
                         // aiming (D812).
                         let filled = window.is_maximized() || window.is_fullscreen();
-                        d.gap(scaled(gap))
-                            .pt(scaled(gap))
-                            .when(!filled, |d| d.px(scaled(gap)).pb(scaled(gap)))
+                        let edge = || div().absolute().when_some(in_gaps, Styled::bg);
+                        let gap = scaled(gap);
+                        let above = edge().top_0().left_0().right_0().h(gap);
+                        let below = edge().bottom_0().left_0().right_0().h(gap);
+                        let beside = || edge().top(gap).bottom(gap).w(gap);
+                        d.pt(gap).child(above).when(!filled, |d| {
+                            d.px(gap)
+                                .pb(gap)
+                                .child(below)
+                                .child(beside().left_0())
+                                .child(beside().right_0())
+                        })
                     })
-                    .children(left.beside)
+                    .children(shadows(true))
+                    .map(|d| {
+                        let between = left.beside.is_some();
+                        d.children(left.beside)
+                            .children(seam(between, Axis::Horizontal))
+                    })
                     .child(
                         div()
                             .relative()
@@ -6293,8 +6338,6 @@ impl Render for Workspace {
                             .flex_col()
                             .flex_grow(1.)
                             .min_w_0()
-                            .when(!t.made.has_picture(), |d| d.bg(t.background))
-                            .when_some(shape::gap(), |d, gap| d.gap(scaled(gap)))
                             .child(
                                 div()
                                     .id("region-centre")
@@ -6306,12 +6349,15 @@ impl Render for Workspace {
                                     .min_h_0()
                                     .children(centre),
                             )
+                            .children(seam(bottom.beside.is_some(), Axis::Vertical))
                             .children(bottom.beside)
                             .children(left.over)
                             .children(right.over)
                             .children(bottom.over),
                     )
-                    .children(right.beside),
+                    .children(seam(right.beside.is_some(), Axis::Horizontal))
+                    .children(right.beside)
+                    .children(shadows(false)),
             )
             // Heard, and drawn as nothing, also while the bar is hidden.
             .child(self.render_announcer())

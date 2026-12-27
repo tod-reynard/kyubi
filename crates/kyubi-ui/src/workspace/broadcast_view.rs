@@ -29,14 +29,14 @@ use super::identity::Element;
 use super::key_tip::Words;
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Text;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::device_px::preview_size;
 use crate::live_region::{self, LiveRegion};
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scroll_bar;
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, row_height, scaled, shape::Depth as _,
-    spaced,
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, fonts, row_height, scaled,
+    shape::Depth as _, spaced,
 };
 
 /// A row's height.
@@ -368,7 +368,7 @@ impl Workspace {
                         .min_w_0()
                         .truncate()
                         .when(heading, |d| d.font_weight(FontWeight::SEMIBOLD))
-                        .when(node.kind == Kind::Account, |d| d.font_family(MONO))
+                        .when(node.kind == Kind::Account, |d| d.font_family(fonts::code()))
                         .text_color(if muted || (holds && !heading) {
                             t.text_muted
                         } else {
@@ -775,7 +775,7 @@ impl Workspace {
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_family(MONO)
+                        .font_family(fonts::code())
                         .child(crate::emoji::text(text.drawn)),
                 )
                 .child(div().flex_1())

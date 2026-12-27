@@ -20,7 +20,6 @@ use kyubi_core::id_escape::escape_identifier;
 
 use super::head_line::on_line_baseline;
 use super::id_words::{Part, parts, words};
-use crate::assets::MONO;
 
 /// The tint under an escaped character: a grey at a quarter strength,
 /// which shows on the light and the dark themes alike.
@@ -167,7 +166,7 @@ pub(crate) fn styled(drawn: Drawn, colours: &[(Range<usize>, HighlightStyle)]) -
             Some((part, style))
         })
         .collect();
-    let mono = SharedString::from(MONO);
+    let mono = crate::theme::fonts::code();
     let ids: Vec<(Range<usize>, SharedString)> = drawn
         .ids
         .iter()

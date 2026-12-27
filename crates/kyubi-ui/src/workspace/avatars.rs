@@ -35,7 +35,8 @@ use unicode_segmentation::UnicodeSegmentation as _;
 use super::Workspace;
 use super::identity::Element;
 use crate::picture::{Cut, Picture, pictured};
-use crate::theme::{scaled, shape::Corner};
+use crate::theme::scaled;
+use crate::theme::shape::{self, Corner};
 
 /// The size of an account's avatar as a badge on another (D496).
 const BADGE: f32 = 11.;
@@ -180,12 +181,12 @@ fn frame(shape: Shape, size: f32) -> Div {
 }
 
 /// The radius of a `shape`'s corners at `size` design pixels: `None` for
-/// round.
+/// round, as people's are unless `appearance.shape.round_people` is off.
 fn radius(shape: Shape, size: f32) -> Option<Corner> {
     match shape {
-        Shape::Person => None,
-        Shape::Room if size < 20. => Some(Corner::Small(3.)),
-        Shape::Room => Some(Corner::Picture(0., size)),
+        Shape::Person if shape::round_people() => None,
+        Shape::Person | Shape::Room if size < 20. => Some(Corner::Small(3.)),
+        Shape::Person | Shape::Room => Some(Corner::Picture(0., size)),
         Shape::Account if size < 24. => Some(Corner::Small(4.)),
         Shape::Account => Some(Corner::Picture(2., size)),
     }

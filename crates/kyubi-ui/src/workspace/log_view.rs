@@ -67,7 +67,7 @@ use super::context_menu::actions::{Open as OpenMenu, Subject};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, dividers, id_draw, labels};
 use crate::a11y::Pressable as _;
-use crate::assets::{Icon, MONO};
+use crate::assets::Icon;
 use crate::logs::{
     FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, LogTally, Record, details_text,
     level_of, to_json, to_json_clear,
@@ -76,7 +76,7 @@ use crate::scroll::{past_inset, scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The setting the session filter writes (D34, D108).
@@ -1835,7 +1835,7 @@ impl Workspace {
                     .min_h_0()
                     .relative()
                     .overflow_hidden()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(11.5))
                     .menu_of(Subject::Log {
                         panel: p,
@@ -2083,7 +2083,7 @@ impl Workspace {
             .role(Role::List)
             .aria_label("Fields of the selected record")
             .accessibility_id(id)
-            .font_family(MONO)
+            .font_family(fonts::code())
             .text_size(scaled(11.5))
             .children(lines);
         let frame = div()

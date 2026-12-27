@@ -18,8 +18,7 @@ use super::Workspace;
 use super::id_draw::{self, Drawn};
 use super::navigator_view::{Tip, id_ranges};
 use crate::a11y::shortcut;
-use crate::assets::MONO;
-use crate::theme::{OUTLINE, RADIUS_SMALL, Tokens, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_SMALL, Tokens, fonts, scaled, spaced};
 
 /// A key, or keys pressed in turn, as a small cap.
 pub(crate) fn key_cap(tokens: &Tokens, keys: &str) -> Div {
@@ -31,7 +30,7 @@ pub(crate) fn key_cap(tokens: &Tokens, keys: &str) -> Div {
         .border(OUTLINE)
         .border_color(tokens.divider)
         .bg(tokens.surface_raised)
-        .font_family(MONO)
+        .font_family(fonts::code())
         .text_size(scaled(10.5))
         .text_color(tokens.text_muted)
         .child(keys.to_owned())

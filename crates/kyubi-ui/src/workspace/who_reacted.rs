@@ -38,9 +38,9 @@ use super::navigator_view::Tip;
 use super::people::{Naming, label_of, listed};
 use crate::a11y::shortcut;
 use crate::accounts;
-use crate::assets::{Icon, MONO};
+use crate::assets::Icon;
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled};
 
 /// The card's own actions, bound while it is open.
 pub mod actions {
@@ -405,7 +405,7 @@ impl Workspace {
                 .child(
                     div()
                         .flex_none()
-                        .font_family(MONO)
+                        .font_family(fonts::code())
                         .text_color(t.text_muted)
                         .child(reaction.count.to_string()),
                 )

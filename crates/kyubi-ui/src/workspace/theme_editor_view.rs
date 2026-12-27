@@ -31,14 +31,14 @@ use super::theme_editor::actions::{
     Apply, Cancel, Edit, Fix, PointAt, PutAside, Reset, Save, SaveAsNew, Select, Set, ShowTab,
     Slide, SliderArg, TabArg, UndoAll,
 };
-use super::theme_editor::{Line, Open, SLIDERS, SettingNow, TABS, lines};
+use super::theme_editor::{Line, Open, SLIDERS, SettingNow, TABS, lines, number_of};
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::actions::ActivatePanel;
 use crate::actions::appearance::{
     Contrast, Mode, OpenThemesFolder, SelectTheme, SetContrast, SetMode,
 };
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::scroll::scrolled;
 use crate::settings_editor::choices::{ChoiceList, press};
@@ -46,7 +46,7 @@ use crate::settings_editor::{SHORT, fitting};
 use crate::theme::library::{self, Wish, scheme_of};
 use crate::theme::shape::{Corner, Depth as _};
 use crate::theme::verdict::{self, Verdict};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, fonts, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The widest the editor's lines are drawn, in design pixels.
@@ -502,7 +502,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_none()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(11.5))
                     .text_color(t.text_muted)
                     .child(colour.to_string()),
@@ -636,7 +636,7 @@ impl Workspace {
                     .flex_none()
                     .w(scaled(34.))
                     .text_right()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(11.5))
                     .text_color(muted)
                     .child(number),
@@ -809,12 +809,12 @@ impl Workspace {
             }
             (None, Shape::Toggle) => Self::theme_toggle(p, line, title, now, t),
             (None, Shape::Choice(_)) => self.theme_choice(p, line, title, now, text, t),
-            (None, Shape::Number { min, max }) if !typing => {
-                let number = now.value.as_i64().unwrap_or_default();
+            (None, Shape::Number { min, max, .. }) if !typing => {
+                let (min, max) = (min.unwrap_or(0), max.unwrap_or(100));
                 let range = Range {
-                    now: number,
-                    min: min.unwrap_or(0),
-                    max: max.unwrap_or(100),
+                    now: number_of(line, &now.value).clamp(min, max),
+                    min,
+                    max,
                 };
                 let (full, rest) = (t.link, t.divider);
                 let share = range.share();
@@ -852,7 +852,7 @@ impl Workspace {
                             t,
                         )
                         .min_w(scaled(38.))
-                        .font_family(MONO),
+                        .font_family(fonts::code()),
                     )
                     .into_any_element()
             }
@@ -1054,19 +1054,21 @@ impl Workspace {
 
     /// Why the window is as it is, where that may surprise.
     fn window_note(&self) -> &'static str {
-        if self.tokens.high_contrast {
-            "In high contrast the window is solid, without grain and in the theme's own accent \
-             colour."
-        } else if self.tokens.made.has_picture() {
-            "Kyubi covers more of the picture than the opacity says where text could be lost on it. \
-             `appearance.window.keep_readable` turns that off. A theme you save gets a copy of the \
-             file as it is, with whatever it says about where and when it was made."
-        } else if self.tokens.made.is_through() {
+        let made = self.tokens.made;
+        if made.has_picture() {
+            "Kyubi covers more of the picture than the opacity says where text could be lost on it, \
+             while text is kept readable. A theme you save gets a copy of the file as it is, with \
+             whatever it says about where and when it was made."
+        } else if made.is_through() {
             "Kyubi covers more than the opacity says where text could be lost on what is behind \
-             the window. `appearance.window.keep_readable` turns that off."
+             the window, while text is kept readable. Menus and dialogs are always solid."
+        } else if self.tokens.high_contrast {
+            "In high contrast the window is solid, without grain and in the theme's own accent \
+             colour, until you allow them there."
         } else {
-            "Something shows through only where your system can draw it and its own transparency \
-             setting is on. Messages always stay solid."
+            "Something shows through only where your system can draw it. An effect of the theme \
+             gives way when transparency is off in your system's settings. One you chose yourself \
+             doesn't."
         }
     }
 
@@ -1075,8 +1077,8 @@ impl Workspace {
         let note = match self.theme_editor.tab {
             TabArg::Colours | TabArg::Shape => return None,
             TabArg::Text => {
-                "User IDs, room addresses and server names stay in Kyubi's own code font, so \
-                 that a look-alike still shows."
+                "User IDs, room addresses and server names are drawn in the code font. One that \
+                 draws l, I and 1 alike, or 0 and O, makes a look-alike hard to see."
             }
             TabArg::Icons => {
                 "A theme's folder can bring icons of its own. The lock, the shield and the key \

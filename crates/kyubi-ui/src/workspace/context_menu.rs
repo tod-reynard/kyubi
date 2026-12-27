@@ -57,10 +57,9 @@ use super::{PanelKind, Workspace, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
 use crate::accounts::{self, navigator};
 use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
-use crate::assets::MONO;
 use crate::features::{self, PaletteOffer};
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, fonts, scaled, shape::Depth as _, spaced,
 };
 use crate::views::ViewKind;
 use crate::workspace::quick_reactions::{self, Quick};
@@ -2082,7 +2081,7 @@ impl ContextMenu {
             .children(keys.map(|keys| {
                 div()
                     .flex_none()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(10.5))
                     .text_color(t.text_muted)
                     .child(keys)

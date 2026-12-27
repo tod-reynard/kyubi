@@ -28,13 +28,17 @@ use serde_json::Value;
 
 pub use colour::{Colour, ColourError};
 pub use font::{FONTS_DIR, FontFiles, ThemeFont, read_font};
+pub(crate) use icon::ICONS_DIR;
 pub use icon::{ThemeIcon, ThemeIcons, read_icon};
 pub use parts::{Given, Part};
 pub use picture::{IMAGES_DIR, MAX_PICTURE_BYTES, NO_PICTURE, PICTURE, read_picture};
-pub use save::{Change, NewTheme, SaveError, changed, free_theme_id, save_theme, set_aside};
+pub use save::{
+    Change, NewTheme, SaveError, changed, free_theme_id, names_in_themes, save_theme, set_aside,
+};
 pub(crate) use schema::THEME_ID;
 pub use schema::theme_schema;
 
+use crate::here::theme_stays;
 use crate::read::{Diagnostic, Severity};
 use crate::schema::FileFormat;
 use crate::store::{parse, valid_profile_name};
@@ -624,9 +628,11 @@ pub fn theme_file(dir: &Path) -> Option<(PathBuf, FileFormat)> {
     .find(|(path, _)| path.is_file())
 }
 
-/// The ids that the directories in `themes` have as names, in order.
-fn theme_ids(themes: &Path) -> std::io::Result<Vec<String>> {
-    let entries = match std::fs::read_dir(themes) {
+/// The ids that the directories in `themes/` under `config` have as names, in
+/// order. A theme with a link to another computer is passed over (D1007).
+fn theme_ids(config: &Path) -> std::io::Result<Vec<String>> {
+    let themes = config.join(THEMES_DIR);
+    let entries = match std::fs::read_dir(&themes) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
@@ -641,18 +647,20 @@ fn theme_ids(themes: &Path) -> std::io::Result<Vec<String>> {
     }
     ids.sort_unstable();
     ids.truncate(MAX_THEMES);
+    ids.retain(|id| theme_stays(&themes.join(id), config));
     Ok(ids)
 }
 
 /// The user's own themes under `<config>/themes/`, by id. A directory
-/// without a theme file, or whose name cannot be an id, is passed over. None
+/// without a theme file, whose name cannot be an id, or with a link to
+/// another computer is passed over. None
 /// when there is no such directory.
 ///
 /// # Errors
 ///
 /// The directory is there and cannot be listed.
 pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
-    let ids = theme_ids(&config.join(THEMES_DIR))?;
+    let ids = theme_ids(config)?;
     Ok(ids
         .into_iter()
         .filter_map(|id| {
@@ -684,12 +692,12 @@ pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
 #[must_use]
 pub fn theme_dirs(config: &Path) -> Vec<PathBuf> {
     let themes = config.join(THEMES_DIR);
-    let own = theme_ids(&themes).unwrap_or_default().into_iter();
+    let own = theme_ids(config).unwrap_or_default().into_iter();
     let own = own.map(|id| themes.join(id));
     let mut dirs: Vec<PathBuf> = own
         .flat_map(|dir| {
             let fonts = font::fonts(&dir).into_iter().map(|font| font.folder);
-            let assets = [icon::ICONS_DIR, IMAGES_DIR, FONTS_DIR].map(|name| dir.join(name));
+            let assets = [ICONS_DIR, IMAGES_DIR, FONTS_DIR].map(|name| dir.join(name));
             fonts.chain(assets).chain([dir])
         })
         .chain([themes.clone()])

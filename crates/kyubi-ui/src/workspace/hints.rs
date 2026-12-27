@@ -615,7 +615,7 @@ impl Workspace {
                         .rounded(RADIUS_SMALL)
                         .bg(t.hint_label_background)
                         .text_color(t.hint_label_text)
-                        .font_family(crate::assets::MONO)
+                        .font_family(crate::theme::fonts::code())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_size(scaled(11.))
                         .child(rest)

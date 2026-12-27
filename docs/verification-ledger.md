@@ -70501,6 +70501,33 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   has to look for gaps itself, as it does. For the prover: a body with
   one `match` for each part, on `at_most_100`, needs no hint.
 
+### 2026-12-26, See-through surfaces, opacities that don't depend on gaps, verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`: TW-12 against the specification frozen
+  in the entry before this one, which wasn't changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` at a reasoning-effort setting
+  of 8, not as a subagent; the audit (D89) by the verus-auditor,
+  `claude-fable-5-2`, with no findings.
+- **Size**: the body of `parts` in 20 lines with one new helper,
+  `given_or`; no proof line.
+- **Effort**: one run of the module and one of the whole of
+  `kyubi-core`, 10 min 58 s: 10,982 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements, mutants and the second check**: as planned in the
+  entry before this one.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell draws corners round and paints the
+  gap beside them alone, which `the_shape_changes_no_opacity` tests; and
+  what section 171 lists under "Not proved".
+
 ### 2026-12-26, Strengthened colour schemes, not verified
 
 - **Component and properties**:

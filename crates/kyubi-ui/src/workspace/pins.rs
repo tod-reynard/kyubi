@@ -52,11 +52,11 @@ use super::row_actions::Act;
 use super::staged::InPlace as _;
 use super::{PanelKind, Workspace, labels, move_in};
 use crate::a11y::{self, Pressable as _};
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::scroll::scrolled;
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 
 /// The ID of the module whose resolution enables the list and the actions.
 const MODULE: &str = "pins";
@@ -796,7 +796,7 @@ impl Workspace {
             .children(r.time.and_then(labels::moment).map(|time| {
                 div()
                     .flex_none()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(10.5))
                     .text_color(t.text_muted)
                     .child(time)

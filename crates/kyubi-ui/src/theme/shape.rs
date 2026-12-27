@@ -9,10 +9,13 @@
 //! is built. One shape serves the process, like the icons' thickness and the
 //! components' theme (Q424).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AbsoluteLength, BoxShadow, Div, Hsla, ParentElement as _, Pixels, Rems, Styled, div, hsla, px,
+    AbsoluteLength, AnyElement, Bounds, BoxShadow, ContentMask, Corners, Div, Hsla, IntoElement,
+    ParentElement, Pixels, Rems, Styled, canvas, div, fill, hsla, point, px, size,
 };
 use kyubi_settings::groups::AppearanceShape;
 
@@ -23,10 +26,16 @@ use super::scaled;
 #[derive(Clone, Copy, PartialEq)]
 struct Shape {
     corners: f32,
+    /// `None` is `auto`.
+    panel_corners: Option<f32>,
+    round_people: bool,
     spacing: f32,
     gaps: f32,
+    /// The gap between message cards, or `None` where messages have none.
+    cards: Option<f32>,
     lines: f32,
     shadows: f32,
+    panel_shadows: f32,
     raised: bool,
 }
 
@@ -34,10 +43,14 @@ struct Shape {
 /// each other.
 const USUAL: Shape = Shape {
     corners: 5.,
+    panel_corners: None,
+    round_people: true,
     spacing: 1.,
     gaps: 0.,
+    cards: None,
     lines: 1.,
     shadows: 15.,
+    panel_shadows: 0.,
     raised: false,
 };
 
@@ -58,10 +71,16 @@ pub(crate) fn set(wanted: &AppearanceShape) -> bool {
     let number = |n: u32| f32::from(u16::try_from(n).unwrap_or(u16::MAX));
     let wanted = Shape {
         corners: number(wanted.corners.get()),
+        panel_corners: wanted.panel_corners.get().map(number),
+        round_people: wanted.round_people,
         spacing: number(wanted.spacing.get()) / 100.,
         gaps: number(wanted.gaps.get()),
+        cards: wanted
+            .message_cards
+            .then(|| number(wanted.message_gaps.get())),
         lines: number(wanted.lines.get()),
         shadows: number(wanted.shadows.get()),
+        panel_shadows: number(wanted.panel_shadows.get()),
         raised: wanted.raised,
     };
     SHAPE.replace(wanted) != wanted
@@ -81,10 +100,15 @@ pub enum Corner {
     /// to square and a little way up: a checkbox must not become a disc.
     Small(f32),
     /// The corners of a picture of this size, which never become so round
-    /// that a room's picture looks like a person's.
+    /// that a room's picture looks like a person's, where those are round.
     Picture(f32, f32),
     /// Round ends, unless corners are square.
     Pill,
+    /// `appearance.shape.panel_corners`, which is a sheet's radius where it
+    /// says `auto`.
+    Panel,
+    /// The same inside the outline of the panel.
+    InPanel,
 }
 
 /// The corners of a control: a button, an input, a list row.
@@ -93,6 +117,9 @@ pub const RADIUS_CONTROL: Corner = Corner::Rounder(0.);
 pub const RADIUS_ACCOUNT: Corner = Corner::Rounder(2.);
 /// The corners of a floating sheet: the palette, a popover.
 pub const RADIUS_OVERLAY: Corner = Corner::Rounder(3.);
+/// The corners of a panel with gaps around it, of a tab and of a message's
+/// card.
+pub const RADIUS_PANEL: Corner = Corner::Panel;
 /// The corners of a small mark: a checkbox, a badge, a key.
 pub const RADIUS_SMALL: Corner = Corner::Small(3.);
 /// Round ends: a reaction, a count.
@@ -103,12 +130,29 @@ impl Corner {
     fn design(self) -> f32 {
         let corners = shape().corners;
         match self {
+            Self::Panel => shape()
+                .panel_corners
+                .unwrap_or_else(|| RADIUS_OVERLAY.design()),
+            Self::InPanel => (Self::Panel.design() - shape().lines).max(0.),
             _ if corners <= 0. => 0.,
             Self::Rounder(more) => corners + more,
-            Self::Picture(more, size) => (corners + more).min(size * 0.3),
+            Self::Picture(more, size) => {
+                let most = if shape().round_people { 0.3 } else { 0.5 };
+                (corners + more).min(size * most)
+            }
             Self::Small(usual) => usual * corners.min(8.) / USUAL.corners,
             Self::Pill => 9999.,
         }
+    }
+
+    /// The radius.
+    pub fn radius(self) -> Rems {
+        scaled(self.design())
+    }
+
+    /// The radius just inside the outline of what has these corners.
+    pub fn inside_outline(self) -> Rems {
+        scaled((self.design() - shape().lines).max(0.))
     }
 
     /// The radius in a window whose text size is `rem`.
@@ -152,31 +196,213 @@ pub fn gap() -> Option<f32> {
     Some(shape().gaps).filter(|gap| *gap > 0.)
 }
 
+/// The upper corners of tabs, or `None` where nobody set those of panels.
+pub fn tab_corners() -> Option<Corner> {
+    let set = shape().panel_corners.filter(|corners| *corners > 0.);
+    set.map(|_| RADIUS_PANEL)
+}
+
+/// The gap between messages that each lie on a card, or `None` where they lie
+/// on the panel.
+pub fn message_cards() -> Option<f32> {
+    shape().cards
+}
+
+/// Whether people's pictures are round whatever other corners are.
+pub fn round_people() -> bool {
+    shape().round_people
+}
+
 /// Whether controls have raised edges.
 pub fn is_raised() -> bool {
     shape().raised
 }
 
-/// What makes a card of the panel it is laid over: its corners covered in
-/// `behind`, the colour of the gap, since an element clips its content to a
-/// rectangle and not to its own rounded corners, and its raised edges. The
-/// panel's own box has to clip it. Over a picture there is no one colour, and
-/// the corners stay square.
+/// How thick outlines are.
+pub fn outline() -> Pixels {
+    px(shape().lines)
+}
+
+/// All four corners of a panel, round where there are gaps around panels.
+pub fn panel_corners() -> Corners<bool> {
+    let round = gap().is_some();
+    Corners {
+        top_left: round,
+        top_right: round,
+        bottom_right: round,
+        bottom_left: round,
+    }
+}
+
+/// What lies at a corner of a panel. GPUI clips what is in a panel to a
+/// rectangle, so each ground, bar and veil there is round by itself.
+pub trait InCorner: Styled + Sized {
+    /// Round where the element lies `at` a corner of its panel.
+    #[must_use]
+    fn in_corner(self, at: Corners<bool>) -> Self {
+        let round = |at: bool| -> AbsoluteLength {
+            if at {
+                Corner::InPanel.into()
+            } else {
+                px(0.).into()
+            }
+        };
+        self.rounded_tl(round(at.top_left))
+            .rounded_tr(round(at.top_right))
+            .rounded_bl(round(at.bottom_left))
+            .rounded_br(round(at.bottom_right))
+    }
+}
+
+impl<E: Styled> InCorner for E {}
+
+/// A bar at the edge of a panel: a header, tabs, a rail.
+pub trait BarGround: Styled + ParentElement + Sized {
+    /// The ground of a bar that lies `at` one or two corners of its panel,
+    /// and has a line on the side away from them. It is as round there as the
+    /// panel, also where the bar is less than two corners wide, to which GPUI
+    /// would hold an element's own. Called before the bar gets its children.
+    #[must_use]
+    fn bar_ground(self, colour: Hsla, at: Corners<bool>) -> Self {
+        let (above, below) = (
+            at.top_left || at.top_right,
+            at.bottom_left || at.bottom_right,
+        );
+        if !above && !below {
+            return self.bg(colour);
+        }
+        let ground = canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                let round = Corner::InPanel.to_pixels(window.rem_size());
+                let mut sheet = bounds;
+                sheet.size.width = sheet.size.width.max(round * 2.);
+                sheet.size.height = sheet.size.height.max(round * 2.);
+                if below {
+                    sheet.origin.y = bounds.bottom() - sheet.size.height;
+                }
+                let corners = at.map(|at| if *at { round } else { px(0.) });
+                window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                    window.paint_quad(fill(sheet, colour).corner_radii(corners));
+                });
+            },
+        );
+        let line = outline();
+        self.child(
+            ground
+                .absolute()
+                .top_0()
+                .left_0()
+                .right(if above { px(0.) } else { -line })
+                .bottom(if above { -line } else { px(0.) }),
+        )
+    }
+}
+
+impl<E: Styled + ParentElement> BarGround for E {}
+
+/// What makes a card of the panel it is laid over: its corners in `behind`,
+/// the colour of the gap or none, with the shadow that falls there, and its
+/// raised edges. The panel's own box has to clip it. What is in the panel
+/// leaves the corners free ([`InCorner`]); where nothing shows through they
+/// are covered whatever is there.
 pub fn card(behind: Option<Hsla>) -> Div {
-    let radius = scaled(RADIUS_OVERLAY.design());
-    let cover = |behind| {
+    let round = RADIUS_PANEL.design();
+    let radius = scaled(round);
+    // The panel's shadow lies under the corners, about as strong as this.
+    let reach = shape().panel_shadows;
+    let shade = if reach > 0. { PANEL_SHADOW * 0.3 } else { 0. };
+    let ground = behind.unwrap_or_else(gpui::transparent_black);
+    let covers = shade + ground.a * (1. - shade);
+    let colour = Hsla {
+        a: covers,
+        ..super::tinted(ground, gpui::black(), shade / covers.max(f32::EPSILON))
+    };
+    let cover = || {
         div()
             .absolute()
             .inset(-radius)
             .border(radius)
-            .border_color(behind)
-            .rounded(scaled(2. * RADIUS_OVERLAY.design()))
+            .border_color(colour)
+            .rounded(scaled(2. * round))
     };
     div()
         .absolute()
         .inset_0()
         .child(raised_frame())
-        .children(behind.filter(|_| RADIUS_OVERLAY.design() > 0.).map(cover))
+        .when(round > 0. && covers > 0., |d| d.child(cover()))
+}
+
+/// How strong a panel's shadow is.
+const PANEL_SHADOW: f32 = 0.18;
+
+/// The places of the panels in this frame, for their shadows.
+pub(crate) type Cards = Rc<RefCell<Vec<Bounds<Pixels>>>>;
+
+/// The shadows of all `cards`, each of which is to hold [`marks_card`], for
+/// the box around them, whose edge is a gap away from them. With `under` it is
+/// painted before all of them, so that none falls on another panel, and
+/// without it after them, and each shadow then ends with the gap: something
+/// shows through the panels, and must not show a shadow.
+pub(crate) fn shadows(cards: &Cards, under: bool) -> Option<AnyElement> {
+    let reach = shape().panel_shadows;
+    let gap = gap().filter(|_| reach > 0.)?;
+    let cards = Rc::clone(cards);
+    let drawn = canvas(
+        |_, _, _| (),
+        move |_, (), window, _| {
+            let rem = window.rem_size();
+            let long = |design: f32| scaled(design).to_pixels(rem);
+            let ink = hsla(0., 0., 0., PANEL_SHADOW);
+            let shadow = [shadow(ink, reach * 0.2, reach, 0.)];
+            let corners = RADIUS_PANEL.to_pixels(rem);
+            let around = long(gap);
+            for card in cards.borrow().iter() {
+                if under {
+                    window.paint_drop_shadows(*card, Corners::all(corners), &shadow);
+                    continue;
+                }
+                for strip in strips_around(*card, around) {
+                    window.with_content_mask(Some(ContentMask { bounds: strip }), |window| {
+                        window.paint_drop_shadows(*card, Corners::all(corners), &shadow);
+                    });
+                }
+            }
+        },
+    );
+    Some(
+        div()
+            .absolute()
+            .inset(-scaled(gap))
+            .overflow_hidden()
+            .child(drawn.size_full())
+            .into_any_element(),
+    )
+}
+
+/// What is `wide` around `card` on each side: above and below it as wide as
+/// it is with its corners, and left and right of it.
+fn strips_around(card: Bounds<Pixels>, wide: Pixels) -> [Bounds<Pixels>; 4] {
+    let across = size(card.size.width + wide * 2., wide);
+    let beside = size(wide, card.size.height);
+    let (left, top) = (card.left() - wide, card.top() - wide);
+    [
+        Bounds::new(point(left, top), across),
+        Bounds::new(point(left, card.bottom()), across),
+        Bounds::new(point(left, card.top()), beside),
+        Bounds::new(point(card.right(), card.top()), beside),
+    ]
+}
+
+/// Tells [`shadows`] where the panel is that it is laid over.
+pub(crate) fn marks_card(cards: &Cards) -> impl IntoElement + use<> {
+    let cards = Rc::clone(cards);
+    canvas(
+        move |bounds, _, _| cards.borrow_mut().push(bounds),
+        |_, (), _, _| (),
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// The raised edges of a panel, inside its frame.
@@ -184,7 +410,7 @@ fn raised_frame() -> Div {
     let mut frame = div()
         .absolute()
         .inset(px(shape().lines))
-        .rounded(RADIUS_CONTROL);
+        .rounded(RADIUS_PANEL);
     frame.style().box_shadow = Some(edges(0., false));
     frame
 }
@@ -221,6 +447,17 @@ pub trait Depth: Styled + Sized {
         }
         self
     }
+
+    /// The edges of a field that is typed in, which looks sunk in where the
+    /// edges of buttons are raised.
+    #[must_use]
+    fn sinks_in(mut self) -> Self {
+        let edges = sunken_edges();
+        if !edges.is_empty() {
+            self.style().box_shadow = Some(edges);
+        }
+        self
+    }
 }
 
 impl<E: Styled> Depth for E {}
@@ -229,6 +466,11 @@ fn shadow(ink: Hsla, down: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow::new(px(0.), px(down), ink)
         .blur_radius(px(blur))
         .spread_radius(px(spread))
+}
+
+/// The edges of a field that is typed in: none where edges are flat.
+pub(crate) fn sunken_edges() -> Vec<BoxShadow> {
+    edges(shape().lines, true)
 }
 
 /// The light and the dark edge of what is raised, inside its outline of

@@ -12,11 +12,13 @@ use gpui::{
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::see_through::{Can, Transparency};
 use kyubi_core::theme::{Need, meets};
+use kyubi_core::theme_lookup::{Contrast, readable};
 
 use super::Workspace;
 use super::stage_tests::{Config, show, staged};
 use crate::os_window::{SystemWindow, report};
-use crate::theme::{Mark, Tokens, tinted, to_rgb};
+use crate::settings::SettingsGlobal;
+use crate::theme::{Mark, Place, Tokens, tinted, to_rgb};
 use crate::views::ViewKind;
 
 /// A system that can blur and draw the wallpaper, with a yellow accent that
@@ -27,6 +29,7 @@ fn system() -> SystemWindow {
         can: Can {
             wallpaper: true,
             blur: true,
+            clear: false,
         },
         accent: Some(Rgb {
             red: 0xff,
@@ -58,12 +61,32 @@ fn tokens(ws: &Entity<Workspace>, cx: &VisualTestContext) -> Tokens {
 fn navigator_is_through(ws: &Entity<Workspace>, cx: &VisualTestContext) -> bool {
     ws.read_with(cx, |ws, _| {
         let navigator = ws.layout.find(ViewKind::Navigator.key());
-        ws.shows_through(navigator.expect("a navigator"))
+        let place = ws.place_of(navigator.expect("a navigator"));
+        place == Place::Navigator && !ws.tokens.made.is_solid(place)
     })
 }
 
-/// Each effect is drawn as far as the system can and wants to, and never in
-/// high contrast.
+/// A window in the theme whose file `theme` is, with `more` settings of the
+/// user. The settings' folder lives as long as what is given.
+fn themed<'a>(
+    theme: &str,
+    more: &str,
+    says: SystemWindow,
+    cx: &'a mut TestAppContext,
+) -> (Config, Entity<Workspace>, &'a mut VisualTestContext) {
+    let settings = format!(r#"{{ "appearance.theme": "sample", {more} }}"#);
+    let config = Config::new(&[("default", &settings)]);
+    config.write("themes/sample/theme.toml", theme);
+    let (stage, cx) = staged(cx, &config, None);
+    cx.simulate_resize(size(px(1400.), px(1000.)));
+    let ws = show(&stage, cx, "default");
+    cx.update(|_, cx| report(says, cx));
+    cx.run_until_parked();
+    (config, ws, cx)
+}
+
+/// Each effect is drawn as far as the system can, and not in high contrast.
+/// One that the user chose is drawn whatever the system's own setting says.
 #[gpui::test]
 fn the_system_and_the_settings_decide_what_shows_through(cx: &mut TestAppContext) {
     let profile = r#"{ "appearance.window.effect": "wallpaper" }"#;
@@ -81,6 +104,7 @@ fn the_system_and_the_settings_decide_what_shows_through(cx: &mut TestAppContext
         can: Can {
             wallpaper: false,
             blur: true,
+            clear: false,
         },
         ..system()
     };
@@ -89,20 +113,204 @@ fn the_system_and_the_settings_decide_what_shows_through(cx: &mut TestAppContext
         transparency: Transparency::Off,
         ..system()
     };
-    assert_eq!(drawn(off, cx), Drawn::Opaque);
+    assert_eq!(drawn(off, cx), Drawn::MicaBackdrop);
     drawn(system(), cx);
     cx.update(|_, cx| crate::os_contrast::report(kyubi_core::appearance::OsContrast::High, cx));
     cx.run_until_parked();
     assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
 }
 
-/// Panels with gaps between them stay solid, the navigator among them.
+/// A theme's effect gives way to the system's setting for transparency, and
+/// is there in high contrast where the theme or the user says so (D1008).
 #[gpui::test]
-fn gaps_keep_the_navigator_solid(cx: &mut TestAppContext) {
-    let profile = r#"{ "appearance.window.effect": "blur", "appearance.shape.gaps": 8 }"#;
-    let (ws, cx) = window(profile, system(), cx);
-    assert!(tokens(&ws, cx).made.is_through());
-    assert!(!navigator_is_through(&ws, cx));
+fn a_themes_effect_gives_way_to_the_system(cx: &mut TestAppContext) {
+    let theme = "name = \"Sample\"\n[window]\neffect = \"blur\"\n";
+    let light = r#""appearance.mode": "light""#;
+    let (_config, ws, cx) = themed(theme, light, system(), cx);
+    assert_eq!(tokens(&ws, cx).made.window(), Drawn::Blurred);
+    let off = SystemWindow {
+        transparency: Transparency::Off,
+        ..system()
+    };
+    cx.update(|_, cx| report(off, cx));
+    cx.run_until_parked();
+    assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
+
+    let high = r#""appearance.contrast": "high""#;
+    let (_config, ws, cx) = themed(theme, high, system(), cx);
+    assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
+    let theme = format!("{theme}in_high_contrast = true\nopacity = 0\nsystem_accent = true\n");
+    let (_config, ws, cx) = themed(&theme, high, system(), cx);
+    let t = tokens(&ws, cx);
+    assert_eq!(t.made.window(), Drawn::Blurred);
+    let ground = t.through(Place::Bars, t.background);
+    assert!(ground.a > 0. && ground.a < 1., "{}", ground.a);
+    let mark = t.mark(Mark::Careful, t.background);
+    for ink in [t.text, t.text_muted, t.link, mark] {
+        for behind in [gpui::black(), gpui::white()] {
+            let seen = to_rgb(tinted(behind, t.background, ground.a));
+            // Not changed, since it can be read at 7:1 as it is.
+            let ink = to_rgb(ink);
+            assert!(readable(ink, &[seen], Contrast::Seven).is_some_and(|read| read == ink));
+        }
+    }
+    let more = format!(r#"{high}, "appearance.window.in_high_contrast": false"#);
+    let (_config, ws, cx) = themed(&theme, &more, system(), cx);
+    assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
+}
+
+/// What is behind the window is shown as it is where the system can and the
+/// user or the theme asks for just that.
+#[gpui::test]
+fn a_clear_window_is_asked_for_by_name(cx: &mut TestAppContext) {
+    let (ws, cx) = window(r#"{ "appearance.window.effect": "clear" }"#, system(), cx);
+    assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
+    let mut says = system();
+    says.can.clear = true;
+    cx.update(|_, cx| report(says, cx));
+    cx.run_until_parked();
+    assert_eq!(tokens(&ws, cx).made.window(), Drawn::Transparent);
+}
+
+/// Messages and what lies on them are as see-through as they are asked to be:
+/// as text allows, or just so where the text is not to be kept readable. No
+/// pixel has two grounds, nor none.
+#[gpui::test]
+fn messages_and_cards_let_through_what_is_asked(cx: &mut TestAppContext) {
+    let asked = r#""appearance.window.effect": "blur", "appearance.window.opacity": 60,
+        "appearance.window.navigator_opacity": 50, "appearance.window.messages_opacity": 40,
+        "appearance.window.cards_opacity": 20, "appearance.mode": "dark""#;
+    let (ws, cx) = window(&format!("{{ {asked} }}"), system(), cx);
+    let t = tokens(&ws, cx);
+    let panel = t.through(Place::Panel, t.surface).a;
+    assert!(panel > 0.6 && panel < 1., "{panel}");
+    let grounds = [t.hover, t.selection, t.surface_raised, t.code_background];
+    for card in grounds {
+        assert!(card.a >= 0.2, "{}", card.a);
+        for behind in [gpui::black(), gpui::white()] {
+            let on_panel = tinted(behind, t.surface, panel);
+            let seen = to_rgb(tinted(on_panel, card, card.a));
+            for ink in [t.text, t.text_muted, t.link, t.danger] {
+                assert!(meets(to_rgb(ink), seen, Need::Text));
+            }
+        }
+    }
+    assert!((covers(cx)(1000., 500.) - panel).abs() < 0.01);
+
+    for gaps in [0, 10] {
+        let exact = format!(
+            r#"{{ {asked}, "appearance.window.keep_readable": false,
+                "appearance.shape.gaps": {gaps}, "appearance.shape.panel_shadows": 10 }}"#
+        );
+        let (ws, cx) = window(&exact, system(), cx);
+        let t = tokens(&ws, cx);
+        assert!((t.hover.a - 0.2).abs() < 0.001);
+        let navigator = cx.debug_bounds("region-left").expect("it is drawn");
+        let covered = covers(cx);
+        assert!((covered(1000., 500.) - 0.4).abs() < 0.01);
+        assert!((covered(150., 900.) - 0.5).abs() < 0.01);
+        if gaps > 0 {
+            let edge = f32::from(navigator.right());
+            for (x, y) in [(edge + 5., 500.), (5., 500.), (1395., 500.), (700., 41.)] {
+                let covered = covered(x, y);
+                assert!((covered - 0.6).abs() < 0.01, "{x}, {y}: {covered}");
+            }
+        }
+        // Nowhere less than the least that was asked for on a panel.
+        for x in (1_u8..200).step_by(3) {
+            for y in (1_u8..142).step_by(5) {
+                let (x, y) = (f32::from(x) * 7., f32::from(y) * 7.);
+                assert!(covered(x, y) > 0.39, "{x}, {y}: {}", covered(x, y));
+            }
+        }
+    }
+}
+
+/// How see-through a part is doesn't depend on the shape things are drawn in:
+/// gaps, corners, lines and shadows change no opacity (B919). At the corners
+/// of a panel something shows through just as in the gap or on the panel, and
+/// no pixel there has two grounds, nor none.
+#[gpui::test]
+fn the_shape_changes_no_opacity(cx: &mut TestAppContext) {
+    let effects = [
+        r#""appearance.window.effect": "blur""#,
+        r#""appearance.window.effect": "wallpaper", "appearance.window.opacity": 70"#,
+        r#""appearance.window.effect": "blur", "appearance.window.keep_readable": false,
+            "appearance.window.navigator_opacity": 20, "appearance.window.messages_opacity": 50"#,
+    ];
+    let shapes: [(u8, u8); 4] = [(8, 5), (20, 24), (12, 32), (10, 0)];
+    let each = |t: &Tokens| {
+        [Place::Bars, Place::Navigator, Place::Panel, Place::Over]
+            .map(|place| t.through(place, t.surface).a)
+    };
+    let config = Config::new(&[]);
+    let (ws, cx) = window("{}", system(), cx);
+    let shaped = |settings: &str, cx: &mut VisualTestContext| {
+        config.write("settings.jsonc", &format!("{{ {settings} }}"));
+        let settings = config.load();
+        cx.update(|_, cx| cx.set_global(SettingsGlobal(settings)));
+        ws.update_in(cx, Workspace::apply_appearance);
+        cx.run_until_parked();
+        assert!(navigator_is_through(&ws, cx));
+        tokens(&ws, cx)
+    };
+    for effect in effects {
+        let plain = each(&shaped(effect, cx));
+        for (gaps, corners) in shapes {
+            let profile = format!(
+                r#"{effect}, "appearance.shape.gaps": {gaps},
+                    "appearance.shape.panel_corners": {corners}"#
+            );
+            let t = shaped(&profile, cx);
+            assert_eq!(each(&t), plain, "{profile}");
+            let gap = t.in_gaps().map_or(0., |colour| colour.a);
+            let covered = covers(cx);
+            let mut looked = 0;
+            let groups = ws.read_with(cx, |ws, _| {
+                ws.layout
+                    .panels()
+                    .into_iter()
+                    .map(|panel| {
+                        let group = ws.layout.group_of(panel).expect("it is in one");
+                        let name = format!("group-{}", super::node_name(group));
+                        (name, t.through(ws.place_of(panel), t.surface).a)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            for (name, inside) in groups {
+                let Some(card) = cx.debug_bounds(name.clone().leak()) else {
+                    continue;
+                };
+                // Across each corner, half a pixel at a time.
+                for (corner, across, down) in [
+                    (card.origin, 1., 1.),
+                    (card.top_right(), -1., 1.),
+                    (card.bottom_left(), 1., -1.),
+                    (card.bottom_right(), -1., -1.),
+                ] {
+                    let at = |inwards: f32| {
+                        let (x, y) = (f32::from(corner.x), f32::from(corner.y));
+                        covered(x + across * inwards, y + down * inwards)
+                    };
+                    for step in 0..(corners + 4) * 2 {
+                        let there = at(f32::from(step) / 2. + 0.25);
+                        let least = gap.min(inside) - 0.01;
+                        assert!(there > least, "{profile} {name} {step}: {there}");
+                    }
+                    if corners > 12 {
+                        // Outside the arc, where only the gap's ground is.
+                        // The arc is 0.29 of its radius away from the corner.
+                        for away in [2., f32::from(corners) * 0.29 - 1.5] {
+                            let there = at(away);
+                            assert!((there - gap).abs() < 0.01, "{profile} {name}: {there}");
+                        }
+                    }
+                }
+                looked += 1;
+            }
+            assert!(looked > 1, "the navigator and the centre are drawn");
+        }
+    }
 }
 
 /// The little opacity asked for is raised until text is read over black and
@@ -113,7 +321,7 @@ fn text_stays_readable_over_whatever_is_behind(cx: &mut TestAppContext) {
         "appearance.mode": "dark" }"#;
     let (ws, cx) = window(profile, system(), cx);
     let t = tokens(&ws, cx);
-    let ground = t.through(t.background);
+    let ground = t.through(Place::Bars, t.background);
     assert!(ground.a > 0.5 && ground.a < 1., "{}", ground.a);
     let mark = t.mark(Mark::Careful, t.background);
     for ink in [t.text, t.text_muted, t.link, mark] {
@@ -132,7 +340,7 @@ fn the_user_can_have_less_than_is_readable(cx: &mut TestAppContext) {
         "appearance.window.keep_readable": false, "appearance.window.grain": 20 }"#;
     let (ws, cx) = window(profile, system(), cx);
     let t = tokens(&ws, cx);
-    assert!((t.through(t.background).a - 0.3).abs() < 0.001);
+    assert!((t.through(Place::Bars, t.background).a - 0.3).abs() < 0.001);
     let (_, ground) = t.mark_over(Mark::Careful, &[t.background]);
     assert_eq!(ground, Some(t.background));
 }
@@ -173,16 +381,11 @@ fn covers(cx: &mut VisualTestContext) -> impl Fn(f32, f32) -> f32 + use<> {
         let at = point(px(x), px(y)).scale(scale);
         let left: f32 = quads
             .iter()
-            .filter(|q| q.bounds.contains(&at) && q.content_mask.bounds.contains(&at))
             .map(|q| {
-                let (from, to) = (q.bounds.origin, q.bounds.bottom_right());
-                let (x, y, w) = (at.x, at.y, &q.border_widths);
-                let line = x < from.x + w.left
-                    || y < from.y + w.top
-                    || x >= to.x - w.right
-                    || y >= to.y - w.bottom;
+                let (on_fill, on_line) = crate::paint::lies_on(q, at);
                 let fill = q.background.as_solid().map_or(0., |fill| fill.a);
-                (1. - fill) * (1. - if line { q.border_color.a } else { 0. })
+                let share = |on: bool, colour: f32| if on { 1. - colour } else { 1. };
+                share(on_fill, fill) * share(on_line, q.border_color.a)
             })
             .product();
         1. - left
@@ -201,7 +404,10 @@ fn what_is_behind_shows_where_it_should_and_nowhere_else(cx: &mut TestAppContext
     ] {
         let (ws, cx) = window(profile, system(), cx);
         let t = tokens(&ws, cx);
-        let least = t.through(t.background).a.min(t.through(t.surface).a);
+        let least = t
+            .through(Place::Bars, t.background)
+            .a
+            .min(t.through(Place::Navigator, t.surface).a);
         assert_eq!(least < 1., through);
         let covered = covers(cx);
         for x in (3_u8..200).step_by(7) {
@@ -246,11 +452,9 @@ fn what_is_behind_shows_where_it_should_and_nowhere_else(cx: &mut TestAppContext
         .is_transparent()
     };
     assert!(clear(cx));
-    let off = SystemWindow {
-        transparency: Transparency::Off,
-        ..system()
-    };
-    cx.update(|_, cx| report(off, cx));
+    let mut says = system();
+    says.can.blur = false;
+    cx.update(|_, cx| report(says, cx));
     cx.run_until_parked();
     assert!(!clear(cx));
 }
@@ -300,7 +504,10 @@ fn a_picture_shows_through_everything(cx: &mut TestAppContext) {
         let t = tokens(&ws, cx);
         assert!(t.made.has_picture());
         assert_eq!(t.made.window(), Drawn::Opaque);
-        let (bars, panels) = (t.through(t.background).a, t.through(t.surface).a);
+        let (bars, panels) = (
+            t.through(Place::Bars, t.background).a,
+            t.through(Place::Navigator, t.surface).a,
+        );
         assert!(bars > 0.3 && panels > 0.3 && bars.max(panels) < 0.99);
         for ground in [t.background, t.surface] {
             for shade in [10, 120] {
@@ -309,7 +516,7 @@ fn a_picture_shows_through_everything(cx: &mut TestAppContext) {
                     green: shade,
                     blue: shade,
                 });
-                let seen = to_rgb(tinted(behind, ground, t.through(ground).a));
+                let seen = to_rgb(tinted(behind, ground, t.through(Place::Panel, ground).a));
                 for ink in [t.text, t.text_muted, t.link, t.danger] {
                     assert!(meets(to_rgb(ink), seen, Need::Text));
                 }
@@ -345,20 +552,31 @@ fn a_picture_is_bare_between_panels(cx: &mut TestAppContext) {
     let gap = (0..1400).filter(bare).map(f32::from);
     assert!(gap.filter(|x| (x - beside).abs() < 13.).count() >= 12);
     let inside = covered(1000., 900.);
-    assert!((inside - t.through(t.surface).a).abs() < 0.01, "{inside}");
+    assert!(
+        (inside - t.through(Place::Navigator, t.surface).a).abs() < 0.01,
+        "{inside}"
+    );
 }
 
-/// High contrast has no picture, one that nothing could be read on is
+/// High contrast has no picture unless it is asked for there (D1008), one
+/// that nothing could be read on is
 /// covered whole, and one that cannot be shown is told of.
 #[gpui::test]
 fn a_picture_never_costs_readability(cx: &mut TestAppContext) {
     let high = r#""appearance.contrast": "high""#;
     let (_config, ws, cx) = over_a_picture([10, 60], high, cx);
     assert!(!tokens(&ws, cx).made.has_picture());
+    let high = format!(
+        r#"{high}, "appearance.window.in_high_contrast": true, "appearance.window.grain": 60"#
+    );
+    let (_config, ws, cx) = over_a_picture([10, 60], &high, cx);
+    let t = tokens(&ws, cx);
+    assert!(t.made.has_picture());
+    assert!(t.grain(Place::Panel, gpui::Corners::default()).is_some());
 
     let (_config, ws, cx) = over_a_picture([0, 255], r#""appearance.window.opacity": 30"#, cx);
     let t = tokens(&ws, cx);
-    assert!(t.made.has_picture() && t.through(t.surface).a > 0.8);
+    assert!(t.made.has_picture() && t.through(Place::Navigator, t.surface).a > 0.8);
 
     let config = Config::new(&[]);
     let file = config.put("wall.png", b"<svg/>");

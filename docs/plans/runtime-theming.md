@@ -107,7 +107,11 @@ A theme may come from a stranger, so it is treated like received media
   unencrypted room look encrypted. They are no values of a theme file.
 - **No disguised addresses.** User IDs, room addresses and server names
   keep Kyubi's code face, whatever font is chosen (D888).
-- **No unreadable window.** Sizes, gaps and opacity have bounds.
+  *Changed 2026-12-26:* they follow the code font, which a theme may set
+  (D1009).
+- **No window without a way back.** Sizes and gaps have wide bounds, and
+  text is kept readable over what shows through unless the theme or the
+  user turns that off (D1008). "Use Kyubi's own theme" always works.
 - **Images and fonts are checked** in the locked-down process that
   decodes received pictures. For fonts that is new work.
 
@@ -148,7 +152,8 @@ flyouts and menus and Mica for a window's base
 ([materials](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/materials),
 read 2026-12-25), so `wallpaper` is what the bundled system theme uses.
 
-Rules that keep it readable (D884):
+Rules that keep it readable (D884). *Changed 2026-12-26:* the first two
+are defaults that the theme's author and the user can change (D1008).
 
 - Only the window bar, the navigator and the status bar are see-through.
   Messages and the composer stay solid.
@@ -218,7 +223,7 @@ glyph, so `write-fonts` 0.56.0 takes those out in a second step.
 |---|---|
 | Default | Kyubi, in the colours of [Suzuri](../design-language.md) |
 | Ports of editor themes | Gruvbox, Nord, Catppuccin and Solarized first, then Dracula, Tokyo Night and Rosé Pine |
-| What a theme can do | Iron 98, Terminal, System, a paper theme with grain |
+| What a theme can do | Iron 98, Terminal, System, a paper theme with grain, and one with panels and messages on cards |
 | Easier to see | Clear Sight, and a low-glare theme |
 | Made from colour theory | Aizome, and one each with neighbouring hues, three even hues, and greys |
 
@@ -241,7 +246,9 @@ A port's licence is checked, and its notice kept, before it goes in.
 3. **The editor.** *Built 2026-12-26* (D889,
    [how it works](../ui-and-keyboard.md#the-theme-editor)).
 4. **See-through windows, accent colour, grain and images.**
-   *Built 2026-12-26* (D1000 to D1002, D1004).
+   *Built 2026-12-26* (D1000 to D1002, D1004). The opacity of each part,
+   and what of it stays in high contrast, are settings since then
+   (D1008), and so are cards for panels and messages.
 5. **The other themes**, and high-contrast schemes made from the others.
    *Built 2026-12-26* (D1003).
 

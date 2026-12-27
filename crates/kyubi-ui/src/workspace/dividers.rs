@@ -230,7 +230,10 @@ impl Workspace {
                 );
             })
             .flex_none()
-            .when(shape::gap().is_none(), |d| d.bg(self.tokens.divider));
+            .map(|d| match shape::gap() {
+                None => d.bg(self.tokens.divider),
+                Some(_) => d.when_some(self.in_gaps(), Styled::bg),
+            });
         match axis {
             Axis::Horizontal => divider.w(px(self.seam)).h_full(),
             Axis::Vertical => divider.h(px(self.seam)).w_full(),

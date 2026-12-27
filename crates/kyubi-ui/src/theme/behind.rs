@@ -26,6 +26,8 @@ use kyubi_decoder::{Kind, NotDecoded};
 use kyubi_settings::groups::{AppearanceWindow, PictureFit};
 use kyubi_settings::theme::{NO_PICTURE, read_picture};
 
+use super::live::config_dir;
+
 /// The longer side a picture is decoded to at most.
 const SIDE: u32 = 2560;
 
@@ -234,7 +236,11 @@ async fn make(
 
 /// The pixels of the picture in `file`, which may be anybody's (D841).
 async fn read(file: PathBuf, cx: &mut AsyncWindowContext) -> Result<RgbaImage, &'static str> {
-    let read = async move { read_picture(&file) };
+    let config = cx
+        .update(|_, cx| config_dir(cx))
+        .map_err(|_closed| "the window is closed")?
+        .unwrap_or_default();
+    let read = async move { read_picture(&file, &config) };
     let bytes: Arc<[u8]> = cx.background_executor().spawn(read).await?.into();
     let mut waits = UNTIL_AGAIN.into_iter();
     loop {

@@ -8574,6 +8574,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test keeps its keys in a list and needs no import.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, four random walks through the window, bug
+
+- **Check**: every test of `kyubi-ui`, in a cloud container; the check
+  of the order of painting in `walk_tests`.
+- **Change under test**: coloured bars with the corners of what they are
+  the edge of (B1325).
+- **What failed**: four walks: the composer's outline is painted over
+  its bar.
+- **Cause**: the bar was put on the outline, so that it had the same
+  round corners. GPUI paints an element's outline after its children.
+- **Bug**: in the change alone, before it landed.
+- **Follow-up**: a bar inside a drawn outline has the corners of the
+  outline's inner side.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, a test of a blocked device that never ends, upstream
 
 - **Check**: the `it` tests of `kyubi-matrix` in a cloud container, with

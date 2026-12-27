@@ -21,6 +21,7 @@ pub mod check;
 pub mod convert;
 pub mod edit;
 pub mod groups;
+pub mod here;
 pub mod jsonc;
 pub mod keymap;
 pub mod look;

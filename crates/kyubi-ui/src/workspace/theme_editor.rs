@@ -40,7 +40,7 @@ use kyubi_settings::shape::{Choice, Shape};
 use kyubi_settings::store::{Context as SettingsContext, Origin};
 use kyubi_settings::theme::{
     Change, Colour, Given, NO_PICTURE, NewTheme, PICTURE, Part, SchemeKind, Token, free_theme_id,
-    save_theme, set_aside,
+    names_in_themes, save_theme, set_aside,
 };
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use serde_json::Value;
@@ -270,6 +270,16 @@ pub(super) fn lines(tab: TabArg) -> Vec<Line> {
     };
     let settings = Given::of(part).map(|given| Line::Setting(given.key));
     std::iter::once(Line::From).chain(settings).collect()
+}
+
+/// Where the slider of `line` stands for `value`, which can be `auto`: for an
+/// opacity mostly solid, and for the corners of panels those of a sheet.
+pub(super) fn number_of(line: Line, value: &Value) -> i64 {
+    let auto = match line {
+        Line::Setting("appearance.shape.panel_corners") => 8,
+        _ => 100,
+    };
+    value.as_i64().unwrap_or(auto)
 }
 
 /// What is open over the values.
@@ -733,7 +743,7 @@ impl Workspace {
             line @ (Line::Setting(_) | Line::From) => {
                 let now = self.theme_line_setting(line, cx);
                 match now.map(|now| now.shape) {
-                    Some(Shape::Number { min, max }) => {
+                    Some(Shape::Number { min, max, .. }) => {
                         let to = to.clamp(min.unwrap_or(i64::MIN), max.unwrap_or(i64::MAX));
                         self.change_setting(line, to.into(), window, cx);
                     }
@@ -763,7 +773,7 @@ impl Workspace {
         };
         match &now.shape {
             Shape::Number { .. } => {
-                let number = now.value.as_i64().unwrap_or_default();
+                let number = number_of(line, &now.value);
                 self.slide_theme(None, number.saturating_add(by), window, cx);
             }
             Shape::Toggle => {
@@ -1155,7 +1165,9 @@ impl Workspace {
             let id = name.map_or_else(
                 || source.clone(),
                 |name| {
-                    let taken: Vec<&str> = library.listed().iter().map(|t| t.id.as_str()).collect();
+                    let there = names_in_themes(&config);
+                    let listed = library.listed().into_iter().map(|t| t.id.as_str());
+                    let taken: Vec<&str> = listed.chain(there.iter().map(String::as_str)).collect();
                     free_theme_id(name, &taken)
                 },
             );

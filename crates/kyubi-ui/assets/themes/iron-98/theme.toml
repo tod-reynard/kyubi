@@ -89,7 +89,9 @@ identity = [
 [shape]
 corners = 0
 spacing = 85
+gaps = 4
 lines = 1
 shadows = 0
 raised = true
+round_people = false
 focus_border = "accent"

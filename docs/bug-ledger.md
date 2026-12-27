@@ -12152,6 +12152,79 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: `Tokens::bar_hover` mixes a little
   of the text's colour into the bar's.
 
+### B918. 2026-12-26, a picture on a share is fetched past Tor
+
+- **Found by**: a question of the user, whether a background picture is
+  treated as hostile, and reading the code to answer it.
+- **Where**: `kyubi_settings::theme::read_picture`, and the readers of a
+  theme's files where one is a link.
+- **What goes wrong**: on Windows `appearance.window.picture` could name
+  `\\host\share\a.png`, and Kyubi asked that computer for it at every
+  start, outside the account's proxy or Tor. A link in a theme's folder
+  did the same, also when the editor saved into that folder and when the
+  watch heard of the new link (both found by the `shell-reviewer`).
+- **Since**: a theme's own icons (D887) and the picture behind the
+  window (D1004). The watch has done it since saved files are read again
+  (D533).
+- **Would have caught it first**: a list of every setting whose value is
+  a path, each tried with a share's name, and the question "can this
+  path leave the computer?" in the egress review of any new file that is
+  read.
+- **Regression test**: `here::tests`, and on Windows
+  `a_picture_on_a_share_is_not_asked_for`,
+  `a_theme_with_a_link_to_a_share_is_left_alone` and
+  `a_new_link_to_a_share_is_heard_of_and_not_followed`.
+- **Fixed by**: this entry's commit (D1007).
+
+### B919. 2026-12-26, gaps between panels make the navigator solid
+
+- **Found by**: a user, with a gap set in a theme that lets the
+  navigator be seen through.
+- **Where**: `kyubi-core::see_through::parts` (TW-12) and `kyubi-ui`'s
+  `theme/window.rs`.
+- **What goes wrong**: `appearance.shape.gaps` above 0 makes the
+  navigator solid, whatever its opacity. It was decided so (D1000),
+  since GPUI clips to rectangles and round corners were covered with the
+  gap's colour, which had to be one solid colour. Over a picture the
+  corners became square instead.
+- **Since**: see-through windows (D1000).
+- **Would have caught it first**: a property that a setting changes
+  nothing beyond what its description says: no setting of the group
+  `appearance.shape` moves an opacity.
+- **Regression test**: `window_tests::the_shape_changes_no_opacity`, for
+  three looks and four shapes, which also looks half a pixel at a time
+  at all four corners of every panel for a place with two grounds or
+  none.
+- **Fixed by**: this entry's commit: the core no longer asks about gaps,
+  and each ground at a panel's corner is drawn round itself (D1008).
+
+### B1325. 2026-12-26, a coloured bar sticks out of a round corner
+
+- **Found by**: a user, from a picture of the composer's left edge in a
+  theme with round controls.
+- **Where**: `kyubi-ui`, `account_edge` and four bars like it: the
+  composer, a message's header and its row, an open thread, a mention in
+  the inbox and the chosen room.
+- **What goes wrong**: the bar has square corners, or small ones of its
+  own, and lies past the round outline of what it is the edge of, the
+  more so the rounder the theme's corners are. GPUI doesn't clip a child
+  to its parent's round corners, and makes no corner of an element
+  rounder than half of its shorter side.
+- **Since**: the bars; it shows since a theme can set corners (D886).
+- **Would have caught it first**: a check of a drawn frame that nothing
+  within a round box is painted outside its corners, run by every view
+  test at the largest corners there are.
+- **Regression test**:
+  `view_tests::identity::coloured_bars_stay_inside_round_corners`, over
+  corners of 0 to 32 pixels, outlines of 1 to 4, with and without gaps.
+  It also found the header's bar less round than a panel with corners
+  larger than half the header.
+- **Fixed by**: this entry's commit: one `account_edge` draws every such
+  bar as the edge of a sheet with the corners of what it lies in. A
+  picture at the largest corners also showed the outline of a text field
+  rounder than the field is high, which `a11y::field_border` now holds
+  to it.
+
 ### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
 
 - **Found by**: the fuzzer `attachment`

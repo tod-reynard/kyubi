@@ -10,14 +10,14 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _,
+    Action, AnyElement, App, Context, Corners, Entity, FontWeight, InteractiveElement as _,
     IntoElement as _, MouseButton, ParentElement as _, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, transparent_black,
 };
 use gpui_base::input::InputState;
 use gpui_component::TitleBar;
 use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
-use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, PanelId, Region};
+use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, NodeView, PanelId, Region};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::rows::RoomKey;
 
@@ -37,7 +37,10 @@ use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, icon};
 use crate::scroll::strip;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, shape, spaced};
+use crate::theme::{
+    BarGround as _, InCorner as _, OUTLINE, Place, RADIUS_CONTROL, RADIUS_SMALL, scaled, shape,
+    spaced,
+};
 use crate::views::ViewKind;
 use kyubi_settings::theme::Token;
 
@@ -475,7 +478,7 @@ impl Workspace {
             // elsewhere the mark has the corner.
             .when(cfg!(not(target_os = "macos")), gpui::Styled::pl_0)
             .children(own_left)
-            .bg(t.through(t.background))
+            .bg(t.through(Place::Bars, t.background))
             .text_color(t.text)
             .child(
                 div()
@@ -928,7 +931,7 @@ impl Workspace {
             .children(what);
         let close = Box::new(actions::panel::Close { panel: p });
         let ground = match self.layout.group_of(panel) {
-            Some(group) => self.ground_in(group, t.surface),
+            Some(_) => self.panel_ground(panel, t.surface),
             None => t.surface,
         };
         div()
@@ -939,7 +942,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(3.))
-            .bg(ground)
+            .bar_ground(ground, Self::upper_corners())
             .border_b(OUTLINE)
             .border_color(t.divider)
             .debug_selector(|| format!("header-{p}"))
@@ -948,6 +951,47 @@ impl Workspace {
             .children(preview.then(|| button("keep", Icon::Keep, "Keep open", Box::new(keep))))
             .child(button("close", Icon::Close, "Close", close))
             .into_any_element()
+    }
+
+    /// Whether group `id` of `panels` has a tab bar drawn.
+    fn has_tab_bar(&self, id: NodeId, panels: &[PanelId]) -> bool {
+        // A zoomed group says so in its bar, so it always has one.
+        let zoomed = self.layout.zoomed() == Some(id);
+        match panels {
+            [only] => zoomed || self.dock_of(id).is_some() && !self.names_itself(*only),
+            _ => zoomed || panels.len() > 1,
+        }
+    }
+
+    /// The corners of its card that `panel` lies at: the lower ones, and the
+    /// upper ones where neither tabs nor a header stand over it. None where
+    /// panels are no cards.
+    pub(super) fn corners_of(&self, panel: PanelId) -> Corners<bool> {
+        let group = self.layout.group_of(panel);
+        let topped = group.is_some_and(|group| {
+            let Some(NodeView::TabGroup { panels, .. }) = self.layout.node(group) else {
+                return false;
+            };
+            self.is_headed(panel) || self.has_tab_bar(group, &panels)
+        });
+        if topped {
+            Corners {
+                top_left: false,
+                top_right: false,
+                ..shape::panel_corners()
+            }
+        } else {
+            shape::panel_corners()
+        }
+    }
+
+    /// The corners of its card that a bar over a panel lies at.
+    fn upper_corners() -> Corners<bool> {
+        Corners {
+            bottom_left: false,
+            bottom_right: false,
+            ..shape::panel_corners()
+        }
     }
 
     /// A tab group's tabs. The bar is always in the accessibility tree. A
@@ -973,12 +1017,8 @@ impl Workspace {
             [only] if self.is_headed(*only) => Some(*only),
             _ => None,
         };
-        // A zoomed group says so in its bar, so it always has one.
         let zoomed = self.layout.zoomed() == Some(id);
-        let drawn = match panels {
-            [only] => zoomed || dock.is_some() && !self.names_itself(*only),
-            _ => zoomed || count > 1,
-        };
+        let drawn = self.has_tab_bar(id, panels);
         // Whether the group's rooms are seen through more than one account,
         // so that each tab names its account too.
         let mut tab_accounts = panels
@@ -1063,10 +1103,11 @@ impl Workspace {
                 .gap(scaled(7.))
                 .border_r(OUTLINE)
                 .border_color(t.divider)
+                .when_some(shape::tab_corners(), gpui::Styled::rounded_t)
                 .text_size(scaled(12.5))
                 .map(|d| {
                     if shown {
-                        d.bg(t.surface)
+                        d.bg(t.shown_tab())
                             .shows(Token::Surface)
                             .text_color(t.text)
                             .font_weight(FontWeight::SEMIBOLD)
@@ -1076,6 +1117,10 @@ impl Workspace {
                                     .top_0()
                                     .left_0()
                                     .right_0()
+                                    // Between the corners, where they are round.
+                                    .when_some(shape::tab_corners(), |d, corner| {
+                                        d.mx(gpui::AbsoluteLength::from(corner))
+                                    })
                                     .h(scaled(2.))
                                     .flex()
                                     .flex_row()
@@ -1165,7 +1210,10 @@ impl Workspace {
             .flex()
             .flex_row()
             .h(scaled(TAB_BAR))
-            .bg(self.ground_in(id, t.background))
+            .bar_ground(
+                self.ground_in(id, panels.get(active).copied(), t.background),
+                Self::upper_corners(),
+            )
             .border_b(OUTLINE)
             .border_color(t.divider)
             .child(strip(
@@ -1294,7 +1342,8 @@ impl Workspace {
             ))
             .aria_expanded(false)
             .size_full()
-            .bg(self.ground_in(id, t.background))
+            .in_corner(shape::panel_corners())
+            .bg(self.ground_in(id, panels.get(active).copied(), t.background))
             .text_size(scaled(12.5))
             .text_color(t.text_muted)
             .child(tab);
@@ -1318,8 +1367,8 @@ impl Workspace {
             Frame::Clear | Frame::Dimmed if shape::gap().is_some() => t.divider,
             // Nothing else is painted under a frame, and here what lies behind
             // the window would show there bare (B914).
-            Frame::Clear | Frame::Dimmed if self.is_through() => {
-                active.map_or(t.surface, |panel| self.navigator_ground(panel, t.surface))
+            Frame::Clear | Frame::Dimmed if t.made.is_through() => {
+                self.ground_in(id, active, t.surface)
             }
             Frame::Clear | Frame::Dimmed => transparent_black(),
             Frame::Accent => quiet_frame(t, t.accent),
@@ -1359,6 +1408,7 @@ impl Workspace {
             div()
                 .absolute()
                 .inset_0()
+                .in_corner(shape::panel_corners())
                 .bg(self.tokens.surface.opacity(VEIL))
                 .debug_selector(|| format!("group-{}-veil", node_name(id)))
         })

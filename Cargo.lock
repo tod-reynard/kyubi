@@ -4940,6 +4940,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wayland-client",
+ "x11rb 0.13.2",
  "zbus 5.19.0",
  "zeroize",
 ]

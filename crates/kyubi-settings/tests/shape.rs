@@ -20,6 +20,15 @@ fn a_setting_has_the_form_of_its_type() {
         Shape::Number {
             min: Some(1),
             max: Some(100),
+            auto: false,
+        }
+    );
+    assert_eq!(
+        shape("appearance.window.cards_opacity"),
+        Shape::Number {
+            min: Some(0),
+            max: Some(100),
+            auto: true,
         }
     );
     assert_eq!(shape("log.filter"), Shape::Text);

@@ -15,6 +15,7 @@ use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
+use crate::shape::AUTO;
 use crate::theme::Scheme;
 use crate::{SafeOrder, Setting};
 
@@ -276,6 +277,83 @@ impl<const MIN: u32, const MAX: u32, const USUAL: u32> JsonSchema for Within<MIN
     }
 }
 
+/// A whole number from `MIN` to `MAX`, or `auto`, which leaves it to Kyubi.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OrAuto<const MIN: u32, const MAX: u32> {
+    /// `auto`.
+    #[default]
+    Auto,
+    /// The number.
+    Set(Within<MIN, MAX, MIN>),
+}
+
+impl<const MIN: u32, const MAX: u32> OrAuto<MIN, MAX> {
+    /// The number, or `None` for `auto`.
+    #[must_use]
+    pub const fn get(self) -> Option<u32> {
+        match self {
+            Self::Auto => None,
+            Self::Set(number) => Some(number.get()),
+        }
+    }
+}
+
+impl<const MIN: u32, const MAX: u32> TryFrom<u32> for OrAuto<MIN, MAX> {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        value.try_into().map(Self::Set)
+    }
+}
+
+impl<const MIN: u32, const MAX: u32> Serialize for OrAuto<MIN, MAX> {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        match self.get() {
+            None => to.serialize_str(AUTO),
+            Some(number) => to.serialize_u32(number),
+        }
+    }
+}
+
+impl<'de, const MIN: u32, const MAX: u32> Deserialize<'de> for OrAuto<MIN, MAX> {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+
+        let refuse = || {
+            D::Error::custom(format_args!(
+                "expected auto, or a number from {MIN} to {MAX}"
+            ))
+        };
+        match serde_json::Value::deserialize(from)? {
+            serde_json::Value::String(word) if word == AUTO => Ok(Self::Auto),
+            serde_json::Value::Number(number) => number
+                .as_u64()
+                .and_then(|n| Self::try_from(u32::try_from(n).ok()?).ok())
+                .ok_or_else(refuse),
+            _ => Err(refuse()),
+        }
+    }
+}
+
+impl<const MIN: u32, const MAX: u32> JsonSchema for OrAuto<MIN, MAX> {
+    fn schema_name() -> Cow<'static, str> {
+        format!("Within{MIN}To{MAX}OrAuto").into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "anyOf": [
+                { "type": "integer", "minimum": MIN, "maximum": MAX },
+                { "const": AUTO }
+            ]
+        })
+    }
+}
+
 /// The name of a theme's folder, or of one that comes with Kyubi (D880).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -474,19 +552,19 @@ impl JsonSchema for FontName {
 /// # Fonts
 /// The fonts Kyubi is drawn in, by the names your system lists them under,
 /// or by the name of a folder in a theme that brings them. What you don't
-/// set comes from the theme (D888, D1006).
+/// set comes from the theme (D888, D1006, D1009).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.fonts", order = 101)]
 pub struct AppearanceFonts {
     /// # Interface font
-    /// The font of everything but code and Matrix IDs. IDs keep a font of
-    /// Kyubi's own, which tells look-alike characters apart.
+    /// The font of everything but code and Matrix IDs.
     #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "text", "dyslexia"])]
     pub interface: FontName,
 
     /// # Code font
-    /// The font of code in messages and of text files. One whose characters
-    /// all have the same width lines up best.
+    /// The font of code, text files, Matrix IDs, addresses and keys. One
+    /// whose characters all have the same width lines up best, and one that
+    /// tells `l`, `I` and `1` apart, and `0` and `O`, shows a look-alike ID.
     #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "monospace", "programming"])]
     pub code: FontName,
 
@@ -511,47 +589,95 @@ impl Default for AppearanceFonts {
 
 /// # Shape
 /// The corners, spacing, lines and shadows of everything Kyubi draws. What
-/// you don't set comes from the theme (D886).
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+/// you don't set comes from the theme (D886, D1008).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.shape", order = 101)]
 pub struct AppearanceShape {
     /// # Rounded corners
     /// How round the corners of buttons and fields are, from 0 for square
-    /// ones to 16. Menus, panels and small marks follow in proportion.
+    /// ones to 32. Menus and small marks follow in proportion.
     #[setting(max_scope = "profile", keywords = ["theme", "corners", "radius", "round", "sharp", "square"])]
-    pub corners: Within<0, 16, 5>,
+    pub corners: Within<0, 32, 5>,
+
+    /// # Corners of panels
+    /// How round the corners of panels with gaps between them, of tabs and
+    /// of message cards are, from 0 to 32. `auto` is a little rounder than
+    /// buttons.
+    #[setting(max_scope = "profile", keywords = ["theme", "corners", "radius", "round", "square", "panel", "tab", "cards"])]
+    pub panel_corners: OrAuto<0, 32>,
+
+    /// # Round pictures of people
+    /// Whether people's pictures are round, which tells a person from a room
+    /// or a space. Off, they have the corners of everything else.
+    #[setting(max_scope = "profile", keywords = ["theme", "corners", "round", "square", "avatar", "picture"])]
+    pub round_people: bool,
 
     /// # Spacing
     /// How much room rows and messages have above and below, in percent of
-    /// the usual.
+    /// the usual, from 50 to 200.
     #[setting(max_scope = "profile", keywords = ["theme", "density", "compact", "padding", "dense", "roomy"])]
-    pub spacing: Within<70, 150, 100>,
+    pub spacing: Within<50, 200, 100>,
 
     /// # Gaps between panels
-    /// The space between panels, from 0, where a line divides them, to 14.
+    /// The space between panels, from 0, where a line divides them, to 40.
     #[setting(max_scope = "profile", keywords = ["theme", "gap", "cards", "floating"])]
-    pub gaps: Within<0, 14, 0>,
+    pub gaps: Within<0, 40, 0>,
+
+    /// # Messages on cards
+    /// Whether each message lies on a card of its own.
+    #[setting(max_scope = "profile", keywords = ["theme", "cards", "floating", "bubble", "timeline"])]
+    pub message_cards: bool,
+
+    /// # Gaps between message cards
+    /// The space between messages on cards, from 0 to 24.
+    #[setting(max_scope = "profile", keywords = ["theme", "gap", "cards", "floating", "timeline"])]
+    pub message_gaps: Within<0, 24, 6>,
 
     /// # Thickness of lines
-    /// How thick the outlines of buttons, fields and panels are, from 1 to 3.
+    /// How thick the outlines of buttons, fields and panels are, from 1 to 6.
+    /// A field that has the keys is marked by its outline, so there is
+    /// always one.
     #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line"])]
-    pub lines: Within<1, 3, 1>,
+    pub lines: Within<1, 6, 1>,
 
     /// # Shadows
     /// How far the shadow of a menu or a dialog reaches, from 0 for none to
-    /// 32.
+    /// 64.
     #[setting(max_scope = "profile", keywords = ["theme", "shadow", "depth", "flat"])]
-    pub shadows: Within<0, 32, 15>,
+    pub shadows: Within<0, 64, 15>,
+
+    /// # Shadows of panels
+    /// How far the shadow of a panel reaches where there are gaps between
+    /// them, from 0 for none to 64.
+    #[setting(max_scope = "profile", keywords = ["theme", "shadow", "depth", "flat", "panel", "cards", "floating"])]
+    pub panel_shadows: Within<0, 64, 0>,
 
     /// # Raised edges
     /// Whether buttons and panels have a light and a dark edge, as if they
-    /// stood out.
-    #[setting(max_scope = "profile", keywords = ["theme", "bevel", "3d", "retro", "classic"])]
+    /// stood out, and fields one as if they were sunk in.
+    #[setting(max_scope = "profile", keywords = ["theme", "bevel", "3d", "retro", "classic", "sunken"])]
     pub raised: bool,
 }
 
-/// What is seen through the window bar, the navigator and the status bar
-/// (D884).
+impl Default for AppearanceShape {
+    fn default() -> Self {
+        Self {
+            corners: Within::default(),
+            panel_corners: OrAuto::Auto,
+            round_people: true,
+            spacing: Within::default(),
+            gaps: Within::default(),
+            message_cards: false,
+            message_gaps: Within::default(),
+            lines: Within::default(),
+            shadows: Within::default(),
+            panel_shadows: Within::default(),
+            raised: false,
+        }
+    }
+}
+
+/// What is seen through the window (D884, D1008).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum WindowEffect {
@@ -565,6 +691,8 @@ pub enum WindowEffect {
     Blur,
     /// The system's own glass, which is the blur until Kyubi can draw it.
     Glass,
+    /// What is behind the window, as it is.
+    Clear,
 }
 
 /// How a picture behind the window fits it (D1004).
@@ -580,29 +708,55 @@ pub enum PictureFit {
 
 /// # Window
 /// What the window is made of. What you don't set comes from the theme
-/// (D884, D1000 to D1002).
+/// (D884, D1000 to D1002, D1008).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.window", order = 102)]
 pub struct AppearanceWindow {
     /// # See-through window
-    /// What shows through the window bar, the navigator and the status bar.
-    /// Messages stay solid, and so does the whole window in high contrast or
-    /// where the system's own transparency is off.
-    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "mica", "acrylic", "blur", "glass", "vibrancy"])]
+    /// What shows through the parts of the window that are not solid. Your
+    /// own choice counts even where your system's transparency is off, and a
+    /// theme's doesn't.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "mica", "acrylic", "blur", "glass", "vibrancy", "clear"])]
     pub effect: WindowEffect,
 
     /// # Opacity
-    /// How much of the theme's colour covers what shows through, in percent,
-    /// from 30 to 100.
+    /// How much of the theme's colour covers what shows through, in percent.
+    /// This is for the window bar and the status bar, and for the parts
+    /// below that say `auto`.
     #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha"])]
-    pub opacity: Within<30, 100, 80>,
+    pub opacity: Within<0, 100, 80>,
+
+    /// # Opacity of the navigator
+    /// In percent. `auto` is that of the bars.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "rooms"])]
+    pub navigator_opacity: OrAuto<0, 100>,
+
+    /// # Opacity of messages
+    /// In percent, for messages and every other panel. `auto` is that of the
+    /// bars over a picture, and solid without one.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "panel", "timeline"])]
+    pub messages_opacity: OrAuto<0, 100>,
+
+    /// # Opacity of cards
+    /// In percent, for what lies on a panel in a colour of its own: fields,
+    /// cards, code and marked rows. `auto` is solid.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "field", "code"])]
+    pub cards_opacity: OrAuto<0, 100>,
 
     /// # Keep text readable
     /// Covers more than the opacity says where text could be lost on what is
-    /// behind the window, and draws less grain. Security marks stay readable
-    /// either way.
+    /// behind the window, and draws less grain. On a see-through panel that
+    /// often leaves no room for a grain. Security marks stay readable either
+    /// way.
     #[setting(max_scope = "profile", keywords = ["theme", "transparency", "contrast", "legible", "opacity"])]
     pub keep_readable: bool,
+
+    /// # Also in high contrast
+    /// Whether the effect, the picture, the grain and the system's accent
+    /// colour are there in high contrast too. The window is solid and plain
+    /// there otherwise.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "contrast", "accessibility", "picture", "grain"])]
+    pub in_high_contrast: bool,
 
     /// # Use the system's accent colour
     /// Whether the accent, links and the focus ring take the colour you chose
@@ -612,15 +766,15 @@ pub struct AppearanceWindow {
 
     /// # Grain
     /// How strong a fine grain, like that of paper, lies on the panels, from
-    /// 0 for none to 20.
+    /// 0 for none to 100.
     #[setting(max_scope = "profile", keywords = ["theme", "grain", "noise", "paper", "texture"])]
-    pub grain: Within<0, 20, 0>,
+    pub grain: Within<0, 100, 0>,
 
     /// # Picture
     /// A picture behind everything in the window: the path of a file, or in
     /// a theme the name of one in its `images` folder. `none` is no picture,
-    /// and empty is the theme's. The window is solid with one, and has no
-    /// grain. High contrast has no picture.
+    /// and empty is the theme's. Nothing else shows through a window with
+    /// one.
     #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "photo", "wallpaper", "pattern"])]
     pub picture: String,
 
@@ -635,7 +789,11 @@ impl Default for AppearanceWindow {
         Self {
             effect: WindowEffect::default(),
             opacity: Within::default(),
+            navigator_opacity: OrAuto::Auto,
+            messages_opacity: OrAuto::Auto,
+            cards_opacity: OrAuto::Auto,
             keep_readable: true,
+            in_high_contrast: false,
             system_accent: false,
             grain: Within::default(),
             picture: String::new(),

@@ -53,9 +53,9 @@ use super::{PanelKind, Workspace, notifier};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, Reader, navigator as nav_actions};
 use crate::actions as workspace_actions;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::settings::SettingsGlobal;
-use crate::theme::{OUTLINE, RADIUS_SMALL, scaled, spaced};
+use crate::theme::{OUTLINE, Place, RADIUS_SMALL, fonts, scaled, spaced};
 use crate::views::ViewKind;
 use kyubi_settings::theme::Token;
 
@@ -560,7 +560,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .bg(t.through(t.background))
+            .bg(t.through(Place::Bars, t.background))
             .border_t(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.5))
@@ -614,7 +614,7 @@ impl Workspace {
                 .bg(t.accent)
                 .shows(Token::Accent)
                 .text_color(t.on_accent)
-                .font_family(MONO)
+                .font_family(fonts::code())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(scaled(10.5))
                 .child(name)
@@ -692,7 +692,7 @@ impl Workspace {
                 .text_size(scaled(11.))
                 // GPUI finds where to cut a text by the widths of the
                 // element's own face, not of the text's runs.
-                .when(m.drawn_id().is_some(), |d| d.font_family(MONO))
+                .when(m.drawn_id().is_some(), |d| d.font_family(fonts::code()))
                 .child(id_text(name, m.drawn_id().as_slice()))
         });
         let place = div()

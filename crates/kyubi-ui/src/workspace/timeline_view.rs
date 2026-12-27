@@ -21,7 +21,7 @@ use gpui::{
     FocusHandle, Focusable as _, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query, div, list,
-    px, relative,
+    px, relative, rems,
 };
 use gpui_base::ElementExt as _;
 use gpui_base::input::{Textarea, TextareaState};
@@ -61,13 +61,14 @@ use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
 use crate::actions::panel::What;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT};
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
 use crate::theme::{
-    Mark, OUTLINE, PILL, RADIUS_CONTROL, RADIUS_SMALL, TEXT, scaled, shape::Depth as _, spaced,
-    tinted,
+    Corner, Mark, OUTLINE, PILL, RADIUS_CONTROL, RADIUS_PANEL, RADIUS_SMALL, TEXT, fonts, scaled,
+    shape::{self, Depth as _},
+    spaced, tinted,
 };
 use kyubi_settings::theme::Token;
 use row_notes::MARK_GAP;
@@ -156,13 +157,13 @@ impl SenderPart<'_> {
         }
     }
 
-    /// The face the part is drawn in: `None` for the theme's text face.
-    /// Every user ID is drawn in the monospace face, so a look-alike ID
-    /// shows as one (D123).
-    pub(super) const fn family(self) -> Option<&'static str> {
+    /// The face the part is drawn in: `None` for the interface's. Every
+    /// user ID is drawn in the code font, whose letters are hard to mistake
+    /// for each other in Kyubi's own and most others (D123, D1009).
+    pub(super) fn family(self) -> Option<SharedString> {
         match self {
             Self::Name(_) => None,
-            Self::Id { .. } => Some(MONO),
+            Self::Id { .. } => Some(fonts::code()),
         }
     }
 }
@@ -844,8 +845,15 @@ impl Workspace {
                 .and(self.identity(Element::TitleBarAccent, face.seed))
                 .unwrap_or(t.text_muted),
             4.,
-        )
-        .debug_selector(|| format!("timeline-header-{p}-accent"));
+            RoundEdge {
+                corner: Corner::InPanel,
+                above: self.corners_of(panel).top_left,
+                below: false,
+                goes_on: true,
+                line: EdgeLine::None,
+            },
+            || format!("timeline-header-{p}-accent"),
+        );
         // Always in the accessibility tree, drawn only when there is
         // something to say.
         let sync = div()
@@ -1323,12 +1331,15 @@ impl Workspace {
                     .rounded(RADIUS_CONTROL)
                     .border(OUTLINE)
                     .border_color(t.divider)
+                    .sinks_in()
                     .bg(t.surface_raised)
                     .shows(Token::SurfaceRaised)
-                    .child(
-                        account_edge(self.account_colour(Element::ComposerAccent, account), 3.5)
-                            .debug_selector(|| format!("composer-{p}-accent")),
-                    )
+                    .child(account_edge(
+                        self.account_colour(Element::ComposerAccent, account),
+                        3.5,
+                        RoundEdge::FIELD,
+                        || format!("composer-{p}-accent"),
+                    ))
                     // As wide as the composer, whose buttons narrow the field.
                     .children(self.render_completion(p, view, cx))
                     .children(reply)
@@ -1662,7 +1673,7 @@ impl Workspace {
         let muted = t.text_muted;
         let baseline = self.head_baseline.below_top();
         let sender = r.sender;
-        let parts: Vec<(HeadText, Option<&'static str>, SenderText)> = sender_parts(r)
+        let parts: Vec<(HeadText, Option<SharedString>, SenderText)> = sender_parts(r)
             .into_iter()
             .map(|part| {
                 let text = match part {
@@ -1820,7 +1831,7 @@ impl Workspace {
                         let (_, _, size) = HeadText::Time.face();
                         div()
                             .flex_none()
-                            .font_family(MONO)
+                            .font_family(fonts::code())
                             .text_size(scaled(size))
                             .text_color(self.tokens.text_muted)
                             .child(head_line::on_baseline(
@@ -1915,7 +1926,7 @@ impl Workspace {
                 .flex()
                 .flex_row()
                 .justify_end()
-                .font_family(MONO)
+                .font_family(fonts::code())
                 .text_color(t.text_muted)
                 .shows(Token::TextMuted)
                 .line_height(scaled(TEXT * BODY_LINE))
@@ -1947,6 +1958,16 @@ impl Workspace {
         } else {
             None
         };
+        // On a card of its own a message has the room and the corners of one
+        // that stands alone.
+        let card = shape::message_cards();
+        let (first, last) = (run.head || card.is_some(), !run.goes_on || card.is_some());
+        let back = back.or_else(|| card.map(|_| Token::SurfaceRaised));
+        let corner = if card.is_some() {
+            RADIUS_PANEL
+        } else {
+            RADIUS_CONTROL
+        };
         div()
             .id(SharedString::from(format!("{id}-{key}")))
             .role(role)
@@ -1964,8 +1985,9 @@ impl Workspace {
             .w_full()
             .px(scaled(10.))
             // The rows of one run stand closer together than two people's.
-            .when(run.head, |d| d.pt(spaced(1.)))
-            .when(!run.goes_on, |d| d.pb(spaced(1.)))
+            .when(first, |d| d.pt(spaced(1.)))
+            .when(last, |d| d.pb(spaced(1.)))
+            .when_some(card, |d, gap| d.py(scaled(gap / 2.)))
             .child(
                 // The element with the hover style has an ID: GPUI keeps
                 // hover state, and repaints when the pointer reaches or
@@ -1979,18 +2001,36 @@ impl Workspace {
                     .relative()
                     .w_full()
                     .px(scaled(10.))
-                    .pt(spaced(if run.head { ROW_PAD } else { RUN_PAD }))
-                    .pb(spaced(if run.goes_on { RUN_PAD } else { ROW_PAD }))
+                    .pt(spaced(if first { ROW_PAD } else { RUN_PAD }))
+                    .pb(spaced(if last { ROW_PAD } else { RUN_PAD }))
                     .flex()
                     .flex_row()
                     .gap(scaled(10.))
-                    .when(run.head, |d| d.rounded_t(RADIUS_CONTROL))
-                    .when(!run.goes_on, |d| d.rounded_b(RADIUS_CONTROL))
+                    .when(first, |d| d.rounded_t(corner))
+                    .when(last, |d| d.rounded_b(corner))
+                    .when(card.is_some(), |d| {
+                        d.border(OUTLINE).border_color(if marked || edited {
+                            t.link
+                        } else if r.mention {
+                            t.accent
+                        } else {
+                            t.divider
+                        })
+                    })
                     .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))
                     // Every row but one drawn as selected, an own or a
                     // mention row too.
                     .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
-                    .children(edge.map(|(colour, width)| account_edge(colour, width)))
+                    .children(edge.map(|(colour, width)| {
+                        let edge = RoundEdge {
+                            corner,
+                            above: first,
+                            below: last,
+                            goes_on: false,
+                            line: card.map_or(EdgeLine::None, |_| EdgeLine::Drawn),
+                        };
+                        account_edge(colour, width, edge, || format!("{id}-{key}-edge"))
+                    }))
                     .child(beside)
                     .child(
                         div()
@@ -2161,7 +2201,7 @@ impl Workspace {
                     .truncate()
                     .child(shown.drawn(REACTION_PICTURE)),
             )
-            .child(div().font_family(MONO).child(count.to_string()))
+            .child(div().font_family(fonts::code()).child(count.to_string()))
     }
 
     /// What can be done with a message, selected or pointed at. The buttons
@@ -2338,7 +2378,7 @@ impl Workspace {
             .gap(scaled(10.))
             .px(scaled(14.))
             .py(spaced(7.))
-            .font_family(MONO)
+            .font_family(fonts::code())
             .text_size(scaled(11.))
             .text_color(t.text_muted)
             .shows(Token::Divider)
@@ -2394,16 +2434,89 @@ fn people(ids: &[String]) -> (String, Vec<std::ops::Range<usize>>) {
     (text, at)
 }
 
-/// A bar down the left edge of what it is put in, which is `relative`.
-pub(super) fn account_edge(colour: Hsla, width: f32) -> Div {
+/// The outline of what a coloured bar is the edge of.
+#[derive(Clone, Copy)]
+pub(super) enum EdgeLine {
+    None,
+    /// The bar stands inside it.
+    Drawn,
+    /// It is only drawn at times, and the bar lies over it.
+    Clear,
+}
+
+/// The left edge of what [`account_edge`] puts its bar in.
+#[derive(Clone, Copy)]
+pub(super) struct RoundEdge {
+    /// How round its corners are.
+    pub corner: Corner,
+    /// Whether the upper one is round.
+    pub above: bool,
+    /// Whether the lower one is.
+    pub below: bool,
+    /// Whether it goes on below the bar, as a panel's below its header.
+    pub goes_on: bool,
+    pub line: EdgeLine,
+}
+
+impl RoundEdge {
+    /// The edge of a control or a row without an outline.
+    pub(super) const CONTROL: Self = Self {
+        corner: RADIUS_CONTROL,
+        above: true,
+        below: true,
+        goes_on: false,
+        line: EdgeLine::None,
+    };
+    /// That of a field.
+    const FIELD: Self = Self {
+        line: EdgeLine::Drawn,
+        ..Self::CONTROL
+    };
+    /// That of a row in a list, which has an outline while the keys are on it.
+    pub(super) const ROW: Self = Self {
+        line: EdgeLine::Clear,
+        ..Self::CONTROL
+    };
+}
+
+/// A bar down the left `edge` of what it is put in, which is `relative`. It is
+/// the edge of a sheet with the same corners, so it never stands out of them.
+/// `name` is its debug selector.
+pub(super) fn account_edge(
+    colour: Hsla,
+    width: f32,
+    edge: RoundEdge,
+    name: impl FnOnce() -> String,
+) -> Div {
+    let (line, radius) = match edge.line {
+        EdgeLine::None => (px(0.), edge.corner.radius()),
+        EdgeLine::Drawn => (px(0.), edge.corner.inside_outline()),
+        EdgeLine::Clear => (shape::outline(), edge.corner.radius()),
+    };
+    let wide = rems(radius.0 * 2.);
     div()
         .absolute()
-        .left_0()
-        .top_0()
-        .bottom_0()
+        .left(-line)
+        .top(-line)
+        .bottom(-line)
         .w(scaled(width))
-        .rounded_l(RADIUS_CONTROL)
-        .bg(colour)
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                // GPUI makes no corner rounder than half of an element's
+                // shorter side.
+                .w(wide)
+                .min_w_full()
+                .when(edge.goes_on, |d| d.min_h(wide))
+                .when(edge.above, |d| d.rounded_tl(radius))
+                .when(edge.below, |d| d.rounded_bl(radius))
+                .bg(colour)
+                .debug_selector(name),
+        )
 }
 
 /// A button of the selected message.

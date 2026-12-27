@@ -30,16 +30,17 @@ use super::membership::actions::{AcceptInvitation, DeclineInvitation};
 use super::membership_view::waiting_text;
 use super::nav_style::LatestLine;
 use super::status_bar::Ways;
+use super::timeline_view::{RoundEdge, account_edge};
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::notify::actions::{
     CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, OpenInbox, RowArg, Select,
     SetFilter, SetTab, SplitArg, SplitSelected, TabArg, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, row_height, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, row_height, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
@@ -793,7 +794,7 @@ impl Workspace {
                 div()
                     .min_w_0()
                     .truncate()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(11.))
                     .debug_selector(|| format!("inbox-{p}-inviter-id-{key}"))
                     .child(id_draw::styled(id_draw::draw_id(&words.user_id), &[])),
@@ -913,7 +914,7 @@ impl Workspace {
             .rounded(crate::theme::shape::Corner::Small(4.))
             .bg(t.highlight_badge)
             .text_color(t.on_accent)
-            .font_family(MONO)
+            .font_family(fonts::code())
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(scaled(10.))
             .child(match count {
@@ -956,15 +957,9 @@ impl Workspace {
         }
         let label = format!("{label}, in {room}, {}", model.label);
         let ink = if read { t.text_muted } else { t.text };
-        let edge = div()
-            .absolute()
-            .left(scaled(-1.))
-            .top(scaled(4.))
-            .bottom(scaled(4.))
-            .w(scaled(2.5))
-            .rounded(crate::theme::shape::Corner::Small(2.))
-            .bg(t.highlight_badge)
-            .debug_selector(|| format!("inbox-{p}-mention-{event}"));
+        let edge = account_edge(t.highlight_badge, 2.5, RoundEdge::ROW, || {
+            format!("inbox-{p}-mention-{event}")
+        });
         let mut body = Vec::new();
         if mention {
             body.push(edge.into_any_element());
@@ -1014,7 +1009,7 @@ impl Workspace {
         body.extend(labels::lately(time).map(|time| {
             div()
                 .flex_none()
-                .font_family(MONO)
+                .font_family(fonts::code())
                 .text_size(scaled(11.))
                 .text_color(t.text_muted)
                 .child(time)

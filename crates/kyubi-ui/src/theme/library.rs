@@ -53,6 +53,7 @@ const BUNDLED: &[(&str, &str)] = bundled![
     "clear-sight",
     "dracula",
     "dusk",
+    "floating-cards",
     "gruvbox",
     "iron-98",
     "nord",

@@ -22,6 +22,7 @@ use kyubi_decoder::NotDecoded;
 use kyubi_settings::theme::{FontFiles, ThemeFont, read_font};
 
 use super::behind::UNTIL_AGAIN;
+use super::live::config_dir;
 
 thread_local! {
     static KNOWN: RefCell<Known> = RefCell::default();
@@ -228,9 +229,10 @@ async fn run(work: Work, cx: &mut AsyncApp) {
     match work {
         Work::Read(folder, reading) => {
             let from = folder.clone();
+            let config = cx.update(|cx| config_dir(cx)).unwrap_or_default();
             let read = cx
                 .background_executor()
-                .spawn(async move { read_font(&from) });
+                .spawn(async move { read_font(&from, &config) });
             let read = read.await;
             KNOWN.with_borrow_mut(|known| {
                 if known.readings == reading {

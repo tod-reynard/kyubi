@@ -3,8 +3,9 @@
 
 //! The interface's font and the font of code, as `appearance.fonts` or the
 //! theme has them (D888). Both are families that Kyubi brings or the system
-//! has, or a font that a theme brings ([`super::brought`], D1006). A Matrix identifier is always in Kyubi's own monospace face, which
-//! tells look-alike characters apart (D123).
+//! has, or a font that a theme brings ([`super::brought`], D1006). Matrix
+//! identifiers, addresses, keys and times are drawn in the font of code
+//! (D1009).
 //!
 //! Like the shape, one choice serves the process (Q424).
 

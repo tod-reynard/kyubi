@@ -4189,6 +4189,29 @@ pub(crate) proof fn lemma_hs7_linear_over_a_picture()
     reveal(spec_linear_15);
 }
 
+/// HS-7, in values: the further linear values that the worked examples of
+/// `crate::see_through` with a grain (TW-13 and TW-14) reach.
+pub(crate) proof fn lemma_hs7_linear_under_a_grain()
+    ensures
+        spec_linear(0x19) == 97,
+        spec_linear(0x1e) == 130,
+        spec_linear(0x1f) == 137,
+        spec_linear(0x22) == 160,
+        spec_linear(0x38) == 395,
+        spec_linear(0x39) == 409,
+        spec_linear(0x41) == 529,
+        spec_linear(0x72) == 1683,
+        spec_linear(0xc7) == 5711,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_1);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_7);
+    reveal(spec_linear_12);
+}
+
 /// HS-7, in values: the linear values that the worked examples of
 /// `crate::strong_scheme` (HC-5 and HC-7) reach, with that of the darkest
 /// ground of a light scheme and of the lightest of a dark one (HC-1).

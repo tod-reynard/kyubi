@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, Hsla,
+    AnyElement, App, AppContext as _, Context, Corners, Div, Focusable as _, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledText, WeakEntity, Window, div, px,
     transparent_black, uniform_list,
@@ -39,14 +39,18 @@ use super::keys_mark::wedge;
 use super::nav_style::LatestLine;
 use super::navigator::{NavRow, OpenRoom};
 use super::pointing::Shows as _;
+use super::timeline_view::{RoundEdge, account_edge};
 use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions::panel::What;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
-use crate::theme::{Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, row_height, scaled, spaced};
+use crate::theme::{
+    BarGround as _, InCorner as _, Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, fonts,
+    row_height, scaled, spaced,
+};
 use crate::views::ViewKind;
 use kyubi_settings::theme::Token;
 
@@ -140,7 +144,7 @@ pub(super) fn id_line(text: impl Into<SharedString>, ids: &[&str], all_ids: bool
     div()
         .min_w_0()
         .truncate()
-        .when(all_ids, |d| d.font_family(MONO))
+        .when(all_ids, |d| d.font_family(fonts::code()))
         .child(id_text(text, ids))
 }
 
@@ -196,7 +200,7 @@ pub(super) fn pill(words: String, back: Hsla, ink: Hsla) -> Div {
         .rounded(crate::theme::shape::Corner::Small(4.))
         .bg(back)
         .text_color(ink)
-        .font_family(MONO)
+        .font_family(fonts::code())
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(scaled(10.))
         .child(words)
@@ -228,6 +232,10 @@ impl Workspace {
         let label = self
             .browsed()
             .map_or_else(|| NO_ACCOUNT.to_owned(), |a| a.label.clone());
+        let right = Corners {
+            bottom_right: self.corners_of(panel).bottom_right,
+            ..Corners::default()
+        };
         div()
             .id(SharedString::from(format!("navigator-{p}")))
             .role(Role::Navigation)
@@ -252,8 +260,9 @@ impl Workspace {
                             .min_w_0()
                             .min_h_0()
                             .relative()
-                            .bg(self.navigator_ground(panel, t.surface))
-                            .when(!self.shows_through(panel), |d| d.children(t.grain()))
+                            .in_corner(right)
+                            .bg(self.panel_ground(panel, t.surface))
+                            .children(t.grain(self.place_of(panel), right))
                             .map(|d| match self.render_create_join(p, cx) {
                                 Some(dialog) => d.child(dialog),
                                 None => d
@@ -276,14 +285,10 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// `ground` as a navigator is painted in it, which something may show
-    /// through (D884).
-    pub(super) fn navigator_ground(&self, panel: PanelId, ground: Hsla) -> Hsla {
-        if self.shows_through(panel) {
-            self.tokens.through(ground)
-        } else {
-            ground
-        }
+    /// `ground`, the background or the surface, as `panel` is painted in it,
+    /// which something may show through (D884, D1008).
+    pub(super) fn panel_ground(&self, panel: PanelId, ground: Hsla) -> Hsla {
+        self.tokens.through(self.place_of(panel), ground)
     }
 
     /// The accounts along the top, each its avatar: the browsed one framed
@@ -310,7 +315,14 @@ impl Workspace {
             .px(scaled(7.))
             .pt(spaced(6.))
             .pb(spaced(7.))
-            .bg(self.navigator_ground(panel, t.background))
+            .bar_ground(
+                self.panel_ground(panel, t.background),
+                Corners {
+                    bottom_left: false,
+                    bottom_right: false,
+                    ..self.corners_of(panel)
+                },
+            )
             .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
@@ -520,7 +532,7 @@ impl Workspace {
                     .bg(t.highlight_badge)
                     .shows(Token::HighlightBadge)
                     .text_color(t.on_accent)
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scaled(9.))
                     .debug_selector(|| name)
@@ -619,7 +631,13 @@ impl Workspace {
             .flex_none()
             .w(scaled(RAIL))
             .h_full()
-            .bg(self.navigator_ground(panel, t.background))
+            .bar_ground(
+                self.panel_ground(panel, t.background),
+                Corners {
+                    bottom_left: self.corners_of(panel).bottom_left,
+                    ..Corners::default()
+                },
+            )
             .border_r(OUTLINE)
             .border_color(t.divider);
         let tabs = div()
@@ -1263,17 +1281,13 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .debug_selector(|| name)
         });
-        let edge = div()
-            .absolute()
-            .left(scaled(-1.))
-            .top(scaled(4.))
-            .bottom(scaled(4.))
-            .w(scaled(2.5))
-            .rounded(crate::theme::shape::Corner::Small(2.))
-            .bg(room
-                .and(self.identity(Element::RoomListIndicator, face.seed))
-                .unwrap_or(t.link))
-            .debug_selector(|| format!("navigator-{p}-edge-{place}"));
+        let edge = account_edge(
+            room.and(self.identity(Element::RoomListIndicator, face.seed))
+                .unwrap_or(t.link),
+            2.5,
+            RoundEdge::ROW,
+            || format!("navigator-{p}-edge-{place}"),
+        );
         let entry = div()
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)

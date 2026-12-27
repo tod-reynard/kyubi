@@ -33,9 +33,9 @@ use super::tasks::{Row, StepName, Task};
 use super::{PanelKind, Workspace};
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, fonts, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
@@ -493,7 +493,7 @@ impl Workspace {
                 .flex_shrink(1.)
                 .min_w_0()
                 .truncate()
-                .font_family(MONO)
+                .font_family(fonts::code())
                 .text_size(scaled(11.))
                 .text_color(t.text_muted)
                 .child(id_text(id.clone(), &[id.as_str()]))

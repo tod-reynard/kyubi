@@ -1694,14 +1694,15 @@ fn expected(shape: &Shape) -> String {
             let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
             format!("Expected one of {}", values.join(", "))
         }
-        Shape::Number {
-            min: Some(min),
-            max: Some(max),
-        } => format!("Expected a whole number from {min} to {max}"),
-        Shape::Number { min: Some(min), .. } => {
-            format!("Expected a whole number of {min} or more")
+        Shape::Number { min, max, auto } => {
+            let number = match (min, max) {
+                (Some(min), Some(max)) => format!("a whole number from {min} to {max}"),
+                (Some(min), None) => format!("a whole number of {min} or more"),
+                _ => "a whole number".to_owned(),
+            };
+            let or = if *auto { ", or auto" } else { "" };
+            format!("Expected {number}{or}")
         }
-        Shape::Number { .. } => "Expected a whole number".to_owned(),
         Shape::Text => "The text does not fit this setting".to_owned(),
         Shape::Set(choices) => {
             let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();

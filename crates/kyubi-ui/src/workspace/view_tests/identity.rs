@@ -322,6 +322,94 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
     }
 }
 
+/// Every coloured bar at the edge of something round has its corners and
+/// paints no pixel outside of it, whatever the size of the corners and the
+/// width of the lines (B1325).
+#[gpui::test]
+fn coloured_bars_stay_inside_round_corners(cx: &mut TestAppContext) {
+    use super::super::stage_tests::Config;
+    use crate::paint::{lies_on, redraw};
+    use crate::settings::SettingsGlobal;
+
+    let (workspace, cx) = opened(cx);
+    let nav = navigator(&workspace, cx);
+    let one = timeline(&workspace, cx, 1);
+    let ctx = workspace.update(cx, |ws, _| ws.timeline_context(0, RoomKey(1)).raw());
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let bars = [
+        leak(format!("composer-{one}-accent")),
+        leak(format!("navigator-{nav}-edge-{ctx}")),
+        leak(format!("timeline-header-{one}-accent")),
+    ];
+    // With both rooms open the tabs lie at the panel's upper corners, and
+    // with one alone its header does.
+    for alone in [false, true] {
+        if alone {
+            let two = timeline(&workspace, cx, 2);
+            workspace.update_in(cx, |ws, window, cx| {
+                ws.close_panel(two, window, cx);
+            });
+        }
+        for (corners, lines, gaps) in [(0, 1_u8, 0), (5, 1, 8), (10, 3, 8), (32, 1, 20), (32, 4, 0)]
+        {
+            let config = Config::new(&[]);
+            let shape = format!(
+                r#"{{ "appearance.shape.corners": {corners}, "appearance.shape.lines": {lines},
+                    "appearance.shape.gaps": {gaps}, "appearance.shape.panel_corners": 24 }}"#
+            );
+            config.write("settings.jsonc", &shape);
+            let settings = config.load();
+            cx.update(|_, cx| cx.set_global(SettingsGlobal(settings)));
+            workspace.update_in(cx, Workspace::apply_appearance);
+            draw(cx);
+            let places = bars.map(|bar| (bar, cx.debug_bounds(bar).expect("it is drawn")));
+            let (quads, _, scale) = redraw(cx);
+            for (bar, place) in places {
+                let place = place.scale(scale);
+                let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() < 0.6;
+                // What it lies in has an outline around the bar, or goes on
+                // below it, as a header's panel does.
+                let line = f32::from(lines) * scale + 0.6;
+                let same_edge = |q: &&gpui::Quad| {
+                    (-0.6..line).contains(&(place.left() - q.bounds.left()).0)
+                        && (-0.6..line).contains(&(place.top() - q.bounds.top()).0)
+                        && q.bounds.bottom().0 > place.bottom().0 - 0.6
+                };
+                let (sheets, mut holders): (Vec<&gpui::Quad>, Vec<&gpui::Quad>) = quads
+                    .iter()
+                    .filter(same_edge)
+                    .partition(|q| near(q.bounds.size.width, place.size.width));
+                assert!(!holders.is_empty(), "{bar} is the edge of something");
+                // The nearest of all that is around it.
+                let nearest = holders.iter().map(|q| q.bounds.left().0).fold(0., f32::max);
+                holders.retain(|q| near(q.bounds.left(), gpui::ScaledPixels(nearest)));
+                // GPUI draws a large quad in parts, each with a mask of its own.
+                let on = |parts: &[&gpui::Quad], at| {
+                    let mut parts = parts.iter();
+                    parts.any(|part| lies_on(part, at) != (false, false))
+                };
+                let mut seen = 0;
+                for x in 0..16_u8 {
+                    let mut y = place.top().0 + 0.25;
+                    while y < place.bottom().0 {
+                        let x = place.left().0 + f32::from(x) / 2. + 0.25;
+                        let at = gpui::point(gpui::ScaledPixels(x), gpui::ScaledPixels(y));
+                        if on(&sheets, at) {
+                            seen += 1;
+                            let on_line =
+                                |q: &&gpui::Quad| q.border_color.a > 0. && lies_on(q, at).1;
+                            let held = on(&holders, at) && !holders.iter().any(on_line);
+                            assert!(held, "{bar} at {x}, {y} with {shape}");
+                        }
+                        y += 0.5;
+                    }
+                }
+                assert!(seen > 20, "{bar} can be seen with {shape}");
+            }
+        }
+    }
+}
+
 /// `only` sets one switch and every other the other way, and an element's
 /// switch is the setting its key names: the drawing code and the snapshot
 /// read the same one.

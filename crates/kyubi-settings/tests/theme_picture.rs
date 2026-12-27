@@ -164,5 +164,8 @@ fn a_file_that_is_no_picture_is_refused() {
         );
     }
     assert!(!dir.0.join("themes/mine/theme.toml").exists());
-    assert_eq!(read_picture(&large), Err("the file is larger than 32 MiB"));
+    assert_eq!(
+        read_picture(&large, &dir.0),
+        Err("the file is larger than 32 MiB")
+    );
 }

@@ -75,10 +75,27 @@ impl Given {
     /// Every setting a theme can give, part by part.
     pub const ALL: &[Self] = &[
         given(Part::Shape, "corners", "appearance.shape.corners"),
+        given(
+            Part::Shape,
+            "panel_corners",
+            "appearance.shape.panel_corners",
+        ),
+        given(Part::Shape, "round_people", "appearance.shape.round_people"),
         given(Part::Shape, "spacing", "appearance.shape.spacing"),
         given(Part::Shape, "gaps", "appearance.shape.gaps"),
+        given(
+            Part::Shape,
+            "message_cards",
+            "appearance.shape.message_cards",
+        ),
+        given(Part::Shape, "message_gaps", "appearance.shape.message_gaps"),
         given(Part::Shape, "lines", "appearance.shape.lines"),
         given(Part::Shape, "shadows", "appearance.shape.shadows"),
+        given(
+            Part::Shape,
+            "panel_shadows",
+            "appearance.shape.panel_shadows",
+        ),
         given(Part::Shape, "raised", "appearance.shape.raised"),
         given(Part::Shape, "focus_border", "appearance.focus_border"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
@@ -87,6 +104,31 @@ impl Given {
         given(Part::Icons, "emoji", "appearance.emoji"),
         given(Part::Window, "effect", "appearance.window.effect"),
         given(Part::Window, "opacity", "appearance.window.opacity"),
+        given(
+            Part::Window,
+            "navigator_opacity",
+            "appearance.window.navigator_opacity",
+        ),
+        given(
+            Part::Window,
+            "messages_opacity",
+            "appearance.window.messages_opacity",
+        ),
+        given(
+            Part::Window,
+            "cards_opacity",
+            "appearance.window.cards_opacity",
+        ),
+        given(
+            Part::Window,
+            "keep_readable",
+            "appearance.window.keep_readable",
+        ),
+        given(
+            Part::Window,
+            "in_high_contrast",
+            "appearance.window.in_high_contrast",
+        ),
         given(
             Part::Window,
             "system_accent",

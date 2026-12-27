@@ -627,12 +627,28 @@ fn a_sender_line_draws_the_user_id_after_the_name_in_monospace(cx: &mut TestAppC
             alone: true
         }]
     );
-    let faces: Vec<Option<&str>> = sender_parts(&named)
-        .into_iter()
-        .chain(sender_parts(&unnamed))
-        .map(SenderPart::family)
-        .collect();
-    assert_eq!(faces, [None, Some(MONO), Some(MONO)]);
+    let faces = || -> Vec<Option<gpui::SharedString>> {
+        let parts = [sender_parts(&named), sender_parts(&unnamed)].concat();
+        parts.into_iter().map(SenderPart::family).collect()
+    };
+    let mono = || Some(MONO.into());
+    assert_eq!(faces(), [None, mono(), mono()]);
+    // They follow the font of code (D1009).
+    crate::theme::fonts::pretend_installed(&["Example Mono"]);
+    let wanted = kyubi_settings::groups::AppearanceFonts {
+        code: "Example Mono".to_owned().try_into().expect("a font's name"),
+        ..Default::default()
+    };
+    cx.update(|cx| crate::theme::fonts::set(&wanted, &[None, None], cx));
+    let example = || Some("Example Mono".into());
+    assert_eq!(faces(), [None, example(), example()]);
+    cx.update(|cx| {
+        crate::theme::fonts::set(
+            &kyubi_settings::groups::AppearanceFonts::default(),
+            &[None, None],
+            cx,
+        )
+    });
     assert_eq!(sender_label(&named), "Carol");
     assert_eq!(sender_label(&unnamed), UNNAMED_SENDER);
 
@@ -1403,5 +1419,45 @@ fn alt_and_the_wheel_scroll_faster(cx: &mut TestAppContext) {
     let ways = [plain, Modifiers::alt(), plain].map(&mut scrolled);
     for (way, expected) in ways.into_iter().zip([40., 200., 40.]) {
         assert!((way - expected).abs() < 1., "{ways:?}");
+    }
+}
+
+/// The built-in Floating Cards theme (D1008): each message lies on a card of
+/// its own, in one colour and with round corners, as far from the next one
+/// as the theme says, also where they come from one person; and a user who
+/// says otherwise has none.
+#[gpui::test]
+fn messages_lie_on_cards_of_their_own(cx: &mut TestAppContext) {
+    use super::super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    let theme = r#""appearance.theme": "floating-cards""#;
+    for (more, cards) in [
+        ("", true),
+        (r#", "appearance.shape.message_cards": false"#, false),
+    ] {
+        let config = Config::new(&[]);
+        config.write("settings.jsonc", &format!("{{ {theme}{more} }}"));
+        let settings = config.load();
+        cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+        let rows = (1..=3).map(|key| message_row(key, false)).collect();
+        let (workspace, cx, panel) = shown(cx, rows);
+        workspace.update_in(cx, Workspace::apply_appearance);
+        draw(cx);
+        let frames = [1, 2, 3].map(|key| frame_of(cx, panel, key));
+        let gaps = [0, 1].map(|at| f32::from(frames[at + 1].top() - frames[at].bottom()));
+        let (quads, _, scale) = crate::paint::redraw(cx);
+        let ground = |frame: &Bounds<Pixels>| {
+            let quads = quads.iter().filter(|q| q.bounds == frame.scale(scale));
+            quads.map(|q| q.corner_radii.top_left.0).fold(0., f32::max)
+        };
+        let round = frames.iter().map(ground).fold(f32::MAX, f32::min);
+        if cards {
+            assert!(gaps.iter().all(|gap| (gap - 6.).abs() < 1.), "{gaps:?}");
+            assert!((round / scale - 10.).abs() < 0.1, "{round}");
+        } else {
+            assert!(gaps.iter().all(|gap| *gap < 5.), "{gaps:?}");
+            assert!(round < 0.1, "{round}");
+        }
     }
 }

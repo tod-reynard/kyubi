@@ -13,6 +13,7 @@ use kyubi_core::theme_fonts::{MOST_FONT_BYTES, one_font};
 use sha2::{Digest as _, Sha256};
 
 use super::is_plain_name;
+use crate::here::leads_away;
 
 /// The directory of a theme's fonts, beside its file. Each is a folder in it.
 pub const FONTS_DIR: &str = "fonts";
@@ -71,16 +72,21 @@ impl std::fmt::Debug for FontFiles {
     }
 }
 
-/// Reads the font in `folder`.
+/// Reads the font in `folder`, one of a theme of the user whose settings are
+/// in `config`.
 ///
 /// # Errors
 ///
 /// The files cannot be read, or are no one font by the core's limits
 /// (FT-1); the text says which.
-pub fn read_font(folder: &Path) -> Result<FontFiles, &'static str> {
+pub fn read_font(folder: &Path, config: &Path) -> Result<FontFiles, &'static str> {
     const UNREAD: &str = "its files cannot be read";
+    const ELSEWHERE: &str = "one of its files is not on a drive of this computer";
     const NOT_ONE: &str =
         "its folder wants 1 to 16 font files of at most 32 MiB, and 64 MiB together";
+    if leads_away(folder, config) {
+        return Err(ELSEWHERE);
+    }
     let inside = folder.canonicalize().map_err(|_gone| UNREAD)?;
     let entries = std::fs::read_dir(folder).map_err(|_gone| UNREAD)?;
     let mut paths = Vec::new();
@@ -90,6 +96,9 @@ pub fn read_font(folder: &Path) -> Result<FontFiles, &'static str> {
         let ending = path.extension().and_then(|ending| ending.to_str());
         if !ending.is_some_and(|e| ENDINGS.iter().any(|known| known.eq_ignore_ascii_case(e))) {
             continue;
+        }
+        if leads_away(&path, config) {
+            return Err(ELSEWHERE);
         }
         // Asked before it is opened, since opening a pipe may wait for good.
         let real = path.canonicalize().map_err(|_gone| UNREAD)?;

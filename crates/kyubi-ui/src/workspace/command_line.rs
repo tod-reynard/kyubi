@@ -25,8 +25,7 @@ use super::messages_at::MessagesAt;
 use super::send_as::PendingSend;
 use super::slash::{self, Composed, Known, Typed};
 use super::{PanelKind, Workspace};
-use crate::assets::MONO;
-use crate::theme::{scaled, spaced};
+use crate::theme::{fonts, scaled, spaced};
 
 /// What the menu completes in a command, besides what it does in any
 /// message.
@@ -260,7 +259,7 @@ impl Workspace {
                     .aria_label(usage.clone())
                     .aria_value(usage)
                     .accessibility_id(format!("{base}.usage"))
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .flex()
                     .flex_row()
                     .flex_wrap()

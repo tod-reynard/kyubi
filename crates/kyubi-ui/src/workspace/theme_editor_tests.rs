@@ -356,3 +356,25 @@ fn a_picture_is_chosen_and_goes_into_the_theme(cx: &mut TestAppContext) {
     assert_eq!((value(cx).as_str(), behind(cx)), ("None", false));
     assert_eq!(snap(&ws, cx).unsaved, 1);
 }
+
+/// A number that can be left to Kyubi is typed as one, set back to `auto` by
+/// that word, and moves from where `auto` stands.
+#[gpui::test]
+fn a_number_can_be_left_to_kyubi(cx: &mut TestAppContext) {
+    let config = Config::new(&[("default", PROFILE)]);
+    let (ws, cx) = editor(&config, cx);
+    let key = "appearance.window.cards_opacity";
+    let value = |cx: &mut VisualTestContext| {
+        let rows = snap(&ws, cx).rows;
+        let row = rows.into_iter().find(|row| row.name == key);
+        row.expect("the row").value
+    };
+    run(cx, set(key, "40"));
+    assert_eq!(value(cx), "40");
+    run(cx, set(key, "101"));
+    assert_eq!(value(cx), "40");
+    run(cx, set(key, "auto"));
+    assert_eq!(value(cx), "auto");
+    run(cx, super::theme_editor::actions::Adjust { by: -10 });
+    assert_eq!(value(cx), "90");
+}

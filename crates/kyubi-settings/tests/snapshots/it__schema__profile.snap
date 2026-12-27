@@ -802,8 +802,8 @@ expression: s
       "minLength": 1,
       "maxLength": 64,
       "title": "Code font",
-      "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
-      "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+      "description": "The font of code, text files, Matrix IDs, addresses and keys. One\nwhose characters all have the same width lines up best, and one that\ntells l, I and 1 apart, and 0 and O, shows a look-alike ID.",
+      "markdownDescription": "The font of code, text files, Matrix IDs, addresses and keys. One\nwhose characters all have the same width lines up best, and one that\ntells `l`, `I` and `1` apart, and `0` and `O`, shows a look-alike ID.",
       "default": "Source Code Pro",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -814,8 +814,8 @@ expression: s
       "minLength": 1,
       "maxLength": 64,
       "title": "Interface font",
-      "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
-      "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+      "description": "The font of everything but code and Matrix IDs.",
+      "markdownDescription": "The font of everything but code and Matrix IDs.",
       "default": "Source Sans 3",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1267,10 +1267,10 @@ expression: s
     "appearance.shape.corners": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 16,
+      "maximum": 32,
       "title": "Rounded corners",
-      "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
-      "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+      "description": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
+      "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
       "default": 5,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1279,10 +1279,10 @@ expression: s
     "appearance.shape.gaps": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 14,
+      "maximum": 40,
       "title": "Gaps between panels",
-      "description": "The space between panels, from 0, where a line divides them, to 14.",
-      "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+      "description": "The space between panels, from 0, where a line divides them, to 40.",
+      "markdownDescription": "The space between panels, from 0, where a line divides them, to 40.",
       "default": 0,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1291,11 +1291,64 @@ expression: s
     "appearance.shape.lines": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 3,
+      "maximum": 6,
       "title": "Thickness of lines",
-      "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
-      "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+      "description": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
+      "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
       "default": 1,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.message_cards": {
+      "type": "boolean",
+      "title": "Messages on cards",
+      "description": "Whether each message lies on a card of its own.",
+      "markdownDescription": "Whether each message lies on a card of its own.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.message_gaps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 24,
+      "title": "Gaps between message cards",
+      "description": "The space between messages on cards, from 0 to 24.",
+      "markdownDescription": "The space between messages on cards, from 0 to 24.",
+      "default": 6,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.panel_corners": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        {
+          "const": "auto"
+        }
+      ],
+      "title": "Corners of panels",
+      "description": "How round the corners of panels with gaps between them, of tabs and\nof message cards are, from 0 to 32. auto is a little rounder than\nbuttons.",
+      "markdownDescription": "How round the corners of panels with gaps between them, of tabs and\nof message cards are, from 0 to 32. `auto` is a little rounder than\nbuttons.",
+      "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.panel_shadows": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 64,
+      "title": "Shadows of panels",
+      "description": "How far the shadow of a panel reaches where there are gaps between\nthem, from 0 for none to 64.",
+      "markdownDescription": "How far the shadow of a panel reaches where there are gaps between\nthem, from 0 for none to 64.",
+      "default": 0,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1303,9 +1356,19 @@ expression: s
     "appearance.shape.raised": {
       "type": "boolean",
       "title": "Raised edges",
-      "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
-      "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+      "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out, and fields one as if they were sunk in.",
+      "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out, and fields one as if they were sunk in.",
       "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.round_people": {
+      "type": "boolean",
+      "title": "Round pictures of people",
+      "description": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+      "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+      "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1313,10 +1376,10 @@ expression: s
     "appearance.shape.shadows": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 32,
+      "maximum": 64,
       "title": "Shadows",
-      "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
-      "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+      "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n64.",
+      "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n64.",
       "default": 15,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1324,11 +1387,11 @@ expression: s
     },
     "appearance.shape.spacing": {
       "type": "integer",
-      "minimum": 70,
-      "maximum": 150,
+      "minimum": 50,
+      "maximum": 200,
       "title": "Spacing",
-      "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
-      "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+      "description": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
+      "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
       "default": 100,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1405,29 +1468,51 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.window.cards_opacity": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "const": "auto"
+        }
+      ],
+      "title": "Opacity of cards",
+      "description": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. auto is solid.",
+      "markdownDescription": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. `auto` is solid.",
+      "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.window.effect": {
-      "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+      "description": "What shows through the parts of the window that are not solid. Your\nown choice counts even where your system's transparency is off, and a\ntheme's doesn't.",
       "type": "string",
       "enum": [
         "solid",
         "wallpaper",
         "blur",
-        "glass"
+        "glass",
+        "clear"
       ],
       "enumDescriptions": [
         "Nothing.",
         "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
         "What is behind the window, blurred, where the system can do it.",
-        "The system's own glass, which is the blur until Kyubi can draw it."
+        "The system's own glass, which is the blur until Kyubi can draw it.",
+        "What is behind the window, as it is."
       ],
       "markdownEnumDescriptions": [
         "Nothing.",
         "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
         "What is behind the window, blurred, where the system can do it.",
-        "The system's own glass, which is the blur until Kyubi can draw it."
+        "The system's own glass, which is the blur until Kyubi can draw it.",
+        "What is behind the window, as it is."
       ],
       "title": "See-through window",
-      "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+      "markdownDescription": "What shows through the parts of the window that are not solid. Your\nown choice counts even where your system's transparency is off, and a\ntheme's doesn't.",
       "default": "solid",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1436,11 +1521,21 @@ expression: s
     "appearance.window.grain": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 20,
+      "maximum": 100,
       "title": "Grain",
-      "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
-      "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+      "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
+      "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
       "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.in_high_contrast": {
+      "type": "boolean",
+      "title": "Also in high contrast",
+      "description": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+      "markdownDescription": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+      "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1448,20 +1543,58 @@ expression: s
     "appearance.window.keep_readable": {
       "type": "boolean",
       "title": "Keep text readable",
-      "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
-      "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+      "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. On a see-through panel that\noften leaves no room for a grain. Security marks stay readable either\nway.",
+      "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. On a see-through panel that\noften leaves no room for a grain. Security marks stay readable either\nway.",
       "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.messages_opacity": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "const": "auto"
+        }
+      ],
+      "title": "Opacity of messages",
+      "description": "In percent, for messages and every other panel. auto is that of the\nbars over a picture, and solid without one.",
+      "markdownDescription": "In percent, for messages and every other panel. `auto` is that of the\nbars over a picture, and solid without one.",
+      "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.navigator_opacity": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "const": "auto"
+        }
+      ],
+      "title": "Opacity of the navigator",
+      "description": "In percent. auto is that of the bars.",
+      "markdownDescription": "In percent. `auto` is that of the bars.",
+      "default": "auto",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
     "appearance.window.opacity": {
       "type": "integer",
-      "minimum": 30,
+      "minimum": 0,
       "maximum": 100,
       "title": "Opacity",
-      "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
-      "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+      "description": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say auto.",
+      "markdownDescription": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say `auto`.",
       "default": 80,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1470,8 +1603,8 @@ expression: s
     "appearance.window.picture": {
       "type": "string",
       "title": "Picture",
-      "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
-      "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+      "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. Nothing else shows through a window with\none.",
+      "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. Nothing else shows through a window with\none.",
       "default": "",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -3852,8 +3985,8 @@ expression: s
           "minLength": 1,
           "maxLength": 64,
           "title": "Code font",
-          "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
-          "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+          "description": "The font of code, text files, Matrix IDs, addresses and keys. One\nwhose characters all have the same width lines up best, and one that\ntells l, I and 1 apart, and 0 and O, shows a look-alike ID.",
+          "markdownDescription": "The font of code, text files, Matrix IDs, addresses and keys. One\nwhose characters all have the same width lines up best, and one that\ntells `l`, `I` and `1` apart, and `0` and `O`, shows a look-alike ID.",
           "default": "Source Code Pro",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -3864,8 +3997,8 @@ expression: s
           "minLength": 1,
           "maxLength": 64,
           "title": "Interface font",
-          "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
-          "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+          "description": "The font of everything but code and Matrix IDs.",
+          "markdownDescription": "The font of everything but code and Matrix IDs.",
           "default": "Source Sans 3",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4317,10 +4450,10 @@ expression: s
         "shape.corners": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 16,
+          "maximum": 32,
           "title": "Rounded corners",
-          "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
-          "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+          "description": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
+          "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
           "default": 5,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4329,10 +4462,10 @@ expression: s
         "shape.gaps": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 14,
+          "maximum": 40,
           "title": "Gaps between panels",
-          "description": "The space between panels, from 0, where a line divides them, to 14.",
-          "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+          "description": "The space between panels, from 0, where a line divides them, to 40.",
+          "markdownDescription": "The space between panels, from 0, where a line divides them, to 40.",
           "default": 0,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4341,11 +4474,64 @@ expression: s
         "shape.lines": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 3,
+          "maximum": 6,
           "title": "Thickness of lines",
-          "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
-          "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+          "description": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
+          "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
           "default": 1,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.message_cards": {
+          "type": "boolean",
+          "title": "Messages on cards",
+          "description": "Whether each message lies on a card of its own.",
+          "markdownDescription": "Whether each message lies on a card of its own.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.message_gaps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24,
+          "title": "Gaps between message cards",
+          "description": "The space between messages on cards, from 0 to 24.",
+          "markdownDescription": "The space between messages on cards, from 0 to 24.",
+          "default": 6,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.panel_corners": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "title": "Corners of panels",
+          "description": "How round the corners of panels with gaps between them, of tabs and\nof message cards are, from 0 to 32. auto is a little rounder than\nbuttons.",
+          "markdownDescription": "How round the corners of panels with gaps between them, of tabs and\nof message cards are, from 0 to 32. `auto` is a little rounder than\nbuttons.",
+          "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.panel_shadows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "title": "Shadows of panels",
+          "description": "How far the shadow of a panel reaches where there are gaps between\nthem, from 0 for none to 64.",
+          "markdownDescription": "How far the shadow of a panel reaches where there are gaps between\nthem, from 0 for none to 64.",
+          "default": 0,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -4353,9 +4539,19 @@ expression: s
         "shape.raised": {
           "type": "boolean",
           "title": "Raised edges",
-          "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
-          "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+          "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out, and fields one as if they were sunk in.",
+          "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out, and fields one as if they were sunk in.",
           "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.round_people": {
+          "type": "boolean",
+          "title": "Round pictures of people",
+          "description": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+          "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+          "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -4363,10 +4559,10 @@ expression: s
         "shape.shadows": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 32,
+          "maximum": 64,
           "title": "Shadows",
-          "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
-          "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+          "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n64.",
+          "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n64.",
           "default": 15,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4374,11 +4570,11 @@ expression: s
         },
         "shape.spacing": {
           "type": "integer",
-          "minimum": 70,
-          "maximum": 150,
+          "minimum": 50,
+          "maximum": 200,
           "title": "Spacing",
-          "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
-          "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+          "description": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
+          "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
           "default": 100,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4455,29 +4651,51 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "window.cards_opacity": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "title": "Opacity of cards",
+          "description": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. auto is solid.",
+          "markdownDescription": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. `auto` is solid.",
+          "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "window.effect": {
-          "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+          "description": "What shows through the parts of the window that are not solid. Your\nown choice counts even where your system's transparency is off, and a\ntheme's doesn't.",
           "type": "string",
           "enum": [
             "solid",
             "wallpaper",
             "blur",
-            "glass"
+            "glass",
+            "clear"
           ],
           "enumDescriptions": [
             "Nothing.",
             "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
             "What is behind the window, blurred, where the system can do it.",
-            "The system's own glass, which is the blur until Kyubi can draw it."
+            "The system's own glass, which is the blur until Kyubi can draw it.",
+            "What is behind the window, as it is."
           ],
           "markdownEnumDescriptions": [
             "Nothing.",
             "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
             "What is behind the window, blurred, where the system can do it.",
-            "The system's own glass, which is the blur until Kyubi can draw it."
+            "The system's own glass, which is the blur until Kyubi can draw it.",
+            "What is behind the window, as it is."
           ],
           "title": "See-through window",
-          "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+          "markdownDescription": "What shows through the parts of the window that are not solid. Your\nown choice counts even where your system's transparency is off, and a\ntheme's doesn't.",
           "default": "solid",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4486,11 +4704,21 @@ expression: s
         "window.grain": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 20,
+          "maximum": 100,
           "title": "Grain",
-          "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
-          "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+          "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
+          "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
           "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.in_high_contrast": {
+          "type": "boolean",
+          "title": "Also in high contrast",
+          "description": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+          "markdownDescription": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+          "default": false,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -4498,20 +4726,58 @@ expression: s
         "window.keep_readable": {
           "type": "boolean",
           "title": "Keep text readable",
-          "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
-          "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+          "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. On a see-through panel that\noften leaves no room for a grain. Security marks stay readable either\nway.",
+          "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. On a see-through panel that\noften leaves no room for a grain. Security marks stay readable either\nway.",
           "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.messages_opacity": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "title": "Opacity of messages",
+          "description": "In percent, for messages and every other panel. auto is that of the\nbars over a picture, and solid without one.",
+          "markdownDescription": "In percent, for messages and every other panel. `auto` is that of the\nbars over a picture, and solid without one.",
+          "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.navigator_opacity": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "title": "Opacity of the navigator",
+          "description": "In percent. auto is that of the bars.",
+          "markdownDescription": "In percent. `auto` is that of the bars.",
+          "default": "auto",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
         "window.opacity": {
           "type": "integer",
-          "minimum": 30,
+          "minimum": 0,
           "maximum": 100,
           "title": "Opacity",
-          "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
-          "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+          "description": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say auto.",
+          "markdownDescription": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say `auto`.",
           "default": 80,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4520,8 +4786,8 @@ expression: s
         "window.picture": {
           "type": "string",
           "title": "Picture",
-          "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
-          "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+          "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. Nothing else shows through a window with\none.",
+          "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. Nothing else shows through a window with\none.",
           "default": "",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -5197,8 +5463,8 @@ expression: s
               "minLength": 1,
               "maxLength": 64,
               "title": "Code font",
-              "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
-              "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+              "description": "The font of code, text files, Matrix IDs, addresses and keys. One\nwhose characters all have the same width lines up best, and one that\ntells l, I and 1 apart, and 0 and O, shows a look-alike ID.",
+              "markdownDescription": "The font of code, text files, Matrix IDs, addresses and keys. One\nwhose characters all have the same width lines up best, and one that\ntells `l`, `I` and `1` apart, and `0` and `O`, shows a look-alike ID.",
               "default": "Source Code Pro",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5209,8 +5475,8 @@ expression: s
               "minLength": 1,
               "maxLength": 64,
               "title": "Interface font",
-              "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
-              "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+              "description": "The font of everything but code and Matrix IDs.",
+              "markdownDescription": "The font of everything but code and Matrix IDs.",
               "default": "Source Sans 3",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5643,10 +5909,10 @@ expression: s
             "corners": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 16,
+              "maximum": 32,
               "title": "Rounded corners",
-              "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
-              "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+              "description": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
+              "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
               "default": 5,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5655,10 +5921,10 @@ expression: s
             "gaps": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 14,
+              "maximum": 40,
               "title": "Gaps between panels",
-              "description": "The space between panels, from 0, where a line divides them, to 14.",
-              "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+              "description": "The space between panels, from 0, where a line divides them, to 40.",
+              "markdownDescription": "The space between panels, from 0, where a line divides them, to 40.",
               "default": 0,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5667,11 +5933,64 @@ expression: s
             "lines": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 3,
+              "maximum": 6,
               "title": "Thickness of lines",
-              "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
-              "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+              "description": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
+              "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
               "default": 1,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "message_cards": {
+              "type": "boolean",
+              "title": "Messages on cards",
+              "description": "Whether each message lies on a card of its own.",
+              "markdownDescription": "Whether each message lies on a card of its own.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "message_gaps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 24,
+              "title": "Gaps between message cards",
+              "description": "The space between messages on cards, from 0 to 24.",
+              "markdownDescription": "The space between messages on cards, from 0 to 24.",
+              "default": 6,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "panel_corners": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 32
+                },
+                {
+                  "const": "auto"
+                }
+              ],
+              "title": "Corners of panels",
+              "description": "How round the corners of panels with gaps between them, of tabs and\nof message cards are, from 0 to 32. auto is a little rounder than\nbuttons.",
+              "markdownDescription": "How round the corners of panels with gaps between them, of tabs and\nof message cards are, from 0 to 32. `auto` is a little rounder than\nbuttons.",
+              "default": "auto",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "panel_shadows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64,
+              "title": "Shadows of panels",
+              "description": "How far the shadow of a panel reaches where there are gaps between\nthem, from 0 for none to 64.",
+              "markdownDescription": "How far the shadow of a panel reaches where there are gaps between\nthem, from 0 for none to 64.",
+              "default": 0,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -5679,9 +5998,19 @@ expression: s
             "raised": {
               "type": "boolean",
               "title": "Raised edges",
-              "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
-              "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+              "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out, and fields one as if they were sunk in.",
+              "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out, and fields one as if they were sunk in.",
               "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "round_people": {
+              "type": "boolean",
+              "title": "Round pictures of people",
+              "description": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+              "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+              "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -5689,10 +6018,10 @@ expression: s
             "shadows": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 32,
+              "maximum": 64,
               "title": "Shadows",
-              "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
-              "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+              "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n64.",
+              "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n64.",
               "default": 15,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5700,11 +6029,11 @@ expression: s
             },
             "spacing": {
               "type": "integer",
-              "minimum": 70,
-              "maximum": 150,
+              "minimum": 50,
+              "maximum": 200,
               "title": "Spacing",
-              "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
-              "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+              "description": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
+              "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
               "default": 100,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5782,29 +6111,51 @@ expression: s
         "window": {
           "type": "object",
           "properties": {
+            "cards_opacity": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                {
+                  "const": "auto"
+                }
+              ],
+              "title": "Opacity of cards",
+              "description": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. auto is solid.",
+              "markdownDescription": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. `auto` is solid.",
+              "default": "auto",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "effect": {
-              "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+              "description": "What shows through the parts of the window that are not solid. Your\nown choice counts even where your system's transparency is off, and a\ntheme's doesn't.",
               "type": "string",
               "enum": [
                 "solid",
                 "wallpaper",
                 "blur",
-                "glass"
+                "glass",
+                "clear"
               ],
               "enumDescriptions": [
                 "Nothing.",
                 "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
                 "What is behind the window, blurred, where the system can do it.",
-                "The system's own glass, which is the blur until Kyubi can draw it."
+                "The system's own glass, which is the blur until Kyubi can draw it.",
+                "What is behind the window, as it is."
               ],
               "markdownEnumDescriptions": [
                 "Nothing.",
                 "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
                 "What is behind the window, blurred, where the system can do it.",
-                "The system's own glass, which is the blur until Kyubi can draw it."
+                "The system's own glass, which is the blur until Kyubi can draw it.",
+                "What is behind the window, as it is."
               ],
               "title": "See-through window",
-              "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+              "markdownDescription": "What shows through the parts of the window that are not solid. Your\nown choice counts even where your system's transparency is off, and a\ntheme's doesn't.",
               "default": "solid",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5813,11 +6164,21 @@ expression: s
             "grain": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 20,
+              "maximum": 100,
               "title": "Grain",
-              "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
-              "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+              "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
+              "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
               "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "in_high_contrast": {
+              "type": "boolean",
+              "title": "Also in high contrast",
+              "description": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+              "markdownDescription": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+              "default": false,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -5825,20 +6186,58 @@ expression: s
             "keep_readable": {
               "type": "boolean",
               "title": "Keep text readable",
-              "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
-              "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+              "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. On a see-through panel that\noften leaves no room for a grain. Security marks stay readable either\nway.",
+              "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. On a see-through panel that\noften leaves no room for a grain. Security marks stay readable either\nway.",
               "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "messages_opacity": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                {
+                  "const": "auto"
+                }
+              ],
+              "title": "Opacity of messages",
+              "description": "In percent, for messages and every other panel. auto is that of the\nbars over a picture, and solid without one.",
+              "markdownDescription": "In percent, for messages and every other panel. `auto` is that of the\nbars over a picture, and solid without one.",
+              "default": "auto",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "navigator_opacity": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                {
+                  "const": "auto"
+                }
+              ],
+              "title": "Opacity of the navigator",
+              "description": "In percent. auto is that of the bars.",
+              "markdownDescription": "In percent. `auto` is that of the bars.",
+              "default": "auto",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
             "opacity": {
               "type": "integer",
-              "minimum": 30,
+              "minimum": 0,
               "maximum": 100,
               "title": "Opacity",
-              "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
-              "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+              "description": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say auto.",
+              "markdownDescription": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say `auto`.",
               "default": 80,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -5847,8 +6246,8 @@ expression: s
             "picture": {
               "type": "string",
               "title": "Picture",
-              "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
-              "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+              "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. Nothing else shows through a window with\none.",
+              "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. Nothing else shows through a window with\none.",
               "default": "",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",

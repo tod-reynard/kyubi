@@ -61,7 +61,7 @@ pub fn install(cx: &mut App) {
     follow(cx);
 }
 
-fn config_dir(cx: &App) -> Option<PathBuf> {
+pub(super) fn config_dir(cx: &App) -> Option<PathBuf> {
     let settings = cx.try_global::<SettingsGlobal>()?;
     Some(settings.0.config_dir().to_path_buf())
 }

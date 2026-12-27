@@ -3854,7 +3854,7 @@ focus usually is; one modifier and a home-row key is the cheapest one
 free on every system; and labelling whatever can be pressed keeps hint
 mode and the accessibility contract describing the same set.
 
-### D123. Every Matrix identifier drawn as text is in the monospace face, and a sender's line shows their user ID (accepted; the sender line's widths superseded by D125)
+### D123. Every Matrix identifier drawn as text is in the monospace face, and a sender's line shows their user ID (accepted; the sender line's widths superseded by D125, the check of another face by D1009)
 
 The owner decided it on 2026-12-20.
 
@@ -15720,7 +15720,7 @@ theme editor's "Fix it".
 Reason: mixing in white or black keeps the HSV hue but for rounding, so
 a red stays a red, and needs only whole numbers, so it can be proved.
 
-### D884. See-through windows are for themes that ask for them (accepted)
+### D884. See-through windows are for themes that ask for them (accepted; which parts and when superseded by D1008)
 
 - **A theme names an effect, not a system's feature**: `solid`,
   `wallpaper` (Mica), `blur` (acrylic, the blur of macOS and of Wayland)
@@ -15826,7 +15826,7 @@ Reason: an icon needs a small, plain part of SVG, small enough to read
 strictly in the main process. Received pictures still go to the
 locked-down one (D841).
 
-### D888. Fonts are chosen by name, and identifiers keep Kyubi's face (accepted; the choices listed as proposed are proposed)
+### D888. Fonts are chosen by name, and identifiers keep Kyubi's face (accepted; the choices listed as proposed are proposed; the point on identifiers superseded by D1009)
 
 - **`appearance.fonts.interface` and `.code`** name a family that Kyubi
   brings or the system has, however it is cased. Code is that in
@@ -16240,7 +16240,7 @@ start and its first instruction; one that reads the keyring; and root.
 Reason: the owner's question. The memory of a running kyubi holds every
 key that the rest of the at-rest plan protects.
 
-### D1000. How see-through a part of the window is, is decided by what has to be read on it (accepted; the choices listed as proposed are proposed)
+### D1000. How see-through a part of the window is, is decided by what has to be read on it (accepted; the choices listed as proposed are proposed; its limits superseded by D1008)
 
 Fills in D884 and settles Q1172.
 
@@ -16274,7 +16274,7 @@ Reason: the desktop behind a window is the one surface that neither the
 theme nor Kyubi knows, so what is promised about it has to hold for
 every colour.
 
-### D1001. The system's accent colour is a choice, and is made readable (accepted)
+### D1001. The system's accent colour is a choice, and is made readable (accepted; in high contrast superseded by D1008)
 
 - **`appearance.window.system_accent`, which a theme can give, takes the
   accent colour of the system's settings**: `UISettings` on Windows,
@@ -16292,7 +16292,7 @@ every colour.
 Reason: it is the one colour a user has already chosen for everything on
 their computer, and it was never chosen to be read on Kyubi's surfaces.
 
-### D1002. A grain lies under the content and gives way to the text (accepted; the choices listed as proposed are proposed)
+### D1002. A grain lies under the content and gives way to the text (accepted; the choices listed as proposed are proposed; its limits superseded by D1008)
 
 - **`appearance.window.grain`, which a theme can give, is a fine noise**
   of black and white specks on a panel's surface, from 0 to 20 percent
@@ -16347,7 +16347,7 @@ Reason: until now a theme without such a scheme lost all of its look
 where the system asks for contrast. WCAG 2.2's 7:1 (SC 1.4.6) is what
 Kyubi's own high-contrast schemes hold (D400).
 
-### D1004. A picture lies behind the whole window, and its own shades decide what covers it (accepted; the choices listed as proposed are proposed)
+### D1004. A picture lies behind the whole window, and its own shades decide what covers it (accepted; the choices listed as proposed are proposed; its limits superseded by D1008)
 
 - **`appearance.window.picture` is a picture behind everything**: the
   window bar, the navigator, the panels with their messages, the gaps
@@ -16457,3 +16457,138 @@ fonts of any web page after the same sanitizer.
 Reason: the system's font reader is the one part of a theme's way that
 Kyubi can't lock away, so the user decides about it, once, knowing which
 theme it is.
+
+### D1007. A file that a setting or a theme names is read only from this computer (accepted)
+
+- **On Windows a path can name another computer**, `\\host\share\a.png`,
+  and so can a link on the way to a file. Asking whether such a file is
+  there makes the system connect to that computer, past Tor and every
+  proxy, and may offer it a proof of the user's Windows password
+  (inferred from what Windows does for links, not tried).
+- **`kyubi_settings::here::leads_away` is asked first**, before anything
+  touches the file. It lets through a path from the root of a drive and
+  refuses all else: shares however they are written, devices, relative
+  paths. It reads the links on the way one by one and follows none.
+- **The picture behind the window is refused with a reason** in the
+  status bar and in the editor. A theme with such a link anywhere among
+  its files, icons, pictures and fonts is not listed, and nothing is
+  saved into it.
+- **Watching a folder follows no link either.** On Windows the watch
+  gets what kind of file is new with the news of it, instead of looking
+  at the file. Only NTFS gives that. Other file systems are watched as
+  before, and a link that appears there is followed: on a company's
+  share, where Windows by default follows none to another computer (from
+  its documentation, not tried), and on drives that mostly know no
+  links.
+- **What can be read in two ways is refused**: a name that ends with a
+  dot or a space, which Windows takes away from some paths and not from
+  others, and a link that names a root but no drive.
+- **What the user has connected stays theirs**: a drive letter for a
+  folder on another computer, a `themes` folder that is a link, and
+  settings that lie on a company's server, with the themes in them.
+- **Any setting that names a file asks it too**, before its first use.
+  Today `appearance.window.picture` is the only one that is read;
+  `privacy.attachments.ffmpeg_path` has it as a condition in TODO.md.
+
+Reason: settings are shared as text to paste and themes as folders, so
+either can be a stranger's, and a picture must not tell a stranger where
+a user of Tor is each time Kyubi starts.
+
+### D1008. What shows through, and when, is the theme's and the user's choice (accepted; the choices listed as proposed are proposed)
+
+Supersedes what D884, D1000, D1001, D1002 and D1004 fix without need.
+What those say about how text is kept readable stays.
+
+- **A limit of taste is a default.** The theme's author can change it
+  and the user can change it after them, in the order that every value
+  has (D881). Only what guards security, or what cannot be drawn, is
+  fixed, and each such limit says why.
+- **Each part has its own opacity.** `appearance.window.opacity` is that
+  of the window bar and the status bar, and of every part that says
+  `auto`. Beside it `navigator_opacity`, `messages_opacity` and
+  `cards_opacity` are for the navigator in a dock, for every other
+  panel, and for what lies on a panel in a colour of its own: fields,
+  cards, code and marked rows. Each takes 0 to 100 percent or `auto`.
+- **`auto` is what was fixed until now.** Panels are solid over the
+  desktop, and as see-through as the bars over a picture. The navigator
+  is as see-through as the bars. Cards are solid. In a window through
+  which nothing shows every part is solid, cards too, whatever is set
+  for them.
+- **High contrast is solid until somebody says otherwise.** With
+  `appearance.window.in_high_contrast` the effect, the picture, the
+  grain and the system's accent colour are there too, and what is kept
+  readable is then kept at 7:1.
+- **The user's own effect wins over the system's setting for
+  transparency**, and a theme's gives way to it: the system's setting is
+  the user's own too, and a theme's author doesn't know it. Windows
+  itself draws one colour in place of Mica while its setting is off
+  ([Microsoft](https://learn.microsoft.com/windows/apps/design/style/mica),
+  read 2026-12-26), which Kyubi can't change.
+- **`clear` is a fifth effect**: what is behind the window, neither
+  blurred nor tinted by the system. It is drawn wherever a window can be
+  see-through at all, also where the system's setting is off and the
+  user chose it. No other effect turns into it by itself (**proposed**),
+  since a theme that asks for a blur wasn't made for sharp edges behind
+  text.
+- **A grain lies on a picture too**, and on whatever else shows through
+  a panel. With `keep_readable` it is no stronger than leaves the text
+  readable on all of that together (component 171). The opacity takes
+  the room first: over the desktop a grain is often left out while text
+  is kept readable, unless the part is more opaque than its text needs.
+- **A theme can turn `keep_readable` off for its own look**, and the
+  user can turn it on again. It is on where neither says anything.
+  Security marks keep their contrast either way (D885).
+- **The bounds that were a matter of taste are gone**: opacity runs from
+  0 percent, and grain up to 100. Those of a shape are wide enough for
+  any look that can still be used: corners to 32 pixels, spacing from 50
+  to 200 percent, gaps to 40, lines to 6, shadows to 64.
+- **Panels and messages can be cards that float** (**proposed**), so
+  that a theme can look like the `cards` style of the mockup:
+  `panel_corners` for panels with gaps, for tabs and for cards, apart
+  from the corners of buttons, `panel_shadows` under them, and
+  `message_cards` with `message_gaps`. On cards each message has its
+  own, also where several come from one person.
+- **A shape changes no opacity.** D1000 made the navigator solid where
+  there are gaps between panels, so that one colour could cover its
+  round corners, and D1004 made them square over a picture. A user who
+  set gaps saw a navigator that had stopped being see-through, and
+  reported a fault. Now the corners are round and the opacity is as it
+  was asked for, with gaps and without. GPUI clips what is in a panel to
+  a rectangle, so each ground at a corner, and each coloured bar there,
+  is drawn round itself. The gap is as see-through as the bars, and bare
+  over a picture.
+- **People's pictures are round until somebody says otherwise**
+  (`round_people`). Without it they have the corners of rooms, and then
+  only the place and the name tell a person from a room.
+- **A field is sunk in where buttons are raised** (**proposed**), so
+  `raised` has both edges that its theme asks for.
+- **What stays fixed, and why.** A line is at least one pixel thick,
+  because the outline tells which field has the keys. A theme gives only
+  the settings that are listed (D886), and no security mark (D885).
+  Menus, dialogs and a dock that lies over the centre are solid, because
+  GPUI cannot blur what Kyubi itself draws, so text would lie on text.
+  The system draws nothing behind a window that has a picture, which
+  hides all of it. Text is smoothed in shades of grey in a see-through
+  window, because GPUI turns ClearType off there.
+
+Reason: which look somebody can read and likes is theirs to say. A
+default that is safe serves whoever doesn't care, and a limit only takes
+something from whoever does.
+
+### D1009. Matrix IDs follow the code font (accepted)
+
+Supersedes the third point of D888, and what D123 asks of a face that is
+not Kyubi's own.
+
+- **User IDs, room addresses, server names, keys and times are drawn in
+  `appearance.fonts.code`**, as code is: the user's choice, then the
+  theme's, also a font that the theme brings (D1006), then Kyubi's own.
+- **Kyubi's own code font stays the default**, and stays checked as D123
+  has it: it tells `l`, `I` and `1`, and `0` and `O`, apart. No other
+  font has to pass that check.
+- **What else guards against look-alike IDs stays**: their colours and
+  the server part that is never cut (D123).
+
+Reason: the user decided it on 2026-12-26. A theme might want another
+code font, and most code fonts tell those letters apart. A theme's own
+font files are asked about before their first use (D1006).

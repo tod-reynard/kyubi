@@ -36,6 +36,7 @@ impl Default for SystemWindow {
             can: Can {
                 wallpaper: false,
                 blur: false,
+                clear: false,
             },
             accent: None,
         }
@@ -44,14 +45,14 @@ impl Default for SystemWindow {
 
 impl SystemWindow {
     /// The answer as plain values, to compare two.
-    fn values(self) -> (u8, bool, bool, Option<(u8, u8, u8)>) {
+    fn values(self) -> (u8, Can, Option<(u8, u8, u8)>) {
         let transparency = match self.transparency {
             Transparency::On => 0,
             Transparency::Off => 1,
             Transparency::Unknown => 2,
         };
         let accent = self.accent.map(|c| (c.red, c.green, c.blue));
-        (transparency, self.can.wallpaper, self.can.blur, accent)
+        (transparency, self.can, accent)
     }
 }
 

@@ -27,9 +27,8 @@ use gpui::{
     TextSystem, Window, font, point, px,
 };
 
-use crate::assets::MONO;
 use crate::emoji::faces::with_emoji;
-use crate::theme::scaled;
+use crate::theme::{fonts, scaled};
 
 /// The line height of every text in a row's head, in design pixels: the
 /// height a 13-pixel name needs (D125).
@@ -54,9 +53,9 @@ impl HeadText {
 
     /// The face, weight and size, in design pixels, the text is drawn in.
     pub(crate) fn face(self) -> (SharedString, FontWeight, f32) {
-        let mono = SharedString::new_static(MONO);
+        let mono = fonts::code();
         match self {
-            Self::Name => (crate::theme::fonts::interface(), FontWeight::SEMIBOLD, 13.),
+            Self::Name => (fonts::interface(), FontWeight::SEMIBOLD, 13.),
             Self::Id => (mono, FontWeight::NORMAL, 10.),
             Self::IdAlone => (mono, FontWeight::SEMIBOLD, 12.),
             Self::Time => (mono, FontWeight::NORMAL, 10.5),
@@ -273,7 +272,7 @@ fn line_baseline(window: &Window) -> Pixels {
     let line = f32::from(style.line_height_in_pixels(rem));
     let own = style.font();
     let mono = gpui::Font {
-        family: SharedString::from(MONO),
+        family: fonts::code(),
         ..own.clone()
     };
     let system = window.text_system();

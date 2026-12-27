@@ -27,9 +27,9 @@ use kyubi_matrix::account::identity_reset::RecoveryAct;
 
 use super::{AccountCrypto, CryptoMark, FLOW_ACTIONS, FlowRow, VERIFICATION_VIEW, actions};
 use crate::a11y::Pressable as _;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::scroll::scrolled;
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced, tinted};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced, tinted};
 use crate::workspace::Workspace;
 use crate::workspace::identity::Element;
 use crate::workspace::navigator_view::tip;
@@ -533,7 +533,11 @@ impl Workspace {
                 "Your recovery key, shown once. Save it in a password manager or write it down: \
                  Kyubi keeps no copy.",
             )
-            .child(div().font_family(MONO).child(key.expose().to_owned()))
+            .child(
+                div()
+                    .font_family(fonts::code())
+                    .child(key.expose().to_owned()),
+            )
             .child(
                 div()
                     .flex()

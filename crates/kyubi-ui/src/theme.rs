@@ -19,13 +19,13 @@ use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::see_through::Behind;
 use kyubi_core::theme::ThemeColours;
-use kyubi_core::theme_lookup::{Contrast, mark_colour};
+use kyubi_core::theme_lookup::mark_colour;
 use kyubi_settings::Setting;
 use kyubi_settings::groups::{self, AppearanceFonts, Zoom};
-use kyubi_settings::store::ContextStack;
+use kyubi_settings::store::{ContextStack, Role};
 use kyubi_settings::theme::{Colour, ThemeFont, Token};
 
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::settings::SettingsGlobal;
 use crate::{os_contrast, os_window};
 
@@ -43,9 +43,11 @@ pub(crate) mod window;
 use draft::Draft;
 use library::{Colours, Fault, KYUBI, Wish};
 pub(crate) use shape::{
-    OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, row_height, spaced,
+    BarGround, Corner, InCorner, OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL, RADIUS_OVERLAY,
+    RADIUS_PANEL, RADIUS_SMALL, row_height, spaced,
 };
-use window::Made;
+pub(crate) use window::Place;
+use window::{Made, Making};
 
 /// The size of the workspace's text, a message's body among it, in design
 /// pixels.
@@ -121,6 +123,9 @@ pub(crate) struct Wanted {
     pub(crate) fonts: AppearanceFonts,
     /// `appearance.window.*`.
     pub(crate) window: groups::AppearanceWindow,
+    /// Whether `appearance.window.effect` is the user's own, a session's or a
+    /// policy's, and not the theme's or the default (D1008).
+    own_effect: bool,
     /// What the theme editor changed, which is in all of the above but the
     /// colours (D889).
     draft: Draft,
@@ -147,6 +152,7 @@ impl Wanted {
             shape: changed(&stack, draft),
             fonts: changed(&stack, draft),
             window: changed(&stack, draft),
+            own_effect: draft.setting(EFFECT).is_none() && is_set(&stack, EFFECT),
             draft: draft.clone(),
         }
     }
@@ -233,12 +239,13 @@ impl Wanted {
         };
         let kind = library::scheme_of(look);
         let own_accent = wish.sets(kind, Token::Accent);
-        let tokens = Tokens::of(&colours, look, growing).made_as(
-            &self.window,
+        let tokens = Tokens::of(&colours, look, growing).made_as(&Making {
+            wanted: &self.window,
+            own_effect: self.own_effect,
             own_accent,
-            os_window::now(cx),
+            system: os_window::now(cx),
             picture,
-        );
+        });
         (look, tokens, faults)
     }
 
@@ -299,6 +306,18 @@ impl Wanted {
     pub(crate) fn is_kyubis(&self) -> bool {
         self.appearance.theme.as_str() == KYUBI && self.from == groups::AppearanceFrom::default()
     }
+}
+
+/// `appearance.window.effect`.
+const EFFECT: &str = "appearance.window.effect";
+
+/// Whether a file, the session or a policy sets `key` here, and not only a
+/// theme or the default.
+fn is_set(stack: &ContextStack<'_>, key: &str) -> bool {
+    stack.inspect(key).is_ok_and(|report| {
+        let sets = |role: &Role| matches!(role, Role::Winner);
+        report.layers.iter().any(|layer| sets(&layer.role))
+    })
 }
 
 /// A group of settings with what the theme editor changed in it.
@@ -518,7 +537,7 @@ impl Tokens {
         };
         let ink = mark_colour(own, to_rgb(on), self.high_contrast);
         // Once more where something shows through what it is on.
-        let through = self.read_over(ink, &[on], Contrast::FourAndAHalf);
+        let through = self.read_over(ink, &[on], self.need());
         drawn(through.unwrap_or(ink))
     }
 
@@ -544,14 +563,9 @@ impl Tokens {
     pub fn mark_over(&self, mark: Mark, backs: &[Hsla]) -> (Hsla, Option<Hsla>) {
         let first = backs.first().copied().unwrap_or(self.surface);
         let ink = self.mark(mark, first);
-        let need = if self.high_contrast {
-            Contrast::Seven
-        } else {
-            Contrast::FourAndAHalf
-        };
-        match self.read_over(to_rgb(ink), backs, need) {
+        match self.read_over(to_rgb(ink), backs, self.need()) {
             Some(ink) => (drawn(ink), None),
-            None => (ink, Some(first)),
+            None => (ink, Some(Hsla { a: 1., ..first })),
         }
     }
 
@@ -575,9 +589,13 @@ impl Tokens {
     }
 
     /// The surfaces a row of a list or a timeline has.
-    pub const fn row_grounds(&self) -> [Hsla; 5] {
+    pub fn row_grounds(&self) -> [Hsla; 5] {
         [
-            self.surface,
+            if shape::message_cards().is_some() {
+                self.surface_raised
+            } else {
+                self.surface
+            },
             self.selection,
             self.hover,
             self.mention_highlight,
@@ -802,7 +820,7 @@ pub fn apply_to_components(
     gpui_component::Theme::change(component_mode, Some(window), cx);
     gpui_component::Theme::update(cx, |theme| {
         theme.font_family = fonts::interface();
-        theme.mono_font_family = MONO.into();
+        theme.mono_font_family = fonts::code();
         let text = text_size(zoom);
         theme.font_size = text;
         theme.mono_font_size = scaled(MONO_SIZE).to_pixels(text);

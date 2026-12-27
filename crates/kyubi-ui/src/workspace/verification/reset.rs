@@ -39,9 +39,8 @@ use kyubi_matrix::account::identity_reset::{
 use kyubi_matrix::account::removal::{KeyLossFacts, key_loss_reply};
 
 use super::{AccountCrypto, PanelKind, VERIFICATION_VIEW, actions};
-use crate::assets::MONO;
 use crate::clipboard;
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 use crate::workspace::Workspace;
 use crate::workspace::link_opener;
 use crate::workspace::status::StatusLine;
@@ -789,7 +788,7 @@ impl Workspace {
             .gap(scaled(8.))
             .child(
                 div()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(12.))
                     .child(page.to_owned()),
             )

@@ -44,11 +44,11 @@ use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::clipboard;
 use crate::scroll::scrolled;
 use crate::snapshot::ModelSnap;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, shape::Depth as _, spaced};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const ROOM_INFO_VIEW: &str = "room_info";
@@ -651,7 +651,7 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .font_family(MONO)
+                            .font_family(fonts::code())
                             .text_size(scaled(12.))
                             .child(id_text(text.to_owned(), &[text])),
                     ),

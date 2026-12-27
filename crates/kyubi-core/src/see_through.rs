@@ -974,9 +974,46 @@ pub fn parts(wanted: Opacities, picture: bool, through: bool) -> (r: Parts)
         through && picture ==> r.gap == 0,
         !picture ==> r.gap == r.bars,
 {
-    // Not written yet: a solid window, whatever is wanted.
-    let _ = (wanted, picture, through);
-    Parts { bars: 100, navigator: 100, messages: 100, cards: 100, gap: 100 }
+    if !through {
+        return Parts { bars: 100, navigator: 100, messages: 100, cards: 100, gap: 100 };
+    }
+    let bars = at_most_100(wanted.all);
+    Parts {
+        bars,
+        navigator: given_or(wanted.navigator, bars),
+        messages: given_or(
+            wanted.messages,
+            if picture {
+                bars
+            } else {
+                100
+            },
+        ),
+        cards: given_or(wanted.cards, 100),
+        gap: if picture {
+            0
+        } else {
+            bars
+        },
+    }
+}
+
+/// `given`, and more than 100 as 100, or `auto` where nothing is given.
+fn given_or(given: Option<u8>, auto: u8) -> (percent: u8)
+    ensures
+        percent == match given {
+            Some(value) => if value > 100 {
+                100
+            } else {
+                value
+            },
+            None => auto,
+        },
+{
+    match given {
+        Some(value) => at_most_100(value),
+        None => auto,
+    }
 }
 
 /// Says how opaque one panel is wanted, in percent. `parts` is what the

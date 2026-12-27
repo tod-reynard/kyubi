@@ -7267,7 +7267,7 @@ pixel. The display's own scale factor applies on top.
 
 *Built 2026-12-25 for colours, and 2026-12-26 for shape, icons, fonts
 and the window*
-([D880 to D888, D1000 to D1006](architecture.md#decision-records)), as
+([D880 to D888, D1000 to D1009](architecture.md#decision-records)), as
 planned in [plans/runtime-theming.md](plans/runtime-theming.md).
 
 A theme is a folder with a `theme.toml`, `theme.jsonc` or `theme.yaml`:
@@ -7283,10 +7283,10 @@ bundled theme is used in its place. The file has:
 | `[palette]` | Colours by name, which the schemes may use |
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
-| `[shape]` | `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised`, `focus_border`, as the settings `appearance.shape.*` and `appearance.focus_border` have them |
+| `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `shadows`, `panel_shadows`, `raised`, `focus_border`, as the settings `appearance.shape.*` and `appearance.focus_border` have them |
 | `[fonts]` | `interface` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
-| `[window]` | `effect`, `opacity`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
 | `fonts/<name>/`, beside the file | One font: a file for each weight and slant, each `.ttf`, `.otf`, `.woff` or `.woff2` |
 | `images/`, beside the file | The picture that `window.picture` names: PNG, JPEG, WebP or GIF, up to 32 MiB |
@@ -7312,30 +7312,53 @@ icons takes the place of a setting's default, so the user's own setting
 wins over it, and `appearance.from.shape`, `.fonts`, `.icons` and
 `.window` take each from another theme (D886).
 
-**A see-through window.** `effect` is `solid`, `wallpaper` (Mica on
-Windows 11), `blur` or `glass` (a blur until Kyubi draws Liquid Glass).
-It shows through the window bar, the navigator and the status bar, and
-never through messages. Kyubi covers as much of it as text needs to be
-read over any colour, however low the `opacity`, until the user turns
-`appearance.window.keep_readable` off. The window is solid in high
-contrast, where the system's own transparency is off, and where the
-system can't blur: on X11, and on a Wayland compositor without
-`ext-background-effect-v1` or KDE's older protocol. With gaps between
-panels the navigator is solid too (D884, D1000). Text is drawn without
-subpixel smoothing in such a window, which `gpui` 0.3.0 decides.
+**A see-through window (D884, D1000, D1008).** `effect` is `solid`,
+`wallpaper` (Mica on Windows 11), `blur`, `glass` (a blur until Kyubi
+draws Liquid Glass) or `clear`, which leaves what is behind as it is.
+Each part has an opacity in percent: `opacity` is that of the window bar
+and the status bar, and `navigator_opacity`, `messages_opacity` (every
+other panel) and `cards_opacity` (fields, cards, code and marked rows)
+are numbers of their own or `auto`. By default the bars and the
+navigator let something through, and messages and cards are solid. Gaps
+between panels change none of that, and are as see-through as the bars.
+Kyubi covers more than the opacity says where text could not be read
+over what is behind, until the theme or the user turns `keep_readable`
+off.
+
+What decides whether anything shows through:
+
+- In high contrast nothing does, unless the theme or the user sets
+  `in_high_contrast`. Text then has 7:1.
+
+- Where the system's own transparency is off, a theme's effect gives way
+  and one the user chose stays. Windows itself then draws one colour for
+  `wallpaper` and `blur`; `clear` is drawn.
+
+- `blur` needs a system that can: not X11, nor a Wayland compositor
+  without `ext-background-effect-v1` or KDE's older protocol. `clear`
+  needs a compositor on X11, and nothing elsewhere.
+
+- Menus, dialogs and a dock over the centre are always solid, since GPUI
+  can't blur what Kyubi draws itself.
+
+  Text is drawn without subpixel smoothing in such a window, which
+  `gpui` 0.3.0 decides.
 
 **A picture behind the window (D1004).** `picture` lies behind
 everything, the messages too, and the window is solid with it. Kyubi
 covers it by the `opacity`, and by more where text or a name would not
 be read on the darkest or the lightest shade the picture has: a faint
 pattern near the theme's own surface stays as it was made, and a photo
-is toned down. Fields, cards, code, marked rows, the selected tab and
-all that opens over the window stay solid. There is no picture in high
-contrast. Panels with gaps between them get square corners over one.
-Only the locked-down process looks into the file (D850), and the status
-bar says why one can't be shown. The theme editor chooses the picture in
-the system's dialog, and saving copies it into the theme as
-`images/background`, uncleaned, which the editor says.
+is toned down. Fields, cards, code and marked rows are solid until
+`cards_opacity` says otherwise, and all that opens over the window
+always is. In high contrast there is a picture only with
+`in_high_contrast`. In the gaps between panels it is bare. Only the
+locked-down process looks into the file (D850), and the status bar says
+why one can't be shown. The theme editor chooses the picture in the
+system's dialog, and saving copies it into the theme as
+`images/background`, uncleaned, which the editor says. On Windows a
+picture on another computer (`\\host\share`) is refused, and a theme
+with a link to one is not listed (D1007).
 
 **Fonts that a theme brings (D1006).** `interface = "house"` is the
 folder `fonts/house/` of the theme the fonts are taken from, and only
@@ -7375,16 +7398,31 @@ verification are in Kyubi's own colours whatever the theme. The core
 moves each lighter or darker until it has 4.5:1 on what it is drawn on,
 7:1 in high contrast. Where a mark is drawn on several surfaces and no
 colour serves all of them, it gets a small ground of its own. The lock,
-the shield and the key are Kyubi's own drawings too, and Matrix IDs keep
-Kyubi's code face, whatever font is chosen (D887, D888).
+the shield and the key are Kyubi's own drawings too (D887). Matrix IDs,
+addresses, keys and times are drawn in the code font, which a theme or
+the user may change (D1009): take it from `theme::fonts::code()`.
+
+**Cards that float (D1008).** With `gaps` each panel is a card, whose
+corners `panel_corners` rounds (`auto`: a little more than buttons) and
+under which `panel_shadows` lays a shadow. `message_cards` puts each
+message on a card too, `message_gaps` apart. The bundled Floating Cards
+has all of it and nothing else, so its few lines are a start for a theme
+with other colours.
 
 **Shape for new views.** Take corners from `RADIUS_CONTROL`,
-`RADIUS_OVERLAY`, `RADIUS_SMALL`, `PILL` or `Corner::Small(n)`, outlines
-from `OUTLINE`, the padding above and below a row's text from
-`spaced(n)`, the shadow of what lies over the window from `.floats()`,
-and a button's raised edge from `.stands_out(false)`, all in
-`kyubi_ui::theme`. A number of pixels in a view stays as it is in every
-theme.
+`RADIUS_PANEL` (a panel, a tab, a card in one), `RADIUS_OVERLAY`,
+`RADIUS_SMALL`, `PILL` or `Corner::Small(n)`, outlines from `OUTLINE`,
+the padding above and below a row's text from `spaced(n)`, the shadow of
+what lies over the window from `.floats()`, a button's raised edge from
+`.stands_out(false)`, and the sunken one of what is typed in from
+`.sinks_in()` (`a11y::field_border` has it), all in `kyubi_ui::theme`. A
+number of pixels in a view stays as it is in every theme. A ground that
+something may show through is `Tokens::through(place, colour)`, with the
+`Place` that it is part of. What has a ground of its own at a corner of
+a panel is `.in_corner(self.corners_of(panel))`, or for a low bar
+`.bar_ground(colour, corners)`, since GPUI clips a panel to a rectangle,
+and a coloured bar down the left edge of anything round is
+`account_edge`, which takes the corners of what it is the edge of.
 
 **Contrast.** The bundled themes are held to it by tests: text has 4.5:1
 on every surface it is drawn on, `accent`, `focus_ring` and `border` 3:1
@@ -7411,12 +7449,13 @@ needs no more than `[light]` and `[dark]`.
 |---|---|
 | Kyubi | The default |
 | Catppuccin (Latte and Mocha), Dracula (with Alucard), Gruvbox, Nord, Rosé Pine (with Dawn), Solarized, Tokyo Night | Ports of editor themes |
-| Iron 98 | Grey, square and with raised edges, as desktops were in 1998 |
+| Iron 98 | Grey and square, with raised buttons, sunken fields and square pictures, as desktops were in 1998 |
 | Terminal | Green phosphor, square, dense, in one width of letters |
 | System | The system's accent colour, and the wallpaper behind the navigator |
 | Washi | Warm paper with its grain |
 | Clear Sight | 7:1 in the ordinary schemes too, thick lines, more room, and blue for what went well with orange-red for what failed |
 | Dusk | Low glare, without white or black |
+| Floating Cards | Kyubi's own colours, with panels and messages on cards of their own and a soft shadow |
 | Aizome | Indigo and persimmon, opposite hues |
 | Tideline | Neighbouring hues, from moss to deep water |
 | Trine | Three hues a third of the circle apart, on grey |

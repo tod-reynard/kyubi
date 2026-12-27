@@ -41,9 +41,8 @@ use super::rich_rows::spoiler_free;
 use super::status::StatusLine;
 use super::{Workspace, id_draw};
 use crate::accounts::UNNAMED_SENDER;
-use crate::assets::MONO;
 use crate::settings::SettingsGlobal;
-use crate::theme::scaled;
+use crate::theme::{fonts, scaled};
 
 /// How much of a message the line under a room's name takes, in
 /// characters: more than the widest navigator shows, and little enough
@@ -246,7 +245,7 @@ impl LatestLine {
                 .font_weight(FontWeight::MEDIUM)
                 // The colon and the ellipsis too, or the cut is measured in
                 // another face than it is drawn in.
-                .when(by_id, |d| d.font_family(MONO))
+                .when(by_id, |d| d.font_family(fonts::code()))
                 .debug_selector(|| who_name)
                 .child(text)
         });

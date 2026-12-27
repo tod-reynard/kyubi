@@ -11,6 +11,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use notify::{Config, Event, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _};
 // Nothing uses this crate any more. Named only so that cargo doesn't report
@@ -45,7 +46,7 @@ pub struct WatchError;
 
 /// A watch, for as long as it is kept.
 pub struct Watcher {
-    _system: RecommendedWatcher,
+    _systems: [Option<RecommendedWatcher>; 2],
     whole: bool,
 }
 
@@ -68,29 +69,35 @@ impl Watcher {
         directories: &[PathBuf],
         heard: impl Fn(Changed) + Send + 'static,
     ) -> Result<Self, WatchError> {
+        let heard = Arc::new(Mutex::new(heard));
         let tell = move |event: notify::Result<Event>| {
-            heard(match event {
+            heard.lock().unwrap()(match event {
                 Ok(event) if !event.need_rescan() && !event.paths.is_empty() => {
                     Changed::Paths(event.paths.into_iter().collect())
                 }
                 _ => Changed::Any,
             });
         };
-        // A look at a file must not be heard as a change of it, or each
-        // report would cause the next.
-        let config = Config::default().with_event_kinds(EventKindMask::CORE);
-        let mut system = RecommendedWatcher::new(tell, config).map_err(|_error| WatchError)?;
-        let mut watch = |directory: &PathBuf| {
-            let watched = system.watch(directory, RecursiveMode::NonRecursive);
-            watched.is_ok()
+        let mut late = None;
+        let (every, tell_late) = (directories.to_vec(), tell.clone());
+        let careful = move |event: notify::Result<Event>| {
+            // Some file systems say only here that they can't be watched so.
+            if cfg!(windows) && event.is_err() && late.is_none() {
+                late = system(&every, true, tell_late.clone()).0;
+            }
+            tell_late(event);
         };
-        let watched = directories.iter().filter(|d| watch(d)).count();
-        if watched == 0 {
+        let (first, mut left) = system(directories, false, careful);
+        let mut second = None;
+        if cfg!(windows) && !left.is_empty() {
+            (second, left) = system(&left, true, tell);
+        }
+        if left.len() == directories.len() {
             return Err(WatchError);
         }
         Ok(Self {
-            _system: system,
-            whole: watched == directories.len(),
+            _systems: [first, second],
+            whole: left.is_empty(),
         })
     }
 
@@ -98,4 +105,31 @@ impl Watcher {
     pub const fn whole(&self) -> bool {
         self.whole
     }
+}
+
+/// A watch on `directories` that tells `tell`, and those of them that it
+/// could not be put on. On Windows a link that appears in one of them is
+/// looked at itself unless `follows`: the file it names may be on another
+/// computer (D1007). Only NTFS has that, so another file system needs a watch
+/// that follows.
+fn system(
+    directories: &[PathBuf],
+    follows: bool,
+    tell: impl FnMut(notify::Result<Event>) + Send + 'static,
+) -> (Option<RecommendedWatcher>, Vec<PathBuf>) {
+    // A look at a file must not be heard as a change of it, or each report
+    // would cause the next.
+    let config = Config::default()
+        .with_event_kinds(EventKindMask::CORE)
+        .with_windows_extended_information(!follows);
+    let Ok(mut system) = RecommendedWatcher::new(tell, config) else {
+        return (None, directories.to_vec());
+    };
+    let mut fails = |directory: &&PathBuf| {
+        system
+            .watch(directory, RecursiveMode::NonRecursive)
+            .is_err()
+    };
+    let left = directories.iter().filter(&mut fails).cloned().collect();
+    (Some(system), left)
 }

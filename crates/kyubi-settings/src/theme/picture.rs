@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{SaveError, Theme, is_plain_name};
+use crate::here::leads_away;
 use crate::write::{io, write_atomic};
 
 /// The key of the setting.
@@ -71,13 +72,18 @@ fn find(dir: &Path, name: &str) -> Result<PathBuf, &'static str> {
     }
 }
 
-/// The bytes of the picture at `path`.
+/// The bytes of the picture at `path`, for the user whose settings are in
+/// `config`.
 ///
 /// # Errors
 ///
-/// It is no ordinary file, can't be read or is larger than
-/// [`MAX_PICTURE_BYTES`]; the text says which.
-pub fn read_picture(path: &Path) -> Result<Vec<u8>, &'static str> {
+/// It may be on another computer, which is not asked then (D1007), is no
+/// ordinary file, can't be read or is larger than [`MAX_PICTURE_BYTES`]; the
+/// text says which.
+pub fn read_picture(path: &Path, config: &Path) -> Result<Vec<u8>, &'static str> {
+    if leads_away(path, config) {
+        return Err("the file is not on a drive of this computer; copy it to one first");
+    }
     // Asked first, since opening a pipe or a device may wait for good.
     if !path.is_file() {
         return Err("there is no such file");
@@ -94,10 +100,11 @@ pub fn read_picture(path: &Path) -> Result<Vec<u8>, &'static str> {
     }
 }
 
-/// Copies the picture whose path `value` holds into the theme in `dir`, and
+/// Copies the picture whose path `value` holds into the theme in `dir`, a
+/// folder of the themes in `config`, and
 /// has `value` name the copy. The copy doesn't have the name of the file, so
 /// a theme that is passed on doesn't tell it.
-pub(super) fn bring(value: &mut Value, dir: &Path) -> Result<(), SaveError> {
+pub(super) fn bring(value: &mut Value, dir: &Path, config: &Path) -> Result<(), SaveError> {
     let Some(path) = value.as_str() else {
         return Err(SaveError::NotGiven);
     };
@@ -116,7 +123,7 @@ pub(super) fn bring(value: &mut Value, dir: &Path) -> Result<(), SaveError> {
         *value = name.into();
         return Ok(());
     }
-    let bytes = read_picture(from).map_err(SaveError::Picture)?;
+    let bytes = read_picture(from, config).map_err(SaveError::Picture)?;
     let has = |at: usize, mark: &[u8]| bytes.get(at..).is_some_and(|rest| rest.starts_with(mark));
     let kind = KINDS.iter().find(|(_, at, mark)| has(*at, mark));
     let Some((ending, ..)) = kind else {

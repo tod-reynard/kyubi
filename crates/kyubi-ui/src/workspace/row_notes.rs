@@ -21,8 +21,8 @@ use super::navigator_view::{drawn_tip, id_ranges};
 use super::trust_mark::{self, Level};
 use super::{Workspace, head_line, row_actions};
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
-use crate::theme::{Mark, Tokens, mark_icon, scaled};
+use crate::assets::{Icon, icon};
+use crate::theme::{Mark, Tokens, fonts, mark_icon, scaled};
 
 /// The size of a note's icon, in design pixels.
 const MARK: f32 = 11.;
@@ -42,7 +42,7 @@ pub(super) fn marks_apart(notes: usize, time: Option<String>) -> Div {
         .flex()
         .flex_row()
         .gap_x(scaled(MARK_GAP))
-        .font_family(MONO)
+        .font_family(fonts::code())
         .text_size(scaled(size))
         .children((0..notes).map(|_| div().flex_none().w(scaled(MARK))))
         .children(time.map(|time| div().flex_none().child(time)))

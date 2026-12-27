@@ -9,7 +9,8 @@
 //! them again. On Linux and FreeBSD the settings portal has the accent colour
 //! and tells of its changes, and the Wayland compositor says once whether it
 //! blurs; no desktop there has a common setting against transparency, and X11
-//! has no blur that GPUI asks for.
+//! has no blur that GPUI asks for, but see-through windows where a
+//! compositing manager runs.
 
 use gpui::App;
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
@@ -39,6 +40,8 @@ fn ask() -> SystemWindow {
         can: Can {
             wallpaper: looks.wallpaper,
             blur: looks.blur,
+            // Windows and macOS compose every window.
+            clear: true,
         },
         accent: looks
             .accent
@@ -58,6 +61,7 @@ mod desktop {
     use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
     use wayland_client::protocol::wl_registry::{self, WlRegistry};
     use wayland_client::{Connection, Dispatch, QueueHandle};
+    use x11rb::protocol::xproto::ConnectionExt as _;
 
     /// The protocols GPUI blurs with (`gpui_platform_linux` 0.3.0,
     /// `wayland/client.rs`).
@@ -82,15 +86,19 @@ mod desktop {
     /// What the compositor can do, then the accent colour as it is and each
     /// change. Ends when the portal cannot be reached or the app has quit.
     async fn ask(answers: mpsc::UnboundedSender<SystemWindow>) -> ashpd::Result<()> {
-        let window = |accent| SystemWindow {
+        let (blur, clear) = match blurs() {
+            Some(blur) => (blur, true),
+            None => (false, is_composed()),
+        };
+        let mut now = SystemWindow {
             transparency: Transparency::Unknown,
             can: Can {
                 wallpaper: false,
-                blur: blurs(),
+                blur,
+                clear,
             },
-            accent,
+            accent: None,
         };
-        let mut now = window(None);
         if answers.send(now).is_err() {
             return Ok(());
         }
@@ -127,14 +135,25 @@ mod desktop {
         })
     }
 
-    /// Whether the session is a Wayland one whose compositor blurs what is
-    /// behind a window.
-    fn blurs() -> bool {
-        let Ok(connection) = Connection::connect_to_env() else {
-            return false;
-        };
+    /// Whether the compositor of a Wayland session blurs what is behind a
+    /// window, or `None` where the session is no Wayland one.
+    fn blurs() -> Option<bool> {
+        let connection = Connection::connect_to_env().ok()?;
         let globals = registry_queue_init::<Heard>(&connection);
-        globals.is_ok_and(|(globals, _)| offers(&globals))
+        Some(globals.is_ok_and(|(globals, _)| offers(&globals)))
+    }
+
+    /// Whether a compositing manager runs on the X11 screen, without which a
+    /// see-through window shows black. It holds this selection while it does
+    /// (Extended Window Manager Hints, `_NET_WM_CM_Sn`).
+    fn is_composed() -> bool {
+        let owner = || -> Result<u32, Box<dyn std::error::Error>> {
+            let (connection, screen) = x11rb::connect(None)?;
+            let name = format!("_NET_WM_CM_S{screen}");
+            let atom = connection.intern_atom(false, name.as_bytes())?.reply()?;
+            Ok(connection.get_selection_owner(atom.atom)?.reply()?.owner)
+        };
+        owner().is_ok_and(|owner| owner != x11rb::NONE)
     }
 
     fn offers(globals: &GlobalList) -> bool {
