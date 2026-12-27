@@ -120,6 +120,7 @@ async fn a_read_receipt_goes_only_from_the_focused_panel_at_its_tail() {
         draft_nonempty: false,
         at_tail: true,
         window_active: true,
+        covered: false,
     };
     // Unfocused, scrolled up, the window inactive: no permit, so nothing
     // can be sent, and the timeline sends nothing of its own.

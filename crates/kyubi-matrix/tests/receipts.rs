@@ -119,6 +119,7 @@ pub(crate) fn focus(panel: Option<PanelContext>) -> FocusFacts {
         draft_nonempty: true,
         at_tail: true,
         window_active: true,
+        covered: false,
     }
 }
 

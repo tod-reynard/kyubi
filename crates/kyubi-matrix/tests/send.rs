@@ -62,6 +62,7 @@ fn focus_states() -> Vec<FocusFacts> {
                             draft_nonempty,
                             at_tail,
                             window_active,
+                            covered: false,
                         });
                     }
                 }
@@ -160,6 +161,7 @@ fn d61_a_read_receipt_names_the_thread_on_screen() {
         draft_nonempty: false,
         at_tail: true,
         window_active: true,
+        covered: false,
     };
     let ask = |focus, thread| {
         let permit = receipt_permit(
@@ -528,6 +530,7 @@ fn sa10_an_unread_typing_setting_takes_its_safe_end() {
         draft_nonempty: true,
         at_tail: true,
         window_active: true,
+        covered: false,
     };
     for kind in KINDS {
         for read in reads {
@@ -559,6 +562,7 @@ fn stop_for(panel: PanelContext) -> TypingStop {
         draft_nonempty,
         at_tail: false,
         window_active: true,
+        covered: false,
     };
     let mut watch = ReceiptWatch::idle();
     assert!(watch.step(typing(true), None, true).typing.is_some());
@@ -614,6 +618,7 @@ fn sa16_sa17_an_actor_takes_only_what_names_its_account() {
         draft_nonempty: true,
         at_tail: true,
         window_active: true,
+        covered: false,
     };
     for kind in KINDS {
         assert!(receipt_permit(focus, mixed, kind).is_none());
