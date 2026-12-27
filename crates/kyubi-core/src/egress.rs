@@ -36,7 +36,7 @@
 //! [`own_media_server`] whether an item's server is the account's own.
 //!
 //! The submodule `preview` holds a component of its own, 82, "Image
-//! previews", properties PI-1 to PI-9: [`preview_fetch`] says which file an
+//! previews", properties PI-1 to PI-10: [`preview_fetch`] says which file an
 //! image message's preview is made from, [`preview_limit`] how large that
 //! file may be, and [`preview_over`] what the preview is when it is larger.
 use vstd::prelude::*;
