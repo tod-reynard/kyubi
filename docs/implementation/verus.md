@@ -1967,12 +1967,13 @@ that every other statement named. What that means in kyubi:
   CL-22, whom a word names), 121 (editing an account: AE-1 to AE-3, with
   which policy an account starts again, AE-4 to AE-6, which devices are
   signed out, and AE-8 to AE-12, when a request that cannot be undone is
-  sent and what is said of its end), 130 (encrypted databases: DB-1 to
-  DB-6), 144 (asking to join: KN-2 to KN-4, when a request is sent and
-  with which reason, and KN-6, who is told of one) and 136 (the lock:
-  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
-  what leaves the machine, what is shown in clear, or what is kept
-  secret joins the list.
+  sent and what is said of its end), 158 (which browser a link opens in:
+  LB-4, LB-5 and LB-8, what opens outside Tor, and LB-14, what is agreed
+  to), 130 (encrypted databases: DB-1 to DB-6), 144 (asking to join:
+  KN-2 to KN-4, when a request is sent and with which reason, and KN-6,
+  who is told of one) and 136 (the lock: LK-1) and 137 (log files: LE-1
+  to LE-6). A new component that decides what leaves the machine, what
+  is shown in clear, or what is kept secret joins the list.
 
 Component 92 (profiles) is there with three more statements: PF-18 and
 PF-23, a rename's steps and end, and PF-19 to PF-21, when a profile may

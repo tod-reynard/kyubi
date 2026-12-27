@@ -161,6 +161,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [154. Key badges](#154-key-badges)
   - [156. Theme lookup](#156-theme-lookup)
   - [157. The message index](#157-the-message-index)
+  - [158. Which browser a link opens in](#158-which-browser-a-link-opens-in)
   - [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown)
   - [164. How a sum is spelled](#164-how-a-sum-is-spelled)
   - [167. What an address says](#167-what-an-address-says)
@@ -308,6 +309,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 156 | Theme lookup | `kyubi-core::theme_lookup` | TV-1 to TV-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
+| 158 | Which browser a link opens in | `kyubi-core::link_browser` | LB-1 to LB-14 | A link in a message opens at once only in what the user chose, and where that would leave Tor or the account's proxy behind only in Tor Browser or with a consent stored for that; else a panel asks, warns, and marks no browser but Tor Browser where the link would leave Tor; what the panel offers opens under every connection, unless the link would by then leave more behind than the panel said; a browser gets `http` and `https` links alone, and a Tor Browser that runs and takes no links gets none; the links of a pooled message open nowhere; "Don't ask again" raises the consent to what the panel warned of and never lowers it ([D900, D901, D902](architecture.md#decision-records)); LB-1 to LB-13 verified 2026-12-25; LB-14, the part of LB-8 about pooled messages and a new clause of LB-6 specified 2026-12-25, not verified |
 | 163 | Which form of a room's topic is shown | `kyubi-core::topic` | TP-1 to TP-4 | A room whose `topic` is blank has no topic, whatever `m.topic` holds, and no other room has none; otherwise the first form of the list that is plain text or HTML with text in it is shown, and `topic` where there is no such form ([D950](architecture.md#decision-records)); specified and proved 2026-12-25 |
 | 164 | How a sum is spelled | `kyubi-core::sums` | SU-1 to SU-7 | Before the calculator reads a sum, a comma between two digits separates thousands in strict groups of three or refuses the text; the edits written into it are exactly the `in` that are the inch and the `fl oz`, in order, and nothing else changes; the last separator with something before it splits an amount from its target; and no offset cuts a character ([D464, D465](architecture.md#decision-records)); specified and proved 2026-12-25 |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
@@ -648,6 +650,7 @@ existing one:
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
 | Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
+| Whether a link in a message opens at once or asks, in which browser, what the panel offers, marks and warns of, whether the address passes one site off as another, what "Don't ask again" makes of the consent, and whether a Tor Browser that already runs gets the link | [158. Which browser a link opens in](#158-which-browser-a-link-opens-in) | [D900, D901, D902](architecture.md#decision-records) |
 | Whether a room has a topic, and which of the forms its event holds is shown | [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown) | [D950](architecture.md#decision-records) |
 | Which themes give a part of the interface its values and in which order, why a theme's chain stopped early, which layer's value wins, the nearest colour that has a contrast on given backgrounds, and the colour a security mark is drawn in | [156. Theme lookup](#156-theme-lookup) | [D881, D883, D885](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#which-value-wins) |
 | What colours a high-contrast scheme has that is made from an ordinary one | [172. Strengthened colour schemes](#172-strengthened-colour-schemes) | [D1003](architecture.md#decision-records) |
@@ -11517,7 +11520,13 @@ the client, not each connection the client then opens.
   `proxy`, so only `direct` is allowed one.
   *Superseded in part on 2026-12-23 by EG-29:* `direct` is allowed one
   only while `network.direct.ipv4_only` is off. What the paragraph says
-  of the browser and of the other policies stands.
+  of the browser and of the other policies stands. *Since 2026-12-25* it
+  does not speak of a link in a message, which the user hands to the
+  browser they choose and Kyubi does not fetch: that is decided by
+  [component 158](#158-which-browser-a-link-opens-in)
+  ([D900, D902](architecture.md#decision-records)), which does not ask
+  `route`. The `Browser` it denies is the one a page of a login or of an
+  identity reset is handed to. `route` and its contract are unchanged.
 - EG-10. Determinism and totality. `route` is a function of its inputs
   and never panics, and a denial lists every rule that failed.
 - EG-11. Third parties only on a user action (proposed;
@@ -11898,6 +11907,14 @@ pub fn link_action(link: &LinkFacts, policy: NetworkPolicy, require_tor: bool) -
   2026-12-01, below).
 - LA-7. Determinism and totality. `link_action` never panics and depends
   only on its inputs.
+
+*Since 2026-12-25*, for links in messages,
+[component 158](#158-which-browser-a-link-opens-in) takes over LA-2,
+LA-6 and LA-11: the user chooses the browser under every connection
+([D900](architecture.md#decision-records)). LA-1 and LA-3 to LA-5 hold
+there as well (LB-1, LB-3). `link_action` and `link_action_for` stay as
+they are, with all their properties, for the page of a browser login
+(D311) and of an identity reset (D390).
 
 What a link that LA-1 opens in the app then opens, and the action of a
 link in a panel whose policy the shell does not know, are
@@ -44769,6 +44786,325 @@ version adds without a default does not compile until it is looked at.
 What a kyubi from before the index stores, when it runs on the data of a
 later one, the index does not learn.
 
+### 158. Which browser a link opens in
+
+**Purpose.** A click on a link in a message lets the user choose the
+browser, under every connection
+([D900](architecture.md#decision-records)), among those Kyubi finds on
+the computer ([D901](architecture.md#decision-records)). Kyubi says what
+a browser other than Tor Browser shows of them, and does not prevent
+them. Whether a click opens the link at once or asks, in which browser,
+which one the panel marks, what it warns of, what may be opened when the
+user presses, whether an address passes one site off as another, what
+consent "Don't ask again" stores, and whether a Tor Browser that already
+runs gets the link are choices over plain data, so under D15 the core
+makes them: `kyubi-core::link_browser`. It decides when an account's
+user leaves Tor, so it belongs on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+For links in messages it takes the place of LA-2, LA-6 and LA-11 of
+[component 13](#link-actions), whose `link_action` and `link_action_for`
+stay for the page of a browser login and of an identity reset.
+
+**Status.** LB-1 to LB-13 verified on 2026-12-25 (ledger entry "Which
+browser a link opens in, verified"), against the spec frozen the same
+day, audited (D89) and frozen again with the answers of
+[D902](architecture.md#decision-records). A second audit the same day
+led to additions, which are frozen and not verified: LB-14 with
+`consent_after`, `pooled` for `may_open` (LB-8), a general clause for
+the marked browser outside Tor (LB-6), and `lemma_lb5_dont_ask_again` as
+D902 was reworded. Its mutants are not run by the independent pass
+(D84), and its property test is not written (D77)
+([TODO.md](../TODO.md)).
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Target { System, Browser(u64) }
+pub struct Browser { pub key: u64, pub tor: bool, pub shown: bool }
+pub enum Rule { Ask, Last, System, Browser(u64) }        // links.open_with
+pub enum Leaves { Nothing, Proxy, Tor }                  // also links.leave_unasked
+pub struct Click {
+    pub policy: PanelPolicy, pub system: Option<u64>, pub rule: Rule,
+    pub agreed: Leaves, pub last: Option<u64>, pub doubtful: bool, pub ask: bool,
+    pub pooled: bool,
+}
+pub enum Decision {
+    InApp, Refuse, CopyOnly, AskSystem { leaves: Leaves },
+    Open { with: Target }, Ask { marked: Option<Target>, leaves: Leaves },
+}
+pub enum Running { No, TakesLinks, TakesNone, Unknown }
+pub enum Start { Launch, CopyInstead }
+
+pub fn leaves_behind(policy: PanelPolicy) -> Leaves;
+pub fn decide(link: &LinkFacts, browsers: &[Browser], click: Click) -> Decision;
+pub fn offered(browsers: &[Browser]) -> Vec<Target>;
+pub fn may_open(link: &LinkFacts, target: Target, browsers: &[Browser],
+                warned: Leaves, policy: PanelPolicy, pooled: bool) -> bool;
+pub fn may_set_for_profile(policy: PanelPolicy) -> bool;
+pub fn consent_after(agreed: Leaves, warned: Leaves, tor: bool) -> Leaves;
+pub fn names_another_site(shown: Option<&str>, host: &str, credentials: bool) -> bool;
+pub fn start(tor: bool, running: Running) -> Start;
+```
+
+`LinkFacts` and `PanelPolicy` are [component 13](#link-actions)'s. The
+contracts are in the module. "Leaves something behind" below is said of
+every browser but Tor Browser.
+
+**The caller** is `kyubi-ui`'s `workspace/link_opener.rs`, in the same
+feature. What it is to do:
+
+1. On a click it reads the link with `facts`, from the address the URL
+   library wrote after parsing (D902), the browsers in the user's order,
+   `links.open_with` and `links.leave_unasked` as resolved in the
+   panel's room, and the panel's policy (`panel_policy`: `Unknown` where
+   the settings cannot be read, and while the account is on its way to
+   another connection). `agreed` is the consent: `never`, `proxy` and
+   `tor` are `Nothing`, `Proxy` and `Tor`, and one that cannot be read
+   is `Nothing`. `doubtful` is what `names_another_site` answers, and
+   `pooled` is whether only another account could read the message
+   (D46).
+2. On `Refuse` it says so in the status line, for a pooled message in
+   the words the interface has for it today.
+3. On `Open` it asks `may_open` with `agreed` as the warning, and the
+   browsers and the policy as they are at that moment, and `pooled` as
+   on the click. On `true` it goes on to step 6; on `false`, to step 5.
+4. On `Ask` and `AskSystem` it draws the panel: what `offered` lists, or
+   the system's program alone; what is marked; and the warning of
+   `leaves`, which it keeps with the panel. When the user presses, it
+   asks `may_open` with the warning the panel showed, the browsers and
+   the policy as they are then, and `pooled` as it is then for the
+   message. On `true` it goes on to step 6 with the link the panel
+   showed.
+5. Where `may_open` says no, it opens nothing and calls `decide` anew
+   with `ask` set, so that the panel says what is so now.
+6. It asks `start` with whether the target is a Tor Browser among those
+   it found, and with what it knows of one that runs. On `Launch` it
+   hands the link over, and every start of Tor Browser carries
+   `--allow-remote`, whether or not one runs already: one that Kyubi
+   started without it would take no later link (D901). On `CopyInstead`
+   it copies the link and says why. The system's handler, and every
+   browser but Tor Browser, are asked about with `tor` false, for which
+   the answer is always `Launch`.
+7. "Don't ask again" offers the profile where `may_set_for_profile` says
+   so, and the account and the room always. It sets `links.open_with`,
+   and for the same account or room `links.leave_unasked` to what
+   `consent_after` answers, where that is another than `agreed`; where
+   it is the same, nothing is written. `agreed` is the consent as
+   resolved in the panel's room, `warned` what the panel warned of, and
+   `tor` whether the browser that was chosen is a Tor Browser among
+   those found. For the profile the answer is always `agreed`, since the
+   panel did not warn. The panel for `mailto` and `ftp` does not offer
+   "Don't ask again": such a link is asked about at every click (LB-3).
+
+**Properties to prove** (proposed, D900, D901 and D902).
+
+- LB-1. What no browser takes. Every link of a pooled message is
+  refused, a Matrix link too (D46, D902). Of any other message, a Matrix
+  link opens in Kyubi; a UNC path, a `file` URL and a link of an unknown
+  scheme are refused; a `magnet` link is only copied. In this order, as
+  in component 13, under every policy and whatever else is given. Every
+  other link is a web link (`http`, `https`) or one for another program
+  (`ftp`, `mailto`). Schemes compare ASCII case-insensitively.
+- LB-2. What a link leaves behind. Tor under `tor` and `tor-external`,
+  under every policy while `network.require_tor` is on, and where the
+  policy is not known; else the account's proxy under `proxy`; else
+  nothing.
+- LB-3. Mail and FTP. A `mailto` or `ftp` link is asked about at every
+  click, whatever `links.open_with` and `links.leave_unasked` say. Only
+  the system's program is offered, and nothing is marked.
+- LB-4. When a web link opens at once. Exactly when `links.open_with`
+  names a target that is there, the address raises no doubt, the user
+  did not ask for the panel, and LB-5 allows it. It then opens in that
+  target. The system's handler is always there; a browser is while it is
+  among those found, shown or not; "the last one used" is while that one
+  is. In every other case the panel asks.
+- LB-5. Nothing leaves Tor or the proxy without consent. Where a link
+  leaves something behind, it opens unasked only in Tor Browser, or
+  where `links.leave_unasked` covers what is left behind: `tor` covers
+  everything, `proxy` the proxy alone, `never` nothing. A policy that is
+  not known counts as Tor (LB-2), so consent for Tor covers it and no
+  other does. Which browser `links.open_with` names, "the last one used"
+  included, and where it was set make no difference. The system's
+  handler never counts as Tor Browser.
+- LB-6. The marked browser. None where the address raises doubt. Where
+  the link would leave Tor, the first Tor Browser that is shown, or
+  none. Otherwise the last one used if it is shown, else the system's if
+  it is shown, else the first shown, else the system's handler. A
+  browser the setting names is not marked for that.
+- LB-7. What the panel offers. The browsers that are shown, each once,
+  in the user's order; where none is shown, the system's handler alone.
+  What is marked is always among them.
+- LB-8. What may be opened. A browser gets only a web link (D901: so an
+  address is never read as an option), and only while it is found. The
+  system's handler gets web, `mailto` and `ftp` links. Nothing else is
+  opened, and no link of a pooled message is, with any target (D46).
+  Where the link now leaves more behind than the panel warned of, only
+  Tor Browser opens it: a warning of Tor covers everything, one of the
+  proxy covers the proxy, and none covers a connection that leaves
+  nothing. Nothing else keeps the user from what the panel offers.
+  Before a link opens at once, the consent stands in the place of the
+  warning, so a connection that changed since the click was decided is
+  seen.
+- LB-9. "Don't ask again" for the whole profile is offered exactly where
+  a link leaves nothing behind.
+- LB-10. Doubt. An address raises it where it holds a user name or a
+  password, or where the link's text names a host and it is another than
+  the link's: compared ASCII case-insensitively, without the one dot
+  each may end in and then the one `www.` each may begin with.
+- LB-11. Repeated keys. Where several entries have one key, the first
+  counts, for whether it is Tor Browser and whether it is shown, and the
+  others are as if they were not there.
+- LB-12. Totality. No function has a precondition or panics, for any
+  browsers, keys that name none, and any texts.
+- LB-13. A Tor Browser that already runs (D901, D902). Where it was not
+  started to take links, the link is copied instead. In every other case
+  the browser is started with the link: where it does not run, where it
+  takes links, where the shell cannot tell, and for every other browser.
+- LB-14. What "Don't ask again" does to the consent (D902). Where the
+  panel warned, and another browser than Tor Browser was chosen, the
+  consent becomes the greater of what it was and what the panel warned
+  of, in the order nothing, proxy, Tor. Where the panel warned of
+  nothing, or Tor Browser was chosen, it stays as it was. So it is never
+  lowered, and it never covers what neither it nor the panel said.
+
+Second statements (D77), each written apart from the spec function its
+contract names:
+
+- LB-1: the clauses of `decide` for `InApp`, `Refuse` and `CopyOnly`,
+  exactly when; `lemma_lb1_as_component_13_says`, which refuses a pooled
+  message's links and ties every other to `link_action` under every
+  policy; `lemma_lb1_lb3_by_example`, eight schemes in bytes.
+- LB-2: the three clauses of `leaves_behind`, one for each answer.
+- LB-3: the clause for `AskSystem`; `lemma_lb1_lb3_by_example`.
+- LB-4: the clause for `Open`, exactly when, by the kind of the rule,
+  and the one that says in what; `lemma_lb4_lb5_by_example`, 40 cases.
+- LB-5: `lemma_lb5_nothing_is_left_without_consent`, over every link,
+  list and click; `lemma_lb5_dont_ask_again`, that a choice and the
+  consent that `consent_after` answers open the same link at once, and
+  that a choice made where nothing was warned of leaves Tor later only
+  by a consent there was before; the clause for `Open`, with
+  `says_enough`, which reads the policy and not what `leaves_behind`
+  makes of it; `lemma_lb4_lb5_by_example`.
+- LB-6: the clauses for `Ask`, among them, for a link that does not
+  leave Tor, one for each step: the last one used, the system's, the
+  first shown, and the system's handler; `lemma_lb6_by_example`, 16
+  cases.
+- LB-7: the clauses of `offered`: which, in which order, and when the
+  system's handler; `lemma_lb7_the_marked_one_is_offered`;
+  `lemma_lb7_by_example`.
+- LB-8: the clauses of `may_open`, that nothing of a pooled message
+  opens, and exactly when for each kind of target;
+  `lemma_lb8_what_was_offered_opens`, that Kyubi does not prevent, and
+  that `may_open` refuses what `decide` does;
+  `lemma_lb8_at_once_only_by_consent`, that a link opens at once under a
+  connection that changed exactly where the click decided anew would
+  open it; `lemma_lb8_a_change_of_connection_by_example`, 15 cases.
+- LB-9: the literal clause; `lemma_lb9_a_choice_for_the_profile`, that a
+  choice offered takes effect and one not offered would not.
+- LB-10: three clauses of `names_another_site`;
+  `lemma_lb10_one_site_in_every_form`; `lemma_lb10_by_example`.
+- LB-11: `lemma_lb11_the_first_entry_counts`; the clauses above that
+  speak of an entry that `counts`.
+- LB-12: the signatures, which have no `requires`.
+- LB-13: the two clauses of `start`, exactly when;
+  `lemma_lb13_by_example`, all eight cases.
+- LB-14: the clauses of `consent_after`: left alone, else which of the
+  two, and never less; `lemma_lb14_raised_to_what_was_said`, that over
+  every policy it covers what the old consent or the warning covers and
+  no more; `lemma_lb5_dont_ask_again`, that the choice of Tor Browser
+  changes no other click; `lemma_lb14_by_example`, whose first case is a
+  room that names another browser while Tor Browser is chosen for the
+  account in a second room.
+
+**Settled by [D902](architecture.md#decision-records)**, after the
+audit; numbers 1 to 3 were readings of the first frozen text:
+
+1. **A connection that is not known counts as Tor**, for the consent as
+   for the warning. [Q1191](open-questions.md#for-the-user)
+2. **A choice of browser never counts as consent**, whatever connection
+   it was made under. The consent is a setting of its own, so an account
+   moved from `direct` to `tor` asks again.
+   [Q1190](open-questions.md#for-the-user)
+3. **Where a choice was made is not asked.** `links.open_with` and
+   `links.leave_unasked` are resolved like every setting, for a space
+   too, and the core gets what they resolve to.
+
+**Readings chosen**, for the owner to confirm:
+
+4. **The warning is asked for again at the press.** D900 does not speak
+   of a connection that changes while the panel is open. The dialog
+   before it asked the core again too. The user is not prevented: the
+   panel is drawn anew with the warning, and they can press again.
+5. **Of two Tor Browsers the first is marked**, also when the other was
+   the last one used, and a hidden one is not marked.
+6. **The system's handler is not taken for Tor Browser**, even where the
+   system is said to open links with it: what the shell knows of the
+   system's choice may be old by the time the link opens.
+7. **Under `proxy`** the marked browser is the one it would be under
+   `direct`, though the panel warns: D900 marks Tor Browser for accounts
+   over Tor.
+8. **A hidden browser** is not offered, but still opens for a choice
+   that names it: hiding is about the panel.
+9. **The profile is not offered where the panel warns**, not even for
+   Tor Browser, for which it would take effect (LB-5). D902 has it so.
+   Both settings can still be set for the profile in the settings.
+10. **What makes another site.** `www.` and one final dot do not, and
+    any other subdomain does. Ports and schemes are not compared. NP-1
+    drops every final dot; here a second one raises doubt, which only
+    asks.
+11. **`doubtful` changes nothing for `mailto` and `ftp`**, which always
+    ask with nothing marked.
+12. **Consent for Tor opens links at once also while the account changes
+    its connection.** D902 says of such a moment that a click asks, and
+    that a connection that is not known counts as Tor, which consent for
+    Tor covers. The second is the rule here, as in the answer to Q1191.
+13. **Consent changes neither the warning nor what is marked**: a panel
+    that is drawn all the same, for doubt or on request, warns as ever.
+14. **The consent that is raised is the one resolved in the panel's
+    room**, also when the choice is for the account. Where that room has
+    a consent of its own that is lower than the account's, a choice for
+    the account can store less for the account than it had, though D902
+    says that a consent is never lowered. Its other rooms then ask more
+    often, and nothing opens that was not agreed to. To pass what the
+    account's own scope resolves to would avoid it, and would change
+    this step of the caller and no contract.
+
+**Not proved.**
+
+- That the shell reads the link's scheme and hosts as the browser will
+  (EX-5): that it passes the address the URL library wrote after
+  parsing, so that one with the scheme `http` or `https` begins with
+  `http://` or `https://` (D901, D902), since the core reads the scheme
+  alone; that both hosts of `names_another_site` are in the URL
+  library's ASCII form, so that `xn--` and Unicode forms compare; and
+  that the shell finds the host a text names. A name that only looks
+  like another, as with letters of another script, is a different host,
+  and raises doubt only against the one the text shows.
+- That `tor` is true of Tor Browser alone (D901 says how it is known),
+  that one key means one browser for as long as a setting or the last
+  use names it, that `agreed` is the resolved `links.leave_unasked` and
+  `Nothing` where that cannot be read, and that "Don't ask again" stores
+  what `consent_after` answers, for the account or room that was chosen,
+  and is not offered for `mailto` and `ftp`.
+- What the shell knows of a Tor Browser that runs. One can start or end
+  between `start` and the start itself; Tor Browser then says itself
+  that it cannot take the link. And that every start of Tor Browser by
+  Kyubi carries `--allow-remote`: `Launch` does not say it, and without
+  it no later link could be handed over.
+- That the shell opens the address the panel showed and in the target
+  that was asked about, draws the warning it keeps, and asks `may_open`
+  on every way to open a link in a message.
+- That `pooled` is true of every message that only another account could
+  read (D46), when `decide` is asked and when `may_open` is.
+- What the browser does with the address, and that Tor Browser is
+  connected to Tor.
+- Anything of [the egress route](#the-egress-route): EG-9 denies the
+  browser to a Tor account, and does not speak of a link in a message.
+
+**Effort.** Small: no state, one list, two searches. The ledger entry
+gives what was measured.
+
 ### 163. Which form of a room's topic is shown
 
 **Purpose.** An `m.room.topic` event has the plain `topic` and, since
@@ -46875,6 +47211,7 @@ island lands.
 | Previews of rooms not joined | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of previews of rooms not joined"), by neither Verus role and by somebody who has not read `room_preview`'s specification functions ([D77](architecture.md#decision-records)), from D730, D731 and the prose of RV-1 to RV-13: `Preview` under random runs of acts and answers, those that fit no request among them, against a homeserver that answers at random and may send more than it was asked for, with the counts at and beside each bound, for what one act sends, what is held, what is offered and what the panel says, the lists of acts and answers built through a `match` with no wildcard; `drawn` over random lists of events, repeated, edited by their senders and by others, by edits of the same and of another class, deleted on one page and not on another, against a reference made with the standard library's maps; and, against a mock homeserver, that no request for messages goes out unless the summary says `world_readable`, that each carries the permit's limit, that no more than `page_room` is kept of a page, and that nothing goes out before the user's act |
 | Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
+| Which browser a link opens in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of which browser a link opens in"), by neither Verus role ([D77](architecture.md#decision-records)), from D900, D901, D902 and the prose of LB-1 to LB-14 and not from the specification functions: `leaves_behind` and `may_set_for_profile` over all nine policies; `decide` and `may_open` over every kind of link, every policy, every rule, every consent, `doubtful`, `ask` and `pooled`, with every list of up to three browsers over three keys, repeated keys among them, and every last and system browser, the lists built through a `match` with no wildcard, against the sentences of D900 and D902 written as code; `offered` over the same lists; `start` over all eight cases; `consent_after` over all 18; and `names_another_site` on random host names with and without `www.`, dots and capitals, against the same comparison written with the standard library's string functions |
 | Which form of a room's topic is shown | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's topic"), by neither Verus role ([D77](architecture.md#decision-records)), from D950 and Matrix 1.20's `m.room.topic` and not from the specification functions: every list of up to four forms, each of every kind, built through a `match` with no wildcard, with text and without, under a `topic` that is blank and one that is not, against a walk with the standard library's iterators; and in the shell, through the function that reads the event: the specification's example, `topic` missing, null, empty and white space, `m.topic` missing and malformed, an entry that is malformed before one that is not, a `mimetype` that is missing, and HTML that draws nothing |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TV-1 to TV-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |

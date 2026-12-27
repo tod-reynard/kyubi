@@ -69,6 +69,10 @@
 //! what an add that is not kept undoes and leaves on the server, whether a user
 //! has an account here already, what becomes of the page of a login through the
 //! browser, and what is warned of about a proxy's address ([`add_account`]).
+//! For a link in a message: whether a click opens it at once or asks, in which
+//! browser, what that leaves behind, what may be opened from the panel that
+//! asks, and whether a Tor Browser that already runs gets it
+//! ([`link_browser`]).
 //! For the inbox: which messages it lists and which count as read, its groups
 //! and their order, the next unread room, and where its selection goes
 //! ([`inbox`]). For the status bar: how long a message stays, whether the bar
@@ -319,6 +323,8 @@ pub mod lock;
 pub mod log_file;
 
 pub mod levels;
+
+pub mod link_browser;
 
 pub mod log_badge;
 

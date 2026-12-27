@@ -16677,6 +16677,144 @@ Interleaving the lists in the window keeps D11's rule that no account
 handles another's data. A list for each account would show a shared
 room's messages twice and hide which is the newest.
 
+### D900. The user chooses the browser a link opens in, under every connection (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for a choice of browser when a link in a
+message is opened, so that links from strangers need not go to the
+browser that knows the user. Asked whether accounts over Tor should get
+Tor Browser alone, the owner answered the same day that they get the
+same browsers as other accounts, with Tor Browser as the default where
+it is installed and with a warning: Kyubi informs, and does not prevent
+the user from opening a link in the browser they want.
+
+This supersedes, for links in messages, the rule that a `tor` or
+`tor-external` account never opens the browser (LA-2 and LA-6 in
+[verification.md](verification.md#link-actions)). D6 stands: it is about
+Kyubi's own connections, and Kyubi still never sends anything of an
+account over another route. The page of a browser login (D311) and of an
+identity reset (D390) keep `link_action` and its rule.
+
+- **A click on a link asks beside the link**, in a small panel that
+  shows the whole address with its host marked, and the browsers with
+  their icons. One press opens the link: a click on a browser, its
+  number, or `enter` for the marked one. "Copy link" is there as well.
+- **The marked browser** is the last one used, before there is one the
+  system's, and in an account over Tor always Tor Browser. Where Tor
+  Browser is not there, none is marked in such an account, so that
+  `enter` opens nothing outside Tor.
+- **The panel warns** in an account over Tor, while
+  `network.require_tor` is on, or where the connection is not known,
+  that every browser but Tor Browser shows the site the user's real
+  address; and in a `proxy` account that a browser does not use the
+  account's proxy.
+- **"Don't ask again"** sets `links.open_with` for the room, the account
+  or the profile. Afterwards a click opens the link at once. Where the
+  panel would warn, only a choice made for that account or one of its
+  rooms counts, or one of Tor Browser: a choice made in one account
+  never takes another off Tor unseen. "The last one used" counts there
+  only while that is Tor Browser, since another account may have used
+  another.
+- **Kyubi asks all the same**, with no browser marked, where a link's
+  text names another site than the link goes to, or its address holds a
+  user name or password, the usual ways to pass one site off as another;
+  and for the program that takes `mailto:` and `ftp:` links.
+- **What stays**: `magnet:` links are only copied, and local paths and
+  unknown schemes are refused, under every connection (LA-3 to LA-5). A
+  link in a message that only another account could read opens nowhere
+  (D46).
+
+*Proposed:* the panel instead of the dialog for ordinary links; numbers
+as keys; no rules by site, since a list of sites on disk would say where
+the user goes; and that the browser last used is kept with the window's
+state for each profile, not in a settings file.
+
+### D901. Kyubi looks for browsers on the computer, and starts them itself (accepted; the choices listed as proposed are proposed)
+
+Part of the owner's request of 2026-12-25 (D900). The system opens a
+link in one browser only, so for a choice Kyubi has to know the others.
+
+- **Where it looks** (proposed). On Windows, the browsers registered
+  under `Software\Clients\StartMenuInternet`, for the user and for the
+  computer. On Linux, the `.desktop` files that take
+  `x-scheme-handler/https`, Flatpak's and Snap's among them. On macOS,
+  the applications the system names for an `https` address. Tor Browser
+  registers with none of them on Windows and Linux, so it is looked for
+  in the places its own documentation and installers use. A browser
+  found nowhere can be added by its path. Nothing is started to find
+  out, and nothing leaves the computer.
+- **When** (proposed): when the first panel or the setting is shown, off
+  the interface's thread, and again on request. Nothing of what was
+  found is logged but the count.
+- **Tor Browser is known by its files**, never by its name: the
+  directory beside the program holds `TorBrowser` and its
+  `application.ini` says `RemotingName=Tor Browser`. A program on the
+  computer can pretend to that, and one that can has better ways.
+- **How it is started**: the program directly, never through a shell,
+  with the address as one argument of its own. Only an address that
+  begins with `http://` or `https://` is given, so it is never read as
+  an option.
+- **A private window** is an option of each browser whose option Kyubi
+  knows: Firefox and Chromium and what is made from them.
+- **Tor Browser that already runs** takes no address unless both starts
+  carry `--allow-remote`; without it the second shows "already running"
+  (tried with 16.0.4 on Linux, 2026-12-25). Kyubi starts it with the
+  option. Where it runs and Kyubi did not start it, Kyubi copies the
+  link and says so.
+
+A browser started by Kyubi outlives it and is no helper of Kyubi's.
+
+### D902. Leaving Tor or a proxy unasked takes a consent of its own (accepted; the choices listed as proposed are proposed)
+
+The audit of the first specification of
+[component 158](verification.md#158-which-browser-a-link-opens-in)
+(2026-12-25) found that D900 and D901 left open what follows, and that a
+browser chosen for an account while it connected directly would go on to
+open links outside Tor after the account moved there, without the user
+ever having seen a warning (Q1190). The owner's rule is consent with
+knowledge, so the consent is stored and not guessed.
+
+- **`links.leave_unasked`** says what a link may leave behind without a
+  question: `never` (the default), `proxy`, or `tor`, which covers the
+  proxy as well. It can be set wherever `links.open_with` can. "Don't
+  ask again" in a panel that warned raises it for the same room or
+  account to what the panel warned of, unless Tor Browser was chosen,
+  which needs no consent. It never lowers it, and in a panel that did
+  not warn it leaves it alone. "Ask again" takes back both.
+- **A click opens a link at once** in what `links.open_with` names, "the
+  last one used" included, only if that is Tor Browser or if this
+  consent covers what the link leaves behind. This takes the place of
+  D900's rule about where a choice of browser was made: only the consent
+  counts, wherever it was given.
+- **A connection that is not known** counts as Tor, so consent for Tor
+  covers it and no other does (Q1191). Consent that cannot be read
+  counts as `never`.
+- **The panel offers "this profile"** only where it does not warn. In
+  the settings the consent can be given for a profile.
+- **While an account changes its connection** the connection is not
+  known, so a click on a link asks, with the warning, unless the user
+  consented to leaving Tor, and it opens what the user presses. This
+  replaces, for links in messages, the bullet of D541 by which the
+  browser is not opened then. The page of a browser login keeps D541's
+  rule.
+- **A pooled message's links open nowhere** (D46), and the core is told
+  of it and decides so, with every other rule about a click.
+- **A Tor Browser that already runs** (this replaces the last bullet of
+  D901) is given a link only if it was started to take links
+  (`--allow-remote`). If it was not, the link is copied and Kyubi says
+  so. Where Kyubi cannot tell, it starts Tor Browser with the link, as
+  the user asked for, and Tor Browser says itself if it cannot take it.
+  The core decides this too.
+- **The address given to a browser** is the one the URL library wrote
+  after parsing, so a link with the scheme `http` or `https` begins with
+  `http://` or `https://`.
+
+*Proposed:* the name and the three values of the setting, and that the
+panel sets it by itself.
+
+Reason: a second setting is one more thing to explain, but it is the
+only place that can say what the user was told. Without it Kyubi would
+ask too often, or open too much.
+
 ### D930. Received SVG pictures are drawn, whole, each in a decoding process with a short time limit; Mermaid stays code (accepted; the choices listed as proposed are proposed)
 
 The owner chose on 2026-12-25 that kyubi draws SVG pictures that people

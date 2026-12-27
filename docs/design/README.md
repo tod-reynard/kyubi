@@ -272,11 +272,12 @@ Key query parameters on `mockups/workspace.html`:
 - `?scene=theming&tab=colours|shape|text|icons|window` opens the theme
   editor at a tab.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|avatars|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|privacy|vpn|links|theming|avatars|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
   `&square=1`, `&unsaid=1`, `&tr=timeline|setup`, `&slash=1`,
-  `&display=below`, `&trpop=1` for variants).
+  `&display=below`, `&trpop=1`, `&link=tor|other-site|tor-open|settings`
+  for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
 
@@ -298,6 +299,9 @@ Key query parameters on `mockups/workspace.html`:
 | Search — Settings | [mockups/workspace-search-setup-dark.png](mockups/workspace-search-setup-dark.png) | Depth, age and space limits, finding by meaning, and per-room choices (`&search=setup`) |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
+| Links — Choosing a browser | [mockups/workspace-links-dark.png](mockups/workspace-links-dark.png) | The panel at a clicked link: full address, the browsers found with the last one marked, `Don't ask again` for a room, account or profile (D900) |
+| Links — Account over Tor | [mockups/workspace-links-tor-dark.png](mockups/workspace-links-tor-dark.png) | The same browsers under a warning, with Tor Browser marked (D901) |
+| Links — Settings | [mockups/workspace-links-settings-dark.png](mockups/workspace-links-settings-dark.png) | Which browser opens links, which ones are offered and in what order, private windows, and what may open without asking outside Tor or a proxy |
 | Theme editor — Kyubi | [mockups/workspace-theme-editor-dark.png](mockups/workspace-theme-editor-dark.png) | The editor beside a live room, a colour open with its contrast |
 | Theme editor — Aizome | [mockups/workspace-theme-editor-aizome.png](mockups/workspace-theme-editor-aizome.png) | Round corners, gaps, shadows and grain; the Shape tab |
 | Theme editor — Iron 98 | [mockups/workspace-theme-editor-iron98.png](mockups/workspace-theme-editor-iron98.png) | Raised edges and square corners; the lock keeps Kyubi's colour on its own ground |
