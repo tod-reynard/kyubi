@@ -19,7 +19,11 @@ use gpui::{
     Subscription, WeakEntity, Window, div, prelude::*, px,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+use kyubi_core::settings::DEFAULT_PROFILE;
 
+use kyubi_matrix::storage::AcctId;
+
+use super::work::{Fate, Keys, Leaving, LeavingRow};
 use super::{ProfileRow, ProfileState, Stage};
 use crate::a11y::Pressable as _;
 use crate::actions::{self, profile};
@@ -49,10 +53,23 @@ pub(crate) enum Asking {
     MoveTo(Moving),
     /// What to call the new one an account moves to.
     NewFor(Moving),
+    /// What becomes of the accounts of a profile that is to be deleted.
+    Delete(Leaves),
+    /// What becomes of one of them.
+    Fate(Leaves, AcctId, Moving),
     /// Whether to disconnect others for one that never runs with them (D596).
     Part(Part),
     /// Whether to leave out the rest of a wait.
     Now(Part),
+}
+
+/// The profile a deletion is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Leaves {
+    /// Its name.
+    pub name: String,
+    /// What it is called.
+    pub title: String,
 }
 
 /// A profile that is to be connected, and those it never runs together with.
@@ -121,7 +138,8 @@ impl Part {
 /// The account a move is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Moving {
-    /// Its number in the profile shown, from 1.
+    /// Its number from 1: in the profile shown, or in the list of a profile
+    /// that is to be deleted.
     pub account: usize,
     /// What the user calls it.
     pub drawn: String,
@@ -130,9 +148,19 @@ pub(crate) struct Moving {
 }
 
 impl Asking {
-    /// Whether the profiles are listed, rather than a name asked for.
+    /// Whether something is listed, rather than a name asked for.
     const fn lists(&self) -> bool {
-        matches!(self, Self::Which | Self::MoveTo(_))
+        self.lists_profiles() || matches!(self, Self::Delete(_))
+    }
+
+    /// Whether the profiles are listed.
+    const fn lists_profiles(&self) -> bool {
+        matches!(self, Self::Which | Self::MoveTo(_) | Self::Fate(..))
+    }
+
+    /// Whether the profiles are listed for an account to move to.
+    const fn moves(&self) -> bool {
+        matches!(self, Self::MoveTo(_) | Self::Fate(..))
     }
 
     /// The question it asks, which is answered with yes or no, and whether
@@ -159,6 +187,14 @@ impl Asking {
                 format!("Move {} to a new profile", who.drawn),
                 format!("Move {} to a new profile", who.label),
             ),
+            Self::Delete(of) => (
+                format!("Delete {}", of.title),
+                format!("Delete {}", of.title),
+            ),
+            Self::Fate(_, _, who) => (
+                format!("What happens to {}", who.drawn),
+                format!("What happens to {}", who.label),
+            ),
             Self::Part(part) | Self::Now(part) => {
                 let title = format!("Connect {}", part.title);
                 (title.clone(), title)
@@ -179,10 +215,13 @@ pub(crate) struct Switcher {
     /// The focus of a question, which has no field.
     question: FocusHandle,
     rows: Vec<ProfileRow>,
-    /// Places in `rows`, in the core's order for the query.
+    /// The profile to be deleted, with its accounts, while it is asked about.
+    leaving: Option<Leaving>,
+    /// Places in `rows`, or among the accounts that are listed, in the core's
+    /// order for the query.
     order: Vec<usize>,
     /// The place in `order` of the row `enter` chooses; one past its end is
-    /// "New profile".
+    /// the last row, such as "New profile".
     selected: usize,
     /// What the last choice led to, and whether it was refused or failed.
     answer: Option<(SharedString, bool)>,
@@ -229,6 +268,9 @@ fn accounts(n: usize) -> String {
 /// What a row says beside the profile's label.
 /// While an account is to move there, nothing about what showing it would do.
 fn says(row: &ProfileRow, moving: bool) -> String {
+    if let Some(work) = row.work {
+        return work.to_owned();
+    }
     let what = match row.state {
         ProfileState::Shown => format!("Shown, {}", accounts(row.accounts)),
         ProfileState::Background => format!("Connected, {}", accounts(row.accounts)),
@@ -253,15 +295,56 @@ fn spoken(row: &ProfileRow, moving: bool) -> String {
     format!("{}. {}{unread}", row.title, says(row, moving))
 }
 
-/// The label of the row after the profiles.
-const NEW: &str = "New profile";
+/// What an account's row says will become of it.
+fn becomes(row: &LeavingRow, rows: &[ProfileRow]) -> String {
+    match &row.fate {
+        _ if row.going => "Being signed out and removed".to_owned(),
+        Some(Fate::Remove) if row.gone => "Signed out and removed".to_owned(),
+        None => "Choose what happens to it".to_owned(),
+        Some(Fate::Move(to)) => {
+            let to = rows.iter().find(|row| row.name == *to);
+            format!(
+                "Moves to {}",
+                to.map_or("a profile that is gone", |row| &row.title)
+            )
+        }
+        Some(Fate::Remove) => match row.keys {
+            Keys::Reading => "Signed out and removed. Checking its keys".to_owned(),
+            Keys::Safe => "Signed out and removed from this computer".to_owned(),
+            Keys::AtStake => "Signed out and removed. Its encrypted history may be lost".to_owned(),
+        },
+    }
+}
+
+/// The row after the others.
+struct Last {
+    /// Its accessibility ID after `kyubi.switcher.`, and its element's after
+    /// `switcher-`.
+    id: &'static str,
+    label: SharedString,
+    icon: Icon,
+    /// Whether it takes something away for good.
+    danger: bool,
+}
+
+impl Last {
+    /// The answer to the warning that keys may be lost.
+    fn lose() -> Self {
+        Self {
+            id: "lose_history",
+            label: "Delete profile and lose that history".into(),
+            icon: Icon::Trash,
+            danger: true,
+        }
+    }
+}
 
 impl Switcher {
     pub(super) fn new(
         stage: WeakEntity<Stage>,
         asking: Asking,
         resting: bool,
-        rows: Vec<ProfileRow>,
+        (rows, leaving): (Vec<ProfileRow>, Option<Leaving>),
         tokens: Tokens,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -281,6 +364,7 @@ impl Switcher {
             input,
             question: cx.focus_handle(),
             rows,
+            leaving,
             order: Vec::new(),
             selected: 0,
             answer: None,
@@ -301,9 +385,77 @@ impl Switcher {
         self.resting
     }
 
-    /// The selected row's profile, by number; none for "New profile".
+    /// The selected row's profile, by number, or the selected account of one
+    /// that is to be deleted, from 1; none for the last row.
     pub(crate) fn selected(&self) -> Option<u32> {
+        if matches!(self.asking, Asking::Delete(_)) {
+            let at = self.order.get(self.selected)?.checked_add(1)?;
+            return u32::try_from(at).ok();
+        }
         self.selected_row().map(|row| row.number)
+    }
+
+    /// The row after the others.
+    fn last(&self) -> Last {
+        match &self.asking {
+            Asking::Delete(_) => Last {
+                id: "delete",
+                label: "Delete profile".into(),
+                icon: Icon::Trash,
+                danger: true,
+            },
+            Asking::Fate(of, ..) if self.connected(&of.name) => Last {
+                id: "remove",
+                label: "Sign out and remove".into(),
+                icon: Icon::Trash,
+                danger: true,
+            },
+            Asking::Fate(of, ..) => Last {
+                id: "remove",
+                label: format!("Connect {} to sign it out", of.title).into(),
+                icon: Icon::Plus,
+                danger: false,
+            },
+            _ => Last {
+                id: "new",
+                label: "New profile".into(),
+                icon: Icon::Plus,
+                danger: false,
+            },
+        }
+    }
+
+    /// Whether the switcher asks whether accounts may lose their keys.
+    fn warns(&self) -> bool {
+        matches!(self.asking, Asking::Delete(_))
+            && self
+                .leaving
+                .as_ref()
+                .is_some_and(|l| l.warned && !l.running)
+    }
+
+    /// How many rows stand after the profiles or accounts.
+    fn rows_after(&self) -> usize {
+        1 + usize::from(self.warns())
+    }
+
+    /// Has the profile deleted, with `confirmed` although accounts may lose
+    /// their keys.
+    fn go(&self, confirmed: bool, window: &Window, cx: &mut Context<'_, Self>) {
+        self.to_stage(window, cx, move |stage, window, cx| {
+            stage.go(confirmed, window, cx);
+        });
+    }
+
+    fn connected(&self, name: &str) -> bool {
+        let row = self.rows.iter().find(|row| row.name == name);
+        row.is_some_and(|row| matches!(row.state, ProfileState::Shown | ProfileState::Background))
+    }
+
+    /// The accounts of the profile to be deleted.
+    fn accounts(&self) -> &[LeavingRow] {
+        let rows = self.leaving.as_ref().and_then(|l| l.rows.as_deref());
+        rows.unwrap_or_default()
     }
 
     /// Asks for something else, with `typed` in the field.
@@ -315,9 +467,10 @@ impl Switcher {
         cx: &mut Context<'_, Self>,
     ) {
         let (label, hint, typed) = match &asking {
-            Asking::Which | Asking::MoveTo(_) => {
+            Asking::Which | Asking::MoveTo(_) | Asking::Fate(..) => {
                 ("Filter profiles", "Find a profile", String::new())
             }
+            Asking::Delete(_) => ("Filter accounts", "Find an account", String::new()),
             Asking::NewLabel | Asking::NewFor(_) => {
                 ("New profile's name", "Name", typed.to_owned())
             }
@@ -346,6 +499,11 @@ impl Switcher {
         self.refilter(cx);
     }
 
+    /// Whether it asks about a deletion.
+    pub(super) const fn asks_to_delete(&self) -> bool {
+        matches!(self.asking, Asking::Delete(_) | Asking::Fate(..))
+    }
+
     /// Puts focus in the field, or on the question.
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.focus_handle(cx);
@@ -365,7 +523,11 @@ impl Switcher {
         } else {
             Vec::new()
         };
-        let folded: Vec<Vec<u32>> = self.rows.iter().map(|row| fold(&row.title)).collect();
+        let folded: Vec<Vec<u32>> = if matches!(self.asking, Asking::Delete(_)) {
+            self.accounts().iter().map(|row| fold(&row.drawn)).collect()
+        } else {
+            self.rows.iter().map(|row| fold(&row.title)).collect()
+        };
         self.order = crate::matching::best(&query, &folded);
         // An account does not move to where it is.
         if matches!(self.asking, Asking::MoveTo(_)) {
@@ -375,9 +537,22 @@ impl Switcher {
                     .is_some_and(|row| row.state != ProfileState::Shown)
             });
         }
+        if let Asking::Fate(of, ..) = &self.asking {
+            let rows = &self.rows;
+            self.order.retain(|i| {
+                rows.get(*i)
+                    .is_some_and(|row| row.name != of.name && row.state != ProfileState::Stopping)
+            });
+        }
         // The profile shown is the first row or among them, and not what
-        // the user opened the list to choose.
-        self.selected = if query.is_empty() {
+        // the user opened the list to choose. Of the accounts of one to be
+        // deleted it is the first with nothing chosen, or else the last row.
+        self.selected = if !query.is_empty() || matches!(self.asking, Asking::Fate(..)) {
+            0
+        } else if matches!(self.asking, Asking::Delete(_)) {
+            let open = |i: &usize| self.accounts().get(*i).is_some_and(|a| a.fate.is_none());
+            self.order.iter().position(open).unwrap_or(self.order.len())
+        } else {
             self.order
                 .iter()
                 .position(|i| {
@@ -386,8 +561,6 @@ impl Switcher {
                         .is_some_and(|row| row.state != ProfileState::Shown)
                 })
                 .unwrap_or(0)
-        } else {
-            0
         };
         cx.notify();
     }
@@ -399,7 +572,27 @@ impl Switcher {
         };
         let rows = stage.read(cx).rows(cx);
         self.tokens = stage.read(cx).workspace().read(cx).tokens();
+        let leaving = stage.read(cx).leaving().cloned();
+        if self.asks_to_delete() && leaving != self.leaving {
+            // What was chosen moves the selection on to what is left.
+            let open = |this: &Self| {
+                let rows = this.accounts();
+                (rows.len(), rows.iter().filter(|r| r.fate.is_none()).count())
+            };
+            let before = open(self);
+            self.leaving = leaving;
+            if matches!(self.asking, Asking::Delete(_)) && open(self) != before {
+                self.refilter(cx);
+            }
+            let last = (self.order.len() + self.rows_after()).saturating_sub(1);
+            self.selected = self.selected.min(last);
+        }
         if rows == self.rows {
+            return;
+        }
+        if matches!(self.asking, Asking::Delete(_)) {
+            // They name where the accounts listed go.
+            self.rows = rows;
             return;
         }
         let chosen = self.selected();
@@ -420,14 +613,13 @@ impl Switcher {
 
     fn selected_row(&self) -> Option<&ProfileRow> {
         self.asking
-            .lists()
+            .lists_profiles()
             .then(|| self.row_at(self.selected))
             .flatten()
     }
 
     fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
-        // "New profile" stands after the profiles.
-        let n = self.order.len() + 1;
+        let n = self.order.len() + self.rows_after();
         self.selected = (self.selected + if forward { 1 } else { n - 1 }) % n;
         cx.notify();
     }
@@ -467,6 +659,33 @@ impl Switcher {
                 name: Some(name.clone()),
                 label: Some(typed),
             }),
+            Asking::Delete(of) => {
+                let account = self.order.get(self.selected).copied();
+                let running = self.leaving.as_ref().is_some_and(|l| l.running);
+                let Some(at) = account else {
+                    return self.go(self.selected > self.order.len(), window, cx);
+                };
+                if let Some(row) = self.accounts().get(at).filter(|_| !running) {
+                    let who = Moving {
+                        account: at + 1,
+                        drawn: row.drawn.clone(),
+                        label: row.label.clone(),
+                    };
+                    let (of, acct) = (of.clone(), row.acct);
+                    self.ask(Asking::Fate(of, acct, who), "", window, cx);
+                }
+                return;
+            }
+            Asking::Fate(of, acct, _) => {
+                let (of, acct) = (of.clone(), *acct);
+                let fate = match self.selected_row() {
+                    Some(row) => Fate::Move(row.name.clone()),
+                    None if self.connected(&of.name) => Fate::Remove,
+                    None => return self.to_stage(window, cx, Stage::connect_to_delete),
+                };
+                self.ask(Asking::Delete(of), "", window, cx);
+                return self.to_stage(window, cx, move |stage, _, cx| stage.choose(acct, fate, cx));
+            }
             Asking::Part(part) => Box::new(profile::Switch {
                 name: part.name.clone(),
                 disconnect: part.others.clone(),
@@ -479,6 +698,20 @@ impl Switcher {
         window.dispatch_action(action, cx);
     }
 
+    /// Has the stage do `what` once this update is over: it may put another
+    /// switcher in the place of this one.
+    fn to_stage(
+        &self,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+        what: impl FnOnce(&mut Stage, &mut Window, &mut Context<'_, Stage>) + 'static,
+    ) {
+        let stage = self.stage.clone();
+        window.defer(cx, move |window, cx| {
+            let _gone = stage.update(cx, |stage, cx| what(stage, window, cx));
+        });
+    }
+
     /// `escape`: a form goes back to the list it was opened from.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Asking::NewFor(who) = &self.asking
@@ -488,7 +721,15 @@ impl Switcher {
             self.from_list = false;
             return self.ask(Asking::MoveTo(who), "", window, cx);
         }
-        if !self.asking.lists() && (self.from_list || self.resting) {
+        if let Asking::Fate(of, ..) = &self.asking {
+            let of = of.clone();
+            return self.ask(Asking::Delete(of), "", window, cx);
+        }
+        let asked = matches!(self.asking, Asking::Delete(_));
+        if asked {
+            let _gone = self.stage.update(cx, |stage, _| stage.drop_question());
+        }
+        if (asked || !self.asking.lists()) && (self.from_list || self.resting) {
             self.ask(Asking::Which, "", window, cx);
             return self.focus(window, cx);
         }
@@ -560,6 +801,36 @@ impl Switcher {
         }
     }
 
+    /// Asks what becomes of the accounts of profile `name`, to delete it,
+    /// once this update is over: the stage reads them and has this drawn.
+    fn delete(&self, name: &str, window: &Window, cx: &mut Context<'_, Self>) {
+        let (name, this) = (name.to_owned(), cx.entity());
+        self.to_stage(window, cx, move |stage, window, cx| {
+            let asked = stage.question(&name, cx);
+            let leaving = stage.leaving().cloned();
+            this.update(cx, |this, cx| match asked {
+                Ok(leaves) => {
+                    this.from_list = true;
+                    this.leaving = leaving;
+                    this.ask(Asking::Delete(leaves), "", window, cx);
+                    this.focus(window, cx);
+                }
+                Err(why) => {
+                    let why = why.trim_start_matches("Refused: ");
+                    this.answer(super::sentence(why).into(), true, cx);
+                }
+            });
+        });
+    }
+
+    fn delete_selected(&self, window: &Window, cx: &mut Context<'_, Self>) {
+        if self.asking == Asking::Which
+            && let Some(name) = self.selected_row().map(|row| row.name.clone())
+        {
+            self.delete(&name, window, cx);
+        }
+    }
+
     /// A small button of a row.
     fn row_button(
         &self,
@@ -604,14 +875,15 @@ impl Switcher {
         let t = &self.tokens;
         let selected = at == self.selected;
         let number = row.number;
-        let moving = matches!(self.asking, Asking::MoveTo(_));
+        let moving = self.asking.moves();
         let said = says(row, moving);
         let connected = matches!(row.state, ProfileState::Shown | ProfileState::Background);
         let waits = matches!(row.state, ProfileState::Waiting(_));
         let mentions = row.mentions.filter(|n| *n > 0);
         let field = self.input.read(cx).focus_handle(cx);
         let key = |action: &dyn gpui::Action| crate::a11y::shortcut(action, &field, window, cx);
-        let (rename, unload, now) = (row.name.clone(), row.name.clone(), row.name.clone());
+        let (rename, unload) = (row.name.clone(), row.name.clone());
+        let (now, delete) = (row.name.clone(), row.name.clone());
         let switcher = cx.entity().downgrade();
         div()
             .id(SharedString::from(format!("switcher-{number}")))
@@ -619,7 +891,7 @@ impl Switcher {
             .aria_label(spoken(row, moving))
             .aria_selected(selected)
             .aria_position_in_set(at + 1)
-            .aria_size_of_set(self.order.len() + 1)
+            .aria_size_of_set(self.order.len() + self.rows_after())
             .debug_selector(|| format!("switcher-{number}"))
             .pressable(
                 format!("kyubi.switcher.profile.{number}"),
@@ -697,6 +969,16 @@ impl Switcher {
                     }),
                 )
             }))
+            // The profile every Kyubi has is not deleted.
+            .children((!moving && number != 0).then(|| {
+                self.row_button(
+                    format!("kyubi.switcher.delete.{number}"),
+                    format!("Delete {}", row.title),
+                    Icon::Trash,
+                    key(&profile::DeleteSelected),
+                    cx.listener(move |this, _, window, cx| this.delete(&delete, window, cx)),
+                )
+            }))
             .children((waits && !moving).then(|| {
                 self.row_button(
                     format!("kyubi.switcher.now.{number}"),
@@ -726,21 +1008,34 @@ impl Switcher {
             .into_any_element()
     }
 
-    /// The row after the profiles.
-    fn render_new(&self, cx: &Context<'_, Self>) -> AnyElement {
+    /// The row of an account of a profile to be deleted: what it is called
+    /// and what becomes of it.
+    fn render_account(
+        &self,
+        at: usize,
+        place: usize,
+        row: &LeavingRow,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let t = &self.tokens;
-        let at = self.order.len();
-        let selected = self.selected == at;
+        let selected = at == self.selected;
+        let number = place + 1;
+        let becomes = becomes(row, &self.rows);
+        let colour = if row.keys == Keys::AtStake {
+            t.warning
+        } else {
+            t.text_muted
+        };
         div()
-            .id("switcher-new")
+            .id(SharedString::from(format!("switcher-account-{number}")))
             .role(Role::ListBoxOption)
-            .aria_label(NEW)
+            .aria_label(format!("{}. {becomes}", row.label))
             .aria_selected(selected)
             .aria_position_in_set(at + 1)
-            .aria_size_of_set(at + 1)
-            .debug_selector(|| "switcher-new".to_owned())
+            .aria_size_of_set(self.order.len() + self.rows_after())
+            .debug_selector(|| format!("switcher-account-{number}"))
             .pressable(
-                "kyubi.switcher.new",
+                format!("kyubi.switcher.account.{number}"),
                 cx.listener(move |this, _, window, cx| {
                     this.selected = at;
                     this.confirm(window, cx);
@@ -748,7 +1043,75 @@ impl Switcher {
                 }),
             )
             .w_full()
-            .h(scaled(34.))
+            .h(scaled(entry_height()))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(scaled(2.))
+            .px(scaled(9.))
+            .rounded(RADIUS_CONTROL)
+            .cursor_pointer()
+            .when(selected, |d| d.bg(t.selection))
+            .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+            .child(
+                div()
+                    .truncate()
+                    .when(row.gone, |d| d.opacity(t.fade(0.6)))
+                    .child(crate::emoji::text(row.drawn.clone())),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .text_size(scaled(11.5))
+                    .text_color(colour)
+                    .child(crate::emoji::text(becomes)),
+            )
+            .into_any_element()
+    }
+
+    /// The row after the others.
+    fn render_last(
+        &self,
+        at: usize,
+        last: Last,
+        window: &Window,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let selected = self.selected == at;
+        let size = self.order.len() + self.rows_after();
+        let Last {
+            id,
+            label,
+            icon: which,
+            danger,
+        } = last;
+        let field = self.input.read(cx).focus_handle(cx);
+        let keys = (id == "lose_history")
+            .then(|| crate::a11y::shortcut(&profile::ConfirmKeyLoss, &field, window, cx))
+            .flatten();
+        let colour = if danger { t.danger } else { t.text_muted };
+        let id = format!("switcher-{id}");
+        let access = id.replacen('-', ".", 1);
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::ListBoxOption)
+            .aria_label(label.clone())
+            .aria_selected(selected)
+            .aria_position_in_set(at + 1)
+            .aria_size_of_set(size)
+            .debug_selector(|| id.clone())
+            .pressable(
+                format!("kyubi.{access}"),
+                cx.listener(move |this, _, window, cx| {
+                    this.selected = at;
+                    this.confirm(window, cx);
+                    this.focus(window, cx);
+                }),
+            )
+            .w_full()
+            .h(scaled(row_height(34., 20.)))
             .flex_none()
             .flex()
             .flex_row()
@@ -757,12 +1120,52 @@ impl Switcher {
             .px(scaled(9.))
             .rounded(RADIUS_CONTROL)
             .cursor_pointer()
-            .text_color(t.text_muted)
+            .text_color(colour)
             .when(selected, |d| d.bg(t.selection))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .child(icon(Icon::Plus, 14.).text_color(t.text_muted))
-            .child("New profile")
+            .child(icon(which, 14.).text_color(colour))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(crate::emoji::text(label.to_string())),
+            )
+            .children(keys.map(|keys| {
+                div()
+                    .flex_none()
+                    .font_family(crate::assets::MONO)
+                    .text_size(scaled(11.5))
+                    .text_color(t.text_muted)
+                    .child(keys)
+            }))
             .into_any_element()
+    }
+
+    /// What the question about a deletion says above the accounts.
+    fn deletion_note(&self) -> (SharedString, gpui::Hsla) {
+        let t = &self.tokens;
+        let Some(leaving) = &self.leaving else {
+            return ("Reading its accounts.".into(), t.text_muted);
+        };
+        let text = match &leaving.rows {
+            _ if leaving.running => "Deleting the profile.",
+            None => "Reading its accounts.",
+            Some(_) if leaving.warned => {
+                return (
+                    "This may be the last device of the accounts marked below, with no recovery \
+                     set up. Signed out, their encrypted history can become unreadable \
+                     everywhere. To keep it, set up their recovery first, or move them."
+                        .into(),
+                    t.warning,
+                );
+            }
+            Some(rows) if rows.is_empty() => "Its settings and saved layouts are deleted for good.",
+            Some(_) => {
+                "Choose what happens to each account. The profile's settings and saved layouts \
+                 are deleted for good."
+            }
+        };
+        (text.into(), t.text_muted)
     }
 
     /// The line under the field of a form, or what the last choice led to.
@@ -790,10 +1193,24 @@ impl Switcher {
                     .into(),
                 t.text_muted,
             ),
+            // The one every Kyubi has keeps its folder.
+            (None, Asking::LabelOf(name)) if self.connected(name) && name != DEFAULT_PROFILE => (
+                "The name can be read in Kyubi's settings folder. If the folder's name changes, \
+                 the profile's accounts disconnect for a moment."
+                    .into(),
+                t.text_muted,
+            ),
             (None, Asking::LabelOf(_)) => (
                 "The name can be read in Kyubi's settings folder.".into(),
                 t.text_muted,
             ),
+            (None, Asking::Fate(..)) => (
+                "An account that moves keeps everything. Servers and people who already saw it \
+                 beside this profile's accounts can still link them."
+                    .into(),
+                t.text_muted,
+            ),
+            (None, Asking::Delete(_)) => self.deletion_note(),
         };
         Some(
             div()
@@ -890,31 +1307,56 @@ impl Render for Switcher {
         self.refresh(cx);
         let t = self.tokens.clone();
         let list = self.asking.lists().then(|| {
-            let rows: Vec<AnyElement> = (0..self.order.len())
-                .filter_map(|at| Some(self.render_row(at, self.row_at(at)?, window, cx)))
+            let accounts = matches!(self.asking, Asking::Delete(_));
+            let rows: Vec<AnyElement> = self
+                .order
+                .iter()
+                .enumerate()
+                .filter_map(|(at, place)| {
+                    Some(if accounts {
+                        self.render_account(at, *place, self.accounts().get(*place)?, cx)
+                    } else {
+                        self.render_row(at, self.rows.get(*place)?, window, cx)
+                    })
+                })
                 .collect();
             div()
                 .id("switcher-profiles")
                 .role(Role::ListBox)
-                .aria_label("Profiles")
+                .aria_label(if accounts { "Accounts" } else { "Profiles" })
                 .min_h_0()
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .children(rows)
-                .child(self.render_new(cx))
+                .child(self.render_last(self.order.len(), self.last(), window, cx))
+                .children(
+                    self.warns()
+                        .then(|| self.render_last(self.order.len() + 1, Last::lose(), window, cx)),
+                )
         });
         // The keys stay in the field, so what they chose is spoken here.
         let chosen = self.asking.lists().then(|| {
-            let moving = matches!(self.asking, Asking::MoveTo(_));
-            self.selected_row()
-                .map_or_else(|| NEW.to_owned(), |row| spoken(row, moving))
+            let moving = self.asking.moves();
+            let account = matches!(self.asking, Asking::Delete(_))
+                .then(|| self.accounts().get(*self.order.get(self.selected)?))
+                .flatten()
+                .map(|row| format!("{}. {}", row.label, becomes(row, &self.rows)));
+            let profile = || self.selected_row().map(|row| spoken(row, moving));
+            account.or_else(profile).unwrap_or_else(|| {
+                let last = if self.selected > self.order.len() {
+                    Last::lose()
+                } else {
+                    self.last()
+                };
+                last.label.to_string()
+            })
         });
         let chosen = live_region::selection(
             "kyubi.switcher.selection",
             chosen.as_deref(),
             self.selected,
-            self.order.len() + 1,
+            self.order.len() + self.rows_after(),
         );
         let view = window.viewport_size();
         let (title, label) = self.asking.title();
@@ -927,6 +1369,8 @@ impl Render for Switcher {
             .debug_selector(|| "switcher".to_owned())
             .key_context(if self.asking.question().is_some() {
                 "Palette mode=profiles ProfileSwitcher asking"
+            } else if self.warns() {
+                "Palette mode=profiles ProfileSwitcher warns"
             } else {
                 "Palette mode=profiles ProfileSwitcher"
             })
@@ -968,6 +1412,14 @@ impl Render for Switcher {
             }))
             .on_action(cx.listener(|this, _: &profile::RenameSelected, w, cx| {
                 this.rename_selected(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &profile::DeleteSelected, w, cx| {
+                this.delete_selected(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &profile::ConfirmKeyLoss, w, cx| {
+                if this.warns() {
+                    this.go(true, w, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &profile::ConnectSelectedNow, w, cx| {
                 this.connect_selected_now(w, cx);

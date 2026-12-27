@@ -7400,6 +7400,27 @@ Backfilled on 2026-12-19 (issue 2).
   entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, `Profiles::active` (PF-7) no longer verifies, wrong check
+
+- **Check**: the Verus gate on `kyubi-core`, in the cloud container of
+  the session that builds the renaming and deleting of profiles.
+- **Change under test**: the revised spec of PF-17 to PF-24 (component
+  92, commit `bbfce2737`), which adds specification functions, types and
+  the submodule `profiles::work` to the module. It changes neither the
+  body nor the contract of `Profiles::active`.
+- **What failed**: the postcondition of `Profiles::active`, proved since
+  2026-12-22, beside the stubs' failures that were expected.
+- **Cause**: a proof that held by a narrow margin. The answer is the
+  table's list reversed, an equality of two sequences item by item that
+  the solver had found unaided and did not find once the module around
+  it had grown. That the module's size did it is inferred: nothing else
+  changed.
+- **Bug**: none.
+- **Follow-up**: one assertion in the same commit,
+  `list@ =~= self.active@.reverse()`. With it the module verifies on a
+  harness with three solver seeds, and the whole crate passes the gate.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, clippy on the window bar's edge, slip
 
 - **Check**: clippy with `--all-targets`, in a cloud container, and
@@ -7837,6 +7858,19 @@ Backfilled on 2026-12-19 (issue 2).
   `waking::sleep_through`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, Clippy of a merge into the profiles' names, slip
+
+- **Check**: Clippy in `check.yml`, on the branch.
+- **Change under test**: a merge of master into the renaming of profiles
+  (D243, D244).
+- **What failed**: `needless_pass_by_value` in `kyubi-settings`'
+  `write.rs`.
+- **Cause**: a function was split in two while the merge was settled,
+  and only the tests were run on it before the push.
+- **Bug**: none.
+- **Follow-up**: the argument is a reference.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, Clippy of the pause, slip
 
 - **Check**: Clippy of `kyubi-ui` in `check.yml`, on the branch.
@@ -7866,6 +7900,20 @@ Backfilled on 2026-12-19 (issue 2).
   says. The bar measured the whole window, its shadow on Linux included.
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the list of files that write files, slip
+
+- **Check**: `inventory::every_place_that_writes_a_file_is_listed`, in
+  the cloud container.
+- **Change under test**: renaming and deleting profiles (D243, D244),
+  after `master` was merged and before landing.
+- **What failed**: `kyubi-settings`' `profiles.rs`, which copies a
+  renamed profile's settings folder, was not on the list.
+- **Cause**: the list came to `master` while the change was made (D637).
+- **Bug**: none. It copies settings files, with their permissions, and
+  nothing received.
+- **Follow-up**: it is listed, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, the random walk with the badge of the log's button, code bug

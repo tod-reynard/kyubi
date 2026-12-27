@@ -1612,7 +1612,8 @@ when the choice would show one address to the servers of two profiles
 | `profile::ConnectNow {name, agreed}` | `ctrl-enter` in the switcher; the button on the row of a profile that waits, and the palette | connects it without the rest of its wait, once the user agreed |
 | `profile::Create` | the switcher's last row, "New profile" | asks for a name, then shows the new profile, empty |
 | `profile::Rename {name, label}` | `f2` in the switcher; the pencil on the row, and the chip's right-click menu | asks for a name and renames the profile, its folder included; one that is connected disconnects for it and connects again |
-| `profile::Delete {name}` | `ctrl-shift-d` in the switcher; the bin on the row, and "Delete" in the chip's right-click menu | asks what becomes of each account, then deletes the profile |
+| `profile::Delete {name}` | `ctrl-shift-d` in the switcher; the bin on the row, and "Delete profile" in the chip's right-click menu | asks what becomes of each account, then deletes the profile |
+| `profile::ConfirmKeyLoss` | `ctrl-enter` in the switcher while it warns; the last row | deletes the profile although accounts that are signed out may lose their encrypted history |
 | `profile::MoveAccount {account, to, new}` | `m` in the account manager; "Move to another profile" in the right-click menu of an account on the rail | asks for the profile, or makes a new one, and moves the account there |
 
 All of them are in the palette, which also offers each profile by what
@@ -1652,7 +1653,9 @@ status line says.
 form holds the present name and says, for a connected profile, that its
 accounts disconnect and connect again if its folder's name changes. A
 profile that was shown is shown again, and one in the background goes
-back there.
+back there. It stays in the groups of profiles that never run together;
+if another of its group waits to be connected, the renamed one stays
+disconnected for it, and the status line says so.
 
 **Deleting a profile** ([D244](architecture.md#decision-records)). The
 switcher opens as "Delete Work", with a row for each of its accounts and
@@ -1663,10 +1666,13 @@ and "Sign out and remove" after them, which a profile that is not
 connected offers as "Connect Work to sign it out". An account whose keys
 would be lost says so on its row. "Delete profile" does nothing until
 every account has its row settled, and says how many are left; where
-keys would be lost it asks once more. A profile without accounts has the
-last row alone. `escape` goes back to the list, and nothing has
-happened. While it runs the rows say what is being done, and the list
-returns when the profile is gone.
+keys would be lost it says for which accounts, and a second row, "Delete
+profile and lose that history" (`ctrl-enter`), is the answer. A profile
+without accounts has the last row alone. `escape` goes back to the list,
+and nothing has happened. While it runs the rows say what is being done.
+A deletion asked for in the list goes back to it when the profile is
+gone; one of the profile shown closes the switcher when that
+disconnects, and the status line says how it ended.
 
 A notification from a profile in the background names no profile, and
 choosing it switches to that profile first. The log viewer shows the
@@ -1681,10 +1687,11 @@ a row's buttons are `kyubi.switcher.rename.<n>`,
 `kyubi.switcher.delete.<n>`, `kyubi.switcher.unload.<n>` and, while the
 profile waits, `kyubi.switcher.now.<n>`. An account of a profile being
 deleted is `kyubi.switcher.account.<k>` by its place from 1, and the
-last rows are `kyubi.switcher.remove` and `kyubi.switcher.delete`. The
-answers of a question are `kyubi.switcher.no` and `kyubi.switcher.yes`,
-and the chip is `kyubi.bar.profile`. `<n>` is the profile's number in
-this process: no ID and no snapshot has its name in it
+last rows are `kyubi.switcher.remove`, `kyubi.switcher.delete` and
+`kyubi.switcher.lose_history`. The answers of a question are
+`kyubi.switcher.no` and `kyubi.switcher.yes`, and the chip is
+`kyubi.bar.profile`. `<n>` is the profile's number in this process: no
+ID and no snapshot has its name in it
 ([The semantic snapshot](testing-and-automation.md#the-semantic-snapshot)).
 
 ## Views
@@ -5040,7 +5047,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
 | The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
 | An account of the rail | show its rooms, verification and recovery, settings, mute or take the mute off, manage accounts, move to another profile |
-| The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
+| The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect, delete profile (not for `default`) |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |

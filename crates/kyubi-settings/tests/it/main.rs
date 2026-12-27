@@ -27,6 +27,8 @@ mod examples;
 mod keymap;
 #[path = "../look.rs"]
 mod look;
+#[path = "../profiles.rs"]
+mod profiles;
 #[path = "../random_stacks.rs"]
 mod random_stacks;
 #[path = "../reformat.rs"]

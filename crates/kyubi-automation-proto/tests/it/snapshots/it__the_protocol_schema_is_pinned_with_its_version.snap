@@ -6419,11 +6419,11 @@ expression: schema
         "type": "object",
         "properties": {
           "asking": {
-            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one), or whether to\ndisconnect others for a profile (`disconnect`) or to leave out the\nrest of its wait (`connect_now`).",
+            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one), or what becomes of\nthe accounts of a profile to be deleted (`delete`) and of one of them\n(`fate`), or whether to disconnect others for a profile (`disconnect`)\nor to leave out the rest of its wait (`connect_now`).",
             "type": "string"
           },
           "selected": {
-            "description": "The number of the profile selected in it.",
+            "description": "The number of the profile selected in it, or for `delete` of the\naccount in the list, from 1.",
             "type": [
               "integer",
               "null"

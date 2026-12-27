@@ -555,11 +555,13 @@ pub struct ProfileSnapshot {
 pub struct SwitcherSnapshot {
     /// What it asks for: `profile`, or the name of a new one (`new_label`)
     /// or of one there is (`label`), or where an account moves to
-    /// (`move_to`, and `new_for` for the name of a new one), or whether to
-    /// disconnect others for a profile (`disconnect`) or to leave out the
-    /// rest of its wait (`connect_now`).
+    /// (`move_to`, and `new_for` for the name of a new one), or what becomes of
+    /// the accounts of a profile to be deleted (`delete`) and of one of them
+    /// (`fate`), or whether to disconnect others for a profile (`disconnect`)
+    /// or to leave out the rest of its wait (`connect_now`).
     pub asking: String,
-    /// The number of the profile selected in it.
+    /// The number of the profile selected in it, or for `delete` of the
+    /// account in the list, from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<u32>,
 }

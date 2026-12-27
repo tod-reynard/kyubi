@@ -18,7 +18,7 @@
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Task, Window};
-use kyubi_core::connect_when::apart::{Held, WaitDraw};
+use kyubi_core::connect_when::apart::{Held, WaitDraw, apart};
 use kyubi_core::layout::ProfileRef;
 use kyubi_core::profiles::{Phase, ProfileDraw, ProfileStep, ShowStep};
 use kyubi_settings::groups::Timing;
@@ -43,6 +43,8 @@ pub(super) struct Apart {
     look: Option<Look>,
     /// Disconnects what is in the way, each at its time.
     parting: Vec<Task<()>>,
+    /// Each profile deleted since Kyubi started, with one it was apart from.
+    gone: Vec<Vec<ProfileRef>>,
     /// What times are counted from.
     began: Option<Instant>,
 }
@@ -87,8 +89,13 @@ pub(super) fn groups(names: &Names, cx: &App) -> Vec<Vec<ProfileRef>> {
     let of = |group: &[String]| group.iter().filter_map(|name| names.of(name)).collect();
     match timing(cx) {
         Some((timing, false)) => timing.apart.iter().map(|group| of(group)).collect(),
-        _ => vec![of(&names.0)],
+        _ => vec![names.iter().filter_map(|name| names.of(name)).collect()],
     }
+}
+
+/// Whether a file that may name such groups could not be read.
+pub(super) fn unread(cx: &App) -> bool {
+    cx.has_global::<SettingsGlobal>() && !matches!(timing(cx), Some((_, false)))
 }
 
 /// Between how many and how many minutes a profile waits.
@@ -116,8 +123,33 @@ impl Stage {
 
     /// The settings changed, or were read again: the groups may be others.
     pub(super) fn groups_changed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.connections.set_groups(groups(&self.names, cx));
+        self.regroup(cx);
         self.look_at_wait(window, cx);
+    }
+
+    /// Takes the groups as the settings and the names of the profiles have
+    /// them now.
+    pub(super) fn regroup(&mut self, cx: &App) {
+        let mut groups = groups(&self.names, cx);
+        groups.extend(self.apart.gone.iter().cloned());
+        self.connections.set_groups(groups);
+    }
+
+    /// `p` is about to be deleted and to leave its groups. Those it was
+    /// apart from still wait for their time after its end, until Kyubi
+    /// quits.
+    pub(super) fn part_for_good(&mut self, p: ProfileRef, cx: &App) {
+        let groups = groups(&self.names, cx);
+        let others = groups.iter().filter(|group| group.contains(&p)).flatten();
+        let pairs = others.filter(|q| q.raw() != p.raw()).map(|q| vec![p, *q]);
+        self.apart.gone.extend(pairs);
+    }
+
+    /// The profile that waits to be connected and never runs together with
+    /// `p`.
+    pub(super) fn waits_for_end_of(&self, p: ProfileRef, cx: &App) -> Option<ProfileRef> {
+        let (waiting, _) = self.waits(cx)?;
+        apart(&groups(&self.names, cx), p, waiting).then_some(waiting)
     }
 
     /// Fresh seeds for each profile of `agreed` and for a wait; none where
@@ -142,7 +174,7 @@ impl Stage {
     }
 
     /// What profile `p` is called.
-    fn title_of(&self, p: ProfileRef, cx: &App) -> String {
+    pub(super) fn title_of(&self, p: ProfileRef, cx: &App) -> String {
         self.names
             .name(p)
             .map_or_else(String::new, |name| title(name, cx))
@@ -292,9 +324,9 @@ impl Stage {
             Some(Asked::Now) | None => {}
         }
         self.apart.look = None;
-        // Held back while an account is moved: the end of the move looks
-        // again.
-        if self.quitting || self.moving {
+        // Held back while an account is moved or a profile is renamed or
+        // deleted: the end of that looks again.
+        if self.quitting || !self.work.may_start_or_stop() {
             return;
         }
         let now = self.now_ms(cx);

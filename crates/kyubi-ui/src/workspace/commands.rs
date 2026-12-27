@@ -260,6 +260,13 @@ impl Workspace {
                 "profile::Unload",
             ],
         );
+        // The default one, which every Kyubi has, is not deleted.
+        needs(
+            profiles
+                .iter()
+                .any(|row| row.state == ProfileState::Shown && row.number != 0),
+            &["profile::Delete"],
+        );
         needs(connected > 1, &["profile::Next", "profile::Previous"]);
         let waits = profiles
             .iter()

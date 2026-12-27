@@ -1298,6 +1298,34 @@ impl Windows {
             .unwrap_or_default()
     }
 
+    /// Puts a copy of profile `from`'s entry under the name `to`, as it is but
+    /// for the name, in the place of any entry `to` had (D243). Answers
+    /// whether there was one to copy. Neither is the default profile.
+    pub(crate) fn copy(&mut self, from: &str, to: &str) -> bool {
+        let Some(mut entry) = self
+            .windows
+            .iter()
+            .find(|e| entry_names(e, Some(from)))
+            .cloned()
+        else {
+            return false;
+        };
+        if let Some(fields) = entry.as_object_mut() {
+            fields.insert("profile".to_owned(), to.into());
+        }
+        self.windows.retain(|e| !entry_names(e, Some(to)));
+        self.windows.push(entry);
+        true
+    }
+
+    /// Takes every entry of profile `name`, which is not the default one,
+    /// out. Answers whether there was one.
+    pub(crate) fn drop_entry(&mut self, name: &str) -> bool {
+        let before = self.windows.len();
+        self.windows.retain(|e| !entry_names(e, Some(name)));
+        self.windows.len() != before
+    }
+
     /// What profile `profile` has dismissed on its privacy dashboard (D593),
     /// read as [`Self::layouts`] is.
     pub(crate) fn dismissed(&self, profile: Option<&str>) -> Vec<Mark> {

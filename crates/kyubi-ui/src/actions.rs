@@ -290,6 +290,10 @@ pub mod profile {
             UnloadSelected,
             /// Rename the profile selected in the switcher.
             RenameSelected,
+            /// Ask what becomes of the accounts of the profile selected in the switcher, then delete it.
+            DeleteSelected,
+            /// Delete the profile although accounts to be signed out may lose their encrypted history.
+            ConfirmKeyLoss,
             /// Connect the profile selected in the switcher, which waits, now.
             ConnectSelectedNow,
         ]
@@ -360,8 +364,18 @@ pub mod profile {
         pub new: Option<String>,
     }
 
-    /// Change what a profile is called; its name on disk stays. With no
-    /// label, ask for one.
+    /// Delete a profile, once it is chosen for each of its accounts whether
+    /// it moves to another profile or is signed out and removed: this asks.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct Delete {
+        /// The profile's name; none for the one shown.
+        #[serde(default)]
+        pub name: Option<String>,
+    }
+
+    /// Rename a profile, its settings folder included; one that is connected
+    /// disconnects for it and connects again. With no label, ask for one.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = profile)]
     pub struct Rename {

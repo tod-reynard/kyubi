@@ -147,6 +147,10 @@ pub const ACCOUNT_REMOVAL_BEGAN: &str = "account.removal_began";
 /// An account was put in another profile (D242), or its move failed and it
 /// stays where it was.
 pub const ACCOUNT_MOVED: &str = "account.moved";
+/// The accounts of a profile that is renamed or deleted were put in another
+/// (D243, D244); `accounts` counts them and `written` is `yes`, `no` or
+/// `unknown`.
+pub const PROFILE_ACCOUNTS_MOVED: &str = "profile.accounts_moved";
 /// A step of a removal was reported done; `step` names it, `ok` says
 /// whether it succeeded and `next` is what the core answered: `step`,
 /// `finished`, `failed` or `not_running`.
@@ -882,6 +886,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_RESTORE_LISTED,
         level: "info",
         fields: &[("accounts", "number"), ("starting", "number")],
+    },
+    EventDecl {
+        name: PROFILE_ACCOUNTS_MOVED,
+        level: "info|warn",
+        fields: &[("accounts", "number"), ("written", "string")],
     },
     EventDecl {
         name: PROFILE_STOPPED,

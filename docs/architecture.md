@@ -6690,6 +6690,15 @@ what `kyubi --profile` takes (D241).
   `session/windows.enc`, `application.start_profile` in the user's own
   files, and `extends` in the files of other profiles. A machine policy
   is not kyubi's to change.
+- **It stays in the groups it never runs together with** (D596) at every
+  moment. Before anything else has the new name, `privacy.timing.apart`
+  gets it beside the old one, which goes only after the registry was
+  written. A rename that cannot do that is not begun or is undone: where
+  the setting cannot be read, or where the machine's policy names the
+  profile. The renamed profile does not wait to be connected again,
+  since it ran until a moment before; but where a profile it never runs
+  with waits for its end or runs, it stays disconnected, and the status
+  line says why.
 - **No account ever belongs to a profile without its settings.** The new
   folder is a whole copy before the registry names it, in one write for
   all the accounts, and the old one is deleted only after that. A crash
@@ -6735,7 +6744,15 @@ D242 only allowed one without accounts to be deleted.
   device without recovery, or where that could not be checked, is marked
   in the dialog, and the removal goes on only after a second
   confirmation that says what is lost (ST-16) and counts only for the
-  accounts it named.
+  accounts it named. It is a row and a key (`ctrl-enter`) of its own, as
+  in the dialog that removes one account, so that a double click or a
+  held key is no answer. The keys are read again when "Delete profile"
+  is chosen, account after account.
+- **A sign-out counts as a stop**: the accounts of one profile are
+  signed out one after the other without the random gaps that other
+  actions on several accounts keep (D11), as disconnecting the profile
+  stops them together (D134). Moved accounts start as their new
+  profile's settings say.
 - **The order.** The removals, one at a time; then the profile is
   disconnected; then the accounts that move are written to the registry
   together; and only when no account belongs to the profile any more
@@ -6751,9 +6768,15 @@ D242 only allowed one without accounts to be deleted.
   so, the profile stays with its settings and the accounts it still has,
   and the dialog can be opened again.
 - **Refused**: for `default`; for a profile that another's `extends`
-  names, whose settings, "require Tor" among them, would go with it; and
-  as disconnecting is, while an account is being added, read, removed or
-  moved.
+  names, whose settings, "require Tor" among them, would go with it, as
+  Kyubi read them or as the files say now; while the file of the saved
+  layouts could not be read; and as disconnecting is, while an account
+  is being added, read, removed or moved, which is asked again before
+  the profile is disconnected.
+- **It leaves the groups that never run together** (D596) with
+  `application.start_profile`, and a group with fewer than two left
+  goes. The wait after its end is kept all the same until Kyubi quits,
+  and if it waited to be connected it does not any more.
 - **Nothing is left to come back.** A new profile of the same name
   starts empty. A folder that is a link loses the link and not what it
   leads to.

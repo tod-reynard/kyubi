@@ -17,6 +17,7 @@ use gpui::{
     WeakEntity, Window, div,
 };
 use kyubi_matrix::account::actor::AccountHandle;
+use kyubi_matrix::storage::AcctId;
 
 use super::session_file::Windows;
 use super::status::StatusLine;
@@ -78,7 +79,7 @@ impl InPlace for WeakEntity<Workspace> {
 impl Workspace {
     /// Runs `f`, and gives the focus back to what had it if this workspace
     /// may not take it.
-    pub(super) fn keeping_focus<R>(
+    pub(crate) fn keeping_focus<R>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -209,6 +210,15 @@ impl Workspace {
         })
     }
 
+    /// What the switcher calls account `acct`, while it is here.
+    pub(crate) fn title_of_account(&self, acct: AcctId) -> Option<crate::accounts::Text> {
+        let at = |a: &crate::accounts::AccountModel| !a.removed && a.acct == acct;
+        self.accounts
+            .iter()
+            .position(at)
+            .map(|index| self.account_title(index))
+    }
+
     /// Lets go of account `index`, which moves to another profile (D242):
     /// its panels close, its slot is emptied as a removal empties it, and its
     /// handle is answered, for the actor to be stopped, with its network
@@ -242,6 +252,16 @@ impl Workspace {
     /// disconnecting it would leave running or half done.
     pub(crate) fn changes_accounts(&self) -> bool {
         self.pending_logins > 0 || self.removal.pending > 0 || self.reroutes.any()
+    }
+
+    /// Whether account `acct` can be signed out and removed now: nothing
+    /// else is asked about it or done with it that would refuse that.
+    pub(crate) fn may_leave(&self, acct: AcctId) -> bool {
+        let at = |a: &crate::accounts::AccountModel| !a.removed && a.acct == acct;
+        self.accounts
+            .iter()
+            .position(at)
+            .is_some_and(|index| !self.reroutes.runs(index) && !self.deed_of(index))
     }
 
     /// The theme's colours it draws with.

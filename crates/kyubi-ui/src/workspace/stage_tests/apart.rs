@@ -317,3 +317,127 @@ fn a_wait_that_slept_ends_a_random_time_after_waking(cx: &mut TestAppContext) {
     }
     assert_eq!(state(&stage, cx, "home"), ProfileState::Shown);
 }
+
+fn rename(cx: &mut VisualTestContext, name: &str, label: &str) {
+    let (name, label) = (Some(name.to_owned()), Some(label.to_owned()));
+    dispatch(cx, profile::Rename { name, label });
+}
+
+/// A profile that is renamed stays apart from those it was apart from, under
+/// its new name, and comes back at once: it ran until a moment ago. One that
+/// waits goes on waiting under its new name.
+#[gpui::test]
+fn a_renamed_profile_stays_apart(cx: &mut TestAppContext) {
+    let config = apart(APART);
+    let (stage, cx) = staged(cx, &config, None);
+    connected(&stage, cx, "work", &[&Actor::new(false)]);
+    rename(cx, "work", "Clients");
+    assert_eq!(state(&stage, cx, "clients"), ProfileState::Shown);
+    let now = config.read("settings.jsonc");
+    assert!(
+        now.contains("\"clients\"") && !now.contains("\"work\""),
+        "{now}"
+    );
+
+    show(&stage, cx, "home");
+    assert_eq!(asks(&stage, cx), Some("disconnect"));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let waits = ProfileState::Waiting(Wait::Minutes(5));
+    assert_eq!(state(&stage, cx, "home"), waits);
+    rename(cx, "home", "Studio");
+    assert_eq!(state(&stage, cx, "studio"), waits);
+    pass(cx, 5);
+    assert_eq!(state(&stage, cx, "studio"), ProfileState::Shown);
+    show(&stage, cx, "clients");
+    assert_eq!(asks(&stage, cx), Some("disconnect"));
+}
+
+/// A profile that is to be disconnected for one that waits, and is renamed
+/// before that, does not come back in the way of the other.
+#[gpui::test]
+fn a_renamed_profile_makes_room_for_the_one_that_waits(cx: &mut TestAppContext) {
+    let config = apart(
+        r#"{ "privacy.timing.apart": [["work", "home"], ["side", "home"]],
+             "privacy.timing.apart_min_minutes": 5,
+             "privacy.timing.apart_max_minutes": 5 }"#,
+    );
+    let (stage, cx) = staged(cx, &config, None);
+    connected(&stage, cx, "work", &[&Actor::new(false)]);
+    connected(&stage, cx, "side", &[&Actor::new(false)]);
+    show(&stage, cx, "home");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    // One of them goes at once, the other within ten seconds.
+    let runs = |name: &&str, cx: &mut VisualTestContext| {
+        !matches!(state(&stage, cx, name), ProfileState::Inactive)
+    };
+    let left = ["work", "side"].into_iter().find(|name| runs(name, cx));
+    let left = left.expect("one still runs");
+    rename(cx, left, "Clients");
+    assert_eq!(state(&stage, cx, "clients"), ProfileState::Inactive);
+    let shown = stage.read_with(cx, |stage, _| stage.workspace().clone());
+    let said = status(&shown, cx);
+    assert!(said.contains("It was not connected again: Home"), "{said}");
+    pass(cx, 6);
+    assert_eq!(state(&stage, cx, "home"), ProfileState::Shown);
+    assert_eq!(state(&stage, cx, "clients"), ProfileState::Inactive);
+}
+
+/// The groups no longer name a profile that was deleted, and the wait after
+/// its end is kept all the same.
+#[gpui::test]
+fn the_wait_after_a_deleted_profile_is_kept(cx: &mut TestAppContext) {
+    let config = apart(APART);
+    let (stage, cx) = staged(cx, &config, None);
+    connected(&stage, cx, "work", &[]);
+    let name = Some("work".to_owned());
+    dispatch(cx, profile::Delete { name });
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(config.read("profiles/work/settings.jsonc"), "");
+    let now = config.read("settings.jsonc");
+    assert!(
+        !now.contains("work") && now.contains("max_minutes"),
+        "{now}"
+    );
+
+    show(&stage, cx, "home");
+    let waits = ProfileState::Waiting(Wait::Minutes(5));
+    assert_eq!(state(&stage, cx, "home"), waits);
+    pass(cx, 5);
+    assert_eq!(state(&stage, cx, "home"), ProfileState::Shown);
+}
+
+/// A profile that waits and is deleted is not connected, and does not fail
+/// to be either.
+#[gpui::test]
+fn a_deleted_profile_waits_no_longer(cx: &mut TestAppContext) {
+    let config = apart(APART);
+    let (stage, cx) = staged(cx, &config, None);
+    let (side, _) = connected(&stage, cx, "side", &[&Actor::new(false)]);
+    connected(&stage, cx, "work", &[&Actor::new(false)]);
+    show(&stage, cx, "home");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let name = Some("home".to_owned());
+    dispatch(cx, profile::Delete { name });
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    pass(cx, 6);
+    assert!(!profiles(&stage, cx).iter().any(|(name, ..)| name == "home"));
+    assert_eq!(status(&side, cx), "Deleted Home");
+}
+
+/// Where the groups cannot be read, a profile could fall out of its own by a
+/// new name, so it keeps the one it has.
+#[gpui::test]
+fn no_new_name_while_the_groups_cannot_be_read(cx: &mut TestAppContext) {
+    let config = apart(r#"{ "privacy.timing.apart": 7 }"#);
+    let (stage, cx) = staged(cx, &config, None);
+    let (side, _) = connected(&stage, cx, "side", &[&Actor::new(false)]);
+    rename(cx, "home", "Studio");
+    let said = status(&side, cx);
+    assert!(said.contains("never run together could not be"), "{said}");
+    assert_ne!(config.read("profiles/home/settings.jsonc"), "");
+}

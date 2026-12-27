@@ -830,7 +830,7 @@ impl Settings {
     /// Puts an `extends-chain` diagnostic on each profile's `extends` at
     /// which the chain of some profile is cut (configuration.md, *extends
     /// chains*), and marks the files whose base is lost that way.
-    fn check_chains(&mut self) {
+    pub(crate) fn check_chains(&mut self) {
         for file in self.files.values_mut() {
             file.base_lost = false;
             file.diagnostics.retain(|d| d.code != "extends-chain");

@@ -52,7 +52,7 @@ use kyubi_matrix::account::person::{PersonCommand, PersonIn};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::account::threads::ThreadKey;
-use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretStore};
+use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretStore, registry};
 use proptest::prelude::*;
 
 use super::layouts::Preset;
@@ -2104,6 +2104,27 @@ impl Temp {
         let dir = std::env::temp_dir().join(format!("kyubi-ui-layouts-{}", AcctId::new_random()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         Self(dir)
+    }
+
+    /// Puts accounts in the registry, each in the profile named with it.
+    pub(super) fn register(&self, accounts: &[(AcctId, &str)]) {
+        let store = FileStore::new(&self.0.join("secrets")).expect("store");
+        let book = AccountBook::open(&store, &self.0.join("data")).expect("book");
+        for (acct, profile) in accounts {
+            let _added = book
+                .add(
+                    *acct,
+                    "https://hs.test",
+                    registry::NetworkPolicy::Tor,
+                    profile,
+                )
+                .expect("the entry");
+        }
+    }
+
+    /// The file the registry is kept in.
+    pub(super) fn registry(&self) -> std::path::PathBuf {
+        self.0.join("data").join("accounts.enc")
     }
 
     pub(super) fn manager(&self, runtime: &tokio::runtime::Runtime) -> Arc<Manager> {

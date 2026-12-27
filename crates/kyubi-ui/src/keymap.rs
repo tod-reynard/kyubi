@@ -407,6 +407,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
+    // Its warning that a deletion may lose keys, and all but that.
+    const SWITCH_WARNS: &str = "ProfileSwitcher && warns > Input";
+    const SWITCH_LISTS: &str = "ProfileSwitcher && !warns > Input";
     // A question of the profile switcher, which has no field.
     const SWITCH_ASKS: &str = "ProfileSwitcher && asking && !Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
@@ -628,7 +631,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", actions::palette::Close, PAL),
         all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
         all("f2", actions::profile::RenameSelected, SWITCH),
-        all("ctrl-enter", actions::profile::ConnectSelectedNow, SWITCH),
+        all("ctrl-shift-d", actions::profile::DeleteSelected, SWITCH),
+        all("ctrl-enter", actions::profile::ConfirmKeyLoss, SWITCH_WARNS),
+        all(
+            "ctrl-enter",
+            actions::profile::ConnectSelectedNow,
+            SWITCH_LISTS,
+        ),
         all("enter", actions::palette::Confirm, SWITCH_ASKS),
         all("escape", actions::palette::Close, SWITCH_ASKS),
         all("secondary-s", actions::layouts::SaveNew, LAYOUTS),

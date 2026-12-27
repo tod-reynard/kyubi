@@ -248,6 +248,8 @@ mod privacy;
 mod privacy_settings;
 mod privacy_view;
 mod privacy_words;
+#[cfg(test)]
+mod profile_work_tests;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
 pub use privacy::actions as privacy_actions;
 pub use privacy::{PrivacyAccountSnap, PrivacyFindingSnap, PrivacySnap};
@@ -264,6 +266,7 @@ pub use reason_field::actions as reason_actions;
 mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
+pub(crate) use removal::keys_at_stake;
 mod people_commands;
 mod quick_reactions;
 mod quiet;
