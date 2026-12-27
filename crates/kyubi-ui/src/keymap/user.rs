@@ -616,8 +616,8 @@ impl UserKeymap {
 
 /// Takes the bindings made so far as the built-in ones, and binds the
 /// entries of the keymap file of `config` after them. To call once every
-/// built-in binding is made, before a window opens; and again after the
-/// built-in ones are made anew.
+/// built-in binding is made, before a window opens. When the built-in ones
+/// are made anew later, `rebind` is.
 pub fn install(config: Option<PathBuf>, cx: &mut App) {
     let built_in = cx.key_bindings().borrow().bindings().cloned().collect();
     cx.set_global(UserKeymap {
@@ -628,6 +628,21 @@ pub fn install(config: Option<PathBuf>, cx: &mut App) {
         text: String::new(),
     });
     reload(cx);
+}
+
+/// Takes the bindings in force as the built-in ones, which another preset
+/// has made anew, and binds the entries of the last file that could be read
+/// after them.
+pub(crate) fn rebind(cx: &mut App) {
+    if !cx.has_global::<UserKeymap>() {
+        return;
+    }
+    let built_in = cx.key_bindings().borrow().bindings().cloned().collect();
+    let user = cx.global_mut::<UserKeymap>();
+    user.built_in = built_in;
+    let entries = user.entries.clone();
+    cx.bind_keys(entries);
+    cx.refresh_windows();
 }
 
 /// What the keymap file holds now, beside what is bound.

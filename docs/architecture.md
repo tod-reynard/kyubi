@@ -12361,7 +12361,7 @@ runs of letters and not scattered ones. Hidden words were added so that
 "preferences" finds "Open settings", and must not outrank a title that
 says what was typed.
 
-### D560. Vim keys are a layer over the preset, and replace `vim-like` (accepted; the choices listed as proposed are proposed)
+### D560. Vim keys are a layer over the preset, and replace `vim-like` (accepted; its two settings and the layer superseded by D566 on 2026-12-26)
 
 The owner asked on 2026-12-23 for real Vim keys, along the lines of
 [keybindings-and-actions.md](plans/keybindings-and-actions.md): a
@@ -12396,7 +12396,7 @@ The behaviour is in
 engine's properties are in
 [verification.md §123](verification.md#123-vim-keys).
 
-### D561. The modes of the composer (accepted as a feature; the choices listed as proposed are proposed)
+### D561. The modes of the composer (accepted as a feature; the choices listed as proposed are proposed; where `escape` and `j` lead superseded by D566 on 2026-12-26)
 
 - **Focus is still the mode outside text**, as the keyboard model has
   it: there is no mode of the window. Each composer has its own.
@@ -12441,7 +12441,7 @@ engine's properties are in
   too. A second command line beside it and the composer's slash commands
   would be a third place to type the same things.
 
-### D564. The feature modules' `space` sequences are Vim's keys alone (accepted; the keys chosen are proposed)
+### D564. The feature modules' `space` sequences are Vim's keys alone (accepted; the keys chosen are proposed; the keys of polls in `standard` and the modules' bare keys there superseded by D568 on 2026-12-26)
 
 The owner's answer to [Q202](open-questions.md#for-the-user) on
 2026-12-25: this extends what D119 and D50 say of the core's `space`
@@ -12477,6 +12477,95 @@ a module's binding could not say which keymap it is for.
 
 Reason: the owner had taken the `space` keys to be gone, and a leader in
 a preset that has none is found by accident.
+
+### D565. A change of the keymap's settings counts at once (accepted)
+
+The owner chose Vim's keys on 2026-12-26 and saw nothing happen, since
+the keymap was read at the start alone. Now the default keymap follows
+its settings: GPUI's keymap is emptied and filled again in the order of
+the start, first the bindings of the libraries, then the preset's, then
+the feature modules'. Everything that reads the preset reads the one in
+force. It holds for a change in the settings and for one in a file
+(D533).
+
+### D566. Vim is a preset of its own, and its composer the last lines of the messages (accepted; the choices listed as proposed are proposed)
+
+The owner's words on Vim's keys in daily use, 2026-12-26: a preset and a
+modal setting beside it are one choice cut in two, the Vim mode is meant
+to be complete, and two presses of `escape` to reach the messages are
+awkward. This supersedes D560's two settings and its layer, and what
+D561 says of `escape` in Normal and of `j`.
+
+- **`keymap.preset` is `kyubi`, `standard` or `vim`**, each complete by
+  itself. `keymap.modal` and `keymap.modal_scope` are gone, and with the
+  second the modes over another preset's keys: nobody asked for them,
+  and half of Vim's keys was the complaint.
+- **Who had Vim's keys on keeps them**: the first start turns the old
+  keys in the settings file into the preset, and drops them where they
+  were off. `composer_only` becomes `vim` too (**proposed**).
+- **The `vim` preset has the `kyubi` preset's chords** where they are
+  not Vim's (**proposed**), as that is the default and the layer over it
+  was what most had.
+- **One document.** The composer is the last lines of the messages above
+  it. In Normal `k` leads over its first line to the newest message on
+  screen, and `j` from the newest message into it, with what is left of
+  a count (VI-23). A key held down stops at the edge, which answers what
+  D561 held against `j`: a held `j` cannot end in the draft.
+- **`escape` in Normal** cancels an edit or a reply, and leaves nothing
+  (**proposed**). It would be a second way for one thing, and one that
+  loses the place in the draft by a press too many.
+
+### D567. Text fields without modes are written in as in Insert (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner found on 2026-12-26 that Vim's keys end wherever a text field
+other than the composer takes the keyboard.
+
+- **No modes there** (**proposed**). A filter or a name is one line,
+  typed once; a mode in each would cost a press at every use.
+- **`ctrl-w` and `ctrl-u` edit** as in Insert, and `escape` always leads
+  to the list or panel of the field, where the window keys work. A panel
+  that was nothing but its field, the new tab's, has its list as a place
+  for the keyboard.
+- **The workspace walk checks it**: wherever it ends, a few presses of
+  `escape` lead to where `ctrl-w` leads.
+
+### D568. The `standard` preset is a desktop app's, without bare keys and sequences (accepted; the keys chosen are proposed)
+
+The owner on 2026-12-26: `standard` is to be what somebody used to
+desktop apps expects of, say, a web browser. `t` still opened a thread
+and `ctrl-w` still led Vim's window keys. This supersedes what was left
+of the sequences there ([Q203](open-questions.md#for-the-user)), the
+poll keys of D564 and, for `standard`, D840's rule that the modules'
+bare keys stay.
+
+- **No printable key does anything by itself**, and none waits for
+  another. A module's binding for a printable key names `Layer::Bare`,
+  which `standard` does not take. A test reads every binding of the core
+  and of the modules.
+- **The keys of a browser** where Kyubi has the thing: `ctrl-t`,
+  `ctrl-w`, `ctrl-f`, `f6`. What lost its key stays in the menus, on
+  buttons and in the palette.
+- **To follow** (it did:
+  [D1060](#d1060-in-standard-what-is-typed-outside-a-field-goes-into-the-composer-and-browsers-keys-do-what-they-do-there-accepted-the-keys-chosen-are-proposed)):
+  a letter typed outside a field goes to the composer, the arrow keys go
+  between composer and messages, and every key is held against what
+  browsers and desktop apps share.
+
+### D569. `ctrl-c` is `escape` in the `vim` preset, and in `kyubi` where nothing is selected (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for `ctrl-c` as Vim has it, since `escape`
+is hard to reach, and left open what the `kyubi` preset should do, where
+`ctrl-c` copies.
+
+- **In `vim` it is always `escape`**, as `y` copies. The exception is
+  text selected with the mouse outside a field, which no `y` reaches: it
+  is copied, and the next press is `escape` (**proposed**).
+- **In `kyubi` it copies what is selected**, a message too, and is
+  `escape` where nothing is (**proposed**), as terminals have it.
+- **In `standard` it copies** and no more.
+- **It presses `escape`** instead of naming what `escape` does: there
+  are dozens of bindings for it, some of them the libraries', and a list
+  of them would go stale.
 
 ### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed)
 
@@ -17589,3 +17678,31 @@ many a person may choose. Whether the poll can be sent stays
 Reason: the owner's request. A form in which each answer is a field is
 what WhatsApp, Telegram and Discord have, and what D200's newcomer
 expects; the keys are those of a list that is typed.
+
+### D1060. In `standard` what is typed outside a field goes into the composer, and browsers' keys do what they do there (accepted; the keys chosen are proposed)
+
+The owner on 2026-12-26: a key without a modifier should type in the
+composer in `standard`, and the composer should be the last lines of a
+document, so that line movements hop between it and the timeline. This
+finishes D568.
+
+- **Typing through.** Text typed or pasted while no field has the
+  keyboard goes into the composer of the room or thread in view, its
+  first character included. Whose that is, and when none, the core
+  answers (SL-14, SL-15), since the wrong answer writes to the wrong
+  room.
+- **The window hears text, not keys.** While no field has the focus the
+  workspace registers an input handler of its own with GPUI, and hands
+  what comes to the composer's. A listener for key events would lose
+  dead keys and input methods, whose text comes by no key event.
+- **`up` and `down` go over the edge**, `escape` stays in the composer
+  and only closes or cancels. `up` in an empty composer still edits the
+  last message, as chat apps have it.
+- **A browser's or a chat app's key does the same here, or the nearest
+  thing, or nothing** (**proposed**).
+  [The table](ui-and-keyboard.md#what-browsers-and-desktop-apps-have)
+  lists each. So `secondary` with a digit is a tab, no longer a tab
+  group, `alt` with an arrow the room above or below, `secondary-n` a
+  new chat, and `f11` the whole screen, that in every preset. Half pages
+  by `ctrl-d` and `ctrl-u` and lists by `ctrl-n` and `ctrl-p` are gone
+  from the preset.

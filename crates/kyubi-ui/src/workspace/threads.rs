@@ -1816,6 +1816,9 @@ impl Workspace {
                 | HostRequest::SelectThreadRoot,
                 PanelKind::Thread(account, room, thread),
             ) => {
+                if request == HostRequest::SelectNextThread && self.steps_down(panel, window, cx) {
+                    return Ok(());
+                }
                 let modules = super::row_actions::modules_or_none(cx);
                 let dispatched = self.thread_dispatched(&modules, account, room, cx);
                 let keys: Vec<RowKey> =

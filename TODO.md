@@ -3208,16 +3208,22 @@ What M6 built is under Done. What is left of the rules in
       with white space of CL-8's list. Done when the owner has read the
       top-level statements of CL-8, CL-18 and CL-22.
 
-- [ ] The last tests that name the `vim-like` preset
-      ([D560](docs/architecture.md#decision-records)). The preset is
-      gone (2026-12-23), but features that waited to land beside it had
-      tests with `KeymapPreset::VimLike`, so `kyubi-settings` keeps a
-      hidden constant of that name for them, which no setting reaches.
-      On master none does since then; one of the settings' links (D710)
-      may still bring one. Done when the tests say
-      `Keymap::vim(KeymapPreset::Standard)`, the constant is removed,
-      and so is the sentence under the media viewer's keys in
-      ui-and-keyboard.md that says the preset is gone.
+- [ ] The last tests that name the keymaps of before D566
+      ([D566](docs/architecture.md#decision-records)). Features that
+      waited to land beside the `vim` preset have tests that ask for
+      Vim's keys by `KeymapPreset::VimLike`, `Keymap::vim` and
+      `Keymap::plain`, so `kyubi-settings` keeps hidden items of these
+      names for them, which no setting reaches (`groups.rs`). Intended
+      outcome: one way to name a keymap, `KeymapPreset`. Done when no
+      test names the others and they are removed, with the conversion
+      `From<KeymapPreset> for Keymap` where nothing else needs it.
+
+- [ ] Take `keymap.modal` out of the settings reader
+      ([D566](docs/architecture.md#decision-records)).
+      `kyubi-settings`'s `old_keys.rs` turns the two keys of before
+      2026-12-26 into `keymap.preset` at each start. Done when it is
+      removed, once every version that wrote them is a year old
+      (2027-12).
 
 - [ ] The property test of Vim keys, component 123
       ([verification.md](docs/verification.md#123-vim-keys), D560 to
@@ -5947,7 +5953,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       paragraph objects, a count before `i` or `o`, numbered and capital
       registers, `n` and `N` for a search, `z z`, `z t` and `z b`, and
       Visual over several messages. *Left of the modes:* Helix.
-      *Left of their tests:* Vim's keys and input methods among the
+      *Since 2026-12-26* (D565 to D569) Vim is `keymap.preset = "vim"`,
+      a preset of its own that counts at once, and the walk ends with a
+      way out in it. *Left of their tests:* input methods among the
       steps of the workspace walk, and random keys pressed one by one
       against the same given to `vim::Press` (B560 to B563).
 
@@ -6603,6 +6611,19 @@ to a verified rule begins with the verus-specifier.
       `workspace::profile_work_tests`, with keys and with the mouse,
       `kyubi-settings`'s `tests/profiles.rs`, and `kyubi-matrix`'s
       `a_renamed_profiles_accounts_follow_and_a_deleted_ones_go_where_sent`.
+
+- [x] The `standard` preset against browsers and desktop apps
+      ([D568](docs/architecture.md#decision-records),
+      [D1060](docs/architecture.md#decision-records)). Done 2026-12-26:
+      every key is listed against Chrome's, Firefox's, Slack's and
+      Discord's in
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#what-browsers-and-desktop-apps-have);
+      text typed or pasted outside a field goes into the composer in
+      view (`typed_into`, SL-14 and SL-15, proved); the arrow keys go
+      over the composer's edge, and `escape` only closes and cancels.
+      Evidence: `workspace/view_tests/standard.rs`, dead keys and input
+      methods among them, and `keymap/tests.rs`. Not tried by hand:
+      `AltGr` and an input method on a real Windows or macOS desktop.
 
 - [x] The independent mutation pass (D84) of deleting many messages
       (component 176), of the account's own name and picture in one room

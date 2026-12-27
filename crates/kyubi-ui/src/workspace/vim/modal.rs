@@ -298,6 +298,14 @@ impl Modal {
         self.select();
     }
 
+    /// Comes from the messages above the text: to its first line, in Normal.
+    pub(super) fn enter_above(&mut self) {
+        self.pending = vim::no_keys();
+        self.end();
+        self.place = vim::from_above(self.text.cells(), self.place);
+        self.select();
+    }
+
     /// Insert or Replace begins; `before` is what was before the command
     /// that led there.
     fn begin(&mut self, before: Option<Snap>) {

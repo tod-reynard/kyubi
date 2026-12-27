@@ -403,6 +403,15 @@ impl Registry {
         Ok(Self { metas, groups })
     }
 
+    /// A registry of `metas`, which are in the order of their keys, and of no
+    /// group.
+    pub(crate) fn of(metas: &'static [SettingMeta]) -> Self {
+        Self {
+            metas: metas.iter().collect(),
+            groups: Vec::new(),
+        }
+    }
+
     /// Every setting, by key.
     pub fn settings(&self) -> impl Iterator<Item = &'static SettingMeta> + '_ {
         self.metas.iter().copied()

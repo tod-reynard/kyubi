@@ -18,7 +18,7 @@ use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, SendState, SentAs, TimelineRow,
 };
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 
 use super::Workspace;
 use crate::accounts::{AccountModel, Marker};
@@ -77,7 +77,7 @@ fn message(key: u64, sender: &str, own: bool, body: &str) -> TimelineRow {
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(cx, Keymap::vim(KeymapPreset::Standard));
+        crate::keymap::bind_preset(cx, KeymapPreset::Vim);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {

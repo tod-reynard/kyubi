@@ -226,7 +226,7 @@ attempt, successful or not, is recorded in
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-16 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)); a key context or key group given twice, a declared context the core defines and a fragment's context that neither the core nor its module defines are each reported (RG-13 to RG-16, specified and proved 2026-12-15) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when its type's first registration (an entry declaring it an item or an aggregation; an entry that only reads it registers nothing) is an item of an active module, or it is message-like and its type is neither on the protocol deny table nor first registered as an aggregation; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-15 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)); a formatted representation shows a spoiler in the clear only by its panel's reveal, a source panel shows a source only where one is held, and a row takes the spoiler toggle exactly when the text the toggle reads of it holds a spoiler (RN-12 to RN-15, specified and proved 2026-12-15) |
-| 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-13 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified and proved 2026-12-12) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
+| 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-15 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified and proved 2026-12-12) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)); what is typed outside every field goes to the composer in view and to no other (SL-14 and SL-15, specified and proved 2026-12-26, [D1060](architecture.md#decision-records)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-11 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)); a new message is heard after the events the timeline shows, also ahead of the account's unsent or failed messages, and history never (AN-9, restated 2026-12-19 and not proved since); a send that fails is heard once, and a row failed already or never seen is not (AN-10, specified and proved 2026-12-14); a Tor connection is lost when a `tor` account that was syncing waits for Tor, once an outage (AN-11, specified and proved 2026-12-22) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` asks them since 2026-12-14) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
@@ -286,7 +286,7 @@ attempt, successful or not, is recorded in
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
 | 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-19 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the window bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23; PD-15 and PD-16, how the homeserver's list of an account's devices follows the account's own store, specified, audited and proved 2026-12-23; PD-17 to PD-19, that a homeserver saw an account from the home network and when the dismissal of that is over, specified 2026-12-25 and proved 2026-12-26 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
-| 123 | Vim keys | `kyubi-core::vim` | VI-1 to VI-22 | Each key of the design's table means what it says after every pending key, and outside Insert and Replace no key reaches the text field; two presses of `escape` lead to Normal from anywhere; each motion, object and operator changes, yanks and leaves the caret by its rule, with a caret, a selection and a mode that are valid for the text after it; a text that is read alone is never changed; what is yanked is what was removed or named, and what was removed goes to the clipboard only where a deletion or a change names `+` or `*`; a put adds at most 65,536 characters, and 100 steps can be taken back ([D560 to D563](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 123 | Vim keys | `kyubi-core::vim` | VI-1 to VI-23 | Each key of the design's table means what it says after every pending key, and outside Insert and Replace no key reaches the text field; two presses of `escape` lead to Normal from anywhere; each motion, object and operator changes, yanks and leaves the caret by its rule, with a caret, a selection and a mode that are valid for the text after it; a text that is read alone is never changed; what is yanked is what was removed or named, and what was removed goes to the clipboard only where a deletion or a change names `+` or `*`; a put adds at most 65,536 characters, and 100 steps can be taken back ([D560 to D563](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-15 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and once for as long as the account's actor lives, unless that failed and the user starts a check of older pictures after it; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23. While a check of older pictures that the user started covers a picture, `downloaded` counts as `fetch` for it, and media that waits for a click loads for it, in the check's own list alone; nothing else changes. Each download of that check waits two to ten seconds. For a drawn message and a check alike, a download starts only while no other runs, none starts for a check that was stopped, a picture whose download failed is tried again only by a check started after that download, and one that arrived or was too large never ([D584](architecture.md#decision-records), MX-12 to MX-15); specified and proved 2026-12-23 |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -21667,26 +21667,73 @@ keys, with the menu as it is at that press, and the menu is the
 composer's own state on the UI thread, so no answer is taken from a
 stale input.
 
-**Not proved.** That the offsets fall between characters: a slash and
-the four separators are single bytes below `0x80`, which never occur
-inside a longer UTF-8 character, but the core has no model of UTF-8
-here; that the composer asks `split_draft` before it sends anything and
-never sends a `Command` as a message; the lookup of the name among the
-registered commands, the command's `parse`, the dispatch of its action,
-and the hint for a command of an inactive module. For `edit_mentions`:
-that the draft model asks it for every edit of the draft, with the
-length and the mentions as they stand, carries out the edit it answers
-and keeps the mentions it answers; that the offsets are UTF-8 bytes on
-grapheme boundaries, which gpui-base checks for its tokens and the core
-does not; that a mention's range holds the mention's text, on which
-"covers the same text" rests; and that the answer agrees with what
-gpui-base's textarea does to its own tokens, which was read from its
-source and is not tested against it ([TODO.md](../TODO.md)). For
-`escape_step`: that the composer asks on every press of `escape` with
-the state as it is then, carries out the one step answered, and that
-carrying a step out leaves what SL-11 assumes; that typing may open a
-menu again, after which a press closes it again; GPUI's own handling of
-`escape` during IME composition and pending input
+**Where text typed outside a field goes** (specified and proved
+2026-12-26 by one session, then audited,
+[D1060](architecture.md#decision-records); ledger entry "The composer's
+draft (typing outside a field)"). The composer's fourth decision over
+plain data, from
+[Typing outside a text field](ui-and-keyboard.md#typing-outside-a-text-field).
+
+```rust
+pub enum Writes { Open, Closed, Nothing }
+pub struct TypedOutside { pub types_through: bool, pub taken: bool, pub blank: bool,
+    pub focused: Writes, pub docked: bool, pub beside: Writes, pub beside_taken: bool }
+pub enum TypedInto { Focused, Beside, Refused, Nowhere }
+pub fn typed_into(typed: TypedOutside) -> (into: TypedInto)
+```
+
+`focused` is the focused panel: whether it shows messages its account
+may answer (`Open`), only read (`Closed`), or shows none (`Nothing`).
+`beside` is the panel in front of the tab group where a room opened from
+there goes (D17), and `docked` whether the focused panel is in a dock.
+
+- SL-14. Which composer. The focused panel's, if it is open for writing;
+  else, from a dock whose panel shows no messages, that of the panel
+  beside it, if that is open. *Second statement:* the function's
+  clauses, written over the fields and not over `spec_typed_into`, and
+  `lemma_sl14_the_composer_in_view`, in values: among messages, from the
+  navigator, from the settings, and from a thread in a dock.
+- SL-15. When nothing is written. In a preset with other uses for
+  printable keys, while something waits for an answer, and for blanks
+  alone, the answer is `Nowhere`. A question in the panel beside keeps
+  the text out of that panel only. `Refused`, which the status line
+  tells, comes only where a composer would have got the text.
+  *Second statement:* the clauses, and
+  `lemma_sl15_nothing_is_written_elsewhere`, relational: what stands
+  beside changes nothing unless the focused panel is docked and shows no
+  messages, and a panel that is only read never hands the text on.
+- SL-5 covers the function.
+
+*Second check:* `typed_text_goes_to_the_composer_in_view_alone`
+(`kyubi-ui/src/composer_tests.rs`) compares all 288 inputs with an
+answer written from the design, by the session that wrote the
+specification.
+
+**Not proved.** Of `typed_into`: that the shell's seven facts are so,
+that it asks for every text, and gives the text to the panel answered
+and to no other (view tests: `workspace/view_tests/standard.rs`); that
+GPUI asks the window's handler only while no field has the focus.
+
+That the offsets fall between characters: a slash and the four
+separators are single bytes below `0x80`, which never occur inside a
+longer UTF-8 character, but the core has no model of UTF-8 here; that
+the composer asks `split_draft` before it sends anything and never sends
+a `Command` as a message; the lookup of the name among the registered
+commands, the command's `parse`, the dispatch of its action, and the
+hint for a command of an inactive module. For `edit_mentions`: that the
+draft model asks it for every edit of the draft, with the length and the
+mentions as they stand, carries out the edit it answers and keeps the
+mentions it answers; that the offsets are UTF-8 bytes on grapheme
+boundaries, which gpui-base checks for its tokens and the core does not;
+that a mention's range holds the mention's text, on which "covers the
+same text" rests; and that the answer agrees with what gpui-base's
+textarea does to its own tokens, which was read from its source and is
+not tested against it ([TODO.md](../TODO.md)). For `escape_step`: that
+the composer asks on every press of `escape` with the state as it is
+then, carries out the one step answered, and that carrying a step out
+leaves what SL-11 assumes; that typing may open a menu again, after
+which a press closes it again; GPUI's own handling of `escape` during
+IME composition and pending input
 ([Q44](open-questions.md#settled-by-a-test-or-prototype),
 [Q43](open-questions.md#settled-by-a-test-or-prototype)). For
 `enter_step`: that the composer asks on every press of `enter` and of
@@ -38511,8 +38558,8 @@ nothing, is not the core's to see.
 
 ### 123. Vim keys
 
-**Purpose.** With `keymap.modal = "vim"` the composer and a message's
-text take Vim's keys ([D560 to D563](architecture.md#decision-records)).
+**Purpose.** In the `vim` preset the composer and a message's text take
+Vim's keys ([D560 to D563, D566](architecture.md#decision-records)).
 What a key means after others, and what a command does to the text, the
 caret, the selection and the registers, are decisions over plain data,
 so under D15 the core makes them: `kyubi-core::vim`, specified on
@@ -38527,6 +38574,7 @@ pub fn press(p: Pending, mode: Mode, k: Key) -> (r: Press);
 pub fn apply(t: &[Cell], place: Place, c: Command, last: Option<Find>,
     reg: &[Cell], reg_lines: bool, read_only: bool) -> (r: Outcome);
 pub fn adopt(t: &[Cell], place: Place, from: usize, to: usize, back: bool) -> (r: Place);
+pub fn from_above(t: &[Cell], place: Place) -> (r: Place);
 pub fn selection(t: &[Cell], place: Place) -> (r: Span);
 pub fn stores(c: Command) -> (r: Stores);
 pub fn source(register: Option<char>, newer: bool) -> (r: Source);
@@ -38674,6 +38722,18 @@ and for where the caret stands once Insert is left.
 - VI-22. Totality. No function has a precondition, and none panics on
   any input: a place past the text is one at its end, and a count of 0
   is 1.
+- VI-23. Over the first line. `k` in Normal goes as many lines up as the
+  text has above the caret, and what is left of its count, at least 1
+  and at most 500, is told to the shell, which goes on with it in the
+  messages above. The caret is then in the first line, as Vim leaves it
+  there. In every other mode, and under an operator, a `k` stays in the
+  text. The way back, `from_above`, is to Normal in the first line,
+  where the caret was if it was in that line and else at its start.
+  Second statements: the literal clauses of `from_above`,
+  `lemma_vi23_over_the_first_line`, by whether a break stands before the
+  caret, the clause of `lemma_vi14_what_can_change` on what can lead
+  there, and rows of `lemma_vi6_motions_in_values`. Added on 2026-12-26
+  in place of a rule that only a `k` without a count led out.
 
 **Readings chosen**, where the design is silent:
 
@@ -38739,6 +38799,8 @@ and for where the caret stands once Insert is left.
   registers named and no other, and only what `yank` says, that `newer`
   is said truly, and that a copy is refused where copies are;
 - that it passes `read_only` for a message's text;
+- that it drops the way over the first line for a key held down, and for
+  a message's text, above which no messages stand;
 - that it draws, announces and undoes what it is told, and records what
   a register holds nowhere else.
 

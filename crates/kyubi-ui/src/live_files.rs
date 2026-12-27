@@ -38,8 +38,7 @@ const NOT_WATCHED: &str = "Some settings files cannot be watched: what you save 
                            use once Kyubi starts again";
 
 /// The settings read once, when kyubi starts.
-pub(crate) const AT_START: [&str; 5] = [
-    "keymap.preset",
+pub(crate) const AT_START: [&str; 4] = [
     "log.filter",
     "network.tor.bridges",
     "network.tor.detect_environment",

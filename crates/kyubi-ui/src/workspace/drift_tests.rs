@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use gpui::TestAppContext;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 
 use super::preset_tests::workspace_with;
 
@@ -305,6 +305,18 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["timeline::OpenLink"],
     ),
     (
+        "app::Escape",
+        "presses escape, for ctrl-c in the kyubi and the vim preset (D569); \
+         escape is bound wherever it does something",
+        &["palette::Close", "composer::Leave"],
+    ),
+    (
+        "palette::FocusFilter",
+        "goes back to the filter of a new tab, which the vim preset's \
+         escape alone leaves (D567)",
+        &["palette::SelectNext"],
+    ),
+    (
         "workspace::ResizeDock",
         "TODO.md, The dock resize keys: space d <, >, - and + are unbound; \
          in a dock with no split on the axis, the relative resizes change \
@@ -314,11 +326,10 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
 ];
 
 /// Every keymap preset.
-pub(super) const PRESETS: [Keymap; 4] = [
-    Keymap::plain(KeymapPreset::Kyubi),
-    Keymap::vim(KeymapPreset::Kyubi),
-    Keymap::plain(KeymapPreset::Standard),
-    Keymap::vim(KeymapPreset::Standard),
+pub(super) const PRESETS: [KeymapPreset; 3] = [
+    KeymapPreset::Kyubi,
+    KeymapPreset::Standard,
+    KeymapPreset::Vim,
 ];
 
 fn is_test_only(name: &str) -> bool {
@@ -336,7 +347,7 @@ pub(super) fn is_kyubis(name: &str) -> bool {
 /// Every kyubi action is documented, builds by name and is reachable.
 #[gpui::test]
 fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppContext) {
-    let (_, cx) = workspace_with(cx, Keymap::vim(KeymapPreset::Standard));
+    let (_, cx) = workspace_with(cx, KeymapPreset::Vim);
     let bound: BTreeSet<&'static str> = PRESETS
         .into_iter()
         .flat_map(|preset| {
@@ -391,6 +402,10 @@ fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppCont
         for (name, _, keyboard) in UNREACHED {
             assert!(cx.all_action_names().contains(name), "{name} is gone");
             for preset in PRESETS {
+                // What `ctrl-c` stands for is asked only where it does (D569).
+                if *name == "app::Escape" && preset == KeymapPreset::Standard {
+                    continue;
+                }
                 let bound_here: BTreeSet<&'static str> = crate::keymap::defaults(preset)
                     .into_iter()
                     .map(|d| d.action.name())

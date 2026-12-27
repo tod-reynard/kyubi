@@ -163,11 +163,12 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("palette::SelectNext", &[]),
     ("palette::SelectPrev", &[]),
     ("palette::Confirm", &[]),
-    ("tab_group::FocusLeft", &[]),
-    ("tab_group::FocusDown", &[]),
-    ("tab_group::FocusUp", &[]),
-    ("tab_group::FocusRight", &[]),
+    ("tab_group::FocusLeft", &["workspace::FocusGroup"]),
+    ("tab_group::FocusDown", &["workspace::FocusGroup"]),
+    ("tab_group::FocusUp", &["workspace::FocusGroup"]),
+    ("tab_group::FocusRight", &["workspace::FocusGroup"]),
     ("tab_group::NextTab", &[]),
+    ("tab_group::LastTab", &["tab_group::ActivateTab"]),
     ("tab_group::PrevTab", &[]),
     ("navigator::SelectNext", &[]),
     ("navigator::SelectPrev", &[]),
@@ -188,6 +189,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("timeline::PageUp", &[]),
     ("composer::Send", &[]),
     ("composer::Leave", &[]),
+    ("composer::Cancel", &[]),
+    ("composer::Up", &[]),
+    ("composer::Paste", &[]),
     ("composer::LeaveDown", &[]),
     ("composer::LeaveUp", &[]),
     ("composer::NextCompletion", &[]),
@@ -467,8 +471,28 @@ fn every_action_is_offered_or_named_here(cx: &mut TestAppContext) {
     );
 }
 
+/// Actions that are not offered and that some presets leave out, each with
+/// those presets and what they have instead (D1060).
+const LEFT_OUT: &[(&str, &[KeymapPreset], &str)] = {
+    const STANDARD: &[KeymapPreset] = &[KeymapPreset::Standard];
+    const OTHERS: &[KeymapPreset] = &[KeymapPreset::Kyubi, KeymapPreset::Vim];
+    &[
+        ("timeline::HalfPageUp", STANDARD, "whole pages"),
+        ("timeline::HalfPageDown", STANDARD, "whole pages"),
+        ("event::HalfPageUp", STANDARD, "whole pages"),
+        ("event::HalfPageDown", STANDARD, "whole pages"),
+        ("media_viewer::HalfPageUp", STANDARD, "whole pages"),
+        ("media_viewer::HalfPageDown", STANDARD, "whole pages"),
+        ("composer::Leave", STANDARD, "up, and ctrl-up"),
+        ("composer::Cancel", OTHERS, "composer::Leave"),
+        ("composer::Up", OTHERS, "composer::Leave, and k in Vim"),
+        ("composer::Paste", OTHERS, "the field's paste, once in it"),
+    ]
+};
+
 /// An action that is never offered is reached without the palette: every
-/// preset binds it, or the catalogue holds what does the same.
+/// preset binds it, or has something else for it, or the catalogue holds
+/// what does the same.
 #[test]
 fn an_action_not_offered_is_reached_otherwise() {
     let mut problems = Vec::new();
@@ -480,8 +504,12 @@ fn an_action_not_offered_is_reached_otherwise() {
         }
         for preset in PRESETS {
             let mut bound = crate::keymap::defaults(preset).into_iter();
-            if instead.is_empty() && !bound.any(|d| d.action.name() == *name) {
-                problems.push(format!("{name}: not bound in {preset:?}"));
+            let bound = bound.any(|d| d.action.name() == *name);
+            let left_out = LEFT_OUT
+                .iter()
+                .any(|(left, presets, _)| left == name && presets.contains(&preset));
+            if instead.is_empty() && bound == left_out {
+                problems.push(format!("{name}: bound in {preset:?}: {bound}"));
             }
         }
     }
@@ -750,11 +778,12 @@ fn seen(workspace: &Entity<Workspace>, asked: &AtomicUsize, cx: &mut VisualTestC
     cx.update(|window, cx| {
         let ws = workspace.read(cx);
         format!(
-            "{:?} {:?} {:?} {:?} {asked} {prompted}",
+            "{:?} {:?} {:?} {:?} {} {asked} {prompted}",
             ws.snapshot(cx),
             ws.status,
             ws.notice,
             window.focused(cx),
+            window.is_fullscreen(),
         )
     })
 }

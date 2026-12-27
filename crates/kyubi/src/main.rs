@@ -72,7 +72,6 @@ use kyubi_matrix::storage::{
 };
 use kyubi_net::tor::{HelperCommand, TorConfig, TorDirs};
 use kyubi_platform::{InstanceError, SoleInstance, hold_instance};
-use kyubi_settings::groups::{Keymap, KeymapPreset, ModalKeys, ModalScope};
 use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
 use kyubi_ui::at_rest::{Again, KeysGlobal};
 use kyubi_ui::stage::{ProfileSettings, ProfileSettingsGlobal};
@@ -121,11 +120,6 @@ const SEND_TO: &str = "encryption.send_to";
 /// new account's client's threading support (features-and-mscs.md, Threads).
 const THREADS_FLAG: &str = "features.threads";
 const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
-
-/// The default keymap's preset (D101), read once at startup.
-const KEYMAP_PRESET: &str = "keymap.preset";
-const KEYMAP_MODAL: &str = "keymap.modal";
-const KEYMAP_MODAL_SCOPE: &str = "keymap.modal_scope";
 
 /// The longest start delay of an account (D11).
 const STARTUP_DELAY_MAX: &str = "privacy.timing.startup_delay_max_secs";
@@ -654,41 +648,6 @@ fn resolved_threading(settings: &Settings, context: &Context<'_>) -> Threading {
     }
 }
 
-/// The `keymap` settings as the store resolves them, application-scope
-/// settings (D101, D560) read once: the default keymap of a session is bound
-/// at its start. A default, the `kyubi` preset without modal keys, for each
-/// value that does not resolve or names no other: a keymap decides nothing
-/// the user's privacy rests on.
-fn resolved_keymap(settings: &Settings) -> Keymap {
-    let Ok(stack) = settings.stack(&Context::Window {
-        profile: kyubi_core::settings::DEFAULT_PROFILE,
-    }) else {
-        return Keymap::default();
-    };
-    let is = |key: &str, name: &str| {
-        stack
-            .get(key)
-            .is_ok_and(|resolved| resolved.value.as_str() == Some(name))
-    };
-    Keymap {
-        preset: if is(KEYMAP_PRESET, "standard") {
-            KeymapPreset::Standard
-        } else {
-            KeymapPreset::Kyubi
-        },
-        modal: if is(KEYMAP_MODAL, "vim") {
-            ModalKeys::Vim
-        } else {
-            ModalKeys::None
-        },
-        modal_scope: if is(KEYMAP_MODAL_SCOPE, "composer_only") {
-            ModalScope::ComposerOnly
-        } else {
-            ModalScope::Everywhere
-        },
-    }
-}
-
 /// Whether nobody can read stderr: a release build on Windows, a windowed
 /// program, started from the Start menu and not from a terminal.
 static UNSEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1106,6 +1065,9 @@ fn main() -> ExitCode {
         Ok(settings) => settings,
         Err(reason) => return refuse(&reason),
     };
+    // What cannot be edited keeps the old settings, which `kyubi config check`
+    // then calls unknown (D566).
+    let _vim = settings.fold_old_keys();
     if let Err(reason) = apply_sets(&mut settings, &args.sets) {
         return refuse(&reason);
     }
@@ -1228,10 +1190,10 @@ fn main() -> ExitCode {
     let handle = runtime.handle().clone();
     // The linked feature modules, frozen and checked for duplicates
     // before the window opens: a refusal names every clash.
-    // The default keymap's settings, which take effect at startup; the
-    // check below compares the modules' bindings with its own.
-    let keys = resolved_keymap(&settings);
-    let modules = match features::modules(cfg!(debug_assertions), keys) {
+    // The check compares the modules' bindings with those of the default
+    // keymap that the settings ask for.
+    let keys = kyubi_ui::keymap::resolved(&settings);
+    let modules = match kyubi_ui::features::linked(cfg!(debug_assertions), keys) {
         Ok(modules) => modules,
         Err(reason) => return refuse(&reason),
     };
@@ -1559,6 +1521,7 @@ impl Opened {
         // The linked feature modules, frozen, with their default bindings
         // bound after the core's (features-and-mscs.md, Build tier).
         kyubi_ui::features::install(modules, cx);
+        kyubi_ui::keymap::follow(cx);
         // Every built-in binding is made; the user's come after them (D531).
         kyubi_ui::keymap::user::install(Some(config.clone()), cx);
         kyubi_ui::live_files::install(cx);

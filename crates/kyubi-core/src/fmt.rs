@@ -5394,6 +5394,35 @@ impl fmt::Debug for crate::composer::EnterStep {
     }
 }
 
+// Whose composer gets a text typed outside every field (SL-14, SL-15): what
+// has the keys, never the text.
+debug_variants!(crate::composer::Writes {
+    Open,
+    Closed,
+    Nothing,
+});
+
+impl fmt::Debug for crate::composer::TypedOutside {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TypedOutside")
+            .field("types_through", &self.types_through)
+            .field("taken", &self.taken)
+            .field("blank", &self.blank)
+            .field("focused", &self.focused)
+            .field("docked", &self.docked)
+            .field("beside", &self.beside)
+            .field("beside_taken", &self.beside_taken)
+            .finish()
+    }
+}
+
+debug_variants!(crate::composer::TypedInto {
+    Focused,
+    Beside,
+    Refused,
+    Nowhere,
+});
+
 // A module's own declaration (RG-9, RG-10): classes, kinds and flags.
 debug_variants!(crate::registry::DeclaredClass {
     Homeserver,
@@ -10562,17 +10591,24 @@ debug_variants!(crate::vim::InsertAt {
     Below,
     Above
 });
-debug_variants!(crate::vim::Then {
-    Nothing,
-    Undo,
-    Redo,
-    Repeat,
-    Send,
-    Palette,
-    Search,
-    Leave,
-    Above
-});
+impl fmt::Debug for crate::vim::Then {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use crate::vim::Then;
+        f.write_str(match self {
+            Then::Nothing => "Nothing",
+            Then::Undo => "Undo",
+            Then::Redo => "Redo",
+            Then::Repeat => "Repeat",
+            Then::Send => "Send",
+            Then::Palette => "Palette",
+            Then::Search => "Search",
+            Then::Leave => "Leave",
+            Then::Above { rows } => {
+                return f.debug_struct("Above").field("rows", rows).finish();
+            }
+        })
+    }
+}
 debug_variants!(crate::vim::Reach {
     Before,
     Through,

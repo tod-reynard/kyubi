@@ -465,7 +465,7 @@ fn enter_on_nothing_keeps_it_open(cx: &mut TestAppContext) {
 /// `secondary-k` in text too.
 #[gpui::test]
 fn vims_keys_have_both(cx: &mut TestAppContext) {
-    let (workspace, _, cx) = at_home(cx, Keymap::vim(KeymapPreset::Standard));
+    let (workspace, _, cx) = at_home(cx, KeymapPreset::Vim);
     press(cx, "secondary-k");
     assert!(listed(&workspace, cx).is_some());
     press(cx, "secondary-k");

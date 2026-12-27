@@ -84,11 +84,11 @@ change.
   swap, rotate, flip axis, collapse, zoom, resize, equalize, tabs, and
   directional focus movement. All layout state lives in `kyubi-core`;
   `kyubi-ui` reconciles GPUI entities from it.
-- **Full keyboard control.** A default keymap of single chords with a
-  chord-only `standard` preset beside it, optional Vim keys with a modal
-  composer on top of either (`keymap.modal = "vim"`), fuzzy-ranked
-  command palette (`:`), `which-key` overlay for pending key sequences,
-  and hint mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
+- **Full keyboard control.** A default keymap of single chords, a
+  `standard` preset with the keys of a browser and a `vim` preset with a
+  modal composer beside it (`keymap.preset`), fuzzy-ranked command
+  palette (`:`), `which-key` overlay for pending key sequences, and hint
+  mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
 - **Themes.** Built-in light and dark themes that follow the operating
   system's appearance or the `appearance.mode` setting, with their own
   bundled typefaces and contrast checked by the verified core.

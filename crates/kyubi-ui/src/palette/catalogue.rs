@@ -360,6 +360,13 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         APP,
         ANYWHERE,
+        "app::ToggleFullScreen",
+        "Turn full screen on or off",
+        "fullscreen full screen maximize",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
         "status_bar::Dismiss",
         "Dismiss the message in the status bar",
         "clear close",
@@ -2093,6 +2100,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("tab_group::FocusRight", "Go to the group on the right"),
     ("tab_group::FocusUp", "Go to the group above"),
     ("tab_group::NextTab", "Go to the next tab"),
+    ("tab_group::LastTab", "Go to the last tab"),
     ("tab_group::PrevTab", "Go to the previous tab"),
     (
         "tab_group::ToggleDockFocus",

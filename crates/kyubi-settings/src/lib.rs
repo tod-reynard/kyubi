@@ -25,6 +25,7 @@ pub mod here;
 pub mod jsonc;
 pub mod keymap;
 pub mod look;
+mod old_keys;
 pub mod profiles;
 pub mod read;
 pub mod reformat;

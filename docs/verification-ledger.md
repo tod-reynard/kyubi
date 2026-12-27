@@ -73039,6 +73039,70 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   places of `to_ask` are stood near its resource limit, and ran out in
   one of the mutants' runs.
 
+### 2026-12-26, Vim keys, over the first line, verified
+
+- **Component and properties**:
+  [123. Vim keys](verification.md#123-vim-keys), an amendment: VI-23 is
+  new, and `Then::Above` says by how many lines. It takes the place of
+  the rule that only a `k` without a count leads out of the first line.
+  Proved: all of it. The other properties stand as they were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies and proof by
+  `claude-opus-5-6` (Claude Code harness, cloud container), one session,
+  at reasoning-effort settings that changed during it, 8 for the most
+  part. That is not D71's split, chosen for the size of the change: one
+  clause, two small functions. Audit by the `verus-auditor`
+  (`claude-fable-5-2`), before the commit.
+
+- **Size**: 20 lines of exec bodies, some 60 of specification,
+  contracts, lemmas and hints, and 13 rows in values.
+
+- **Effort**: about eight runs, on the module as a crate of its own (20
+  s each). Failures and their causes:
+  - `REPEATS_MAX` was not imported in the bodies' module;
+  - `apply` went over its resource limit with a literal clause on
+    `Above`; the clause is in `lemma_vi14_what_can_change` instead,
+    where the lemma on every command proves it;
+  - one row in values named the wrong anchor.
+
+  Under the default limit throughout; 259 verified, 0 errors for the
+  module with `--no-cheating`.
+
+- **Spec review**: the auditor found no wrong clause and three weak
+  points. (1) The way back, `j` into the draft, was decided in the
+  shell: it is `from_above` now, with literal clauses and five rows. The
+  auditor has not seen that part. (2) A key held down stops at the edge
+  in the shell alone: said under *Not proved*. (3) No row had a line
+  above and more than one line left of the count, so that a body giving
+  1 there, or one taking the most repeats off first, met every second
+  statement: three rows added.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: `lemma_vi23_over_the_first_line`, the clause of
+  `lemma_vi14_what_can_change`, the literal clauses of `from_above`, and
+  the rows.
+
+- **Mutants**: three run by the same session on a copy, all rejected.
+  Body and specification function together: (1) the most repeats come
+  off before the lines above, rejected by a row in values and by the
+  lemma on every command; (2) the whole count goes over, rejected by a
+  row. Body alone: (3) a count that ends in the first line leads out
+  too, rejected by `carry`'s contract.
+
+- **Second check**: `kyubi-ui`'s
+  `view_tests::vim::the_composer_is_the_documents_last_lines`, by the
+  same session; the independent test is the open item of the component.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
 ### 2026-12-26, The inbox, removed and banned, verified
 
 - **Component and properties**:
@@ -73820,6 +73884,53 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   1.3 million units ([check-ledger.md](check-ledger.md)). Cargo calls
   the crate fresh and runs nothing when only the seed changes, so the
   source has to be touched before each run.
+
+### 2026-12-26, The composer's draft (typing outside a field), verified
+
+- **Component and properties**:
+  [32. The composer's draft](verification.md#32-the-composers-draft), in
+  `kyubi-core::composer`, new: SL-14 and SL-15 of `typed_into`, whose
+  composer gets a text that is typed or pasted while no field has the
+  keys ([D1060](architecture.md#decision-records)). Nothing older is
+  changed. Not proved: none.
+- **Kind**: core, `kyubi-core`.
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification and proof by `claude-opus-5-6`
+  (Claude Code harness, at a reasoning-effort setting of 8), in the
+  session that wrote the shell. An audit by `claude-fable-5-2`, as the
+  verus-auditor, after the first version was proved.
+- **Size**: `typed_into` 22 exec lines, its contract and
+  `spec_typed_into` 30, the two lemmas 60, all with empty proofs.
+- **Effort**: three runs of the module on its own, no failure. The last
+  proved 58.
+- **Exec bugs a failed proof exposed**: none. The audit, which also read
+  the caller, found that the shell looked past a dock's link to a group
+  (B568) and missed the questions about a paste, a direct chat and quiet
+  hours; they never landed.
+- **Second statements**: the clauses for each answer, over the fields;
+  `lemma_sl14_the_composer_in_view`, six cases in values;
+  `lemma_sl15_nothing_is_written_elsewhere`, relational.
+- **Mutants**: six, all rejected. In the body: the question in the panel
+  beside ignored; a text of blanks let through. In body and
+  specification together: a panel in the centre hands the text on as a
+  docked one does; a question in the panel beside stops the focused
+  composer too; a panel that is only read says nothing; the question
+  beside ignored.
+- **Second check**: `typed_text_goes_to_the_composer_in_view_alone`
+  (`kyubi-ui/src/composer_tests.rs`), all 288 inputs against an answer
+  written from the design, by the same session.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: by the auditor. Taken up: one input said whether
+  anything waits for an answer, where the focused panel and the one
+  beside need one each, so `beside_taken` was added and SL-15 says it.
+  Left as it is: `Refused` does not say which of the two panels refuses;
+  the shell reads that from the same inputs.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell's seven facts are so and that the
+  text reaches the panel answered, which view tests cover.
 
 ### 2026-12-26, Patterns, `--yes` and a task that deletes messages, verified
 

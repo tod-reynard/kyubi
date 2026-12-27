@@ -564,3 +564,37 @@ fn half_a_file_is_unread() {
     assert_eq!(file("[[bindings]]\nkeys = \"f4").read, KeymapRead::Unread);
     assert_eq!(file("").read, KeymapRead::Entries(Vec::new()));
 }
+
+/// Another preset leaves the file's entries bound, last and once, even while
+/// the file cannot be read (D565).
+#[gpui::test]
+fn the_entries_stay_through_a_change_of_the_preset(cx: &mut TestAppContext) {
+    use crate::keymap::live::{self, tests::choose};
+    let (settings, dir) = live::tests::store("keymap-user-live");
+    cx.update(|cx| {
+        let kyubi = KeymapPreset::Kyubi;
+        crate::init(cx, crate::notify::Delivery::Withheld, kyubi.into());
+        let modules = crate::features::linked(true, kyubi).expect("no module clashes");
+        crate::features::install(modules, cx);
+        cx.set_global(crate::settings::SettingsGlobal(settings));
+        crate::keymap::follow(cx);
+        write(
+            &dir,
+            "keymap.toml",
+            "[[bindings]]\nkeys = \"ctrl-t\"\naction = \"timeline::SelectPrevRow\"\n",
+        );
+        install(Some(dir.clone()), cx);
+        write(&dir, "keymap.toml", "[[bindings]]\nkeys = \"ctrl");
+    });
+    let mut counts = Vec::new();
+    for preset in ["standard", "vim", "standard"] {
+        cx.update(|cx| choose(preset, cx));
+        cx.run_until_parked();
+        counts.push(cx.update(|cx| {
+            assert_eq!(action_of("ctrl-t", cx), Some("timeline::SelectPrevRow"));
+            count(cx)
+        }));
+    }
+    assert_eq!(counts[0], counts[2], "bound once");
+    std::fs::remove_dir_all(&dir).expect("the directory goes");
+}
