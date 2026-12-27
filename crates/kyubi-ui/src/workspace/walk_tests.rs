@@ -77,7 +77,7 @@ use super::drag_tests::entry;
 use super::session_file::WindowsFile;
 use super::session_plan::Saving;
 use super::view_tests::{message_row, model};
-use super::{PanelKind, Workspace, contract_tests, node_name, region_name};
+use super::{PanelKind, Workspace, contract_tests, log_view, node_name, region_name};
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 use crate::logs::{FieldValue, FilterReload, FilterReloadGlobal, LogRing, LogRingGlobal, Record};
 use crate::paint;
@@ -222,6 +222,18 @@ enum Step {
     /// An event and a key in one update: GPUI draws the event's frame
     /// before it dispatches the key, too soon for anyone to see it.
     KeyRace(Event, &'static str),
+}
+
+impl Step {
+    /// Whether the log takes in a record in this step.
+    fn records(&self) -> bool {
+        matches!(
+            self,
+            Self::Background(Event::Record)
+                | Self::Race(Event::Record, ..)
+                | Self::KeyRace(Event::Record, _)
+        )
+    }
 }
 
 /// What the reference model tracks: the key map preset and the test
@@ -853,6 +865,12 @@ impl Running {
             }
         }
         self.cx.run_until_parked();
+        if step.records() {
+            // The window draws a record at once, and the next one only when
+            // this time is over (D814).
+            self.cx.background_executor.advance_clock(log_view::WAKE);
+            self.cx.run_until_parked();
+        }
         if !matches!(step, Step::Move(..)) {
             self.pointer_rests();
         }
@@ -1492,6 +1510,17 @@ fn end(running: Running) {
     paint::stop_noting();
     running.app.quit();
     drop(running);
+}
+
+/// Two records in a row with the log open: the second is drawn when the
+/// log's wait is over, and only then is the frame judged.
+#[test]
+fn records_in_a_row_are_judged_when_the_log_has_drawn_them() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::OpenLog));
+    take(&mut running, &Step::Background(Event::Record));
+    take(&mut running, &Step::Background(Event::Record));
+    end(running);
 }
 
 /// B66, as the walk first found it: the account manager opened from the

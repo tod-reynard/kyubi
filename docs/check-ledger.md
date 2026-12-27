@@ -9140,6 +9140,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test waits up to 30 s for the rows.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, the random walk with two log records in a row, wrong check
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` of
+  `kyubi-ui`, a property test, in the cloud container with `SEED=9`.
+- **Change under test**: a landing run's features on `master`. The same
+  steps fail on `master` alone.
+- **What failed**: "stale frame: the frame drawn is not what a full
+  redraw draws", after the log was opened and two records came.
+- **Cause**: an open log draws a record at once and the next one a
+  quarter of a second later (D814), so that a burst costs few frames.
+  The walk's clock stood still, and the frame was judged before that.
+- **Bug**: none.
+- **Follow-up**: this entry's commit: a step with a record lets that
+  time pass, and
+  `records_in_a_row_are_judged_when_the_log_has_drawn_them` takes the
+  same steps.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, two tests of moderation after `--yes` answers for patterns, conflict of two features
 
 - **Check**: `moderation_props::only_what_the_design_names_asks_first`
