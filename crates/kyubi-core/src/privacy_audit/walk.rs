@@ -16,10 +16,10 @@ use super::{
     FindingModel, ListedModel, spec_audit, spec_between, spec_bound_at, spec_collect,
     spec_common_at, spec_device_at, spec_device_severity, spec_devices, spec_foreign,
     spec_foreign_holders, spec_holders, spec_home_network_at, spec_in_room, spec_ints,
-    spec_key_pool, spec_looser_at, spec_looser_rooms, spec_looser_rooms_of, spec_pictures_at,
-    spec_places, spec_plain_chats_at, spec_profile, spec_relaxed_at, spec_rooms_elsewhere_at,
-    spec_same, spec_settings, spec_shared_room, spec_shared_rooms, spec_sharer, spec_stale,
-    spec_time_zone_at, spec_unsigned, spec_value, spec_views,
+    spec_key_pool, spec_looser_at, spec_looser_rooms, spec_looser_rooms_of, spec_no_passphrase,
+    spec_pictures_at, spec_places, spec_plain_chats_at, spec_profile, spec_relaxed_at,
+    spec_rooms_elsewhere_at, spec_same, spec_settings, spec_shared_room, spec_shared_rooms,
+    spec_sharer, spec_stale, spec_time_zone_at, spec_unsigned, spec_value, spec_views,
 };
 use crate::address_facts::Sighting;
 use vstd::prelude::*;
@@ -624,6 +624,8 @@ enum Run {
     PlainChats,
     /// The settings.
     Relaxed,
+    /// That there is no passphrase, once.
+    NoPassphrase,
 }
 
 /// What the run finds at a place, in the words of the specification.
@@ -640,13 +642,14 @@ spec fn spec_run(facts: Facts, run: Run) -> spec_fn(int) -> Option<FindingModel>
         Run::Bound => |a: int| spec_bound_at(facts, a),
         Run::PlainChats => |a: int| spec_plain_chats_at(facts, a),
         Run::Relaxed => |s: int| spec_relaxed_at(facts, s),
+        Run::NoPassphrase => |once: int| spec_no_passphrase(facts),
     }
 }
 
 /// How many places the run looks at.
 spec fn spec_run_length(facts: Facts, run: Run) -> int {
     match run {
-        Run::SharedRooms | Run::KeyPool => 1,
+        Run::SharedRooms | Run::KeyPool | Run::NoPassphrase => 1,
         Run::Devices(_) => facts.devices@.len() as int,
         Run::Relaxed => facts.settings@.len() as int,
         _ => facts.accounts@.len() as int,
@@ -659,7 +662,7 @@ fn run_length(facts: &Facts, run: Run) -> (length: usize)
         length == spec_run_length(*facts, run),
 {
     match run {
-        Run::SharedRooms | Run::KeyPool => 1,
+        Run::SharedRooms | Run::KeyPool | Run::NoPassphrase => 1,
         Run::Devices(_) => facts.devices.len(),
         Run::Relaxed => facts.settings.len(),
         _ => facts.accounts.len(),
@@ -703,7 +706,12 @@ fn find(facts: &Facts, counted: &RoomCounts, run: Run, at: usize) -> (finding: O
             Finding::PlainChats { account: at, count: facts.accounts[at].plain_chats },
         ),
         Run::Relaxed => relaxed_at(facts, counted, at),
-        Run::RoomsElsewhere | Run::TimeZones | Run::Bound | Run::PlainChats => None,
+        Run::NoPassphrase if matches!(facts.passphrase, Some(false)) => Some(Finding::NoPassphrase),
+        Run::RoomsElsewhere
+        | Run::TimeZones
+        | Run::Bound
+        | Run::PlainChats
+        | Run::NoPassphrase => None,
     }
 }
 
@@ -787,7 +795,8 @@ fn add_profile(facts: &Facts, counted: &RoomCounts, listed: &mut Vec<Listed>)
     add(facts, counted, Run::Bound, Severity::Info, listed);
 }
 
-/// PD-5. What is less safe than it could be here.
+/// PD-5, PD-20. What is less safe than it could be here, the most serious
+/// first.
 fn add_settings(facts: &Facts, counted: &RoomCounts, listed: &mut Vec<Listed>)
     requires
         counted.counts(*facts, facts.rooms@.len() as int),
@@ -796,9 +805,11 @@ fn add_settings(facts: &Facts, counted: &RoomCounts, listed: &mut Vec<Listed>)
 {
     add(facts, counted, Run::PlainChats, Severity::Medium, listed);
     add(facts, counted, Run::Relaxed, Severity::Medium, listed);
+    add(facts, counted, Run::NoPassphrase, Severity::Info, listed);
 }
 
-/// PD-1 to PD-7. Everything that is a finding, in the order of the dashboard.
+/// PD-1 to PD-7, PD-17, PD-20. Everything that is a finding, in the order of
+/// the dashboard.
 pub(super) fn walk(facts: &Facts) -> (listed: Vec<Listed>)
     ensures
         spec_views(listed@) == spec_audit(*facts),

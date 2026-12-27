@@ -384,6 +384,7 @@ named_in_file! {
     KindFile, Kind {
         Address, Name, Server, SharedRooms, RoomsElsewhere, KeyPool, Device,
         TimeZone, Bound, PlainChats, Pictures, HomeNetwork, Relaxed,
+        NoPassphrase,
     }
 }
 

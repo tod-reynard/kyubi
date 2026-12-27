@@ -28,6 +28,9 @@ pub(super) const POOL: &str = "key_pool.enabled";
 /// The setting that says an account is only to be seen through a VPN (D982).
 pub(super) const EXPECTS_VPN: &str = "privacy.expect_vpn";
 
+/// The setting beside which the passphrase is set and taken away (D985).
+pub(super) const KEY_STORAGE: &str = "privacy.at_rest.key_storage";
+
 /// One setting, as the accounts have it.
 pub(super) struct Posture {
     pub(super) meta: &'static SettingMeta,

@@ -48,10 +48,7 @@ const SECTIONS: [(Section, &str); 4] = [
     (Section::Between, "Between your accounts"),
     (Section::Devices, "Devices"),
     (Section::Profile, "Profile and chats"),
-    (
-        Section::Settings,
-        "Settings less safe than Kyubi's defaults",
-    ),
+    (Section::Settings, "Settings and protection"),
 ];
 
 impl Workspace {
@@ -62,12 +59,16 @@ impl Workspace {
         let selected = privacy.selected();
         let mut lines: Vec<AnyElement> = Vec::new();
         let mut at = None;
-        lines.push(self.privacy_heading(p, "accounts", "What homeservers see"));
+        // Without an account the finding on the passphrase can stand alone.
+        if privacy.accounts().next().is_some() {
+            lines.push(self.privacy_heading(p, "accounts", "What homeservers see"));
+        }
         for index in privacy.accounts() {
             if selected == Some(Line::Account(index)) {
                 at = Some(lines.len());
             }
             lines.extend(self.render_privacy_account(p, index));
+            lines.extend(self.render_older_photos(p, index));
         }
         let mut empty = true;
         for (of, title) in SECTIONS {
@@ -276,6 +277,7 @@ impl Workspace {
             .role(Role::Heading)
             .aria_label(title)
             .accessibility_id(format!("kyubi.panel.privacy_dashboard.{p}.heading.{name}"))
+            .debug_selector(|| format!("privacy-{p}-heading-{name}"))
             .flex_none()
             .pt(spaced(16.))
             .pb(spaced(6.))
@@ -525,6 +527,88 @@ impl Workspace {
                 .children(address)
                 .children(home)
                 .child(button)
+                .into_any_element(),
+        )
+    }
+
+    /// Under an account's line: how many of its older photos nobody has looked
+    /// at, with the button that downloads them for it, or how far that is
+    /// (D584). Nothing where there is none to download: it is never said that
+    /// the others are clean.
+    fn render_older_photos(&self, p: u64, index: usize) -> Option<AnyElement> {
+        use super::file_facts::actions::{CheckOlderPhotos, StopCheckingPhotos};
+
+        let t = &self.tokens;
+        let older = self.older_photos(index)?;
+        let account = Some(index + 1);
+        let (said, button, name, act): (String, _, _, Box<dyn Action>) = if older.running {
+            let said = match older.left {
+                0 => "Checking older photos".to_owned(),
+                left => format!("Checking older photos, {left} left to download"),
+            };
+            (
+                said,
+                "Stop",
+                "stop",
+                Box::new(StopCheckingPhotos { account }),
+            )
+        } else {
+            // Every download would fail while it is not connected.
+            let state = self.accounts.get(index)?.state;
+            if state != AccountState::Syncing {
+                return None;
+            }
+            let photos = match older.missing {
+                Some(0) => return None,
+                Some(missing) => {
+                    let photos = counted(
+                        missing,
+                        "older photo of yours has",
+                        "older photos of yours have",
+                    );
+                    format!("{photos} not been checked for a location and other metadata.")
+                }
+                None => {
+                    "Kyubi could not read every room, so there may be older photos of yours that \
+                         have not been checked."
+                        .to_owned()
+                }
+            };
+            let said =
+                format!("{photos} A check downloads each one once, which the homeserver sees.");
+            let act = Box::new(CheckOlderPhotos { account });
+            (said, "Download and check", "check", act)
+        };
+        let id = format!("kyubi.panel.privacy_dashboard.{p}.photos.{}", index + 1);
+        Some(
+            div()
+                .id(SharedString::from(id.clone()))
+                .role(Role::Group)
+                .aria_label(format!(
+                    "{}: {said}",
+                    self.account_name(index, Reader::Tree)
+                ))
+                .accessibility_id(id.clone())
+                .flex_none()
+                .max_w(scaled(WIDTH))
+                .mt(scaled(4.))
+                .mr(gpui::px(1.))
+                .pl(scaled(35.))
+                .pr(scaled(8.))
+                .pb(scaled(6.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(12.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(scaled(12.))
+                        .text_color(t.text_muted)
+                        .child(said),
+                )
+                .child(self.text_button_for(p, format!("{id}.{name}"), button, false, vec![act]))
                 .into_any_element(),
         )
     }
@@ -943,9 +1027,11 @@ const fn way_name(way: WayArg) -> &'static str {
         WayArg::Rooms => "rooms",
         WayArg::Setting => "setting",
         WayArg::TimeZone => "time_zone",
-        WayArg::Account => "account",
+        WayArg::Device => "device",
+        WayArg::Connection => "connection",
         WayArg::DirectChats => "direct_chats",
         WayArg::HomeNetwork => "home_network",
+        WayArg::Pictures => "pictures",
         WayArg::Pause => "pause",
     }
 }

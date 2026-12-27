@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The privacy dashboard's decisions (D590 to D593, D982, D985): what of the
 //! accounts of the window's profile is a finding, and that kyubi has no
-//! passphrase, how serious it is and in which order it stands; whether a setting is less safe than its default and how that is
-//! undone; what a device's public name gives away; and what a dismissal
-//! covers.
+//! passphrase, how serious it is and in which order it stands; whether a
+//! setting is less safe than its default and how that is undone; what a
+//! device's public name gives away; and what a dismissal covers.
 //!
 //! Component 126 of [verification.md](../../../docs/verification.md),
 //! properties PD-1 to PD-20.
@@ -1906,6 +1906,12 @@ pub fn audit(facts: &Facts) -> (listed: Vec<Listed>)
             assert(spec_views(listed@)[j] == listed@[j]@);
             assert(spec_views(listed@)[k] == listed@[k]@);
         }
+        lemma_last_line(*facts);
+        assert forall|i: int| 0 <= i < listed@.len() implies ((
+        #[trigger] listed@[i]).finding is NoPassphrase <==> facts.passphrase == Some(false) && i
+            == listed@.len() - 1) by {
+            assert(spec_views(listed@)[i] == listed@[i]@);
+        }
     }
     listed
 }
@@ -1932,14 +1938,15 @@ pub fn section(finding: &Finding) -> (part: Section)
         Finding::Common { .. }
         | Finding::SharedRooms { .. }
         | Finding::RoomsElsewhere { .. }
-        | Finding::KeyPool { .. }
-        | Finding::NoPassphrase => Section::Between,
+        | Finding::KeyPool { .. } => Section::Between,
         Finding::Device { .. } => Section::Devices,
         Finding::TimeZone { .. }
         | Finding::Bound { .. }
         | Finding::Pictures { .. }
         | Finding::HomeNetwork { .. } => Section::Profile,
-        Finding::PlainChats { .. } | Finding::Relaxed { .. } => Section::Settings,
+        Finding::PlainChats { .. }
+        | Finding::Relaxed { .. }
+        | Finding::NoPassphrase => Section::Settings,
     }
 }
 
@@ -2445,7 +2452,9 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
             mark.room_accounts = numbers_of(room_accounts, ids)?;
             mark.count = *in_rooms;
         },
-        Finding::NoPassphrase => return None,
+        Finding::NoPassphrase => {
+            mark.kind = Kind::NoPassphrase;
+        },
     }
     Some(mark)
 }
@@ -2475,6 +2484,7 @@ fn same_kind(a: Kind, b: Kind) -> (same: bool)
             | (Kind::TimeZone, Kind::TimeZone) | (Kind::Bound, Kind::Bound)
             | (Kind::PlainChats, Kind::PlainChats) | (Kind::Pictures, Kind::Pictures)
             | (Kind::HomeNetwork, Kind::HomeNetwork) | (Kind::Relaxed, Kind::Relaxed)
+            | (Kind::NoPassphrase, Kind::NoPassphrase)
     )
 }
 
@@ -2738,6 +2748,36 @@ pub fn open_high(listed: &[Listed], dismissed: &[bool]) -> (open: usize)
 // ---------------------------------------------------------------------------
 // The properties.
 // ---------------------------------------------------------------------------
+/// PD-20. The last line, and no other, says that there is no passphrase,
+/// where that is known.
+proof fn lemma_last_line(facts: Facts)
+    ensures
+        ({
+            let list = spec_audit(facts);
+            &&& facts.passphrase == Some(false) ==> list.len() > 0 && list.last() == ListedModel {
+                finding: FindingModel::NoPassphrase,
+                severity: Severity::Info,
+            }
+            &&& forall|i: int|
+                0 <= i < list.len() ==> ((#[trigger] list[i]).finding is NoPassphrase
+                    <==> facts.passphrase == Some(false) && i == list.len() - 1)
+        }),
+{
+    let list = spec_audit(facts);
+    lemma_audit_in_order(facts);
+    reveal_with_fuel(spec_collect, 2);
+    assert forall|i: int| 0 <= i < list.len() implies ((#[trigger] list[i]).finding is NoPassphrase
+        <==> facts.passphrase == Some(false) && i == list.len() - 1) by {
+        if list[i].finding is NoPassphrase {
+            lemma_audit_holds_what_is_found(facts, list[i]);
+            // Two such lines would be equal, and none stands before itself.
+            if i < list.len() - 1 {
+                assert(spec_before(list[i], list[list.len() - 1]));
+            }
+        }
+    }
+}
+
 /// PD-1 to PD-6. The list holds exactly the lines that hold of the facts, as
 /// D590's table has them.
 pub proof fn lemma_pa7_everything_and_nothing_else(facts: Facts, line: ListedModel)
@@ -3420,6 +3460,88 @@ pub proof fn lemma_pd20_no_passphrase_in_values(facts: Facts)
             &&& facts.passphrase is None ==> spec_audit(facts) == seq![bound, chats, relaxed]
         }),
 {
+    reveal_with_fuel(spec_collect, 9);
+    reveal_with_fuel(spec_places, 9);
+    reveal_with_fuel(spec_looser_rooms_of, 4);
+    assert(spec_devices(facts) =~= Seq::empty());
+}
+
+/// Who is in which rooms does not depend on the passphrase.
+proof fn lemma_rooms_without_passphrase(one: Facts, other: Facts)
+    requires
+        other == (Facts { passphrase: other.passphrase, ..one }),
+    ensures
+        spec_shared_rooms(one) == spec_shared_rooms(other),
+        forall|a: int| #[trigger]
+            spec_rooms_elsewhere_at(one, a) == spec_rooms_elsewhere_at(other, a),
+{
+    assert forall|r: int, a: int|
+        #![trigger spec_in_room(one, r, a)]
+        #![trigger spec_in_room(other, r, a)]
+        spec_in_room(one, r, a) == spec_in_room(other, r, a) by {}
+    assert forall|r: int|
+        #![trigger spec_shared_room(one, r)]
+        #![trigger spec_shared_room(other, r)]
+        spec_shared_room(one, r) == spec_shared_room(other, r) by {}
+    assert((|r: int| spec_shared_room(one, r)) =~= (|r: int| spec_shared_room(other, r)));
+    assert((|a: int| spec_sharer(one, a)) =~= (|a: int| spec_sharer(other, a)));
+    assert forall|a: int| #[trigger]
+        spec_rooms_elsewhere_at(one, a) == spec_rooms_elsewhere_at(other, a) by {
+        assert((|r: int| one.rooms@[r].elsewhere && spec_in_room(one, r, a)) =~= (|r: int|
+            other.rooms@[r].elsewhere && spec_in_room(other, r, a)));
+    }
+}
+
+/// What accounts have in common does not depend on the passphrase.
+proof fn lemma_common_without_passphrase(one: Facts, other: Facts, what: Shared, across: bool)
+    requires
+        other == (Facts { passphrase: other.passphrase, ..one }),
+    ensures
+        (|a: int| spec_common_at(one, what, across, a)) == (|a: int|
+            spec_common_at(other, what, across, a)),
+{
+    assert forall|a: int| #[trigger]
+        spec_common_at(one, what, across, a) == spec_common_at(other, what, across, a) by {
+        if let Some(value) = spec_value(one, what, a) {
+            assert((|b: int| spec_value(one, what, b) == Some(value)) =~= (|b: int|
+                spec_value(other, what, b) == Some(value)));
+        }
+    }
+}
+
+/// Nothing of the list but its last run depends on the passphrase.
+proof fn lemma_the_rest_without_passphrase(one: Facts, other: Facts)
+    requires
+        other == (Facts { passphrase: other.passphrase, ..one }),
+    ensures
+        spec_between(one) == spec_between(other),
+        spec_devices(one) == spec_devices(other),
+        spec_profile(one) == spec_profile(other),
+        (|a: int| spec_plain_chats_at(one, a)) == (|a: int| spec_plain_chats_at(other, a)),
+        (|s: int| spec_relaxed_at(one, s)) == (|s: int| spec_relaxed_at(other, s)),
+{
+    lemma_rooms_without_passphrase(one, other);
+    lemma_common_without_passphrase(one, other, Shared::Address, true);
+    lemma_common_without_passphrase(one, other, Shared::Name, true);
+    lemma_common_without_passphrase(one, other, Shared::Server, true);
+    lemma_common_without_passphrase(one, other, Shared::Address, false);
+    lemma_common_without_passphrase(one, other, Shared::Name, false);
+    lemma_common_without_passphrase(one, other, Shared::Server, false);
+    assert((|a: int| spec_rooms_elsewhere_at(one, a)) =~= (|a: int|
+        spec_rooms_elsewhere_at(other, a)));
+    assert((|d: int| spec_device_at(one, Severity::High, d)) =~= (|d: int|
+        spec_device_at(other, Severity::High, d)));
+    assert((|d: int| spec_device_at(one, Severity::Medium, d)) =~= (|d: int|
+        spec_device_at(other, Severity::Medium, d)));
+    assert((|d: int| spec_device_at(one, Severity::Info, d)) =~= (|d: int|
+        spec_device_at(other, Severity::Info, d)));
+    assert((|a: int| spec_time_zone_at(one, a)) =~= (|a: int| spec_time_zone_at(other, a)));
+    assert((|a: int| spec_pictures_at(one, true, a)) =~= (|a: int|
+        spec_pictures_at(other, true, a)));
+    assert((|a: int| spec_pictures_at(one, false, a)) =~= (|a: int|
+        spec_pictures_at(other, false, a)));
+    assert((|a: int| spec_home_network_at(one, a)) =~= (|a: int| spec_home_network_at(other, a)));
+    assert((|a: int| spec_bound_at(one, a)) =~= (|a: int| spec_bound_at(other, a)));
 }
 
 /// PD-20. Nothing else of the list depends on the passphrase, whatever the
@@ -3442,6 +3564,24 @@ pub proof fn lemma_pd20_one_line_more_and_no_other(facts: Facts)
                 == 0 ==> without == seq![line]
         }),
 {
+    let without = Facts { passphrase: Some(false), ..facts };
+    let with = Facts { passphrase: Some(true), ..facts };
+    let unknown = Facts { passphrase: None, ..facts };
+    lemma_the_rest_without_passphrase(with, without);
+    lemma_the_rest_without_passphrase(with, unknown);
+    reveal_with_fuel(spec_collect, 2);
+    let line = ListedModel { finding: FindingModel::NoPassphrase, severity: Severity::Info };
+    assert(spec_audit(without) =~= spec_audit(with).push(line));
+    if facts.accounts@.len() == 0 && facts.devices@.len() == 0 && facts.settings@.len() == 0 {
+        assert(spec_shared_rooms(with) is None) by {
+            let shared = |r: int| spec_shared_room(with, r);
+            let all = with.rooms@.len() as int;
+            lemma_places(shared, all);
+            if spec_places(shared, all).len() > 0 {
+                assert(shared(spec_places(shared, all)[0]));
+            }
+        }
+    }
 }
 
 /// PD-6. The account of another profile alone makes a finding between

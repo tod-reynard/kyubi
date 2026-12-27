@@ -8,10 +8,10 @@ use super::places::{lemma_collect, lemma_places};
 use super::{
     Facts, FindingModel, ListedModel, Severity, Shared, spec_audit, spec_before, spec_between,
     spec_bound_at, spec_collect, spec_common_at, spec_device_at, spec_devices, spec_holders,
-    spec_home_network_at, spec_input_place, spec_key_pool, spec_pictures_at, spec_places,
-    spec_plain_chats_at, spec_profile, spec_relaxed_at, spec_rooms_elsewhere_at, spec_row,
-    spec_section, spec_section_place, spec_settings, spec_shared_rooms, spec_time_zone_at,
-    spec_value, spec_weight,
+    spec_home_network_at, spec_input_place, spec_key_pool, spec_no_passphrase, spec_pictures_at,
+    spec_places, spec_plain_chats_at, spec_profile, spec_relaxed_at, spec_rooms_elsewhere_at,
+    spec_row, spec_section, spec_section_place, spec_settings, spec_shared_rooms,
+    spec_time_zone_at, spec_value, spec_weight,
 };
 use vstd::prelude::*;
 
@@ -301,9 +301,14 @@ pub(super) proof fn lemma_audit_in_order(facts: Facts)
     let relaxed = spec_collect(relaxed, Medium, count);
     lemma_next_run(list, relaxed, spec_run_key(4, Medium, 9), 4, Medium, 10);
     let list = list + relaxed;
+    let open = |once: int| spec_no_passphrase(facts);
+    lemma_collected_run(open, Info, 1, 4, 13);
+    let open = spec_collect(open, Info, 1);
+    lemma_next_run(list, open, spec_run_key(4, Medium, 10), 4, Info, 13);
+    let list = list + open;
     assert(spec_devices(facts) =~= devices(High) + devices(Medium) + devices(Info));
     assert(spec_profile(facts) =~= zones + placed + homes + pictures + bound);
-    assert(spec_settings(facts) =~= chats + relaxed);
+    assert(spec_settings(facts) =~= chats + relaxed + open);
     assert(spec_audit(facts) =~= list);
 }
 

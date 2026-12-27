@@ -190,6 +190,14 @@ pub(super) fn said(finding: &Finding, about: &About<'_>) -> Said {
             in_rooms,
             ..
         } => relaxed(accounts, room_accounts, index(*in_rooms), about),
+        Finding::NoPassphrase => Said {
+            title: "Kyubi has no passphrase of its own".to_owned(),
+            body: "The keys of your accounts are in the system's keyring, where other programs \
+                   you run may be able to read them. A passphrase keeps them closed until you \
+                   type it when Kyubi starts."
+                .to_owned(),
+            seen_by: Some("other programs you run"),
+        },
     }
 }
 

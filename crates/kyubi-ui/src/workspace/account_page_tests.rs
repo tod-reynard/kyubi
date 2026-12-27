@@ -22,6 +22,7 @@ use kyubi_matrix::account::deed::{DeedAsk, DeedCommand, DeedMove, NoDeed};
 use kyubi_matrix::account::devices::{
     DeviceKey, DeviceList, DevicesCommand, ListedDevice, NoAnswer, PageFor,
 };
+use kyubi_matrix::account::file_facts::OlderPhotos;
 use kyubi_matrix::account::requests::RoomRequests;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
@@ -136,6 +137,7 @@ pub(super) fn run(cx: &mut VisualTestContext, action: impl gpui::Action) {
 
 fn device(key: u64, name: &str, this: bool) -> ListedDevice {
     ListedDevice {
+        number: 1000 + key,
         key: DeviceKey(key),
         name: Some(name.to_owned()),
         seen: Some(1_700_000_000_000),
@@ -768,7 +770,13 @@ fn open_tabs_go_on_with_the_new_actor(cx: &mut TestAppContext) {
             held: false,
             unsaved: false,
         };
+        let running = OlderPhotos {
+            running: true,
+            ..OlderPhotos::default()
+        };
+        ws.older_photos_counted(0, running, cx);
         ws.take_over(0, next, cx);
+        assert_eq!(ws.older_photos(0), None, "the actor's check ended with it");
     });
     cx.run_until_parked();
     assert_eq!(rooms(&next_sent), [RoomKey(1)], "asked again");

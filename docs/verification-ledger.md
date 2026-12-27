@@ -77748,3 +77748,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   facts has to be shown equal (`=~=`) between the two facts, the inner
   ones first (rooms, sharers, holders); one lemma did that within an
   `rlimit` of 30, and whether it needs that much was not tried.
+
+### 2026-12-26, The privacy audit, no passphrase, verified
+
+- **Component and properties**: PD-20 of
+  [126. The privacy audit](verification.md#126-the-privacy-audit), in
+  `kyubi-core::privacy_audit`, against the spec frozen in the commit
+  "Freeze the spec of the missing passphrase on the privacy dashboard".
+  Proved: PD-20, that is the two new clauses of `audit`, the new arms of
+  `section` and `mark`, and its three lemmas, of which
+  `lemma_pd20_dismissed_for_good` holds with its empty body; and PD-1 to
+  PD-7 and PD-17 again with the new finding's row. Not proved: none. The
+  entry of the specification is
+  ["The privacy audit, no passphrase, not verified"](#2026-12-26-the-privacy-audit-no-passphrase-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell's part (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no escalation to the specifier.
+
+- **Size**: 188 lines more and 26 less (`git diff --numstat`): 147 and 7
+  in `privacy_audit.rs`, 20 and 9 in `walk`, 11 and 5 in `found`, 10 and
+  5 in `order`. Four private lemmas are new. The exec code is one case
+  of `Run` in `walk`, one line of `add_settings`, one arm each in
+  `section` and `mark`, and one pair in `same_kind`.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI, by `cargo verus focus` over `privacy_audit` and its
+  submodules `found`, `order` and `walk`, two to three minutes a run.
+  The first run stopped at a quantifier over a severity whose only
+  trigger stood inside a closure; three assertions, one for each
+  severity, replaced it. The second had 139 verified and 0 errors. Two
+  runs then left hints out, thirteen and six at a time, and failed where
+  a hint was needed: that the two facts have the same accounts in each
+  room, the bound addresses, the equality of the closures over shared
+  rooms, the fuel of `spec_looser_rooms_of` in the lemma in values, and
+  the step from a line to its model in `audit`. Those were put back and
+  fourteen hints stayed out. After the trim `assert(false)` was planted
+  at the end of the four new lemmas and of the two lemmas of PD-20 with
+  a body: Verus refused all six. No limit was raised, so the `rlimit` of
+  30 that the specifier's notes speak of is not needed.
+  - The gate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    10,934 verified, 0 errors. `scripts/verus-api-check.py`: 0 findings
+    in 1,151 files. Clippy with warnings denied and verusfmt 0.7.4 pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan in the
+  entry above stands.
+
+- **Second check**: missing, as in the entry above. `kyubi-core` holds
+  no tests: `cargo test -p kyubi-core privacy_audit` builds and runs
+  none.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor read the frozen spec before the
+  proof (D89) and found that it may be proved as it stands. The prover
+  changed no `requires`, `ensures`, public signature or specification
+  function of `privacy_audit.rs`; three private helpers of the proof
+  have the new run's case (`spec_run` and `spec_run_length` in `walk`,
+  `spec_given_by_some` in `found`). It found no statement false or
+  unprovable, and noticed no slip that the spec would let pass. Not read
+  by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 126 lists under *Not proved*; that
+  `passphrase` says what this run did is the shell's.
+
+- **Notes**: the clauses of `audit` on its last line rest on
+  `lemma_last_line`: a second line that says it would have to stand
+  before itself. For `lemma_pd20_one_line_more_and_no_other` the
+  closures over the two facts are shown equal one by one in three
+  lemmas, for the rooms, for what accounts have in common, and for the
+  rest.

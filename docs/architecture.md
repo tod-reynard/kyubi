@@ -17230,7 +17230,7 @@ showed every address and went unseen.
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
 
-### D985. The dashboard says that Kyubi has no passphrase (proposed)
+### D985. The dashboard says that Kyubi has no passphrase (accepted)
 
 2026-12-26, adds a finding to those of D590.
 
