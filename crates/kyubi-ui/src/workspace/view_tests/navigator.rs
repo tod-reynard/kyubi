@@ -881,7 +881,10 @@ fn the_open_room_is_revealed(cx: &mut TestAppContext) {
 }
 
 /// The rows of the room tree that show a line under the name, each with it.
-fn latest(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(String, String)> {
+pub(super) fn latest(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<(String, String)> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         ws.layout
@@ -945,7 +948,7 @@ fn the_direct_messages_have_a_tab(cx: &mut TestAppContext) {
 }
 
 /// A person by their display name.
-fn someone(name: &str) -> Person {
+pub(super) fn someone(name: &str) -> Person {
     Person {
         user: UserKey(7),
         name: name.to_owned(),
@@ -1073,7 +1076,8 @@ fn the_order_and_the_rows_are_settings(cx: &mut TestAppContext) {
 /// D452: under a room's name the sender stands before the message, whole
 /// where it is short and cut at two fifths of the line where it is long. In
 /// the narrowest list the sender gives way before the message. A line that
-/// names nobody is the message alone.
+/// names nobody is the message alone. The message begins where the name
+/// ends, also where the name is cut (B395).
 #[gpui::test]
 fn a_long_sender_leaves_the_message_the_larger_part(cx: &mut TestAppContext) {
     use kyubi_core::layout::Region;
@@ -1102,9 +1106,9 @@ fn a_long_sender_leaves_the_message_the_larger_part(cx: &mut TestAppContext) {
     let long = "Hana of the very long name ".repeat(4);
     let said = [
         (1, Some("Ha")),
-        (11, Some(long.as_str())),
-        (12, None),
-        (21, Some("")),
+        (21, Some(long.as_str())),
+        (22, None),
+        (23, Some("")),
     ];
     let (panel, places) = workspace.update(cx, |ws, cx| {
         if let Some(model) = ws.accounts.get_mut(0) {
@@ -1144,25 +1148,31 @@ fn a_long_sender_leaves_the_message_the_larger_part(cx: &mut TestAppContext) {
         let mut part = |place: &str, part: &str| {
             let name = format!("navigator-{panel}-latest-{place}{part}");
             cx.debug_bounds(name.leak())
-                .map(|b| f32::from(b.size.width))
         };
         let [short, long, by_id, nobody] = places.each_ref().map(|place| {
             let line = part(place, "").expect("the line is drawn");
             let what = part(place, "-what").expect("the message is drawn");
-            (line, part(place, "-who"), what)
+            let who = part(place, "-who");
+            let begins = who.map_or(line.left(), |who| who.right());
+            assert_eq!(what.left(), begins, "no gap");
+            let width = |b: gpui::Bounds<gpui::Pixels>| f32::from(b.size.width);
+            (width(line), who.map(width), width(what))
         });
         for (line, who, what) in [short, long, by_id] {
-            let who = who.expect("the sender has a place");
-            // Widths are rounded to half a pixel.
-            assert!(who <= 0.4 * line + 0.5, "{who} of {line}");
             if change < 0 {
-                assert_eq!(what, line, "the message has the line alone");
+                assert_eq!((who, what), (None, line), "the message has the line alone");
             } else {
+                let who = who.expect("the sender has a place");
+                // Widths are rounded to half a pixel.
+                assert!(who <= 0.4 * line + 0.5, "{who} of {line}");
                 assert!(what > 0.5 * line, "{what} of {line}");
             }
         }
         if change >= 0 {
             assert!(long.1 > Some(0.25 * long.0), "{long:?}");
+            // The name's place is as wide as what is left of the name, and
+            // not as wide as it may be.
+            assert!(long.1 < Some(0.4 * long.0 - 0.2), "{long:?}");
             shorts.push(short.1);
         }
         assert_eq!((nobody.1, nobody.2), (None, nobody.0));

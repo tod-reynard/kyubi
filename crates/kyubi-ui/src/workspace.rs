@@ -314,6 +314,7 @@ mod select;
 mod select_tests;
 mod send_as;
 mod sender_facts;
+mod sender_line;
 mod server_page;
 mod session;
 mod session_file;
@@ -685,6 +686,8 @@ pub struct Workspace {
     window_units: (u32, u32),
     /// How thick a collapsed group's strip is in this frame, in pixels.
     strip: f32,
+    /// The size `scaled` lengths are multiples of, as the window has it.
+    rem: Pixels,
     /// How many pixels lie between two panels as of the last frame: the
     /// theme's gap, or a line.
     seam: f32,
@@ -1066,6 +1069,7 @@ impl Workspace {
             viewer: None,
             window_units: window_units(window),
             strip: 0.,
+            rem: gpui::px(16.),
             seam: 1.,
             cards: shape::Cards::default(),
             composers: HashMap::new(),
@@ -4412,8 +4416,9 @@ impl Render for Workspace {
         self.theme_editor.window = window.viewport_size();
         self.begin_pointing();
         self.cards.borrow_mut().clear();
-        self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
-        self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(window.rem_size()).into());
+        self.rem = window.rem_size();
+        self.strip = f32::from(scaled(TAB_BAR).to_pixels(self.rem));
+        self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(self.rem).into());
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_link_panel();
@@ -5306,6 +5311,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Write, w, cx| {
                 this.open_selected_room(OpenRoom::Write, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::OpenMessages, w, cx| {
+                this.open_space_messages(a.space, w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::OpenTab, w, cx| {
                 this.open_selected_room(OpenRoom::Keep(OpenKind::Target), w, cx);

@@ -9044,6 +9044,19 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, clippy on the tests of a space's row, code defect
+
+- **Check**: `cargo clippy --workspace --all-targets` with warnings
+  denied, in a cloud container and in CI's `check` run 51964553263.
+- **Change under test**: a space has one line in the navigator (D454).
+- **What failed**: `semicolon_if_nothing_returned`, twice, in
+  `view_tests/space_rows.rs`.
+- **Cause**: two closures whose last statement is an assignment without
+  a semicolon.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, clippy and a resource limit on the proof of blocking one device, slip
 
 - **Check**: `cargo clippy` on `kyubi-core` with all targets, and Verus
