@@ -127,6 +127,9 @@ to save effort
 
 Quick reactions (component 165) are `quick_reactions`'s.
 
+Received drawings (component 161) are `decoding`'s modules `drawing` and
+`code_block`.
+
 Property tests of the verified crates do not live in them, so the crates
 keep `vstd` as their only dependency (**proposed**,
 [Property tests in the shell](../verification.md#property-tests-in-the-shell)).
@@ -317,6 +320,7 @@ From
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
 - **`DC-`** is the prefix of the decoding process (component 153).
+- **`DS-`** is the prefix of received drawings (component 161).
 - **`TF-`** is the prefix of text files (component 124).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **`DL-`** is the prefix of deleting many messages (component 176).
@@ -2018,6 +2022,10 @@ messages are deleted, DL-7 and DL-8, when one is, and DL-10, which edits
 go with them and in which order. Component 182 (the account's own name
 and picture in one room) is on it too: OM-1, that a change never joins a
 room, and OM-5, which fields of the member event are sent again.
+
+Component 161 (received drawings) is on it too: DS-1 to DS-3, what may
+be asked of such a process for an SVG picture, which answer is believed,
+and for how long it is let work, and DS-6, which file is drawn.
 
 Component 153 (the decoding process) is on it too: DC-1, which process
 may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,

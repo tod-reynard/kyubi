@@ -45,5 +45,6 @@ kyubi-core.workspace = true
 kyubi-fonts.workspace = true
 kyubi-media.workspace = true
 kyubi-platform.workspace = true
+resvg.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

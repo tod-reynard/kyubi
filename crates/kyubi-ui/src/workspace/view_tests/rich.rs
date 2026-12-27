@@ -200,6 +200,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
             quote: None,
             spoilers: Some("masked"),
             details: Vec::new(),
+            drawings: Vec::new(),
         })
     );
     assert_eq!(
@@ -213,6 +214,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
             quote: None,
             spoilers: None,
             details: Vec::new(),
+            drawings: Vec::new(),
         })
     );
 }

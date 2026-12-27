@@ -16,6 +16,7 @@ questions are numbered Q1, Q2, ... in
 | [design-language.md](design-language.md) | R3: how `crates/kyubi-ui` implements Suzuri (D91, D92), what remains unimplemented from [design/](design/README.md), and the frozen historical proposals in [design/proposals/](design/proposals/) |
 | [configuration.md](configuration.md) | R7: scopes, profiles, condition blocks, the setting registry, the three file formats and lossless editing, validation, the settings UI |
 | [features-and-mscs.md](features-and-mscs.md) | R6: the feature-module system, gates, threads, spaces, the MSC roadmap |
+| [for-bot-authors.md](for-bot-authors.md) | For people who write bots: how to send a diagram that kyubi draws, with Mermaid as the example (D932, D933) |
 | [verification.md](verification.md) | R1, R8: what Verus proves about which components, verified islands, sans-IO shells, the map of where verification stops, and how proofs are kept healthy |
 | [verification-ledger.md](verification-ledger.md) | R8: the record of every verification attempt, its cost and where it stopped |
 | [check-ledger.md](check-ledger.md) | Every check (test, property test, fuzzer, type check, lint, CI job) that failed when expected to pass, and what it caught (D105) |

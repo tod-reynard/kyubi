@@ -193,7 +193,8 @@ impl Workspace {
     }
 
     /// Forgets which rows' spoilers and `details` the panels that show
-    /// `shows` of (`account`, `room`) have opened: its timeline is opened
+    /// `shows` of (`account`, `room`) have opened, and which drawings they
+    /// show as code: its timeline is opened
     /// again, and a key may name another row there.
     pub(super) fn forget_revealed(&mut self, account: usize, room: RoomKey, shows: Shows) {
         for panel in self.layout.panels() {
@@ -203,6 +204,7 @@ impl Workspace {
             {
                 ui.spoilers.clear();
                 ui.details.clear();
+                ui.codes.clear();
             }
         }
     }

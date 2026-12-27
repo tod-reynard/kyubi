@@ -61,6 +61,9 @@ pub(super) struct TimelineUi {
     /// The open card about the selected row: who reacted to it, or its emoji
     /// (`who_reacted.rs`, D267, D514).
     pub(super) card: Option<super::who_reacted::Card>,
+    /// The drawings whose code is shown in their place, by row and place among
+    /// the row's (`timeline::ToggleDrawing`, D932).
+    pub(super) codes: std::collections::HashSet<(RowKey, usize)>,
     /// The rows whose spoilers are revealed (`timeline::ToggleSpoilers`).
     pub(super) spoilers: std::collections::HashSet<RowKey>,
     /// The `details` blocks shown open, by row and place among the row's

@@ -18,6 +18,7 @@ use std::io::{self, Read as _, Write as _};
 use std::time::Duration;
 
 use kyubi_core::decoding::PROTOCOL;
+use kyubi_decoder::Says;
 use kyubi_decoder::wire::{Head, Hello, Question, Wanted};
 
 fn main() {
@@ -38,7 +39,8 @@ fn main() {
         && input.take(question.bytes).read_to_string(&mut file).is_ok()
     {
         match question.wanted {
-            Wanted::Picture(_, side) => act(side, &file),
+            Wanted::Picture(_, side) => act(side, false, &file),
+            Wanted::Drawing(side, _) => act(side, true, &file),
             Wanted::Font(number) => act_font(number, &file),
         }
     }
@@ -66,15 +68,19 @@ fn act_font(number: u32, file: &str) {
         "empty" => answer(Head::File(0), &[]),
         "short" => answer(Head::File(length + 1), &font),
         "endless" => answer(Head::File(u64::MAX), &font),
-        _ => act(number, word),
+        _ => act(number, false, word),
     }
 }
 
-fn act(side: u32, file: &str) {
+fn act(side: u32, drawn: bool, file: &str) {
     let pixel = [1, 2, 3, 255];
     let send = |size: Option<(u32, u32)>, pixels: &[u8]| {
         let head = size.map_or(Head::Refused, |(width, height)| {
-            Head::Picture(width, height)
+            if drawn {
+                Head::Drawing(width, height, Says::default())
+            } else {
+                Head::Picture(width, height)
+            }
         });
         answer(head, pixels);
     };
@@ -95,6 +101,9 @@ fn act(side: u32, file: &str) {
         "babble" => {
             let _closed = io::stdout().lock().write_all(&[9; 64]);
         }
+        // The size a drawing must have, and one it must not, smaller though it is.
+        "drawn" => send(Some((side, 1)), &pixel.repeat(side as usize)),
+        "narrow" => send(Some((side - 1, 1)), &pixel.repeat(side as usize - 1)),
         // Goes on after its answer.
         "more" => send(Some((1, 1)), &pixel.repeat(1 << 20)),
         // Everything else, "end" among them, ends without an answer.

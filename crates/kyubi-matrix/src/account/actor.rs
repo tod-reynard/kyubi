@@ -35,7 +35,7 @@ use kyubi_core::notify::SharedEvent;
 use kyubi_core::quick_reactions::{Counting, counting};
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
-use kyubi_decoder::Decoder;
+use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
@@ -319,6 +319,13 @@ pub enum Command {
     LoadPreviews {
         /// The previews, and the room each is shown in.
         wants: Vec<PreviewWant>,
+    },
+    /// Draw code blocks tagged `svg` that the UI shows (D932). Each is drawn
+    /// only as `media_loads` allows, and is answered with
+    /// [`AccountEvent::Preview`], also when it is not.
+    DrawCode {
+        /// The code blocks.
+        wants: Vec<super::drawings::CodeWant>,
     },
     /// Load the beginnings of the text files whose cards the UI draws (D570).
     /// Each is loaded only as `kyubi_core::text_file::text_fetch` and
@@ -766,6 +773,18 @@ pub enum Command {
         file: FileKey,
         /// The room it is shown in.
         room: RoomKey,
+        /// The colours of the reader's theme, for a drawing (D933).
+        palette: Palette,
+        /// Answered with its pixels, or with why there are none.
+        done: oneshot::Sender<PreviewAnswer>,
+    },
+    /// Draw a code block tagged `svg` large, to look at it in the media viewer
+    /// (D932). Dropping the receiver of `done` gives it up.
+    ViewDrawing {
+        /// The code.
+        text: super::drawings::CodeText,
+        /// The colours of the reader's theme.
+        palette: Palette,
         /// Answered with its pixels, or with why there are none.
         done: oneshot::Sender<PreviewAnswer>,
     },
@@ -3304,6 +3323,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::DrawCode { wants } => actor.previews.draw(wants),
             Command::PreviewTexts { wants } => actor.texts.load(wants),
             Command::ViewText { file, room, done } => actor.texts.view(file, room, done),
             Command::LookAtFiles { wants } => actor.file_looks.look(wants),
@@ -3353,7 +3373,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _answered = done.send(sent_logged(result));
             }
             Command::FetchFile { file, room, done } => actor.downloads.fetch(file, room, done),
-            Command::ViewImage { file, room, done } => actor.downloads.view(file, room, done),
+            Command::ViewImage {
+                file,
+                room,
+                palette,
+                done,
+            } => actor.downloads.view(file, room, palette, done),
+            Command::ViewDrawing {
+                text,
+                palette,
+                done,
+            } => actor.downloads.view_drawing(text, palette, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
