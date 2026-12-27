@@ -703,9 +703,15 @@ async fn a_room_is_marked_before_a_write_until_every_one_is_taken_in() {
     assert_eq!(on_disk(&temp, &room), (false, true));
 
     // Given up while it writes, it may have been written or not.
-    let given_up = inner.follow(&room, vec![a_message()], std::future::pending::<Wrote>());
-    let given_up = tokio::time::timeout(std::time::Duration::from_millis(50), given_up).await;
-    given_up.expect_err("it never ends");
+    let begun = tokio::sync::Notify::new();
+    let write = async {
+        begun.notify_one();
+        std::future::pending::<Wrote>().await
+    };
+    tokio::select! {
+        _ = inner.follow(&room, vec![a_message()], write) => panic!("it never ends"),
+        () = begun.notified() => {}
+    }
     inner
         .follow(&room, vec![a_message()], async { Wrote::Ok(()) })
         .await

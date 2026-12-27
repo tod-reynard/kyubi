@@ -7326,6 +7326,21 @@ Backfilled on 2026-12-19 (issue 2).
   beside clippy before a push from here on.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-27, a write that is given up in the message index on Windows, wrong check
+
+- **Check**: `kyubi-matrix`'s `message_index::tests::`
+  `a_room_is_marked_before_a_write_until_every_one_is_taken_in`, in CI's
+  `test (windows-2025)` of a landing run for several features.
+- **Change under test**: none that touches it.
+- **What failed**: the room was no longer marked as having a write out.
+- **Cause**: the test gave a write that never ends up after 50 ms. On a
+  busy machine it had not begun by then, since the room is marked on
+  disk first, so it was rightly not counted.
+- **Bug**: none.
+- **Follow-up**: in this entry's commit the test gives it up as soon as
+  it has begun, whatever time that takes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `the_viewer_is_worked_from_the_windows_edges` beside the quick reactions, slip
 
 - **Check**: `kyubi-ui`'s view tests on two features that waited for one
