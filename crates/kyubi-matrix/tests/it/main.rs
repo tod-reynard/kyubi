@@ -197,6 +197,8 @@ mod space_edits;
 mod space_parent;
 #[path = "../spaces.rs"]
 mod spaces;
+#[path = "../still_tried.rs"]
+mod still_tried;
 #[path = "../storage.rs"]
 mod storage;
 #[path = "../sweep_properties.rs"]
