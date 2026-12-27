@@ -240,6 +240,8 @@ mod pointed;
 mod pointing;
 mod poll_dialog;
 #[cfg(test)]
+mod poll_dialog_tests;
+#[cfg(test)]
 mod preset_tests;
 mod previews;
 mod privacy;
@@ -2628,7 +2630,7 @@ impl Workspace {
     /// Whether timeline panel `panel` draws a dialog over its messages.
     fn dialog_open(&self, panel: u64) -> bool {
         self.review_dialogs.dialogs.contains_key(&panel)
-            || self.poll_dialogs.dialogs.contains_key(&panel)
+            || self.poll_dialogs.is_open(panel)
             || self.text_dialogs.is_open(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
@@ -3719,6 +3721,9 @@ impl Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &composer::PickSticker, w, cx| {
                     this.pick_sticker(w, cx);
+                }))
+                .on_action(cx.listener(move |this, _: &composer::TogglePoll, w, cx| {
+                    this.toggle_poll(panel, w, cx);
                 }))
                 .on_action(cx.listener(|this, _: &composer::Complete, w, cx| {
                     this.complete(w, cx);
@@ -6264,42 +6269,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &reporting::actions::Cancel, w, cx| {
                 this.cancel_report(w, cx);
             }))
-            .on_action(cx.listener(|this, _: &poll_dialog::actions::Next, w, cx| {
-                this.poll_dialog_step(poll_dialog::PollStep::Next, w, cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &poll_dialog::actions::AddAnswer, w, cx| {
-                    this.poll_dialog_step(poll_dialog::PollStep::AddAnswer, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &poll_dialog::actions::RemoveAnswer, w, cx| {
-                    this.poll_dialog_step(poll_dialog::PollStep::RemoveAnswer, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &poll_dialog::actions::ToggleDisclosed, w, cx| {
-                    this.poll_dialog_step(poll_dialog::PollStep::ToggleDisclosed, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &poll_dialog::actions::MoreSelections, w, cx| {
-                    this.poll_dialog_step(poll_dialog::PollStep::MoreSelections, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &poll_dialog::actions::FewerSelections, w, cx| {
-                    this.poll_dialog_step(poll_dialog::PollStep::FewerSelections, w, cx);
-                }),
-            )
-            .on_action(cx.listener(|this, _: &poll_dialog::actions::Send, w, cx| {
-                this.poll_dialog_step(poll_dialog::PollStep::Send, w, cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &poll_dialog::actions::Cancel, w, cx| {
-                    this.poll_dialog_step(poll_dialog::PollStep::Cancel, w, cx);
-                }),
-            )
+            .map(|root| Self::poll_dialog_root(root, cx))
             .on_action(
                 cx.listener(|this, _: &attachment_review::actions::Send, w, cx| {
                     this.review_step(attachment_review::ReviewStep::Send, w, cx);

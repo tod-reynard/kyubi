@@ -996,6 +996,19 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The property test of the poll form (PO-1 to PO-9, component 181;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      in `kyubi-ui`, by neither Verus role and by somebody who has not
+      read the specification functions of `kyubi-core::poll::form`
+      (D77), written from [D1050](docs/architecture.md#decision-records)
+      and the prose of section 181: random runs of all the calls, with
+      blank and other texts, against a plain list of texts, up to and
+      past 20 rows, with each answer asked for after each call; every
+      poll that has a question and an answer passed by
+      `check_poll_draft`; and the worked cases of the readings. Done
+      when it fails on the frozen spec's stub bodies and passes on the
+      proved ones.
+
 - [ ] The test of the operating system in a condition block (SR-2, SR-7,
       SR-13, SR-14, SR-18 and SR-27, component 2;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
@@ -1021,27 +1034,6 @@ What M6 built is under Done. What is left of the rules in
       shell and had read `keys::when`'s specification functions, so
       somebody who has not (D77) goes through the oracle, and it is run
       on the frozen spec's stub bodies, where it must fail.
-
-- [ ] Prove PO-1 to PO-10 of component 181, the form of a new poll
-      ([verification.md §181](docs/verification.md#181-the-poll-form),
-      D1050). `kyubi-core::poll::form` is specified with stub bodies
-      (2026-12-26). Done when `just verify` passes with the bodies
-      written, and the mutants of the ledger entry "The poll form, not
-      verified" are rejected in the next independent mutation pass
-      (D84).
-
-- [ ] The property test of the poll form (PO-1 to PO-9, component 181;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      in `kyubi-ui`, by neither Verus role and by somebody who has not
-      read the specification functions of `kyubi-core::poll::form`
-      (D77), written from [D1050](docs/architecture.md#decision-records)
-      and the prose of section 181: random runs of all the calls, with
-      blank and other texts, against a plain list of texts, up to and
-      past 20 rows, with each answer asked for after each call; every
-      poll that has a question and an answer passed by
-      `check_poll_draft`; and the worked cases of the readings. Done
-      when it fails on the frozen spec's stub bodies and passes on the
-      proved ones.
 
 - [ ] The property test of the privacy audit (PD-1 to PD-14, component
       126;
@@ -1113,6 +1105,7 @@ What M6 built is under Done. What is left of the rules in
     second pass concern `keys::highest_first`.
   - Component 128, "The room's sidebar, verified" and "The width of a
     thread's split, verified".
+  - Component 181, "The poll form, not verified".
   - Component 144, "Asking to join, not verified", which holds the plan.
 
 - [ ] The tests of when an account is connected (CW-1 to CW-18,
@@ -6548,6 +6541,21 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Prove PO-1 to PO-10 of component 181, the form of a new poll
+      ([verification.md §181](docs/verification.md#181-the-poll-form),
+      D1050). `kyubi-core::poll::form` was specified with stub bodies
+      (2026-12-26). Done when `just verify` passes with the bodies
+      written.
+
+      Done 2026-12-26: the 17 functions and the nine lemmas are proved,
+      with no change to the frozen spec. `just verify`'s command on
+      `kyubi-core` gives 9,877 verified and 0 errors under
+      `--no-cheating`, and `verus-api-check.py` 0 findings (ledger entry
+      "The poll form, verified"). The mutants of the ledger entry "The
+      poll form, not verified" are on the list of the item "The
+      independent mutation pass over the components proved since
+      2026-12-17" (D84); the property test is an item of its own.
 
 - [x] The independent mutation pass (D84) of deleting many messages
       (component 176), of the account's own name and picture in one room

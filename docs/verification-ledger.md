@@ -73476,6 +73476,177 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the ledger's sketch of 2026-12-07 already allowed another
   sort, since MB-5 fixes the answer.
 
+### 2026-12-26, The poll form, not verified
+
+- **Component and properties**:
+  [181. The poll form](verification.md#181-the-poll-form), a new
+  component, PO-1 to PO-10. Specified; the bodies are stubs, and no
+  property is proved yet.
+- **Kind**: core, `kyubi-core::poll`, in its `form` module.
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6` (Claude
+  Code harness, at a reasoning-effort setting of 8), as the
+  verus-specifier.
+- **Size**: not counted; there is no proof yet.
+- **Effort**: one session for the specification. In the crate, a run
+  focused on the module takes 2 minutes. With stub bodies it ends in
+  postconditions that do not hold, some in every function and lemma, and
+  the type invariant of `new`, and in no other error.
+- **Exec bugs a failed proof exposed**: none; nothing was proved.
+- **Second statements**: section 181 names them, property by property.
+  PO-10 has none.
+- **Mutants**: planned, to be applied to the body and to the
+  specification function together. *Misreadings*: PO-1, a new row gets
+  the highest key in the form plus one, so that a key comes again; PO-2,
+  two empty rows may stand at the end of three, one row is enough, the
+  end grows past 20, and every empty row but the last goes, also in the
+  middle; PO-3, the end is put in order without a row to keep, so that
+  the row being typed in goes; PO-4, the keys go to the row after, and
+  to the first where the row before went too; PO-5, a place past the
+  last answer is not brought back to it, or is refused, the place is
+  counted before the row is lifted out, and an empty row moves; PO-6,
+  the field after the last is the question, and empty rows are passed
+  over; PO-7, an empty row before the last answer counts as an answer;
+  PO-8, none may be chosen where there is no answer, and a number is
+  sent as it was set, above the answers there are; PO-9, "more" keeps a
+  number that reaches the answers there are, "fewer" goes to one or
+  starts from the number set, not the one in force, the tick keeps the
+  number, and a number that is no longer in force is forgotten. *Slips*
+  in the body: PO-1, the next key not counted up; PO-2, `<=` for `<` at
+  20 rows, and one empty row dropped where two have to go; PO-3, the
+  text taken as held when it is not empty, with spaces alone in it; the
+  type's `most` cleared by `write`; PO-4, `at` for `at - 1`, and the
+  first row's case left out; PO-5, `true` answered for a row that stands
+  there already; PO-6, `previous` of the first answer is `None`; PO-7,
+  the answers in reverse; PO-8, the smaller of the two numbers without
+  the one it must at least be; PO-9, `>= 2` for `> 2`.
+- **Audit** ([D89](architecture.md#decision-records)): by the
+  verus-auditor, Claude Fable 5.2 (`high`), 2026-12-26, before the
+  proof: nothing wrong. A model of its own agreed with every clause over
+  all reachable forms of up to five rows. One weak point, that no
+  function names the field that is missing, and two doubts, on what
+  `is_any` says while a set number waits and on the 20 being fields, not
+  answers. Answered in the readings of section 181 and in the comment of
+  `is_any`; no clause changed.
+- **Second check**: none yet. `TODO.md` has the item "The property test
+  of the poll form", and the row in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what it covers.
+- **Human help**: none.
+- **Unsupported features met**: `final(self,)`, as verusfmt breaks a
+  long line, does not parse; the clauses are written so that it does not
+  come up.
+- **Trusted assumptions added**: none, and none is needed.
+- **Spec review**: checked against D1050, PL-17 and the interface that
+  the dialog's author asked for, which it keeps name by name. No stub
+  meets its contract, so a form that never changes, or an answer that is
+  always the same, does not pass. The specification functions and all
+  clauses and general lemmas were also written out in a scratch Python
+  model, thrown away and not to be read by the prover: with at most 4
+  rows and 7 keys, all 48,248 forms that the calls can reach, full ones
+  and ones without keys among them, met every one. Each of the
+  misreadings above but PO-7's, which was not tried there, broke a
+  clause. The keys that go to the first row broke none at first; the
+  clause of `remove` for that case was added for it. The lemmas in
+  values went through in a scratch copy by `by (compute)`. The component
+  is not on the high-stakes list. The verus-auditor (D89) has read it,
+  as *Audit* says; the owner has not.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 181 lists under *Not proved*.
+- **Notes** for the prover: `#[expect(dead_code)]` on `PollForm` goes
+  with the stubs. A field of a type with an invariant takes no `push` in
+  place; swap the list out
+  ([verus.md](implementation/verus.md#findings-of-2026-12-23-what-a-file-gives-away)).
+
+### 2026-12-26, The poll form, verified
+
+- **Component and properties**:
+  [181. The poll form](verification.md#181-the-poll-form), PO-1 to
+  PO-10, all proved against the spec frozen the same day (entry "The
+  poll form, not verified"). No specification function, clause or lemma
+  statement changed.
+
+- **Kind**: core, `kyubi-core::poll`, in its `form` module.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (the entry before). The proof, `claude-opus-5-6`
+  (Claude Code harness, at a reasoning-effort setting of 8), as the
+  verus-prover, in a cloud container. No escalation and no switch of
+  model.
+
+- **Size**: `form.rs` has 2,162 lines by `wc`, of which the frozen file
+  had 964. By a script that counts the lines within exec bodies: 163 of
+  exec code and 139 of proof blocks, invariants and asserts among them.
+  The rest of what came is 18 private lemmas and 4 private specification
+  functions.
+
+- **Effort**: one session. The module was proved outside the crate with
+  the `verus` binary, 5 to 8 s a run, with `poll.rs`'s five items that
+  it uses copied beside it. The first plan of the proof held; two of its
+  lemmas had to be split. The runs that failed, by cause:
+
+  - A computation without end, twice, stopped after ten and eight
+    minutes, and once more outside the crate, where it was found: the
+    form of `lemma_po6_the_way_through` was named before the `assert`
+    that `by (compute)` proves, not in it
+    ([verus.md](implementation/verus.md#findings-of-2026-12-26-the-poll-form)).
+  - A resource limit in the two lemmas that carry the clauses of `write`
+    and `place` by keys (`lemma_tidied`, `lemma_placed`). What becomes
+    of each place and what that means for each key are lemmas of their
+    own since then.
+  - A missing hint, in one run: `rows.take(rows.len())` is `rows`,
+    before two loops; an invariant that a `break` did not keep; and the
+    type invariant in `may_more`.
+  - With other seeds of the solver, `lemma_po5_down_and_up_again` took 6
+    to 27 million rlimit units and ran out at one of six. The exchange
+    of two rows is a lemma of its own now (`lemma_swapped`).
+
+  Then 27 hints that the proof does without were taken out by a script
+  that tried each. With eight seeds no function is above 10.4 million
+  units of 30 (`lemma_placed_given`; 4.6 with the usual seed), and the
+  whole module takes 3 s.
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  9,877 verified and 0 errors, in 8.5 minutes of a machine shared with
+  another build. Clippy and `cargo doc` with warnings denied and
+  `scripts/verus-api-check.py` (0 findings) pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 181 names them. The four lemmas in
+  values are proved `by (compute)`, each statement by itself.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry before. `TODO.md` lists the component under "The independent
+  mutation pass over the components proved since 2026-12-17".
+
+- **Second check**: none yet. `TODO.md` has the item "The property test
+  of the poll form".
+
+- **Human help**: none.
+
+- **Unsupported features met**: the form's list cannot be swapped out
+  against an empty one, since the type invariant asks for two rows; the
+  whole form is, against a new one.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the audit of the entry before, whose
+  outcome stands under *Audit* there. No gap was noticed while proving.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 181 lists under *Not proved*.
+
+- **Notes**: `write`, `remove` and `place` each change the list and give
+  it to one private function (`tidied`), which drops and pads the end.
+  `lemma_dropped` gives the shape of what is left, a first stretch of
+  the rows and behind it at most the row that is kept; every clause by
+  keys follows from that (`spec_cut`, `lemma_cut_by_keys`).
+
 ### 2026-12-26, Misreadings of /delete, of the own member event and of the sums
 
 - **Component and properties**: an independent mutation pass (D84) over
@@ -75238,86 +75409,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the specifier's hint, an invariant that what is shown from
   here is what is shown from the start, was used as given.
-
-### 2026-12-26, The poll form, not verified
-
-- **Component and properties**:
-  [181. The poll form](verification.md#181-the-poll-form), a new
-  component, PO-1 to PO-10. Specified; the bodies are stubs, and no
-  property is proved yet.
-- **Kind**: core, `kyubi-core::poll`, in its `form` module.
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6` (Claude
-  Code harness, at a reasoning-effort setting of 8), as the
-  verus-specifier.
-- **Size**: not counted; there is no proof yet.
-- **Effort**: one session for the specification. In the crate, a run
-  focused on the module takes 2 minutes. With stub bodies it ends in
-  postconditions that do not hold, some in every function and lemma, and
-  the type invariant of `new`, and in no other error.
-- **Exec bugs a failed proof exposed**: none; nothing was proved.
-- **Second statements**: section 181 names them, property by property.
-  PO-10 has none.
-- **Mutants**: planned, to be applied to the body and to the
-  specification function together. *Misreadings*: PO-1, a new row gets
-  the highest key in the form plus one, so that a key comes again; PO-2,
-  two empty rows may stand at the end of three, one row is enough, the
-  end grows past 20, and every empty row but the last goes, also in the
-  middle; PO-3, the end is put in order without a row to keep, so that
-  the row being typed in goes; PO-4, the keys go to the row after, and
-  to the first where the row before went too; PO-5, a place past the
-  last answer is not brought back to it, or is refused, the place is
-  counted before the row is lifted out, and an empty row moves; PO-6,
-  the field after the last is the question, and empty rows are passed
-  over; PO-7, an empty row before the last answer counts as an answer;
-  PO-8, none may be chosen where there is no answer, and a number is
-  sent as it was set, above the answers there are; PO-9, "more" keeps a
-  number that reaches the answers there are, "fewer" goes to one or
-  starts from the number set, not the one in force, the tick keeps the
-  number, and a number that is no longer in force is forgotten. *Slips*
-  in the body: PO-1, the next key not counted up; PO-2, `<=` for `<` at
-  20 rows, and one empty row dropped where two have to go; PO-3, the
-  text taken as held when it is not empty, with spaces alone in it; the
-  type's `most` cleared by `write`; PO-4, `at` for `at - 1`, and the
-  first row's case left out; PO-5, `true` answered for a row that stands
-  there already; PO-6, `previous` of the first answer is `None`; PO-7,
-  the answers in reverse; PO-8, the smaller of the two numbers without
-  the one it must at least be; PO-9, `>= 2` for `> 2`.
-- **Audit** ([D89](architecture.md#decision-records)): by the
-  verus-auditor, Claude Fable 5.2 (`high`), 2026-12-26, before the
-  proof: nothing wrong. A model of its own agreed with every clause over
-  all reachable forms of up to five rows. One weak point, that no
-  function names the field that is missing, and two doubts, on what
-  `is_any` says while a set number waits and on the 20 being fields, not
-  answers. Answered in the readings of section 181 and in the comment of
-  `is_any`; no clause changed.
-- **Second check**: none yet. `TODO.md` has the item "The property test
-  of the poll form", and the row in
-  [Property tests in the shell](verification.md#property-tests-in-the-shell)
-  says what it covers.
-- **Human help**: none.
-- **Unsupported features met**: `final(self,)`, as verusfmt breaks a
-  long line, does not parse; the clauses are written so that it does not
-  come up.
-- **Trusted assumptions added**: none, and none is needed.
-- **Spec review**: checked against D1050, PL-17 and the interface that
-  the dialog's author asked for, which it keeps name by name. No stub
-  meets its contract, so a form that never changes, or an answer that is
-  always the same, does not pass. The specification functions and all
-  clauses and general lemmas were also written out in a scratch Python
-  model, thrown away and not to be read by the prover: with at most 4
-  rows and 7 keys, all 48,248 forms that the calls can reach, full ones
-  and ones without keys among them, met every one. Each of the
-  misreadings above but PO-7's, which was not tried there, broke a
-  clause. The keys that go to the first row broke none at first; the
-  clause of `remove` for that case was added for it. The lemmas in
-  values went through in a scratch copy by `by (compute)`. The component
-  is not on the high-stakes list. The verus-auditor (D89) has not read
-  it, and neither has the owner.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: what section 181 lists under *Not proved*.
-- **Notes** for the prover: `#[expect(dead_code)]` on `PollForm` goes
-  with the stubs. A field of a type with an invariant takes no `push` in
-  place; swap the list out
-  ([verus.md](implementation/verus.md#findings-of-2026-12-23-what-a-file-gives-away)).

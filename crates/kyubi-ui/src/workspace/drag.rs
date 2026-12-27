@@ -54,12 +54,22 @@ pub(super) struct Dragging {
 }
 
 /// What follows the pointer.
-struct Ghost {
+pub(super) struct Ghost {
     title: SharedString,
     tokens: Tokens,
     /// Where in its source the drag began, which GPUI keeps under the
     /// pointer.
     offset: Point<Pixels>,
+}
+
+impl Ghost {
+    pub(super) const fn new(title: SharedString, tokens: Tokens, offset: Point<Pixels>) -> Self {
+        Self {
+            title,
+            tokens,
+            offset,
+        }
+    }
 }
 
 impl Render for Ghost {
@@ -160,9 +170,13 @@ impl Workspace {
 
     /// Forgets the last drag once GPUI has ended it. Each frame starts so.
     pub(super) fn settle_drag(&mut self, cx: &App) {
-        if !cx.has_active_drag() && self.drag.what.is_some() {
+        if cx.has_active_drag() {
+            return;
+        }
+        if self.drag.what.is_some() {
             self.drag = DragUi::default();
         }
+        self.poll_dialogs.settle_drag();
     }
 
     /// Lets `source` be dragged as `what`, named `title`, and fades it
@@ -179,11 +193,7 @@ impl Workspace {
             .on_drag(Dragging { what, title }, move |dragging, offset, _, cx| {
                 let title = dragging.title.clone();
                 let tokens = tokens.clone();
-                cx.new(|_| Ghost {
-                    title,
-                    tokens,
-                    offset,
-                })
+                cx.new(|_| Ghost::new(title, tokens, offset))
             })
             .when(self.drag.what == Some(what), |d| d.opacity(SOURCE_OPACITY))
     }

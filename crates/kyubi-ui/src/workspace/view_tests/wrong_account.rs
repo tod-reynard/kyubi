@@ -216,7 +216,7 @@ fn a_read_only_room_shows_a_notice_in_place_of_its_composer(cx: &mut TestAppCont
     workspace.update(cx, |ws, _| {
         ws.timeline_ui.entry(p).or_default().selected = Some(RowKey(5));
     });
-    let acts: [Box<dyn gpui::Action>; 8] = [
+    let acts: [Box<dyn gpui::Action>; 9] = [
         Box::new(accounts::FocusComposer),
         Box::new(composer::Attach::default()),
         Box::new(accounts::Reply),
@@ -227,6 +227,7 @@ fn a_read_only_room_shows_a_notice_in_place_of_its_composer(cx: &mut TestAppCont
         Box::new(accounts::PickReaction),
         Box::new(accounts::MentionSender),
         Box::new(composer::PickEmoji),
+        Box::new(composer::TogglePoll),
     ];
     for act in acts {
         workspace.update(cx, |ws, _| ws.status = None);
