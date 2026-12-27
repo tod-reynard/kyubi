@@ -52,6 +52,7 @@ impl AccountHandle for Keeping {
                 href,
                 confirmed,
                 reason: None,
+                own: None,
                 done,
             }) => Asked::Open(href, confirmed, done),
             _ => return Ok(()),

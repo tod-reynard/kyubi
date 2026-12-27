@@ -268,6 +268,10 @@ pub enum CryptoError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    /// The user to invite is another of the user's accounts, or may be, and
+    /// the user has not agreed to that. Nothing was sent (D821).
+    #[error("this is another account of yours; invite it again to be asked first")]
+    AsksOwn(super::reach::OwnAsked),
     /// The other user has no cross-signing identity to verify.
     #[error("the user has no cross-signing identity")]
     NoIdentity,
@@ -354,6 +358,7 @@ impl CryptoError {
     pub(crate) const fn reason(&self) -> Option<&'static str> {
         Some(match self {
             Self::Failed { .. } => return None,
+            Self::AsksOwn(_) => "asks_own_account",
             Self::NoIdentity => "no_identity",
             Self::NoOtherDevice => "no_other_device",
             Self::AlreadyVerifying => "already_verifying",

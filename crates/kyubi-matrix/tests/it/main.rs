@@ -119,6 +119,8 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../own_invites.rs"]
+mod own_invites;
 #[path = "../own_member.rs"]
 mod own_member;
 #[path = "../own_member_properties.rs"]

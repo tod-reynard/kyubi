@@ -34,6 +34,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::{click, workspace};
 use crate::accounts::composer;
+use crate::workspace::link_opener::Agreed;
 use crate::workspace::{KnockSnap, RequestsSnap, Workspace, knocking_actions as knocking};
 
 const HOME: RoomKey = RoomKey(1);
@@ -457,7 +458,7 @@ fn a_link_asks_nobody_who_has_begun_to_type(cx: &mut TestAppContext) {
         w.workspace.update_in(w.cx, |ws, window, cx| {
             ws.sync_focus(window, cx);
             let panel = ws.layout.focused_panel().raw();
-            ws.send_link(panel, 0, LINK.to_owned(), true, window, cx);
+            ws.send_link(panel, 0, LINK.to_owned(), Agreed::To(None), window, cx);
         });
         w.cx.run_until_parked();
     };

@@ -356,6 +356,7 @@ fn a_command_that_a_quit_cut_off_is_asked_about_again(cx: &mut TestAppContext) {
             room: RoomKey(1),
             user: UserKey(user),
             agreed: None,
+            own: None,
         });
         assert_eq!(batch.pairs, left);
         assert_eq!(batch.reason.as_ref().map(Reason::text), Some("spam"));

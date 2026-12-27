@@ -7134,6 +7134,26 @@ found is answered under I or V, which would have come before it.
   has none: the mock server's cache does not lag.
 - **Fixed by**: this entry's commit (D434).
 
+### B980. 2026-12-26, a topic's link to an own account asks without saying so
+
+- **Found by**: reading, while D950 (topics with links) was merged with
+  D821 (a question before one own account reaches another), before D950
+  landed.
+- **Where**: `kyubi-ui`'s `workspace/link_opener.rs`, `account_of`,
+  unverified shell.
+- **What goes wrong**: the question looked for its account in panels
+  that show messages alone, so in the room info and the Manage view it
+  asked about a new chat without the warning that the other side is one
+  of the user's own accounts.
+- **Since**: the merge itself; it never landed.
+- **Would have caught it first**: The workspace walk, with links to own
+  accounts in every view that draws formatted text: each asks as a
+  message does. ([W](#checks-the-entries-call-for)); the family's check
+  is not built.
+- **Regression test**: `a_topics_link_names_an_own_account`.
+- **Fixed by**: this entry's commit: the account is the panel's,
+  whatever the panel shows.
+
 ### B380. 2026-12-22, a stopped account's profile request goes on
 
 - **Found by**: the `shell-reviewer` (D90), reading the code; not seen.
@@ -11153,6 +11173,41 @@ found is answered under I or V, which would have come before it.
   only what the window showed, whatever lies over it.
 - **Regression test**: `kyubi-ui`'s
   `view_tests::unread::nothing_is_marked_read_behind_what_lies_over_the_panels`.
+- **Fixed by**: this entry's commit.
+
+### B805. 2026-12-23, accounts of a profile that is not active do not count as the user's own
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the change
+  for D821.
+- **Where**: `kyubi-matrix`'s `account/manager.rs`, unverified shell.
+- **What goes wrong**: the list of the user's own accounts, by which a
+  verification is refused and an invite asked about, held only the
+  accounts whose keys a start had read: those of the activated profile
+  that were not paused. An account moved to a profile that was not
+  active left the list too. An invite to any of them went out unasked.
+- **Since**: the list took the accounts of every profile (D821); that
+  change had not landed. For paused accounts, since the list (KV-14).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over several profiles, judged by
+  no request naming an account of the registry without a question.
+- **Regression test**: `accounts_that_do_not_run_are_the_users_own_too`
+  in `kyubi-matrix`.
+- **Fixed by**: this entry's commit (D793).
+
+### B806. 2026-12-23, `enter` held down answers the navigator dialog's question
+
+- **Found by**: the same.
+- **Where**: `kyubi-ui`'s `workspace/held_keys.rs`, unverified shell.
+- **What goes wrong**: the dialog's `enter` both opens the question
+  about an own account and agrees to it, and was not among the actions
+  that run once for each press. A key held a little too long started the
+  chat before the question could be read.
+- **Since**: the change for D821, which had not landed.
+- **Would have caught it first**: a view test that holds `enter` in
+  every dialog whose answer comes from an account, judged by one command
+  for each press. It does not exist.
+- **Regression test**: `the_address_dialog_asks_before_it_starts_a_chat`
+  in `kyubi-ui`.
 - **Fixed by**: this entry's commit.
 
 ### B807. 2026-12-25, an audio file is called clean with a recorder's data in it

@@ -848,7 +848,7 @@ impl Manager {
                 .is_ok_and(|written| matches!(written, Ok(true)));
             if written {
                 shared.key_pool.forget(acct);
-                shared.own_users.forget(acct);
+                shared.own_users.moved(acct, &profile);
                 shared.linked.touch();
                 if let Some(entry) = shared.book.registry().ok().and_then(|registry| {
                     let mut accounts = registry.accounts.into_iter();
@@ -1261,6 +1261,37 @@ pub(super) async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey
     }
 }
 
+/// Records the user of each of `accounts` that the list of the user's own
+/// does not hold yet: a paused account and those of a profile that is not
+/// active count as well (D821). It reads their sessions on this computer and
+/// nothing else of them: no client is built, and their keys are dropped. An
+/// account whose session cannot be read stays out.
+async fn know_users(shared: &Shared, accounts: Vec<(AcctId, String)>) {
+    let shared = shared.clone();
+    let known = tokio::task::spawn_blocking(move || {
+        for (acct, profile) in accounts {
+            if shared.own_users.has(acct) {
+                continue;
+            }
+            let store = shared.store.as_ref();
+            let Ok(Some(key)) = StoreKey::read(store, acct) else {
+                continue;
+            };
+            let session = crate::storage::session::load(store, &shared.data, acct, &key);
+            if let Ok(Some(session)) = session {
+                shared
+                    .own_users
+                    .record(acct, &profile, session_user(&session));
+            }
+        }
+    })
+    .await;
+    if let Err(error) = known {
+        let Cause { why, status, code } = crate::fault::cause(&error);
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "own_users", why, status, code);
+    }
+}
+
 pub(super) async fn restore_all(
     shared: Shared,
     profile: String,
@@ -1280,6 +1311,10 @@ pub(super) async fn restore_all(
         }
     };
     let mut entries = registry.accounts;
+    let every: Vec<(AcctId, String)> = entries
+        .iter()
+        .map(|entry| (entry.acct, entry.profile.clone()))
+        .collect();
     // An inactive profile's accounts are not even prepared (D134).
     let of_one = only.as_ref().map(|only| only.acct);
     entries
@@ -1400,6 +1435,8 @@ pub(super) async fn restore_all(
             wait,
         ));
     }
+    // Before any account starts, and so before one can invite another.
+    know_users(&shared, every).await;
     // Each wait counts from here.
     let begun = tokio::time::Instant::now();
     tracing::info!(

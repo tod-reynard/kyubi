@@ -56,7 +56,7 @@ use kyubi_settings::write::{Edit, Target as File};
 use self::settings::{BROWSERS, LEAVE_UNASKED, OPEN_WITH};
 use super::link_address::Address;
 use super::link_browsers::{self, LinkBrowsers, Listed, browser_icon, for_core};
-use super::link_opener::{Handed, Handing, LinkAsk, actions, facts, hand_over};
+use super::link_opener::{Agreed, Handed, Handing, LinkAsk, actions, facts, hand_over};
 use super::pointed::pointed;
 use super::questions::keep_focus;
 use super::room_settings::in_words;
@@ -407,7 +407,7 @@ impl Workspace {
                     return self.show_linked_person(from.panel, from.account, href, window, cx);
                 }
                 let at = (from.panel, from.row);
-                self.send_link_from(at, from.account, href, false, window, cx);
+                self.send_link_from(at, from.account, href, Agreed::No, window, cx);
             }
             (Decision::Refuse, _) if click.pooled => self.say(rich_rows::POOLED_LINK, cx),
             (Decision::Refuse, _) => self.say(NEVER_OPENED, cx),

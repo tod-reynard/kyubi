@@ -65,8 +65,8 @@ pub use cross::{
 };
 pub use late::{FlowSeen, LateKind, LateMessage, read_from};
 pub use own::{
-    Party, PartyKind, Reach, ReachPermit, ReachQuestion, ReachStep, RequestPermit, RequestStep,
-    allowed_with, party, permits_with, reach, request_permit,
+    Party, PartyKind, Reach, ReachModel, ReachPermit, ReachQuestion, ReachStep, RequestPermit,
+    RequestStep, allowed_with, party, permits_with, reach, request_permit,
 };
 
 verus! {

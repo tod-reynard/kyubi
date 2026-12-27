@@ -318,6 +318,7 @@ async fn kyubi_lets_in_who_asks() {
                     room,
                     user: request.person.user,
                     agreed: None,
+                    own: None,
                 }],
                 reason: None,
                 pattern: false,

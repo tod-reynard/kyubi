@@ -79,6 +79,7 @@ use tokio::sync::oneshot;
 
 use super::moderation::{Failure, Sent, Stop, Tries, failure, once, patiently};
 use super::notify::ProfileIds;
+use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::read_only::ReadOnly;
 use super::readers::person_in;
 use super::room_preview::{PreviewError, PreviewOutcome, Target};
@@ -103,6 +104,9 @@ pub enum LinkCommand {
         /// Why the user joins, which everyone in the room can read (D463).
         /// Only a join sends it.
         reason: Option<Reason>,
+        /// What the user agreed to with the chat, where
+        /// [`LinkTarget::AskChat`] held it (D821).
+        own: Option<OwnAsked>,
         /// Answered with what the link opens, or why it opens nothing.
         done: oneshot::Sender<LinkOutcome>,
     },
@@ -342,7 +346,11 @@ pub enum LinkTarget {
     AskJoin,
     /// The account has no joined direct room with the user the link names:
     /// the UI asks before starting a chat (LA-9). Nothing started.
-    AskChat,
+    AskChat {
+        /// Set where the user is another of the user's accounts, which the
+        /// question then says (D821).
+        own: Option<OwnAsked>,
+    },
 }
 
 /// Why a Matrix link opens nothing.
@@ -592,17 +600,18 @@ pub(super) async fn command(
     keys: &Keys,
     ids: Option<&ProfileIds>,
     links: &mut Links,
-    read_only: &ReadOnly,
+    (read_only, reaches): (&ReadOnly, &Reaches),
     live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     command: LinkCommand,
 ) {
-    let (href, confirmed, reason, done) = match command {
+    let (href, confirmed, reason, own, done) = match command {
         LinkCommand::Open {
             href,
             confirmed,
             reason,
+            own,
             done,
-        } => (href, confirmed, reason, done),
+        } => (href, confirmed, reason, own, done),
         LinkCommand::Locate { room, event, done } => {
             let named = ids
                 .and_then(|ids| ids.event_id(event))
@@ -671,8 +680,10 @@ pub(super) async fn command(
         href: &href,
         confirmed,
         reason: reason.as_ref(),
+        own,
     };
-    let answer = carry_out(client, keys, links, read_only, &live, link).await;
+    let guards = (read_only, reaches);
+    let answer = carry_out(client, keys, links, guards, &live, link).await;
     match &answer {
         Ok(LinkTarget::Room { room, .. }) => {
             tracing::debug!(name: log_events::ACCOUNT_LINK_OPENED, room = room.0);
@@ -680,7 +691,7 @@ pub(super) async fn command(
         Ok(LinkTarget::AskJoin) => {
             tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join");
         }
-        Ok(LinkTarget::AskChat) => {
+        Ok(LinkTarget::AskChat { .. }) => {
             tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat");
         }
         Err(e) => {
@@ -713,6 +724,8 @@ struct Followed<'a> {
     confirmed: bool,
     /// Why they join.
     reason: Option<&'a Reason>,
+    /// What they agreed to about a chat with an account of their own.
+    own: Option<OwnAsked>,
 }
 
 /// Carries out the core's answer for `link`.
@@ -720,7 +733,7 @@ async fn carry_out(
     client: &Client,
     keys: &Keys,
     links: &mut Links,
-    read_only: &ReadOnly,
+    (read_only, reaches): (&ReadOnly, &Reaches),
     live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     link: Followed<'_>,
 ) -> LinkOutcome {
@@ -738,7 +751,11 @@ async fn carry_out(
             Ok(LinkTarget::Room { room, event })
         }
         LinkOpens::AskJoin => Ok(LinkTarget::AskJoin),
-        LinkOpens::AskChat => Ok(LinkTarget::AskChat),
+        LinkOpens::AskChat => {
+            let user = link_user(&uri)?;
+            let own = reaches.permit(client, &user, ReachStep::DirectChat, None);
+            Ok(LinkTarget::AskChat { own: own.err() })
+        }
         LinkOpens::Join => {
             read_only.check_account(Act::Join).await?;
             let joined = join(client, &uri, link.reason).await;
@@ -756,7 +773,11 @@ async fn carry_out(
         LinkOpens::Chat => {
             // A chat about to be made has no room to read the setting for.
             read_only.check_account(Act::NewRoom).await?;
-            let started = start_chat(client, &uri).await;
+            let user = link_user(&uri)?;
+            if let Err(asked) = reaches.permit(client, &user, ReachStep::DirectChat, link.own) {
+                return Ok(LinkTarget::AskChat { own: Some(asked) });
+            }
+            let started = start_chat(client, &user).await;
             log_events::ended!(
                 started.is_ok(), info | warn,
                 name: log_events::ACCOUNT_LINK_CHAT_STARTED,
@@ -1159,9 +1180,15 @@ pub async fn join_listed(
 /// Starts a direct chat with the user the link names (inventory row 47):
 /// the SDK's direct room, encrypted, inviting them, on the account's own
 /// client.
-async fn start_chat(client: &Client, uri: &MatrixUri) -> Result<Room, LinkError> {
-    let user = OwnedUserId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
-    start_dm(client, &user).await.map_err(|error| {
+fn link_user(uri: &MatrixUri) -> Result<OwnedUserId, LinkError> {
+    OwnedUserId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)
+}
+
+/// Starts a direct chat with the user a link names (inventory row 47), once
+/// [`Reaches::permit`] let it through: the SDK's direct room, encrypted,
+/// inviting them, on the account's own client.
+async fn start_chat(client: &Client, user: &UserId) -> Result<Room, LinkError> {
+    start_dm(client, user).await.map_err(|error| {
         fault::failed("link_chat", &error);
         LinkError::ChatFailed
     })
