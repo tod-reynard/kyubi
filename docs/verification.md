@@ -253,7 +253,7 @@ attempt, successful or not, is recorded in
 | 97 | Received files | `kyubi-core::received` | RF-1 to RF-17 | For the media viewer, an image still being sent is read from the account's own store, with no request; any other is fetched whole unless its size is known to be above 64 MiB; a body above 64 MiB is refused, and an image asked about with the length of a refused body is not fetched again. The limit is a proposed value ([Q355](open-questions.md#for-the-user)). Opening a message shows its image or its text file, saves its other file, or opens its first link when it has no file. The viewer zooms over thirteen fixed steps, never out to smaller than fitted, and a click goes between the fit and one image pixel for each device pixel. Stepping from image to image is component 22's `move_selection` ([D301](architecture.md#decision-records)); specified and proved on 2026-12-22; RF-7 amended for text files ([D570](architecture.md#decision-records)) and proved again on 2026-12-23. The bytes of a received file are kept, saved, opened in another program or sent on only under a `FilePermit`, given for one file and one use: the file is whole and, where it has a hash, was compared with it; a mismatch refuses everything; and the store is encrypted, or the user asked ([D841](architecture.md#decision-records)); RF-12 to RF-17 specified and proved 2026-12-25 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 91 | A broadcast's message in the send queue | `kyubi-core::broadcast_queue` | BQ-1 to BQ-8 | A room's queue that holds a message that failed for good takes no broadcast, and a stopped one is started only when the user asks again; a send ends once, as sent, cancelled, failed or still queued; it is said to have failed only after it was taken out of the queue, to be sent when the queue no longer had it, and otherwise that it may still go, so that another try does not leave the room the message twice; the queue is started again only after the message's own failure stopped it ([D231](architecture.md#decision-records)), and never for an account that stops, which keeps the message in its queue ([D232](architecture.md#decision-records)); specified, audited, revised and proved 2026-12-23 |
-| 92 | Profiles | `kyubi-core::profiles` | PF-1 to PF-16 | Launch activates the profile named or last shown and never another in its place ([D241](architecture.md#decision-records)); each profile is in one phase, and one that is stopping is not shown until it has stopped; disconnecting the one shown brings back the one shown before it ([D240](architecture.md#decision-records)); at a quit the active profiles stop at random places within a total, and an account waits before its own start or stop only where its setting asks for it ([D134](architecture.md#decision-records)); a new profile's name is valid and free; a window is open to capture during a switch only when both profiles allow it; specified, audited, amended and proved 2026-12-22 |
+| 92 | Profiles | `kyubi-core::profiles` | PF-1 to PF-24 | Launch activates the profile named or last shown and never another in its place ([D241](architecture.md#decision-records)); each profile is in one phase, and one that is stopping is not shown until it has stopped; disconnecting the one shown brings back the one shown before it ([D240](architecture.md#decision-records)); at a quit the active profiles stop at random places within a total, and an account waits before its own start or stop only where its setting asks for it ([D134](architecture.md#decision-records)); a new profile's name is valid and free; a window is open to capture during a switch only when both profiles allow it; specified, audited, amended and proved 2026-12-22; a renamed profile keeps its name where the new label could have given it, the registry is written only after its folder was copied, and the old folder goes only after that ([D243](architecture.md#decision-records)); a deletion begins only when nothing can still refuse it, and a profile's settings go last and only once every account was removed or moved and the registry names none ([D244](architecture.md#decision-records)); one rename, deletion or move of an account runs at a time ([D242](architecture.md#decision-records); PF-17 to PF-24 specified, audited and revised 2026-12-25, not proved yet) |
 | 93 | Message edits and deletions | `kyubi-core::message_edit` | ME-1 to ME-13 | An edit of a message that hides text never starts from a draft that would show it; the draft an edit puts aside comes back once, however many edits follow one another; an edit that changes nothing is not sent, and an emptied one asks to delete; a message is redacted only by the right that fits its sender, and one that never reached the homeserver is dropped from the send queue ([D250](architecture.md#decision-records)); what is said to hold back a room's sends is the first request refused for good, or with the queue off the one that failed last, and never one that did not fail ([D251](architecture.md#decision-records)); a message with a file is forwarded as the file and its name never as a text or a caption, one that only another account's key opens is not forwarded from here, and a forward never joins an edit or a message on its way and never replaces an open attachment review (D252); specified and proved 2026-12-22, ME-10 to ME-12 after the rest |
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-10 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); an invitation cuts what its sender wrote, and lists the rooms the account shares with them, those that take only people somebody let in first, with how many there are ([D282](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day; JL-8 to JL-10 specified, revised after their audit and proved 2026-12-23 |
 | 96 | What a re-encoded picture is written with | `kyubi-core::attachment` | WR-1 to WR-8 | The colour of a pixel nobody can see (alpha 0) is written as transparent black, no other sample changes, and whether a pixel is transparent is read off the samples that are written; an original name the user keeps says the format that is sent, changing no more than an image extension and only when it names another format ([D290](architecture.md#decision-records)); specified and verified 2026-12-22 |
@@ -650,7 +650,7 @@ existing one:
 | Whether the bytes of a received file may be kept in the account's store, saved, opened in another program or sent on, and the `FilePermit`; which reason is given against it | [97. Received files](#97-received-files), RF-12 to RF-17 | [D841, D637, D300](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 | What the text behind a slash command's name gives it, or what is wrong with it; what the word at the caret is and which flags are offered; what a quoted value stands for; whether a draft is a command behind white space; whether two names are one slip apart; what an argument names: a user, a room, a pattern or nothing certain; whom a pattern of user IDs matches and whether it names everybody | [114. The command language](#114-the-command-language) | [D460, D461, D462](architecture.md#decision-records) |
-| Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch | [92. Profiles](#92-profiles) | [D134, D240, D241](architecture.md#decision-records) |
+| Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch; a renamed profile's name; whether a profile may be renamed or deleted or an account moved, one at a time, in which steps, and how it ended | [92. Profiles](#92-profiles) | [D134, D240, D241, D242, D243, D244](architecture.md#decision-records) |
 | Whether an identity reset starts, which call it makes next, what a cancel, a failed step and a retry do to it, how it ends, whether one is running, which safer ways the dialog names, whether the server took the new keys and how it wants the user to authenticate, what else may touch the account's recovery meanwhile, which of the user's moves a stage takes, and when the reset's button is shown | [106. Identity reset](#106-identity-reset) | [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity), [D390](architecture.md#decision-records) |
 | Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, whether it notifies somebody the user was not shown, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230, D236](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
 | Whether a room's send queue takes a message of a broadcast, whether it is started for it or again after it, and what a send that failed or was not heard of comes to | [91. A broadcast's message in the send queue](#91-a-broadcasts-message-in-the-send-queue) | [D231](architecture.md#decision-records) |
@@ -29756,6 +29756,14 @@ choices over plain data, so under D15 the core makes them:
 the same day, amended for what it found, and proved the same day by the
 verus-prover against the amended spec (ledger entry "Profiles,
 verified"). The missing numbers below 92 belong to other branches.
+Renaming and deleting a profile, and the state that lets one of them or
+the move of an account run at a time (PF-17 to PF-24, for
+[D242, D243 and D244](architecture.md#decision-records)), were specified
+on 2026-12-25 by the verus-specifier, audited, and specified anew the
+same day for what the audit found (ledger entry "Profiles (renaming and
+deleting, revised), not verified"); the steps are in the submodule
+`profiles::work`. Their bodies are stubs that refuse until they are
+proved.
 
 *Sketch (as frozen):*
 
@@ -29789,6 +29797,61 @@ pub enum Exit { Direct, Proxy(u32), Isolated }
 pub fn share_an_exit(a: &[Exit], b: &[Exit]) -> bool;
 pub fn profile_name(label: &[char], taken: &[Vec<u8>]) -> Option<Vec<u8>>;
 pub fn hide_while_switching(leaving_excluded: bool, entering_excluded: bool) -> bool;
+
+// Renaming (PF-17).
+pub fn renamed_name(present: &[u8], label: &[char], taken: &[Vec<u8>]) -> Option<Vec<u8>>;
+
+// One piece of work at a time: a rename, a deletion or a move (PF-18 to PF-24).
+pub struct RenameFacts { pub name_changes: bool, pub accounts_busy: bool }
+pub struct DeletionFacts { pub is_default: bool, pub extended: bool, pub accounts_busy: bool }
+pub enum AccountFate { Unchosen, Move(ProfileRef), Remove }
+pub struct LeavingAccount {
+    pub fate: AccountFate, pub keys_at_stake: bool, pub loss_confirmed: bool,
+}
+pub enum WorkRefusal {
+    Busy, IsDefault, Extended, Stopping, AccountsBusy, Unsettled { left: usize },
+    NotConnected, MoveToItself, MoveToStopping, KeyLossUnconfirmed,
+}
+pub enum WorkStep {
+    Disconnect,
+    Copy, WriteRegistry, References, DropOld, TakeCopyAway,
+    Reconnect { shown: bool, renamed: bool },
+    Remove { account: usize, loss_confirmed: bool },
+    MoveAll, EraseLayout, ClearStart, EraseSettings,
+    MoveAccount,
+}
+pub enum StepEnd { Failed, Done { left: usize } }
+pub enum WorkHalt {
+    Failed(WorkStep), NotInactive, TargetStopping, AccountsLeft { left: usize },
+}
+pub enum WorkEnd {
+    Renamed { references_left: bool, old_left: bool, not_reconnected: bool },
+    NotRenamed { why: WorkHalt, copy_left: bool, not_reconnected: bool },
+    Deleted { moved: bool },
+    DeletedWithAccountsLeft { left: usize, moved: bool },
+    NotDeleted { why: WorkHalt, moved: bool },
+    Moved, NotMoved,
+    GivenUp { step: WorkStep, moved: bool },
+}
+pub enum RenameStart { LabelOnly, Do(WorkTicket) }
+pub enum WorkNext { Do(WorkTicket), Ended(WorkEnd), NotRunning }
+impl Work {
+    pub fn idle() -> Work;
+    pub fn running(&self) -> Option<(ProfileRef, WorkStep)>;
+    pub fn may_start_or_stop(&self) -> bool;
+    pub fn begin_rename(
+        &mut self, table: &Profiles, profile: ProfileRef, facts: RenameFacts,
+    ) -> Result<RenameStart, WorkRefusal>;
+    pub fn begin_deletion(
+        &mut self, table: &Profiles, profile: ProfileRef, facts: DeletionFacts,
+        accounts: &[LeavingAccount],
+    ) -> Result<WorkTicket, WorkRefusal>;
+    pub fn begin_move(
+        &mut self, table: &Profiles, from: ProfileRef, to: ProfileRef, accounts_busy: bool,
+    ) -> Result<WorkTicket, WorkRefusal>;
+    pub fn done(&mut self, table: &Profiles, ticket: WorkTicket, end: StepEnd) -> WorkNext;
+    pub fn give_up(&mut self) -> Option<WorkEnd>;
+}
 ```
 
 A profile is a `layout::ProfileRef`, a number the shell interns from its
@@ -29891,6 +29954,115 @@ those stopping.
   here too. Second statement: the literal clauses, one a case.
 - PF-16. Totality. No function has a precondition, and none panics.
   Carried by the signatures.
+- PF-17. The name after a rename. `default` keeps its name, whatever it
+  is called, and no other profile gets it. Any other profile keeps the
+  name it has where the typed label could have given it: it is the
+  label's stem, or the stem with one of the numbers PF-13 tries, also
+  where that name is reserved for new profiles or a lower number is free
+  by now. So `work-3` called "Work" stays `work-3`. Where the label
+  could not have given it, the profile gets the name PF-13 and PF-14
+  give a new profile of that label, which is valid, not taken and not
+  reserved, and none only when every name tried is taken. Second
+  statements: the literal clauses; the relation
+  `lemma_pf17_the_same_label_moves_nothing`, that a name got from a
+  label, at the making or by a rename, stays under that label whatever
+  is taken later; and `lemma_pf17_renames_in_values`.
+- PF-18. A rename. A new label alone is written, whatever the profile is
+  doing, and begins no run. A new name is refused while the profile is
+  stopping and else while an account is busy, and otherwise begins a
+  run: an active profile is disconnected; the copy is made; the registry
+  is written; what refers to the old name is changed; the old folder and
+  layout entry are deleted; and a profile that was active is connected
+  again, with whether it was the one shown. So the registry is written
+  only after the copy was reported done, and the old is deleted only
+  after the write was. Where the copy or the write failed the copy is
+  taken away, which never happens once the write was reported done, and
+  the profile is connected again under its old name. No step but the
+  disconnect is handed out unless the profile is inactive in the table
+  given with the report. Second statements: the literal clauses of
+  `begin_rename`, each answer with its condition, and of `done`, which
+  report each step waits for; `lemma_pf18_beginnings_in_values`; the
+  relation `lemma_pf18_a_rename_brings_the_profile_back`; and, over any
+  sequence of calls,
+  `lemma_pf18_the_registry_is_written_after_the_copy`,
+  `lemma_pf18_the_old_goes_after_the_registry_is_written`,
+  `lemma_pf18_the_copy_goes_only_while_the_registry_names_the_old` and
+  `lemma_pf18_nothing_is_written_while_the_profile_runs`.
+- PF-19. When a deletion begins. Exactly when all of this holds: no work
+  runs; the profile is not `default`, no other profile's `extends` names
+  it, and it is not stopping; no account is being added, read, removed
+  or moved; every account has a fate; an account is signed out only
+  while the profile is active, and only with the user's word on that
+  very account where its keys are at stake; and no account moves to the
+  profile itself or to one that is stopping. Whether the keys of an
+  account that moves are marked does not matter. Otherwise the answer is
+  the first reason that holds, in this order: `Busy`, `IsDefault`,
+  `Extended`, `Stopping`, `AccountsBusy`, `Unsettled` with how many are
+  left, `NotConnected`, `MoveToItself`, `MoveToStopping`,
+  `KeyLossUnconfirmed`; and nothing changes. The keys come last, so the
+  user is asked about them only when nothing else is in the way. Second
+  statements: the literal clause on `Ok`, account by account, and those
+  on each refusal; `lemma_pf19_refusals_in_values`, which mends one
+  reason after the other; and the relation
+  `lemma_pf19_a_deletion_only_makes_moves_that_are_allowed` to PF-12.
+- PF-20. The order of a deletion. The steps are the removals, one for
+  each account to be removed, in the order given; the disconnect,
+  always; one write for all the moves, if any account moves; and the
+  erasing: the layout, then the start profile, and the settings folder
+  last. Each is handed out once, and only after every step before it was
+  reported done. A removal carries the user's word on its own account.
+  Second statements: the literal clause of `begin_deletion` on the first
+  step and that of `done` on which report each step waits for;
+  `lemma_pf20_plans_in_values`; and, over any sequence of calls,
+  `lemma_pf20_a_step_comes_after_those_before_it`.
+- PF-21. Nothing is erased early. A step that failed ends the run and is
+  told, and no later step is answered. The moves and each of the three
+  erasing steps are answered only while the profile is inactive in the
+  table given with the report; the moves only while no profile they go
+  to is stopping; and each erasing step only to a report that the
+  registry, read after the step before it, names no account of the
+  profile. Otherwise the run ends with the reason, and nothing further
+  is erased. An account that is left ends nothing before the erasing.
+  When the last report names accounts the end is
+  `DeletedWithAccountsLeft` with their number, and not `Deleted`. Every
+  end of a deletion says whether the moves were reported done. Second
+  statements: the literal clauses of `done`;
+  `lemma_pf21_a_run_in_values`; and, over any sequence of calls,
+  `lemma_pf21_nothing_is_erased_before_every_account_has_left`, account
+  by account and without the plan,
+  `lemma_pf21_the_moves_are_allowed_when_they_are_made`, the relation to
+  PF-12 at that moment, and
+  `lemma_pf21_the_end_says_whether_accounts_were_moved`.
+- PF-22. One piece of work at a time: a rename, a deletion or the move
+  of an account. While one runs every other is refused as `Busy`, for
+  the same profile and for any other, a new label too; and the user may
+  start or stop no profile. The move of an account begins exactly when
+  no work runs, no account is busy and PF-12 allows it, and is one step.
+  A ticket that is not the run's current one changes nothing, and a run
+  that goes on keeps its profile and its kind. Second statements: the
+  clauses of `running` and `may_start_or_stop`, and the literal ones of
+  `begin_move` and `done`; `lemma_pf22_one_piece_of_work_at_a_time`; and
+  `lemma_pf22_a_move_in_values`.
+- PF-23. The end of a rename. Every rename ends, after six reports at
+  the latest, as `Renamed` or as `NotRenamed`. It is `Renamed` exactly
+  when the write of the registry was reported done. A step that fails
+  after that write stops nothing: the end says whether something may
+  still refer to the old name and whether something of the old folder or
+  layout may be left. Before it, a disconnect that failed changed
+  nothing, and any other failure is told with whether the copy may be
+  left. Either end says whether the rename disconnected the profile and
+  did not connect it again. What was begun and not reported done counts
+  as left. Second statements: the literal clauses of `done` on which
+  report each end comes from; `lemma_pf23_renames_in_values`, 14 whole
+  renames; `lemma_pf23_a_profile_that_runs_ends_the_rename`; and
+  `lemma_pf23_every_rename_ends`.
+- PF-24. A lost ticket. `give_up` ends the run whose ticket was lost and
+  answers the step whose end nobody knows. That ticket counts for
+  nothing ever after, also when the same step of the same profile runs
+  again. It ends no run when there is none, or when as many were given
+  up as a `u64` counts. Second statements: the literal clauses of
+  `give_up` and, over any sequence of calls,
+  `lemma_pf24_a_lost_ticket_counts_for_nothing`.
 
 **What the shell supplies and must do.**
 
@@ -29933,6 +30105,77 @@ those stopping.
 - **Capture.** The window's exclusion is set before the entered
   profile's workspace is drawn, and set to that profile's own answer
   after its first frame.
+- **One `Work` for the process**, beside the one table. Before the shell
+  calls `show` for a profile that is not active, or `unload`, because
+  the user or anything but a step of the work asks for it, it asks
+  `may_start_or_stop`, and refuses where the answer is no: PF-3 and PF-4
+  do not know of the work. To show another active profile starts nothing
+  (D242, D244) and is not asked about. The flag `moving` of the shell
+  goes, since `running` says it.
+- **Tickets.** Each step is carried out once, and its ticket handed to
+  `done` with the table as it is at that moment, also when the step was
+  given up, which is `Failed`. `give_up` is for a ticket that is gone,
+  as when the task that held it ended early, and is called only once
+  nothing of that step can still be running: the core cannot see that.
+  Afterwards the shell reads the registry and the table to learn where
+  things stand. A quit ends the process and with it the run; what a
+  crash leaves is D243's and D244's to bear.
+- **`accounts_busy`** is true while an account of the profile, or one on
+  its way to it, is being added, read, removed or moved. What a
+  disconnect asks about sends that still run is asked before a `begin`.
+- **A rename.** `present` is the profile's file name and `taken` what it
+  is for a new profile; whether it holds the present name does not
+  matter. `name_changes` is whether the answer differs from the present
+  name. The label is trimmed first, and an empty one is not asked about:
+  the rule would call the profile `profile`. A label another profile
+  already has is refused by the shell, as when a profile is made.
+- **The steps of a rename.** `Disconnect` is `unload`, and is done once
+  `stopped` was called; it is `Failed` only where nothing was
+  disconnected. `Copy` makes the whole settings folder, or the link that
+  stands for it, and the layout's entry under the new name, with the new
+  label in it. `WriteRegistry` is one write for every account of the
+  profile, made whole or not at all: `Failed` means that no account has
+  the new name. `References` changes the record of the profile last
+  shown, `application.start_profile` and the `extends` of other
+  profiles, and is `Failed` if any of them could not be changed.
+  `DropOld` deletes the old folder, or the link, and the old layout
+  entry. `TakeCopyAway` deletes what there is under the new name, also
+  where the copy was left in the middle. `Reconnect` is `show`, for the
+  new name if `renamed` and for the old one otherwise; without `shown`
+  it is followed by `show` for the profile shown at that moment, before
+  a frame of the other is drawn, since the user may have switched
+  meanwhile. After `Renamed` the shell knows the profile by its new
+  name, whatever was left behind. Until the run has ended the profile
+  has the number it began with in the table.
+- **What a deletion is given.** `accounts` are all the accounts the
+  registry names for the profile, paused and signed-out ones too, and
+  the shell keeps the list: a step names an account by its place in it.
+  `is_default` is the name `default`. `extended` is true also where
+  another profile's settings cannot be read. `keys_at_stake` is ST-16's
+  answer for the account, read when the deletion is asked for and not
+  when the dialog opened, and true where it could not be read.
+  `loss_confirmed` is true for the accounts the second question named
+  and no other: if one more is marked than it named, it is asked again.
+- **The steps of a deletion.** `Remove` is a run of
+  [`Removals`](#20-storage-decisions) of its own, "Remove account", with
+  the step's `loss_confirmed`; it is `Done` only when that run finished,
+  and a removal that is refused, for keys that are at stake by now or
+  for another removal that runs, is `Failed`. `Disconnect` is as for a
+  rename, and done at once for an inactive profile. `MoveAll` is one
+  write of the registry for every account of the list whose fate is a
+  move, made whole or not at all. `EraseLayout` deletes the saved
+  layout. `ClearStart` resets `application.start_profile` where it names
+  the profile, and is done at once where it does not. `EraseSettings`
+  deletes the settings folder, or the link that stands for it.
+- **`left`** is counted in the registry as it is after the step, for
+  every step of a deletion. A rename and a move do not read it.
+- **Moved accounts start** whenever the end of a deletion says `moved`,
+  also when a later step failed or the run stopped, each where its new
+  profile is active then. The shell starts them at the end of the run
+  and not before.
+- **The move of one account** is the step `MoveAccount`, whole: its
+  panels close, it ends, and the registry is written (D242). After
+  `Moved` or `NotMoved` it starts where the profile it is in is active.
 
 **Readings chosen**, where the design is silent or says less:
 
@@ -29968,17 +30211,65 @@ those stopping.
 - Letters outside ASCII are dropped and not transliterated: `Büro` gives
   `b-ro`. The label keeps what the user typed. A label in another script
   gives `profile`, `profile-2` and so on.
+- A rename keeps a present name that is reserved for new profiles (a
+  `con` or a `private` from before) where the new label gives that name,
+  and only there. Renamed to anything else it loses the name for good. A
+  present name that is no valid name is never what a label gives, so any
+  rename replaces it.
+- D243's "could have given it that name" asks about the label alone and
+  not about what is or was taken. So a profile made from "Work 3" keeps
+  `work-3` when it is called "Work".
+- A new label is written also while the profile is stopping or one of
+  its accounts is busy, since it moves nothing and disconnects nothing.
+  It is refused while work runs: written into a folder that is being
+  copied or erased it could be lost, or bring the folder back.
+- A profile that goes back to the background after a rename stands right
+  behind the one shown, also where it was shown longer ago before. Its
+  earlier place in the order is not restored.
+- D243 and D244 refuse "as disconnecting is", which is read to include a
+  profile that is still stopping, whatever becomes of its accounts. The
+  user asks again once it has stopped.
+- The order of the refusals is the core's. The design gives none.
+- D242's refusal while another account is being added, read or removed
+  is the core's now for the move of one account too.
+- An account that moves loses no keys, so a mark on it is ignored.
+- The disconnect is a step of every deletion, also of an inactive
+  profile, so that a report on the registry always stands between
+  `begin_deletion` and the erasing.
+- The profile has to be inactive also before it is connected again: one
+  that is active or stopping by then is not touched, and the rename ends
+  and says that it did not reconnect it.
+- Where the disconnect of a rename was reported done and the table still
+  has the profile active or stopping, the rename ends as `NotRenamed`
+  with `NotInactive`, and nothing is written.
+- The old folder of a renamed profile is deleted also where what refers
+  to its name could not all be changed (D243). A profile whose `extends`
+  still has the old name then has lost its base, which counts as one
+  that cannot be read, so its security settings take their safest values
+  ([configuration.md](configuration.md#what-cannot-be-read)) until its
+  `extends` is mended.
+- A step of a deletion that failed or an account that is left ends the
+  run for good: nothing is retried or undone, and a profile that was
+  disconnected stays so. Opened again, the dialog begins a new run for
+  the accounts that are left; with none, that run is the disconnect and
+  the erasing.
 - The trim of the end before the cut is left out of the specification
   function: what it would take off, the trim after the cut takes off
   too.
 
-**Not proved.** That no schedule names accounts of two profiles: the
-shell calls `timing`'s schedules within one profile's workspace or
-activation, which holds no other's accounts (D240). That the shell
-carries out the answers, that its table is the only one, and that the
-seeds are random and independent. That a timing, however drawn, hides
-that two profiles belong to one person: a shared address, a shared
-server and the user's own back-and-forth still can link them (D134).
+**Not proved.** That a report of a step is true: `Done` and `left` are
+the shell's word, and the erasing rests on `left` alone where an account
+came into the profile during the run. That the profile stays inactive
+between a report and the end of the step it hands out: the shell asks
+`may_start_or_stop` and is not made to. That nothing of a step still
+runs when its run is given up. PF-17 to PF-24 have no proof yet. That no
+schedule names accounts of two profiles: the shell calls `timing`'s
+schedules within one profile's workspace or activation, which holds no
+other's accounts (D240). That the shell carries out the answers, that
+its table is the only one, and that the seeds are random and
+independent. That a timing, however drawn, hides that two profiles
+belong to one person: a shared address, a shared server and the user's
+own back-and-forth still can link them (D134).
 
 **Cost.** Every list here is as long as the number of profiles or of one
 profile's accounts, so nested loops are fine. The table's steps cannot
@@ -46201,7 +46492,7 @@ island lands.
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | The command language | `kyubi-ui` | Built 2026-12-23 by neither Verus role ([D77](architecture.md#decision-records)), in `src/command_rules_tests.rs`, from D460 to D462, the prose of CL-1 to CL-22, the comments of the public types and the signatures, by an author who had not read the specification functions, contracts or bodies of `read` and its siblings. `read` against a second reader that goes over the draft's characters, each of which knows its mention: D460's examples and the readings chosen, every line of up to three of 21 words for nine commands, and 12,000 random drafts of flags, values, quotations, mentions, dashes and white space of every kind, for tables of every kind with needed arguments, messages and reasons, each kind of mistake seen; `place_at` at every caret of 3,000 such drafts against the second reader on the draft cut there, and against `read` (CL-14); 31 command lines against what util-linux's `getopt`, which calls glibc's `getopt_long`, answered on 2026-12-23, written down in the test; `unquote` over every stretch of short texts and any text quoted and read back; a `--dry-run` that is never lost (CL-8); `near` over all pairs of names of up to four of three letters and every slip of three names; `matches_pattern` against regular expressions, and long patterns of `*`; `names_everybody` over all patterns of up to six of five characters; `target` against ruma's parsers; `behind_space` with every character up to U+FFFF before the slash and behind the name; and arbitrary bytes, offsets and mention lists for the absence of a panic and for `Malformed`. All 17 fail on the frozen spec's stubs and pass on the proved bodies, and 20 deliberate slips in its models, tried one at a time, each made it fail. It looks past two answers of `place_at` that the prose does not give: a flag offered though flags before it have its name and its letter, which the shell's `well_formed` refuses in a table, and the `-rb` of `-ra -rb` called a flag being typed, where `-ra -r=b` completes nothing. Left out: a live `getopt_long`, which needs unsafe code, and the time the functions take, but that long patterns end. Apart from it, a unit test beside the shell's tables (`workspace/slash.rs`) holds every long name in them to letters, digits and `-` of ASCII, which CL-8 rests on. For CL-6, CL-7, CL-14 and CL-22 since 2026-12-26 (D466): owed, by neither Verus role, `*` as an argument where nobody was named yet and as text behind somebody, behind `--`, in a longer word, by a mention and for a command without people, in its second reader, at every caret too; and `target` of `*` alone, which its table still calls bare, and of `**`, which is |
 | The inbox | `kyubi-ui`, and `kyubi-matrix` for the look after a start and for being put out of a room | Not built: `kyubi-core::inbox` was specified and proved on 2026-12-22, and changed to D433 and D434, to D500 and to D437 on 2026-12-23, and to D438 on 2026-12-26. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, D433, D434, D437, D438, D500, ui-and-keyboard.md and the prose of IB-1 to IB-29 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct, repeated and mentions-only rooms, some asked for whole and some not looked through, against a reference that filters each room's messages and sorts with the standard library, under every filter and with and without the read messages, the mentions at each heading and the message it opens included; the invitations of these rooms, muted and not, on a tab of their own, with the number on each tab and on the button; every turn from every view, both built through a `match` with no wildcard, against a table written from D437, and what is listed of each view; `next_unread` against a reference over the rooms alone, with rooms that have no group; `note_added` over random arrivals against a stable sort by time, past the 500 too, where the oldest read message goes first, and over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; `reselect` over every pair of short lists; `unread_events` over every short walk against a reference that goes through it once and remembers which receipts it met, `look_on` and `further_after` over every combination, and `to_look` and `trusted_count` over random rooms, encrypted, muted and counted or not, of every level and every mode of the homeserver, known or not, with something beyond the mentions that notifies and without, of accounts that the homeserver counts for and that it does not; `step` over every membership before and after, every hand, recent and not, built through a `match` with no wildcard, against a table written from D438, and over random runs of changes of few rooms, past the 100 too, against a list kept with the standard library; `notice` and `rejoins` over every membership and entry; and `to_ask` over random lists with repeated rooms, past the 50, and `check_due` around the minute |
-| Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture |
+| Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture. Missing: PF-17 to PF-24, renaming, deleting and one piece of work at a time (revised 2026-12-25), to be written from D242, D243 and D244 by neither Verus role: names after a rename against the test's own model; renames with a failure at each step and a profile connected in between, against folders and a registry the test keeps; every small list of accounts with every fate and every word on lost keys against a list of refusals; runs of a deletion with a failure, a stray ticket and a new account at each step, against the same registry; and a second piece of work asked for during each kind of the first |
 | Identity reset | `kyubi-matrix` | `tests/identity_reset_props.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D390, D393, D396 and [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity), without reading the specification functions: every stage under every input against the design's table; every reachable pair of a stage and a history the test keeps itself, under every input, so runs of any length, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key and of the private keys, stopped and not; one and every two flows of up to three stages; and the gate, the moves and the button over every stage and state. For IR-20 to IR-26 every reachable state, input and fact, action by action, against a history of the test's own; every value of the state, unreachable ones too; and random runs on the test's own clock, whose log is judged afterwards. It caught each of 56 planted mistakes. IR-12 has no test of its own. One expectation was changed after a first run: a wait that lapsed because its request was not wanted for a while begins again from the start, which D393 does not say. An actor test in which the server is out of reach for both requests, and the device heals once it is back, is an open item of [TODO.md](../TODO.md). The end-to-end test of D396, a device that is added between the two answers, is in the item of [B457](bug-ledger.md#entries) in [TODO.md](../TODO.md). The actor test in which a reset begins while a request is out is built (2026-12-23, `e2ee::a_reset_ends_the_request_for_the_own_keys`): it fails when the request is not dropped |
 | Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it. BR-15 is newer than the test: missing for `calls_unseen`, which takes all 20 cases from D236, an open item of [TODO.md](../TODO.md) |
 | A broadcast's message in the send queue | `kyubi-matrix` | For `admit`, `hear`, `look`, `Unsent::settle` and `Removed::why` of `kyubi-core::broadcast_queue`, by neither Verus role and by an agent that had read neither the module nor its caller ([D77](architecture.md#decision-records)), from D231, D232 and the prose of section 91 (`tests/broadcast_queue.rs`, 2026-12-23): `admit` and `look` over every queue of up to four messages, each the broadcast's own or not and failed for good or not, running and stopped, asked again or not, and with and without reports waiting; `hear` over every report and the stop, the list built through a `match` with no wildcard; `settle` for every report and every look that takes the message out, under every answer, with the account running and stopping; and 20,000 random runs from a fixed seed, of up to four tries each, against a simulated queue that fails, stops, loses reports, holds some back, takes a message out while its request is on its way and refuses to give messages back, for an account that may stop at any moment, with the message sent again where the end says it failed or it was refused, judged by "the room keeps the message at most once, and has it when the user was told so" (but for one the user dropped in that moment), "no queue is started after the stop", "a send that ends by the stop leaves its message in the queue" and "a queue the message itself stopped runs again once it is out". The runs must reach each of 24 cases. Each of 24 wrong versions of the functions made a test fail, and all five tests fail on the frozen spec's stubs. The queue and its caller are the test's own: what the shell does is tested by `kyubi-matrix`'s `broadcast` tests |

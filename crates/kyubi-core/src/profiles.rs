@@ -5,7 +5,7 @@
 //! D241).
 //!
 //! Component 92 of [verification.md](../../../docs/verification.md),
-//! properties PF-1 to PF-16.
+//! properties PF-1 to PF-24.
 //!
 //! - [`launch_profile`]: the profile launch activates, if any;
 //! - [`Profiles`]: the process's table of profiles, with a step for each
@@ -15,11 +15,16 @@
 //! - [`quit_schedule`]: when each active profile stops at a quit;
 //! - [`share_an_exit`]: whether two profiles reach servers from one address;
 //! - [`profile_name`]: the file name of a new profile, from its label;
+//! - [`renamed_name`]: the file name of a profile that is renamed (D243);
+//! - [`Work`], in the submodule `work`: whether a profile may be renamed or
+//!   deleted or an account moved, one at a time, and in which steps (D242,
+//!   D243, D244);
 //! - [`hide_while_switching`]: whether the window is hidden from capture
 //!   while it goes from one profile to another.
 //!
 //! A profile is a [`ProfileRef`], a number the shell interns from the
-//! profile's name; no name is an input or an answer but in [`profile_name`].
+//! profile's name; no name is an input or an answer but in [`profile_name`]
+//! and [`renamed_name`].
 //! The core reads no clock and draws nothing: the shell draws each seed from
 //! the operating system's random source, a fresh one for every delay.
 use crate::layout::ProfileRef;
@@ -31,6 +36,14 @@ use crate::timing::{
 };
 use vstd::prelude::*;
 use vstd::slice::slice_subrange;
+
+mod work;
+
+pub use work::{
+    AccountFate, DeletionFacts, DeletionRun, Job, LeavingAccount, RenameFacts, RenameRun,
+    RenameStart, StepEnd, Ticket, Work, WorkAnswer, WorkEnd, WorkEvent, WorkHalt, WorkNext,
+    WorkRefusal, WorkRun, WorkState, WorkStep, WorkTicket,
+};
 
 verus! {
 
@@ -465,6 +478,33 @@ pub closed spec fn spec_first_free(stem: Seq<u8>, taken: Seq<Vec<u8>>, n: int) -
 /// PF-13, PF-14. The name of a new profile.
 pub closed spec fn spec_profile_name(label: Seq<char>, taken: Seq<Vec<u8>>) -> Option<Seq<u8>> {
     spec_first_free(spec_stem(label), taken, 1)
+}
+
+/// PF-17. The name `default`.
+pub open spec fn spec_is_default(name: Seq<u8>) -> bool {
+    name =~= seq![b'd', b'e', b'f', b'a', b'u', b'l', b't']
+}
+
+/// PF-17. Whether a label could have given a profile this name: it is one of
+/// the names tried for the label, numbered or not, taken or reserved or not.
+pub closed spec fn spec_could_give(label: Seq<char>, name: Seq<u8>) -> bool {
+    exists|n: int|
+        1 <= n <= PROFILE_NAME_TRIES && #[trigger] spec_candidate(spec_stem(label), n) == name
+}
+
+/// PF-17. The name of a profile after a rename: `default` keeps its own, any
+/// other keeps one its new label could have given it, and gets what a new
+/// profile of that label would where it could not.
+pub closed spec fn spec_renamed_name(
+    present: Seq<u8>,
+    label: Seq<char>,
+    taken: Seq<Vec<u8>>,
+) -> Option<Seq<u8>> {
+    if spec_is_default(present) || spec_could_give(label, present) {
+        Some(present)
+    } else {
+        spec_profile_name(label, taken)
+    }
 }
 
 /// PF-15. Whether the window is hidden from capture during a switch.
@@ -1447,6 +1487,50 @@ pub fn profile_name(label: &[char], taken: &[Vec<u8>]) -> (r: Option<Vec<u8>>)
     proof {
         lemma_none_free(stem@, taken@, 1);
     }
+    None
+}
+
+/// PF-17. Decides the file name of a profile once it is called `label`, from
+/// the name it has, `present`, and the names already taken, which may hold
+/// `present` too.
+///
+/// `default` keeps its name. Any other profile keeps the name it has where
+/// the label could have given it that name: the label's stem, or the stem
+/// with a number that [`profile_name`] tries, also where that name is
+/// reserved for new profiles or a lower number has become free. Otherwise it
+/// gets the name [`profile_name`] gives a new profile of that label. None
+/// when no name is free.
+pub fn renamed_name(present: &[u8], label: &[char], taken: &[Vec<u8>]) -> (r: Option<Vec<u8>>)
+    ensures
+        match r {
+            Some(name) => spec_renamed_name(present@, label@, taken@) == Some(name@),
+            None => spec_renamed_name(present@, label@, taken@) is None,
+        },
+        // `default` keeps its name, and nothing else gets it.
+        spec_is_default(present@) ==> r is Some,
+        r matches Some(name) ==> (spec_is_default(name@) <==> spec_is_default(present@)),
+        // What the label gives stays, with a number and without.
+        present@ == spec_stem(label@) ==> (r matches Some(name) && name@ == present@),
+        forall|n: int|
+            2 <= n <= 999 && present@ == #[trigger] spec_candidate(spec_stem(label@), n) ==> (
+            r matches Some(name) && name@ == present@),
+        // Another name than the present one is valid and free.
+        r matches Some(name) ==> name@ == present@ || {
+            &&& spec_valid_name(name@)
+            &&& !spec_reserved(name@)
+            &&& forall|i: int| 0 <= i < taken@.len() ==> (#[trigger] taken@[i])@ != name@
+        },
+        // Kept only where it is `default`'s or the label's stem comes first in
+        // it.
+        r matches Some(name) ==> name@ == present@ ==> spec_is_default(present@) || spec_stem(
+            label@,
+        ).is_prefix_of(present@),
+        // None only when every name is taken, by others.
+        r is None ==> forall|n: int|
+            2 <= n <= 999 ==> spec_taken(#[trigger] spec_candidate(spec_stem(label@), n), taken@)
+                && spec_candidate(spec_stem(label@), n) != present@,
+{
+    let _ = (present, label, taken);
     None
 }
 
@@ -2649,6 +2733,92 @@ pub proof fn lemma_pf14_letters_and_digits_stay(label: Seq<char>)
                 == label[k] as int,
 {
     lemma_dashed_kept(label);
+}
+
+/// PF-17. The same label moves nothing: a profile that got its name from this
+/// label, when it was made or by a rename, keeps it whenever it is called so
+/// again, whatever is taken by then.
+pub proof fn lemma_pf17_the_same_label_moves_nothing(
+    present: Seq<u8>,
+    label: Seq<char>,
+    taken: Seq<Vec<u8>>,
+    later: Seq<Vec<u8>>,
+    name: Seq<u8>,
+)
+    requires
+        spec_profile_name(label, taken) == Some(name) || spec_renamed_name(present, label, taken)
+            == Some(name),
+    ensures
+        spec_renamed_name(name, label, later) == Some(name),
+{
+}
+
+/// PF-17. Renames in values: of `work`, of `work-3`, of a `con` from before
+/// it was reserved, and of `default`.
+pub proof fn lemma_pf17_renames_in_values(
+    work: Vec<u8>,
+    third: Vec<u8>,
+    ops: Vec<u8>,
+    con: Vec<u8>,
+    default: Vec<u8>,
+)
+    requires
+        work@ == seq![b'w', b'o', b'r', b'k'],
+        third@ == seq![b'w', b'o', b'r', b'k', b'-', b'3'],
+        ops@ == seq![b'o', b'p', b's'],
+        con@ == seq![b'c', b'o', b'n'],
+        default@ == seq![b'd', b'e', b'f', b'a', b'u', b'l', b't'],
+    ensures
+// Capitals and a character no name holds.
+
+        spec_renamed_name(work@, seq!['W', 'O', 'R', 'K'], seq![work]) == Some(work@),
+        spec_renamed_name(work@, seq!['W', 'o', 'r', 'k', '!'], seq![work]) == Some(work@),
+        // Another name, free and taken by another profile.
+        spec_renamed_name(work@, seq!['O', 'p', 's'], seq![work]) == Some(ops@),
+        spec_renamed_name(work@, seq!['O', 'p', 's'], seq![ops, work]) == Some(
+            seq![b'o', b'p', b's', b'-', b'2'],
+        ),
+        // `work-3` stays `work-3` when it is called "Work" again, though
+        // `work` and `work-2` are free, and also when `work` is another's.
+        spec_renamed_name(third@, seq!['W', 'o', 'r', 'k'], seq![third]) == Some(third@),
+        spec_renamed_name(third@, seq!['W', 'o', 'r', 'k'], seq![work, third]) == Some(third@),
+        // `work` called "Work 3" is another name, and the number is no more
+        // than a part of the label then.
+        spec_renamed_name(work@, seq!['W', 'o', 'r', 'k', ' ', '3'], seq![work]) == Some(third@),
+        // A reserved name is kept by the label that gives it and no other, and
+        // got by none.
+        spec_renamed_name(con@, seq!['C', 'o', 'n'], seq![con]) == Some(con@),
+        spec_renamed_name(con@, seq!['O', 'p', 's'], seq![con]) == Some(ops@),
+        spec_renamed_name(work@, seq!['C', 'o', 'n'], seq![work]) == Some(
+            seq![b'c', b'o', b'n', b'-', b'2'],
+        ),
+        // `default` stays, whatever it is called.
+        spec_renamed_name(default@, seq!['O', 'p', 's'], seq![default]) == Some(default@),
+        spec_renamed_name(default@, seq![], seq![]) == Some(default@),
+{
+}
+
+/// PF-18. What a rename of an active profile leaves behind, with nothing else
+/// done meanwhile. The one shown is disconnected, reported stopped and shown
+/// again: the table is as it was. One in the background is shown again and
+/// after it the one shown before: that one is shown, the renamed one is
+/// active, and what else is active or stopping is as it was.
+pub proof fn lemma_pf18_a_rename_brings_the_profile_back(t: Table, p: ProfileRef)
+    requires
+        t.wf(),
+        t.active.contains(p),
+    ensures
+        ({
+            let again = spec_show(spec_stopped(spec_unload(t, p), p), p);
+            &&& spec_shown(t) == Some(p) ==> again == t
+            &&& spec_shown(t) matches Some(shown) ==> (shown != p ==> {
+                let back = spec_show(again, shown);
+                &&& spec_shown(back) == Some(shown)
+                &&& spec_phase(back, p) is Active
+                &&& forall|q: ProfileRef| #[trigger] spec_phase(back, q) == spec_phase(t, q)
+            })
+        }),
+{
 }
 
 } // verus!

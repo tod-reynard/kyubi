@@ -390,7 +390,8 @@ for a token, so a shell integration test checks each effect path
 
 `RemovalPermit` is one more: it takes the name of an account's device
 away, and its `RemovalRequest`s are the two renames that do it.
-
+`WorkTicket` is one more: one step of the renaming or deletion of a
+profile, or the move of an account, which `Work::done` takes back.
 **The Rust subset** is
 [Rust subset inside `verus!{}`](../verification.md#rust-subset-inside-verus)
 (**proposed**). The kyubi-specific points:
@@ -1946,6 +1947,10 @@ that every other statement named. What that means in kyubi:
   LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
   what leaves the machine, what is shown in clear, or what is kept
   secret joins the list.
+
+Component 92 (profiles) is there with three more statements: PF-18 and
+PF-23, a rename's steps and end, and PF-19 to PF-21, when a profile may
+be deleted and when its settings, "require Tor" among them, go.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
