@@ -3698,6 +3698,24 @@ What M6 built is under Done. What is left of the rules in
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
 
+- [ ] The property tests of the profile network map, component 183 (NM-1
+      to NM-13;
+      [verification.md §183](docs/verification.md#183-the-profile-network-map),
+      [D1070](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The specification
+      is frozen since 2026-12-28. Left:
+      `crates/kyubi-matrix/tests/network_map_properties.rs`, written by
+      neither Verus role and by somebody who has not read
+      `kyubi-core::network_map`'s specification functions (D77),
+      checking NM-1 to NM-13 against an independent standard-library
+      reference (plus exhaustive checks over `ActivityWindow`,
+      `SizeMode`, `LabelMode` and `StepDir`), and the mutants planned in
+      the ledger entry "The profile network map, not verified". Done
+      when the property tests fail on the frozen spec's stub bodies and
+      pass on the proved bodies, and each surviving mutant is fixed or
+      explained.
+
 ## Testing and automation
 
 - [ ] Two tests of the readers beside messages fail when the machine is

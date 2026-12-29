@@ -17706,3 +17706,52 @@ finishes D568.
   new chat, and `f11` the whole screen, that in every preset. Half pages
   by `ctrl-d` and `ctrl-u` and lists by `ctrl-n` and `ctrl-p` are gone
   from the preset.
+
+### D1070. The profile network map visualizes local synced state in 2D with zero network requests (accepted; the choices listed as proposed are proposed)
+
+The owner on 2026-12-28 asked to implement
+[plans/network-map.md](plans/network-map.md) (researched in
+[2026-12-28-network-map.md](research/2026-12-28-network-map.md)) and
+land it on `master`.
+
+- **Active profile only, zero egress.** `ViewKind::NetworkMap` reads
+  only the active profile's running accounts (D37, D134) from local
+  synced state: joined rooms and spaces, `Room::joined_members_count`,
+  local `m.space.child` and `m.space.parent` events with power levels,
+  `Room::members_no_sync(RoomMemberships::JOIN)` (never
+  `Room::members`), and the encrypted local `MessageIndex` (D890).
+  Opening, filtering, or keeping the panel open sends no Matrix HTTP
+  request (D11, D16, D23).
+- **No raw Matrix IDs in the UI or snapshots (D22, D92).** Accounts
+  unify rooms, spaces, and people across the active profile through the
+  profile's existing `ProfileIds` interner (`u64` handles) and
+  `avatars::seed` colour seeds; snapshots, logs, and `accessibility_id`s
+  carry no MXID, room ID, or homeserver name.
+- **Visual channels.** Every node takes its hue from the theme's
+  `hashed_colors` (D106, D116); silhouettes distinguish double-framed
+  flat-top hexagon spaces, rounded-square rooms, circle people, and
+  double-ringed own-account chips; rooms encode memberships on outer
+  square size and `msgs/day` activity on inner core fill, border weight,
+  and radial halo (with `Dual`, `Members`, and `Activity` modes);
+  directed space edges draw solid curved arcs for validated canonical
+  `m.space.parent` relationships (also bounding optional space hulls)
+  and lighter dashed curved arcs for non-canonical `m.space.child`
+  listings, curving opposing arcs symmetrically apart; synced messages
+  animate sender-coloured comets and arrival ripples unless paused or
+  reduced motion is active.
+- **Chosen defaults (proposed until revised):** when `MessageIndex` is
+  off or incomplete for a room, activity falls back to local counts
+  marked partial; people are visible by default capped at top 12 active
+  senders per room and 400 total; opening a room seen by two or more
+  accounts in `All accounts` mode asks which account to open it with
+  (D11); 1-on-1 DMs render as room nodes; pinned positions stay
+  session-only; the map is read-only navigation with no space edits.
+- **Verification boundary (D15, D109, D842).** Graph normalization,
+  profile boundary, canonical vs. listed edge classification,
+  opposing-arc detection, shared-room non-double-counting, filtering,
+  people capping, monotone integer dual scores, multi-account open
+  decisions, hull membership, and keyboard focus stepping live in
+  `kyubi-core::network_map` (component 183, `NM-1` to `NM-12`, proved
+  with Verus). The 2D Barnes–Hut velocity Verlet solver and GPUI
+  `canvas` renderer live in `kyubi-ui` under `EX-1` with zero new
+  third-party crates and Kani bounds checks on quadtree and curve math.

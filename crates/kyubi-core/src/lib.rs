@@ -210,6 +210,12 @@
 //! For the move of the data folder out of the one that roams on Windows: what
 //! a start does next, and when it may open the new folder ([`data_move`]).
 //!
+//! For the profile network map: profile-isolated graph unification,
+//! canonical vs. listed space edges, opposing-arc detection, shared-room
+//! max merging, filtering, people capping, integer log scores, multi-account
+//! room opening, canonical space hulls and keyboard stepping
+//! ([`network_map`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -363,6 +369,8 @@ pub mod moderation;
 pub mod navigator;
 
 pub mod network;
+
+pub mod network_map;
 
 pub mod notify;
 

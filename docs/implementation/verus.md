@@ -90,8 +90,9 @@ message a reply answers (component 139) is `replied`'s. Vim keys
 (component 123) are `vim`'s. How a sum is spelled (component 164) is
 `sums`'s. Long messages (component 135) are `long_message`'s. Deleting
 many messages (component 176) is `sweep`'s. The account's own name and
-picture in one room (component 182) are `own_member`'s. The message
-index (component 157) is `message_index`'s. Beyond the two crates,
+picture in one room (component 182) are `own_member`'s. The profile
+network map (component 183) is `network_map`'s. The message index
+(component 157) is `message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -319,6 +320,8 @@ From
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
+- **`NM-`** is the prefix of the profile network map (component 183,
+  module `network_map`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -2014,6 +2017,11 @@ DC-5, DC-12 and DC-13, which of its answers are believed.
 
 Component 173 (fonts a theme brings) is on it too: FT-2, that no such
 file is cleaned, drawn in or handed to the system without a yes.
+
+Component 183 (the profile network map) is on it too: NM-1, that only
+accounts of the active profile contribute nodes, edges or `seen_by`
+entries, and NM-10, that opening a room visible to two or more active
+accounts under `All accounts` asks instead of picking one silently.
 
 ### Checking a spec by mutating it
 

@@ -149,3 +149,13 @@ path = "crates/wiremock/**"
 precedence = "override"
 SPDX-FileCopyrightText = ["The wiremock contributors", "2026 The Kyubi contributors"]
 SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# Reference screenshots from gpui-native-look
+# (https://tangled.org/alex.sorlie.io/gpui-native-look, commit a6d077e,
+# 2026-12-26) illustrating Fluent, macOS, Adwaita and Breeze looks drawn
+# in stock GPUI 0.3.0.
+[[annotations]]
+path = "docs/research/assets/2026-12-28-native-platform-design/gpui-native-look-*.png"
+precedence = "override"
+SPDX-FileCopyrightText = "2025 Alex Sørlie"
+SPDX-License-Identifier = "MIT OR Apache-2.0"

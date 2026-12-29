@@ -9264,3 +9264,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a long message's file is sent the `original` way, which
   keeps its name as before; the tests of long messages pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-28, broken link fragment in tor-confinement plan, slip
+
+- **Check**: `just md-check` (`rumdl` MD051), locally before committing.
+- **Change under test**: `docs/plans/tor-confinement.md`.
+- **What failed**: link fragment `#other-local-os-users` not found in
+  `docs/privacy-and-security.md`.
+- **Cause**: "Other local OS users" is a bold paragraph under
+  `### Adversaries`, not a heading.
+- **Bug**: none.
+- **Follow-up**: changed the link fragment to `#adversaries`;
+  `just md-check` and `just lint` pass.
+- **Model**: Gemini 4 Neon in T3 Code.

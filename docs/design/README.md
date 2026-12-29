@@ -266,17 +266,29 @@ Key query parameters on `mockups/workspace.html`:
 
 - `?frameless=1` hides the top mockup control bar for clean captures.
 - `?theme=dark|light|hc-dark|hc-light` selects a colour scheme.
-- `?look=kyubi|gruvbox|aizome|iron|terminal|system|clear` chooses a
-  theme ([plan](../plans/runtime-theming.md)). Their values are sketches
+- `?look=kyubi|system|fluent|macos|adwaita|breeze|gruvbox|aizome|iron|terminal|clear`
+  chooses a theme ([runtime-theming.md](../plans/runtime-theming.md),
+  [native-platform-looks.md](../plans/native-platform-looks.md)).
+  `?platform=windows|macos|gnome|kde` simulates the host desktop for
+  `system` dispatch and cross-OS material fallbacks; optional
+  `?controls=system|left|right|none`,
+  `?controls_style=auto|system|theme|fluent|macos|adwaita|breeze`,
+  `?focus=room|accent|neutral|dim|tab-only`, `?cards=0|1`,
+  `?status=0|1`, `?sys_colours=theme|accent|off`, and
+  `?a11y=reduced-transparency|reduced-motion|large-text` exercise the
+  native chrome and accessibility overrides. Their values are sketches
   until each is built.
 - `?scene=theming&tab=colours|shape|text|icons|window` opens the theme
   editor at a tab.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|links|theming|avatars|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|search|network|privacy|vpn|links|theming|avatars|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
   `&square=1`, `&unsaid=1`, `&tr=timeline|setup`, `&slash=1`,
-  `&display=below`, `&trpop=1`, `&link=tor|other-site|tor-open|settings`
+  `&display=below`, `&trpop=1`,
+  `&link=tor|other-site|tor-open|settings`,
+  `&net_acct=all|wrk|tor|prv|alt`, `&net_size=dual|members|activity`,
+  `&net_cutoff=24h|7d|30d|all`, `&net_scale=dense`, `&net_select=<id>`
   for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
@@ -297,6 +309,8 @@ Key query parameters on `mockups/workspace.html`:
 | Search — All accounts | [mockups/workspace-search-dark.png](mockups/workspace-search-dark.png) | One search across accounts, what it covers, results by meaning, and fetching old messages as background tasks (`?scene=search`) |
 | Search — The question asked once | [mockups/workspace-search-ask-dark.png](mockups/workspace-search-ask-dark.png) | How far back to fetch, asked at a profile's first search (`&search=ask`) |
 | Search — Settings | [mockups/workspace-search-setup-dark.png](mockups/workspace-search-setup-dark.png) | Depth, age and space limits, finding by meaning, and per-room choices (`&search=setup`) |
+| Network map — Profile | [mockups/workspace-network-dark.png](mockups/workspace-network-dark.png) | 2D offline `d3-force`-style profile graph: Kyubi identity hues, entity shapes (hexagon spaces, rounded-square rooms, circular people, framed account chips), dual room encoding (footprint = memberships, inner core + halo = msgs/day), solid canonical parent vs dashed non-canonical space arcs, and live message comets (`?scene=network`) |
+| Network map — Room inspector | [mockups/workspace-network-inspector-dark.png](mockups/workspace-network-inspector-dark.png) | Inspecting a room (`Tor Harness`) with dual membership/activity bars, multi-account visibility, canonical parent (`Infrastructure`) vs non-canonical space listing (`Security Audits`), and live incoming message pulses (`?scene=network&net_select=rm:wrk:tor-harness`) |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
 | Links — Choosing a browser | [mockups/workspace-links-dark.png](mockups/workspace-links-dark.png) | The panel at a clicked link: full address, the browsers found with the last one marked, `Don't ask again` for a room, account or profile (D900) |
@@ -305,7 +319,15 @@ Key query parameters on `mockups/workspace.html`:
 | Theme editor — Kyubi | [mockups/workspace-theme-editor-dark.png](mockups/workspace-theme-editor-dark.png) | The editor beside a live room, a colour open with its contrast |
 | Theme editor — Aizome | [mockups/workspace-theme-editor-aizome.png](mockups/workspace-theme-editor-aizome.png) | Round corners, gaps, shadows and grain; the Shape tab |
 | Theme editor — Iron 98 | [mockups/workspace-theme-editor-iron98.png](mockups/workspace-theme-editor-iron98.png) | Raised edges and square corners; the lock keeps Kyubi's colour on its own ground |
-| Theme editor — System | [mockups/workspace-theme-editor-system.png](mockups/workspace-theme-editor-system.png) | A see-through window, the system's accent colour and font; the Window tab |
+| Theme editor — System | [mockups/workspace-theme-editor-system.png](mockups/workspace-theme-editor-system.png) | Platform-adaptive `System` dispatcher, explicit material names with realised-material honesty readout, native controls, and OS accessibility overrides |
+| Native Windows 11 — Light | [mockups/workspace-native-fluent-light.png](mockups/workspace-native-fluent-light.png) | Fluent 2 / WinUI 3: pure Mica borderless navigator with 3 × 16 px accent pill, translucent Layer sheet and hairline cards, 46 × 32 caption buttons (`?look=fluent&theme=light`) |
+| Native Windows 11 — Dark splits | [mockups/workspace-native-fluent-split-dark.png](mockups/workspace-native-fluent-split-dark.png) | Fluent 2 splits: Mica Alt connected tabs, 6 px Mica gutters, Smoke dim on unfocused panes (`?look=fluent&theme=dark&scene=split`) |
+| Native macOS — Light | [mockups/workspace-native-macos-light.png](mockups/workspace-native-macos-light.png) | Tahoe 26 Liquid Glass: floating inset glass sidebar with specular rim, left traffic lights, opaque crisp content sheet (`?look=macos&theme=light`) |
+| Native macOS — Dark splits | [mockups/workspace-native-macos-split-dark.png](mockups/workspace-native-macos-split-dark.png) | macOS splits: floating glass sidebar, 1 px internal splitters, capsule tabs with left close button, subtle Smoke dim (`?look=macos&theme=dark&scene=split`) |
+| Native GNOME — Light | [mockups/workspace-native-adwaita-light.png](mockups/workspace-native-adwaita-light.png) | Libadwaita 1.9 / Fractal aesthetic: flat solid tonal surfaces, two-tone split headerbar, 24 px circular controls, neutral pill selection, 12 px boxed cards (`?look=adwaita&theme=light`) |
+| Native GNOME — Dark splits | [mockups/workspace-native-adwaita-split-dark.png](mockups/workspace-native-adwaita-split-dark.png) | Libadwaita splits: full-width stretch `AdwTabBar` tabs, 1 px hairline splitters, `tab-only` focus (`?look=adwaita&theme=dark&scene=split`) |
+| Native KDE Plasma — Light | [mockups/workspace-native-breeze-light.png](mockups/workspace-native-breeze-light.png) | Breeze / NeoChat aesthetic: shaded Breeze header, crisp 1 px frames, full-width Plasma Blue selection, circular-hover chevron controls (`?look=breeze&theme=light`) |
+| Native KDE Plasma — Dark splits | [mockups/workspace-native-breeze-split-dark.png](mockups/workspace-native-breeze-split-dark.png) | Breeze splits: top-accented Breeze tabs, crisp frames, Smoke dim on unfocused panes (`?look=breeze&theme=dark&scene=split`) |
 | SVG avatars — Dark | [mockups/workspace-svg-avatars-dark.png](mockups/workspace-svg-avatars-dark.png) | Setting a room's SVG avatar, its look in the four themes and as a PNG elsewhere, the three settings, and avatars filled with the room's colour in the room list |
 | SVG avatars — Light, filled square | [mockups/workspace-svg-avatars-light.png](mockups/workspace-svg-avatars-light.png) | The warning for a picture with a filled background, and an avatar set for Sable filled by the third setting |
 | Localisation (Polski) | [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Fluent plural forms, bidi isolation, and wire barrier |

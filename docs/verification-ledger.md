@@ -76931,3 +76931,304 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the specifier's hint, an invariant that what is shown from
   here is what is shown from the start, was used as given.
+
+### 2026-12-28, The profile network map, not verified
+
+- **Component and properties**:
+  [183. The profile network map](verification.md#183-the-profile-network-map),
+  a new component, NM-1 to NM-13, in a new module,
+  `kyubi-core::network_map` (`rate_tenths_per_day`, `score_log`,
+  `build_graph`, `canonical_hull_members`, `open_room_decision`,
+  `step_selection`, `window_days`, `next_size_mode`,
+  `cycle_label_mode`), for [D1070](architecture.md#decision-records).
+  Specified with stub exec bodies, audited under D89, and refined; the
+  exec bodies are not proved yet.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `gemini-4-neon`, `xhigh`, Antigravity harness,
+  as the `verus-specifier` (fallback because both `claudeAgent` and
+  Antigravity's third-party Claude Opus 5.5 quota were exhausted). No
+  switch of model; no subagent was started.
+
+- **Size**: `network_map.rs` is 6,447 lines (6,271 non-blank, 5,814
+  non-blank/non-comment lines after `verusfmt`), with 17 public types
+  (155 lines of `Debug` impls in `fmt.rs`, outside `verus!`), 2 public
+  constants, 4 ghost model types, 78 specification functions (72
+  `pub closed spec fn` and 6 `pub open spec fn`, including the four
+  `View::view` definitions plus `spec_has_space_edge` and
+  `spec_has_person_edge`), 9 public exec functions (stubs), and 55 proof
+  lemmas (21 private structural lemmas, 7
+  `pub proof fn lemma_post_implies_*` consistency/prover helpers, and 27
+  `pub proof fn lemma_nm*` second-statement property lemmas).
+
+- **Effort**: one specifier session on 2026-12-28 across six Linux
+  `on-ci.yml` (`setup=verus`) runs on branch `ci/network-map`:
+  - Run `52399479022`: caught one `matches` binding scope error
+    (`E0425`) in `step_selection`'s `ensures`.
+  - Run `52399914524`: erasure `clippy` and `rustdoc` passed
+    (`ERASURE_OK=1`); Verus caught six type errors (`nat` subtraction
+    typing as `int` and `Set::new` returning `Option<Set<T>>` in pinned
+    `vstd`).
+  - Run `52400667332`: zero syntax/type errors, `70 verified, 17 errors`
+    (the 8 stub exec functions plus 9 lemma failures: one-sided
+    auto-triggers on `Seq::contains` quantifiers, missing pre-cast
+    `<= 1000` bounds before `as u16` in NM-9 monotonicity, two missing
+    witness hints in NM-1/NM-6 value lemmas, and an rlimit hit on
+    `lemma_post_implies_properties`).
+  - Run `52402637066`: `86 verified, 10 errors`, zero auto-trigger
+    notes; isolated the last two rlimit hits
+    (`lemma_post_implies_nm1_to_nm4` and
+    `lemma_post_implies_properties`) to a Skolem matching loop from
+    NM-3's raw `exists|j| edges[j]...` inside `forall|i| edges[i]...`.
+  - Run `52404042518` (pre-audit freeze `75567eb62`):
+    `89 verified, 8 errors` in 64.2 s verification time (97.3 s total),
+    0 warnings, 0 auto-trigger notes, 48/48 proof lemmas verified, only
+    the 8 stub exec functions failing; erasure `clippy` + `doc` passed.
+  - Run `52408714729` (post-audit refinement):
+    `CARGO_BUILD_WARNINGS=warn cargo verus focus -p kyubi-core -- --verify-only-module network_map --expand-errors --time`
+    returned `97 verified, 9 errors` in 108.3 s verification time (154.0
+    s total), with zero syntax/type/well-formedness errors, zero
+    warnings in `network_map.rs`, zero auto-trigger or recommendation
+    notes, and all 55 proof lemmas verified at default rlimit on the
+    first run; the only 9 errors are the expected postcondition failures
+    of the 9 stub exec functions (`rate_tenths_per_day`, `score_log`,
+    `build_graph`, `canonical_hull_members`, `open_room_decision`,
+    `step_selection`, `window_days`, `next_size_mode`,
+    `cycle_label_mode`). Plain-Rust erasure
+    `cargo clippy -p kyubi-core --all-targets --locked` and
+    `cargo doc -p kyubi-core --no-deps --locked` passed (`ERASURE_OK=1`)
+    under `CARGO_BUILD_WARNINGS=deny`. Local `just lint` (`rumdl`,
+    `skills-check`, `reuse lint` 2251/2251, `upstream-lint`,
+    `verusfmt --check`, `scripts/verus-api-check.py` 1212 files / 0
+    findings) passed.
+
+- **Exec bugs a failed proof exposed**: none. No exec body is written.
+
+- **Second statements**:
+  - NM-1: three direct `ensures` clauses on `build_graph` (active
+    accounts, active `seen_by`, no own-user `Person` nodes),
+    `lemma_nm1_profile_boundary_and_own_folding_in_values`, and
+    `lemma_nm1_stale_person_obs_unobserved_room_in_values`.
+  - NM-2: direct `!filter.show_hierarchy` clause on `build_graph` and
+    `lemma_nm2_canonical_vs_listed_in_values`.
+  - NM-3: direct `<==>` opposing-arc clause on `build_graph` and
+    `lemma_nm3_opposing_arcs_in_values`.
+  - NM-4: direct no-self-loop, sorted-order and Space/Room disjointness
+    clauses on `build_graph`, `lemma_nm4_self_loop_and_dedup_in_values`,
+    and the relational uniqueness proof `lemma_nm4_uniqueness`.
+  - NM-5: direct upper-bound and witness `ensures` clauses on
+    `build_graph`, `lemma_nm5_room_max_is_maximum`,
+    `lemma_nm5_shared_room_max_not_sum_in_values`, and
+    `lemma_nm5_person_max_and_space_or_in_values`.
+  - NM-6: direct single-account filter clauses on `build_graph`,
+    `lemma_nm6_nm7_filter_and_endpoints_in_values`, and
+    `lemma_nm1_stale_person_obs_unobserved_room_in_values`.
+  - NM-7: five direct endpoint-integrity clauses on `build_graph` and
+    `lemma_nm6_nm7_filter_and_endpoints_in_values`.
+  - NM-8: direct `!show_people`/zero-cap, per-room count, total-person
+    count and non-orphan person clauses on `build_graph`,
+    `lemma_nm8_people_cap_in_values`,
+    `lemma_nm8_stage2_multiroom_and_zero_caps_in_values`, and
+    `lemma_nm8_stage2_ignores_dropped_and_tiebreaks_in_values`.
+  - NM-9: direct normalization and bound/boundary clauses on
+    `rate_tenths_per_day`, `score_log` and `build_graph`,
+    `lemma_nm9_rate_monotone`, `lemma_nm9_rate_anti_monotone_span`,
+    `lemma_nm9_rate_in_values`, `lemma_nm9_score_bounds`,
+    `lemma_nm9_score_monotone`, `lemma_nm9_score_anti_monotone_ceiling`,
+    and `lemma_nm9_score_in_values`.
+  - NM-10: direct `<==>` clauses on `open_room_decision`,
+    `lemma_nm10_never_picks_silently`, and
+    `lemma_nm10_open_room_in_values`.
+  - NM-11: direct `<==>` hull clauses on `canonical_hull_members`,
+    `lemma_nm11_canonical_hull_sound`, and `lemma_nm11_hull_in_values`.
+  - NM-12: direct `None`/membership/kind clauses on `step_selection`,
+    `lemma_nm12_next_prev_roundtrip`, and
+    `lemma_nm12_step_selection_in_values`.
+  - NM-13: direct per-case literal `ensures` clauses on `window_days`,
+    `next_size_mode` and `cycle_label_mode`,
+    `lemma_nm13_mode_cycles_and_windows`, and
+    `scripts/verus-api-check.py`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification functions and the exec
+  bodies together:
+  1. NM-1: drop the `spec_is_active_account` filter on `RoomObs` or
+     `PersonObs` — caught by `build_graph`'s direct NM-1 `ensures` and
+     `lemma_nm1_profile_boundary_and_own_folding_in_values`.
+  2. NM-1: emit a `Person` node when `PersonObs.person` matches an
+     active account's `user_id` — caught by direct `!spec_is_own_user`
+     clause and `lemma_nm1_profile_boundary_and_own_folding_in_values`.
+  3. NM-2: change `sender_level >= child_level` to `>` — caught by
+     `lemma_nm2_canonical_vs_listed_in_values` (room 22).
+  4. NM-2: classify any valid `m.space.parent` as `Canonical` ignoring
+     `canonical == false` — caught by
+     `lemma_nm2_canonical_vs_listed_in_values` (room 23).
+  5. NM-2: require `sender_level >= child_level` even when the parent
+     lists the child in `children` — caught by
+     `lemma_nm2_canonical_vs_listed_in_values` (room 21).
+  6. NM-2: emit space edges when `!filter.show_hierarchy` — caught by
+     direct `!filter.show_hierarchy` clause and
+     `lemma_nm2_canonical_vs_listed_in_values`.
+  7. NM-3: set `has_opposite` on a 3-cycle or leave it `false` on a
+     2-cycle — caught by direct `<==>` clause and
+     `lemma_nm3_opposing_arcs_in_values`.
+  8. NM-4: omit `parent != child` allowing self-loops — caught by direct
+     `parent != child` clause and
+     `lemma_nm4_self_loop_and_dedup_in_values`.
+  9. NM-5: sum `members` or `msgs_in_window` across accounts instead of
+     taking `max` — caught by direct witness `ensures` and
+     `lemma_nm5_shared_room_max_not_sum_in_values`.
+  10. NM-5: take `max` instead of `min` for `child_level` — caught by
+      `lemma_nm5_shared_room_max_not_sum_in_values` (space 20).
+  11. NM-6: emit rooms not observed by `a` under
+      `filter.account == Some(a)` — caught by direct
+      `seen_by.contains(a)` clause and
+      `lemma_nm6_nm7_filter_and_endpoints_in_values`.
+  12. NM-7: emit a space edge to an unjoined child room — caught by
+      direct `spec_has_node` endpoint clauses and
+      `lemma_nm6_nm7_filter_and_endpoints_in_values`.
+  13. NM-8: change `< filter.max_people_per_room` or
+      `< filter.max_people_total` to `<=` — caught by direct count
+      bounds and `lemma_nm8_people_cap_in_values`.
+  14. NM-8: tie-break equal `msgs_in_window` by higher `id` instead of
+      lower `id` — caught by `lemma_nm8_people_cap_in_values`.
+  15. NM-9: score raw `msgs_in_window` without `rate_tenths_per_day`
+      normalization, return `0` when `value > 0` and `ceiling == 0`, or
+      clamp scores above `500` to `500` — caught by
+      `rate_tenths_per_day` / `score_log` / `build_graph` literal
+      clauses, `lemma_nm9_rate_in_values`, and
+      `lemma_nm9_score_in_values`.
+  16. NM-1: accept a stale `PersonObs` for a room that its `account`
+      does not observe — caught by
+      `lemma_nm1_stale_person_obs_unobserved_room_in_values`.
+  17. NM-5/NM-8: sum `spec_person_room_msgs`, use AND for `is_space`,
+      sum Stage-2 multi-room counts, or include dropped Stage-1 rooms —
+      caught by `lemma_nm5_person_max_and_space_or_in_values`,
+      `lemma_nm8_stage2_multiroom_and_zero_caps_in_values`, and
+      `lemma_nm8_stage2_ignores_dropped_and_tiebreaks_in_values`.
+  18. NM-10: return `OpenAs(eligible[0])` instead of `ChooseAccount`
+      when two accounts are eligible under `None` — caught by
+      `open_room_decision` direct clauses,
+      `lemma_nm10_never_picks_silently` and
+      `lemma_nm10_open_room_in_values`.
+  19. NM-11: include `Listed` edges in `canonical_hull_members`, or omit
+      `space_id` itself — caught by `canonical_hull_members` direct
+      clauses and `lemma_nm11_hull_in_values`.
+  20. NM-12: clamp at the ends of `nodes` instead of wrapping, or step
+      over non-`Space` nodes for `SpaceNext` — caught by
+      `lemma_nm12_next_prev_roundtrip`,
+      `lemma_nm12_step_selection_in_values` and `step_selection` direct
+      clauses.
+  21. NM-13: return `30` for `ActivityWindow::All` or stop cycling
+      `SizeMode` at `Activity` — caught by per-case literal `ensures`
+      and `lemma_nm13_mode_cycles_and_windows`.
+
+  Slips, in exec bodies alone (22–30): (22) `rate_tenths_per_day`
+  divides by `0` or omits `u64::MAX` saturation; (23) `score_log`
+  returns `0` when `value >= ceiling`; (24) `build_graph` skips
+  `has_opposite` on the second pass; (25) `build_graph` forgets
+  `max_people_total` truncation; (26) `canonical_hull_members` forgets
+  to deduplicate a self-edge; (27) `open_room_decision` forgets to sort
+  `ChooseAccount`; (28) `step_selection` wraps `Prev` from `0` to `0`;
+  (29) `window_days` returns `360` for `All`; (30) the nine frozen-spec
+  stubs themselves.
+
+- **Second check**: the row "The profile network map" of
+  verification.md's *Property tests in the shell*
+  (`crates/kyubi-matrix/tests/network_map_properties.rs`). It does not
+  exist yet; it is an open item of [TODO.md](../TODO.md), for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none
+  (`crates/kyubi-core/src/trusted.rs` untouched).
+
+- **Spec review**: checked by the specifier against D1070,
+  `docs/plans/network-map.md`,
+  `docs/research/2026-12-28-network-map.md`,
+  `crates/kyubi-core/src/settings/chain.rs` (SR-6), and pinned
+  `matrix-sdk 0.20.1` readers in `kyubi-matrix` (`room_settings.rs`,
+  `notify.rs`, `members.rs`, `message_index/table.rs`). Internal
+  consistency between `spec_build_graph_post` and all direct literal
+  `ensures` clauses is proved by `lemma_post_implies_properties`; full
+  determinacy (uniqueness of `NetworkGraph`) is proved by
+  `lemma_nm4_uniqueness`. Every trivial always-empty or always-refusing
+  stub fails the contracts.
+
+  The cross-model `verus-auditor` (`gemini-4-hydrogen`, `xhigh`, D89)
+  audited commit `75567eb62` and reported five findings (2 wrong, 1
+  weak, 2 doubt), all addressed in the refinement commit:
+  - **Finding 1 (wrong — NM-9 `msgs/day` normalization missing):**
+    `build_graph` scored raw `msgs_in_window` against
+    `ACTIVITY_SCORE_CEILING` instead of normalizing to
+    `msgs_per_day_tenths` over
+    `max(1, min(window_days(window), max(1, observed_span_days)))`.
+    Fixed: added `RoomObs.observed_span_days` (merged by `max`),
+    `Filter.window`, `GraphNode.msgs_per_day_tenths` (`0` for
+    non-`Room`), `rate_tenths_per_day` (zero `requires`, `u64::MAX`
+    saturation), `lemma_nm9_rate_monotone`,
+    `lemma_nm9_rate_anti_monotone_span`, and `lemma_nm9_rate_in_values`;
+    `build_graph` now scores `msgs_per_day_tenths` against
+    `ACTIVITY_SCORE_CEILING` (`1200` = `120.0 msgs/day`).
+  - **Finding 2 (wrong — stale `PersonObs` for unobserved rooms):**
+    `spec_account_observes_person`, `spec_person_room_msgs`, and
+    `spec_cand_person_edge` checked `spec_active_room` instead of
+    requiring the observing account to observe that room. Fixed:
+    required `spec_account_observes_room` in all three plus
+    `spec_account_room_msgs`, and added
+    `lemma_nm1_stale_person_obs_unobserved_room_in_values`.
+  - **Finding 3 (weak — missing NM-5 and NM-8 second statements):**
+    Added `lemma_nm5_person_max_and_space_or_in_values` (person `max`
+    not `sum`, `is_space` OR not AND),
+    `lemma_nm8_stage2_multiroom_and_zero_caps_in_values` (Stage-2 peak
+    `max` not `sum`, zero caps),
+    `lemma_nm8_stage2_ignores_dropped_and_tiebreaks_in_values` (dropped
+    Stage-1 room ignored, Stage-2 tie-break by lower `id`), and direct
+    zero-cap `ensures` clauses on `build_graph`.
+  - **Finding 4 (doubt — single-account filter induced-subgraph
+    semantics):** Kept the induced-subgraph reading (retaining shared
+    `seen_by` and consistent merged facts across filter toggles) and
+    stated it explicitly in `docs/verification.md` §183 Reading #1.
+  - **Finding 5 (doubt — valid `canonical: false` `m.space.parent`
+    without `m.space.child`):** Kept SR-6 candidacy parity (`Listed`
+    edge, matching `settings::chain` SR-6 and `SpaceService`) and stated
+    it explicitly in `docs/verification.md` §183 Reading #2.
+
+  On the high-stakes list for NM-1 and NM-10; owner reading pending.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the nine stub exec bodies; everything section 183
+  lists under *Not proved*.
+
+- **Notes**: for the auditor and prover. `lemma_post_implies_properties`
+  discharges every direct literal `ensures` clause of `build_graph` from
+  `spec_build_graph_post`, and its six sub-lemmas
+  (`lemma_post_implies_nm1_nm2_nm4`, `lemma_post_implies_nm3`,
+  `lemma_post_implies_nm5_to_nm7`, `lemma_post_implies_nm8_total`,
+  `lemma_post_implies_nm8_per_room`, `lemma_post_implies_nm9`) are also
+  public if the prover prefers discharging subsets individually. NM-3
+  and NM-8 wrap their existential edge predicates in transparent
+  `pub open spec fn` helpers (`spec_has_space_edge`,
+  `spec_has_person_edge`) so their Z3 Skolem functions depend on node
+  IDs rather than loop indices and saturate cleanly without matching
+  loops. In pinned `vstd 0.0.0-2026-11-22-0344`, `Set::new` returns
+  `Option<Set<T>>` and `Set::finite` is deprecated; the outranking sets
+  use `spec_people_ids_set(people).filter(...)`. For Stage 1 and Stage 2
+  of NM-8, sorting the distinct candidates in strictly descending
+  `spec_better_person` order makes
+  `outranking_set =~= cands.take(idx).to_set()`, whose cardinality is
+  `idx` by `Seq::unique_seq_to_set`, so `outranking_set.len() < cap`
+  reduces directly to `idx < cap`. For `rate_tenths_per_day`, compute
+  `effective_span` in `1..=365` and
+  `(msgs as u128 * 10u128) / (span as u128)`, clamping at
+  `u64::MAX as u128`. For `score_log`, a simple `while p <= x / 2` loop
+  computes `k` and `p = 2^k` and `u128` computes `((x - p) * 16) / p`
+  without overflow.

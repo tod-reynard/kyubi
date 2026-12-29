@@ -31,12 +31,18 @@ on that date. So was the plan for playing videos, whose library the
 owner chose the same day (D851).
 
 The plan for SVG avatars is of **2026-12-25** too. Its question is
-Q1200.
+Q1200. The plans for confining `kyubi-tor`, native platform looks and
+system accessibility, and the profile network map were written on
+**2026-12-28** and are **proposed**, with candidate questions not yet
+assigned `Q`-numbers.
 
 ## Index
 
 | Plan | Scope | Core / Verus impact | Touches existing decisions |
 |---|---|---|---|
+| [Profile network map](network-map.md) | 2D force-directed graph of the active profile's locally synced spaces, dual-encoded rooms (memberships + msgs/day), active people, own accounts, canonical vs. non-canonical space arcs, and live message comets — zero network requests and zero new crates; accepted as D1070 on 2026-12-28 | `kyubi-core::network_map` (component 183, `NM-1`..`NM-12`): profile boundary, canonical vs. listed edge classification, opposing-arc detection, filtering, people cap, monotone integer dual metrics, multi-account open check, keyboard focus step | Accepted as D1070; builds on D11, D15, D16, D17, D22, D23, D25, D37, D92, D106, D109, D134, D137, D200, D842, D890; builds on [2026-12-28-network-map.md](../research/2026-12-28-network-map.md); mockup [workspace.html?scene=network](../design/mockups/workspace.html?scene=network) |
+| [Native platform looks](native-platform-looks.md) | Native Windows 11 (Fluent 2 / Mica / Mica Alt / Acrylic / Smoke), macOS (Tahoe Liquid Glass via `NativeView` / Sequoia vibrancy), GNOME (Libadwaita), KDE Plasma (Breeze / `org.kde.kdeglobals.*` portal), and portable Linux/Flatpak themes, `system(...)` colour tokens, `[platform.*]` overrides, native window controls, tab/split styles, and OS accessibility defaults with opt-outs | `kyubi-core::theme_lookup` platform precedence & `system(...)` resolution; `see_through` explicit material fallback & alpha/Smoke proofs; `appearance` accessibility tri-states & text-scale clamp; `window_chrome` layout/style resolver; `identity` `Dim` scrim / `TabOnly` focus | Extends D880–D889, D1000–D1008, D400–D401, D200; keeps D15, D23, D25, D137, D842, D885; builds on [2026-12-28-native-platform-design.md](../research/2026-12-28-native-platform-design.md) |
+| [Confining `kyubi-tor`](tor-confinement.md) | OS confinement of the embedded Tor helper (`arti-client 0.49.0`): Linux Landlock (ABI v1–v6+) + targeted `seccomp`, Windows LPAC + Named-Pipe SOCKS bridge, macOS Seatbelt, runtime self-probe and pluggable-transport mode | `kyubi-core` confinement verdict permit and restart-on-PT-change rule | Builds on D5, D6, D15, D20, D35, D632 and D850; no new third-party crates (D842) |
 | [Image redaction editor](image-redaction-editor.md) | Pre-send pixel censoring (boxes, blur, crop), local face/OCR detection, optional grounding VLM or Jev integration | `kyubi-core::redact` region model, clamps, mask-digest `RedactionPermit`, forced re-encode | Extends attachment pipeline (D16, D51, D52) |
 | [Background tasks view](background-tasks-view.md) | Unified bottom-dock view and status indicator for long-running transfers, crypto jobs, transcodes and rate-limited batches | `kyubi-core::tasks` lifecycle state machine, capability flags, per-account isolation & backoff pacing | Complements D11, D17, D25, D46 |
 | [Navigator and splits](navigator-and-splits.md) | Resolving the mismatch between the hierarchical navigator (rail, space tabs, room tree) and free cross-account tiling splits | `kyubi-core::layout` target hints, direct group open, navigator sync mode, saved perspectives | Refines D38, complements D17 and Kurogane proposal |
@@ -107,6 +113,11 @@ Q1200.
 - **Search over all past messages** runs its fetching in the
   **Background tasks view** and would run its language model in the
   helper process of the **AI agent** plan.
+- **Profile network map** reads room activity rates from the encrypted
+  per-account `MessageIndex` (**Search over all past messages**), stays
+  within one active profile (**Profile switcher**, D134), and takes
+  every node's hue from the theme's `hashed_colors`
+  (**Runtime theming**).
 - **SVG avatars** take their colours from the theme
   (**Runtime theming**).
 - Every open tracking entry lives in

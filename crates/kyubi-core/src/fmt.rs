@@ -11571,3 +11571,158 @@ debug_variants!(crate::room_preview::Says {
     NoneYet,
     Shown
 });
+
+// Profile network map (NM-1 to NM-13): interned IDs and counters only.
+debug_variants!(crate::network_map::NodeKind {
+    Account,
+    Space,
+    Room,
+    Person
+});
+
+impl fmt::Debug for crate::network_map::NodeRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NodeRef")
+            .field("kind", &self.kind)
+            .field("id", &self.id)
+            .finish()
+    }
+}
+
+debug_variants!(crate::network_map::SpaceEdgeKind { Canonical, Listed });
+debug_variants!(crate::network_map::SizeMode {
+    Dual,
+    Members,
+    Activity
+});
+debug_variants!(crate::network_map::ActivityWindow {
+    Hours24,
+    Days7,
+    Days30,
+    All
+});
+debug_variants!(crate::network_map::LabelMode { Auto, All, None });
+debug_variants!(crate::network_map::StepDir {
+    Next,
+    Prev,
+    SpaceNext,
+    SpacePrev
+});
+
+impl fmt::Debug for crate::network_map::ParentClaim {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ParentClaim")
+            .field("space", &self.space)
+            .field("canonical", &self.canonical)
+            .field("sender_level", &self.sender_level)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::RoomObs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomObs")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("is_space", &self.is_space)
+            .field("members", &self.members)
+            .field("msgs_in_window", &self.msgs_in_window)
+            .field("observed_span_days", &self.observed_span_days)
+            .field("child_level", &self.child_level)
+            .field("children", &self.children)
+            .field("parents", &self.parents)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::PersonObs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PersonObs")
+            .field("account", &self.account)
+            .field("person", &self.person)
+            .field("room", &self.room)
+            .field("msgs_in_window", &self.msgs_in_window)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::AccountObs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountObs")
+            .field("account", &self.account)
+            .field("user_id", &self.user_id)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::Filter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Filter")
+            .field("account", &self.account)
+            .field("window", &self.window)
+            .field("show_hierarchy", &self.show_hierarchy)
+            .field("show_people", &self.show_people)
+            .field("max_people_per_room", &self.max_people_per_room)
+            .field("max_people_total", &self.max_people_total)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::GraphNode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GraphNode")
+            .field("id", &self.id)
+            .field("kind", &self.kind)
+            .field("seen_by", &self.seen_by)
+            .field("members", &self.members)
+            .field("msgs_in_window", &self.msgs_in_window)
+            .field("msgs_per_day_tenths", &self.msgs_per_day_tenths)
+            .field("member_score", &self.member_score)
+            .field("activity_score", &self.activity_score)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::SpaceEdge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceEdge")
+            .field("parent", &self.parent)
+            .field("child", &self.child)
+            .field("kind", &self.kind)
+            .field("has_opposite", &self.has_opposite)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::MemberEdge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MemberEdge")
+            .field("member", &self.member)
+            .field("member_kind", &self.member_kind)
+            .field("room", &self.room)
+            .field("msgs_in_window", &self.msgs_in_window)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::NetworkGraph {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NetworkGraph")
+            .field("nodes", &self.nodes)
+            .field("space_edges", &self.space_edges)
+            .field("member_edges", &self.member_edges)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network_map::OpenDecision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OpenAs(account) => f.debug_tuple("OpenAs").field(account).finish(),
+            Self::ChooseAccount(accounts) => {
+                f.debug_tuple("ChooseAccount").field(accounts).finish()
+            }
+            Self::Unavailable => f.write_str("Unavailable"),
+        }
+    }
+}
