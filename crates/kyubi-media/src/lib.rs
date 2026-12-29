@@ -62,6 +62,11 @@ mod device_px;
 #[cfg(kani)]
 #[path = "../../kyubi-ui/src/workspace/view_place.rs"]
 mod view_place;
+// `kyubi-ui`'s 2D profile network-map physics and curve geometry (D1070,
+// D109), built here for Kani alone for the same reason.
+#[cfg(kani)]
+#[path = "../../kyubi-ui/src/workspace/network_map/sim.rs"]
+mod network_map_sim;
 
 use vstd::prelude::*;
 

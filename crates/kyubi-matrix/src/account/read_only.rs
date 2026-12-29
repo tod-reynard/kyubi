@@ -353,6 +353,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LookAtReactionUses
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
+        | Command::CollectNetworkMap { .. }
+        | Command::WatchNetworkPulses { .. }
         | Command::Shutdown
         | Command::Stop { .. }
         | Command::Wake => Asks::Nothing,

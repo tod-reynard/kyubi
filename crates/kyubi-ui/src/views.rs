@@ -42,11 +42,14 @@ pub enum ViewKind {
     /// The theme editor (D889): the colours, shape, fonts and icons of the
     /// theme in use, changed beside the live interface.
     ThemeEditor,
+    /// The 2D profile network map (D1070): locally synced spaces, rooms,
+    /// active people, directed space relationships and live message signals.
+    NetworkMap,
 }
 
 impl ViewKind {
     /// Every kind, in key order.
-    pub const ALL: [ViewKind; 11] = [
+    pub const ALL: [ViewKind; 12] = [
         ViewKind::Start,
         ViewKind::Navigator,
         ViewKind::AccountManager,
@@ -58,13 +61,15 @@ impl ViewKind {
         ViewKind::PrivacyDashboard,
         ViewKind::Tasks,
         ViewKind::ThemeEditor,
+        ViewKind::NetworkMap,
     ];
 
     /// The views a new-tab panel offers after the rooms, in the order it
     /// lists them (D112).
-    pub const OFFERED: [ViewKind; 9] = [
+    pub const OFFERED: [ViewKind; 10] = [
         ViewKind::Navigator,
         ViewKind::Notifications,
+        ViewKind::NetworkMap,
         ViewKind::Settings,
         ViewKind::AccountManager,
         ViewKind::PrivacyDashboard,
@@ -88,6 +93,7 @@ impl ViewKind {
             ViewKind::PrivacyDashboard => 9,
             ViewKind::Tasks => 10,
             ViewKind::ThemeEditor => 11,
+            ViewKind::NetworkMap => 12,
         };
         ContextKey::new(raw)
     }
@@ -115,7 +121,8 @@ impl ViewKind {
             ViewKind::AccountManager
             | ViewKind::Features
             | ViewKind::PrivacyDashboard
-            | ViewKind::Tasks => (PanelRole::Other, PanelAccounts::All),
+            | ViewKind::Tasks
+            | ViewKind::NetworkMap => (PanelRole::Other, PanelAccounts::All),
             ViewKind::Settings | ViewKind::Log | ViewKind::NewTab | ViewKind::ThemeEditor => {
                 (PanelRole::Other, PanelAccounts::NoAccount)
             }
@@ -167,6 +174,7 @@ impl ViewKind {
             ViewKind::PrivacyDashboard => "privacy_dashboard",
             ViewKind::Tasks => "tasks",
             ViewKind::ThemeEditor => "theme_editor",
+            ViewKind::NetworkMap => "network_map",
         }
     }
 
@@ -184,6 +192,7 @@ impl ViewKind {
             ViewKind::PrivacyDashboard => "Privacy",
             ViewKind::Tasks => "Background tasks",
             ViewKind::ThemeEditor => "Theme",
+            ViewKind::NetworkMap => "Network map",
         }
     }
 
@@ -201,6 +210,7 @@ impl ViewKind {
             ViewKind::PrivacyDashboard => "PrivacyDashboard",
             ViewKind::Tasks => "BackgroundTasks",
             ViewKind::ThemeEditor => "ThemeEditor",
+            ViewKind::NetworkMap => "NetworkMap",
         }
     }
 
@@ -214,14 +224,16 @@ impl ViewKind {
             // The navigator and the account manager draw themselves with no
             // account too, each with its way to add one; a new-tab panel
             // draws its list, which says when nothing matches, and so do the
-            // inbox, the privacy dashboard and the background tasks.
+            // inbox, the privacy dashboard, the background tasks and the
+            // network map.
             ViewKind::Navigator
             | ViewKind::AccountManager
             | ViewKind::NewTab
             | ViewKind::Notifications
             | ViewKind::PrivacyDashboard
             | ViewKind::Tasks
-            | ViewKind::ThemeEditor => &[],
+            | ViewKind::ThemeEditor
+            | ViewKind::NetworkMap => &[],
             ViewKind::Features => &["No accounts"],
             ViewKind::Settings => &["No settings store in this window"],
             ViewKind::Log => &["No log records"],

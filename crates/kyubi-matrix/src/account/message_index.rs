@@ -468,6 +468,18 @@ impl MessageIndex {
             .await
     }
 
+    /// Aggregates local per-room and per-sender message counts since
+    /// `cutoff_ms` for the profile network map (D1070). Reads the encrypted
+    /// local index alone and asks no server for anything.
+    pub(super) async fn network_activity(
+        &self,
+        cutoff_ms: u64,
+        now_ms: u64,
+    ) -> Result<table::NetworkActivity, IndexError> {
+        self.reads(move |connection| table::network_activity(connection, cutoff_ms, now_ms))
+            .await
+    }
+
     /// Runs `work` on a connection that reads, off the runtime's threads.
     async fn reads<T: Send + 'static>(
         &self,

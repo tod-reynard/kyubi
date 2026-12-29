@@ -1443,6 +1443,66 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("unsaved", unsaved.to_string())
                 .child(list)
         }
+        PanelModel::NetworkMap {
+            spaces,
+            rooms,
+            people,
+            accounts,
+            canonical_edges,
+            listed_edges,
+            account_filter,
+            size_mode,
+            window,
+            labels,
+            show_hierarchy,
+            show_hulls,
+            show_people,
+            live_signals,
+            activity_partial,
+            zoom_pct,
+            inspector_open,
+            choosing_account,
+            selected,
+        } => {
+            let mut panel = panel
+                .attr("spaces", spaces.to_string())
+                .attr("rooms", rooms.to_string())
+                .attr("people", people.to_string())
+                .attr("accounts", accounts.to_string())
+                .attr("canonical_edges", canonical_edges.to_string())
+                .attr("listed_edges", listed_edges.to_string())
+                .attr_opt("account_filter", account_filter.clone())
+                .attr("size_mode", size_mode.clone())
+                .attr("window", window.clone())
+                .attr("labels", labels.clone())
+                .flag("show_hierarchy", *show_hierarchy)
+                .flag("show_hulls", *show_hulls)
+                .flag("show_people", *show_people)
+                .flag("live_signals", *live_signals)
+                .flag("activity_partial", *activity_partial)
+                .attr("zoom_pct", zoom_pct.to_string())
+                .flag("inspector_open", *inspector_open);
+            if !choosing_account.is_empty() {
+                panel = panel.attr("choosing_account", choosing_account.join(","));
+            }
+            if let Some(sel) = selected {
+                let mut node = Node::new("region", format!("selected {}: {}", sel.kind, sel.label))
+                    .attr("kind", sel.kind.clone())
+                    .attr("id", sel.id.to_string())
+                    .attr("members", sel.members.to_string())
+                    .attr("msgs_per_day_tenths", sel.msgs_per_day_tenths.to_string())
+                    .attr("member_score", sel.member_score.to_string())
+                    .attr("activity_score", sel.activity_score.to_string())
+                    .flag("pinned", sel.pinned)
+                    .attr("canonical_parents", sel.canonical_parents.to_string())
+                    .attr("listed_parents", sel.listed_parents.to_string());
+                if !sel.seen_by.is_empty() {
+                    node = node.attr("seen_by", sel.seen_by.join(","));
+                }
+                panel = panel.child(node);
+            }
+            panel
+        }
         PanelModel::Privacy {
             severity,
             account,

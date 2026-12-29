@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 83,
+  "protocol_version": 84,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2935,6 +2935,138 @@ expression: schema
               "pointing",
               "unsaved",
               "rows"
+            ]
+          },
+          {
+            "description": "The 2D profile network map (D1070, protocol 84): counts, active controls,\nand the currently inspected node. Never carries a Matrix identifier.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "network_map"
+              },
+              "spaces": {
+                "description": "Visible space count.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "rooms": {
+                "description": "Visible room count.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "people": {
+                "description": "Visible locally observed person count.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "accounts": {
+                "description": "Visible own-account count.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "canonical_edges": {
+                "description": "Visible canonical space edges.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "listed_edges": {
+                "description": "Visible non-canonical listed space edges.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "account_filter": {
+                "description": "Filtered account (`acct:<n>`), or `None` for all accounts.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size_mode": {
+                "description": "`dual`, `members`, or `activity`.",
+                "type": "string"
+              },
+              "window": {
+                "description": "`24h`, `7d`, `30d`, or `all`.",
+                "type": "string"
+              },
+              "labels": {
+                "description": "`auto`, `all`, or `none`.",
+                "type": "string"
+              },
+              "show_hierarchy": {
+                "description": "Whether space hierarchy arcs are shown.",
+                "type": "boolean"
+              },
+              "show_hulls": {
+                "description": "Whether canonical space hulls are shown.",
+                "type": "boolean"
+              },
+              "show_people": {
+                "description": "Whether locally observed people are shown.",
+                "type": "boolean"
+              },
+              "live_signals": {
+                "description": "Whether live message signals are enabled.",
+                "type": "boolean"
+              },
+              "activity_partial": {
+                "description": "Whether local message history coverage is partial.",
+                "type": "boolean"
+              },
+              "zoom_pct": {
+                "description": "Camera zoom percentage.",
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "inspector_open": {
+                "description": "Whether the right-hand inspector is open.",
+                "type": "boolean"
+              },
+              "choosing_account": {
+                "description": "Eligible accounts (`acct:<n>`) when asking which account opens a shared room.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "selected": {
+                "description": "Currently selected node summary, if any.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SelectedNetworkNodeSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "spaces",
+              "rooms",
+              "people",
+              "accounts",
+              "canonical_edges",
+              "listed_edges",
+              "size_mode",
+              "window",
+              "labels",
+              "show_hierarchy",
+              "show_hulls",
+              "show_people",
+              "live_signals",
+              "activity_partial",
+              "zoom_pct",
+              "inspector_open"
             ]
           },
           {
@@ -6084,6 +6216,87 @@ expression: schema
           "changed",
           "hard_to_read",
           "selected"
+        ]
+      },
+      "SelectedNetworkNodeSnapshot": {
+        "description": "One selected node of the 2D profile network map (D1070, protocol 84).",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "`account`, `space`, `room`, or `person`.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Opaque profile-interned handle.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "label": {
+            "description": "Node label, or a length marker outside a fixture session.",
+            "type": "string"
+          },
+          "members": {
+            "description": "Joined memberships (rooms/spaces) or connected rooms.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "msgs_per_day_tenths": {
+            "description": "Window-normalized messages per day in tenths.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "member_score": {
+            "description": "Normalized membership score (`0..=1000`).",
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "activity_score": {
+            "description": "Normalized activity score (`0..=1000`).",
+            "type": "integer",
+            "format": "uint16",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "pinned": {
+            "description": "Whether this node is pinned in place.",
+            "type": "boolean"
+          },
+          "seen_by": {
+            "description": "Active-profile accounts (`acct:<n>`) observing this node.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "canonical_parents": {
+            "description": "Canonical parent space count.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "listed_parents": {
+            "description": "Non-canonical listed space count.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "members",
+          "msgs_per_day_tenths",
+          "member_score",
+          "activity_score",
+          "pinned",
+          "canonical_parents",
+          "listed_parents"
         ]
       },
       "PrivacyAccountSnapshot": {

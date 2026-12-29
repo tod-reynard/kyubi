@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 83;
+pub const PROTOCOL_VERSION: u32 = 84;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1462,6 +1462,51 @@ pub enum PanelModel {
         /// The values of the tab, in order.
         rows: Vec<ThemeRowSnapshot>,
     },
+    /// The 2D profile network map (D1070, protocol 84): counts, active controls,
+    /// and the currently inspected node. Never carries a Matrix identifier.
+    NetworkMap {
+        /// Visible space count.
+        spaces: usize,
+        /// Visible room count.
+        rooms: usize,
+        /// Visible locally observed person count.
+        people: usize,
+        /// Visible own-account count.
+        accounts: usize,
+        /// Visible canonical space edges.
+        canonical_edges: usize,
+        /// Visible non-canonical listed space edges.
+        listed_edges: usize,
+        /// Filtered account (`acct:<n>`), or `None` for all accounts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account_filter: Option<String>,
+        /// `dual`, `members`, or `activity`.
+        size_mode: String,
+        /// `24h`, `7d`, `30d`, or `all`.
+        window: String,
+        /// `auto`, `all`, or `none`.
+        labels: String,
+        /// Whether space hierarchy arcs are shown.
+        show_hierarchy: bool,
+        /// Whether canonical space hulls are shown.
+        show_hulls: bool,
+        /// Whether locally observed people are shown.
+        show_people: bool,
+        /// Whether live message signals are enabled.
+        live_signals: bool,
+        /// Whether local message history coverage is partial.
+        activity_partial: bool,
+        /// Camera zoom percentage.
+        zoom_pct: u32,
+        /// Whether the right-hand inspector is open.
+        inspector_open: bool,
+        /// Eligible accounts (`acct:<n>`) when asking which account opens a shared room.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        choosing_account: Vec<String>,
+        /// Currently selected node summary, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<SelectedNetworkNodeSnapshot>,
+    },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
     Privacy {
@@ -1657,6 +1702,34 @@ pub struct ThemeRowSnapshot {
     pub hard_to_read: bool,
     /// Whether it is selected.
     pub selected: bool,
+}
+
+/// One selected node of the 2D profile network map (D1070, protocol 84).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SelectedNetworkNodeSnapshot {
+    /// `account`, `space`, `room`, or `person`.
+    pub kind: String,
+    /// Opaque profile-interned handle.
+    pub id: u64,
+    /// Node label, or a length marker outside a fixture session.
+    pub label: String,
+    /// Joined memberships (rooms/spaces) or connected rooms.
+    pub members: u64,
+    /// Window-normalized messages per day in tenths.
+    pub msgs_per_day_tenths: u64,
+    /// Normalized membership score (`0..=1000`).
+    pub member_score: u16,
+    /// Normalized activity score (`0..=1000`).
+    pub activity_score: u16,
+    /// Whether this node is pinned in place.
+    pub pinned: bool,
+    /// Active-profile accounts (`acct:<n>`) observing this node.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen_by: Vec<String>,
+    /// Canonical parent space count.
+    pub canonical_parents: usize,
+    /// Non-canonical listed space count.
+    pub listed_parents: usize,
 }
 
 /// One account of the privacy dashboard's table.

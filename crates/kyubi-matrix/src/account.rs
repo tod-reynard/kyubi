@@ -61,6 +61,7 @@ pub mod mentions;
 pub mod message_index;
 mod missed;
 pub mod moderation;
+pub mod network_map;
 pub mod new_room;
 pub mod notify;
 pub mod own_member;

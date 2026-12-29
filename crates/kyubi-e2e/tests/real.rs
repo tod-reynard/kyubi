@@ -418,6 +418,7 @@ impl Kyubi {
                 | AccountEvent::Mutes(_)
                 | AccountEvent::PutOut(_)
                 | AccountEvent::PutOutNotifies(_)
+                | AccountEvent::NetworkPulse(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
                 AccountEvent::Requests(list) => self.requests.push(list),

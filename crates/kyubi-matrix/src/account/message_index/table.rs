@@ -1015,3 +1015,125 @@ pub(super) fn senders(
     }
     Ok(all)
 }
+
+/// Milliseconds in one day, for local activity span calculation.
+const DAY_MS: u64 = 86_400_000;
+
+/// Per-room activity aggregate read from the local encrypted message index
+/// for the profile network map (D1070).
+pub(in crate::account) struct RoomActivity {
+    /// Whether every event stored before the index followed the room was read.
+    pub whole: bool,
+    /// Messages in the requested time window.
+    pub msgs_in_window: u64,
+    /// Observed local history span in whole days (at least 1).
+    pub observed_span_days: u64,
+}
+
+/// Per-account activity summary read from the local encrypted message index
+/// using the `message_room` index over `(room, time, sender)` alone (D1070).
+#[derive(Default)]
+pub(in crate::account) struct NetworkActivity {
+    /// Per-room counts and local span.
+    pub rooms: HashMap<OwnedRoomId, RoomActivity>,
+    /// Per-(room, sender) message counts in the requested window.
+    pub people: HashMap<(OwnedRoomId, OwnedUserId), u64>,
+}
+
+/// Aggregates local message counts and per-sender activity for the profile
+/// network map without reading message text or touching the network (D1070).
+pub(super) fn network_activity(
+    connection: &Connection,
+    cutoff_ms: u64,
+    now_ms: u64,
+) -> Result<NetworkActivity> {
+    let mut id_to_room: HashMap<i64, OwnedRoomId> = HashMap::new();
+    let mut rooms: HashMap<OwnedRoomId, RoomActivity> = HashMap::new();
+    {
+        let mut stmt = connection.prepare_cached("SELECT id, room, whole FROM room")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)? != 0,
+            ))
+        })?;
+        for row in rows {
+            let (id, room_str, whole) = row?;
+            if let Ok(room) = OwnedRoomId::try_from(room_str) {
+                id_to_room.insert(id, room.clone());
+                rooms.insert(
+                    room,
+                    RoomActivity {
+                        whole,
+                        msgs_in_window: 0,
+                        observed_span_days: 1,
+                    },
+                );
+            }
+        }
+    }
+    if id_to_room.is_empty() {
+        return Ok(NetworkActivity::default());
+    }
+    // Earliest indexed timestamp per room establishes the local observed span.
+    {
+        let mut stmt =
+            connection.prepare_cached("SELECT room, MIN(time) FROM message GROUP BY room")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?))
+        })?;
+        for row in rows {
+            let (room_id, min_time) = row?;
+            if let Some(room) = id_to_room.get(&room_id)
+                && let Some(entry) = rooms.get_mut(room)
+                && let Some(min_time) = min_time
+            {
+                let earliest = whole_number(min_time);
+                let elapsed_days = now_ms.saturating_sub(earliest) / DAY_MS;
+                entry.observed_span_days = elapsed_days.max(1);
+            }
+        }
+    }
+    let cutoff = number(cutoff_ms);
+    {
+        let mut stmt = connection
+            .prepare_cached("SELECT room, COUNT(*) FROM message WHERE time >= ?1 GROUP BY room")?;
+        let rows = stmt.query_map([cutoff], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        for row in rows {
+            let (room_id, count) = row?;
+            if let Some(room) = id_to_room.get(&room_id)
+                && let Some(entry) = rooms.get_mut(room)
+            {
+                entry.msgs_in_window = whole_number(count);
+            }
+        }
+    }
+    let mut people: HashMap<(OwnedRoomId, OwnedUserId), u64> = HashMap::new();
+    {
+        let mut stmt = connection.prepare_cached(
+            "SELECT m.room, p.person, COUNT(*)
+             FROM message m JOIN person p ON p.id = m.sender
+             WHERE m.time >= ?1
+             GROUP BY m.room, m.sender",
+        )?;
+        let rows = stmt.query_map([cutoff], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (room_id, person_str, count) = row?;
+            if let Some(room) = id_to_room.get(&room_id)
+                && let Ok(sender) = OwnedUserId::try_from(person_str)
+            {
+                people.insert((room.clone(), sender), whole_number(count));
+            }
+        }
+    }
+    Ok(NetworkActivity { rooms, people })
+}

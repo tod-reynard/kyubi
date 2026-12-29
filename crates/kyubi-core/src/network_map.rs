@@ -11,15 +11,19 @@
 //! Component 183 of [verification.md](../../../docs/verification.md),
 //! properties NM-1 to NM-13. All inputs and outputs are plain integers, enums
 //! and vectors; no raw Matrix identifier enters or leaves this module.
-//!
-//! This commit freezes the specification (D71): every public exec function
-//! holds a stub body while all specification functions, contracts and
-//! second-statement property lemmas verify.
 #[cfg(verus_only)]
 use vstd::arithmetic::div_mod::{lemma_div_is_ordered, lemma_div_is_ordered_by_denominator};
 use vstd::prelude::*;
 #[cfg(verus_only)]
 use vstd::set_lib::lemma_len_subset;
+
+mod assemble;
+mod edges;
+mod people;
+mod people_sort;
+mod rooms;
+mod small;
+mod sort;
 
 verus! {
 
@@ -1515,7 +1519,7 @@ impl View for OpenDecision {
 }
 
 // ---------------------------------------------------------------------------
-// Public exec functions (frozen-spec stubs; bodies are for verus-prover)
+// Public exec functions
 // ---------------------------------------------------------------------------
 /// Computes normalized message rate in tenths of messages per day (NM-9, NM-13).
 ///
@@ -1544,8 +1548,7 @@ pub fn rate_tenths_per_day(msgs: u64, window: ActivityWindow, observed_span_days
         ((msgs as nat) * 10) / (spec_effective_span_days(window, observed_span_days) as nat)
             > u64::MAX as nat ==> tenths == u64::MAX,
 {
-    let _ = (msgs, window, observed_span_days);
-    0
+    small::exec_rate_tenths_per_day(msgs, window, observed_span_days)
 }
 
 /// Computes a monotone integer log-bucketed score in `0..=1000` (NM-9, NM-13).
@@ -1561,8 +1564,7 @@ pub fn score_log(value: u64, ceiling: u64) -> (score: u16)
         score == 0 <==> value == 0,
         value > 0 && (ceiling == 0 || value >= ceiling) ==> score == 1000,
 {
-    let _ = (value, ceiling);
-    0
+    small::exec_score_log(value, ceiling)
 }
 
 /// Builds the normalized, deterministically ordered network map graph from the
@@ -1731,8 +1733,11 @@ pub fn build_graph(
                 ACTIVITY_SCORE_CEILING,
             ),
 {
-    let _ = (active_accounts, rooms, people, filter);
-    NetworkGraph { nodes: Vec::new(), space_edges: Vec::new(), member_edges: Vec::new() }
+    let graph = assemble::exec_build_graph(active_accounts, rooms, people, filter);
+    proof {
+        lemma_post_implies_properties(active_accounts@, rooms@, people@, *filter, graph@);
+    }
+    graph
 }
 
 /// Returns the sorted deduplicated members of `space_id`'s canonical hull
@@ -1754,8 +1759,7 @@ pub fn canonical_hull_members(graph: &NetworkGraph, space_id: u64) -> (members: 
             0 <= i < members@.len() ==> ((#[trigger] members@[i]).kind == NodeKind::Space
                 || members@[i].kind == NodeKind::Room),
 {
-    let _ = (graph, space_id);
-    Vec::new()
+    small::exec_canonical_hull_members(graph, space_id)
 }
 
 /// Decides which active account opens a room from the network map (NM-10, NM-13).
@@ -1800,8 +1804,7 @@ pub fn open_room_decision(
                 && spec_eligible_account(active_accounts@, room_seen_by@, b))
             ==> decision is ChooseAccount,
 {
-    let _ = (active_accounts, room_seen_by, account_filter);
-    OpenDecision::Unavailable
+    small::exec_open_room_decision(active_accounts, room_seen_by, account_filter)
 }
 
 /// Steps keyboard selection deterministically with wrap-around (NM-12, NM-13).
@@ -1825,8 +1828,7 @@ pub fn step_selection(nodes: &[NodeRef], current: Option<NodeRef>, dir: StepDir)
         next matches Some(n) ==> ((dir == StepDir::SpaceNext || dir == StepDir::SpacePrev)
             ==> n.kind == NodeKind::Space),
 {
-    let _ = (nodes, current, dir);
-    None
+    small::exec_step_selection(nodes, current, dir)
 }
 
 /// Number of days in an [`ActivityWindow`] (NM-13). No precondition; never panics.
@@ -1838,8 +1840,12 @@ pub fn window_days(window: ActivityWindow) -> (days: u64)
         window == ActivityWindow::Days30 ==> days == 30,
         window == ActivityWindow::All ==> days == 365,
 {
-    let _ = window;
-    1
+    match window {
+        ActivityWindow::Hours24 => 1,
+        ActivityWindow::Days7 => 7,
+        ActivityWindow::Days30 => 30,
+        ActivityWindow::All => 365,
+    }
 }
 
 /// Advances the room-sizing mode (`Dual -> Members -> Activity -> Dual`, NM-13).
@@ -1851,8 +1857,11 @@ pub fn next_size_mode(mode: SizeMode) -> (next: SizeMode)
         mode == SizeMode::Members ==> next == SizeMode::Activity,
         mode == SizeMode::Activity ==> next == SizeMode::Dual,
 {
-    let _ = mode;
-    SizeMode::Dual
+    match mode {
+        SizeMode::Dual => SizeMode::Members,
+        SizeMode::Members => SizeMode::Activity,
+        SizeMode::Activity => SizeMode::Dual,
+    }
 }
 
 /// Cycles the node-label visibility mode (`Auto -> All -> None -> Auto`, NM-13).
@@ -1864,8 +1873,11 @@ pub fn cycle_label_mode(mode: LabelMode) -> (next: LabelMode)
         mode == LabelMode::All ==> next == LabelMode::None,
         mode == LabelMode::None ==> next == LabelMode::Auto,
 {
-    let _ = mode;
-    LabelMode::Auto
+    match mode {
+        LabelMode::Auto => LabelMode::All,
+        LabelMode::All => LabelMode::None,
+        LabelMode::None => LabelMode::Auto,
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -680,6 +680,7 @@ existing one:
 | Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
 | How far back a deletion of many messages reads a room, which events it deletes, in which order, and when it has read enough; whether one message of the list is deleted, asked about first or left | [176. Deleting many messages](#176-deleting-many-messages) | [D467, D468](architecture.md#decision-records) |
 | Whether the account's own name or picture in one room is written, as what, and which fields of its member event go along | [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room) | [D469](architecture.md#decision-records) |
+| Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
 | What an account may do to a person in a room, why not, and whether it asks first | [115. Moderation](#115-moderation), MO-1 to MO-10 | [D470](architecture.md#decision-records), [D473](architecture.md#decision-records) |
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
 | Which servers an access list lets in, what an edit makes of it, and whether it may be sent | [115. Moderation](#115-moderation), MO-16 to MO-20 and MO-23 | [D472](architecture.md#decision-records) |
@@ -47173,14 +47174,17 @@ canonical-edge, filtering, people-cap, integer-scoring, multi-account
 open, hull-membership, keyboard-stepping, and toolbar-cycling decision
 is over plain data and belongs in `kyubi-core::network_map` (D15).
 
-**Status.** Specification frozen on 2026-12-28 with stub exec bodies and
-verified spec/property lemmas, audited by `verus-auditor`
-(`gemini-4-hydrogen`, `xhigh`, D89) and refined on 2026-12-28 (ledger
-entry "The profile network map, not verified"); exec proofs, shell
-property tests (D77) and independent mutation pass (D84) are pending.
-Because NM-1 enforces profile isolation (D37, D134) and NM-10 prevents
-silently acting as the wrong account when opening a shared room (D11),
-those two properties are on the
+**Status.** Verified on 2026-12-29 against the specification frozen in
+`dac2256c1` (audited by `verus-auditor`, `gemini-4-hydrogen`, `xhigh`,
+D89, and refined on 2026-12-28): all nine public exec functions (NM-1 to
+NM-13) verify unfocused with `--no-cheating` and zero trusted
+assumptions (`11666 verified, 0 errors`; focused `network_map`:
+`251 verified, 0 errors`, zero rlimit overrides; ledger entry "The
+profile network map, verified"). Shell property tests (D77), the
+independent mutation pass (D84), and owner reading of the high-stakes
+properties remain pending. Because NM-1 enforces profile isolation (D37,
+D134) and NM-10 prevents silently acting as the wrong account when
+opening a shared room (D11), those two properties are on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (each function carries the full contracts in `network_map.rs`):*
@@ -47730,7 +47734,7 @@ island lands.
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
 | The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified and proved (2026-12-26). An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
-| The profile network map | `kyubi-matrix` | Not built (`crates/kyubi-matrix/tests/network_map_properties.rs`, planned): an open item of [TODO.md](../TODO.md) ("The property tests of the profile network map"), by neither Verus role and by somebody who has not read `network_map`'s specification functions ([D77](architecture.md#decision-records)), from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13: random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles against an independent reference built with standard-library `BTreeMap`/`BTreeSet` |
+| The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

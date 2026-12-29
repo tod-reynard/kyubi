@@ -261,7 +261,7 @@ block2 = "0.6.2"
 # logind on Linux, for the screen's lock and sleep (D636), and the badge of
 # the taskbar's icon (D832): the version ashpd has, so the lockfile gains no
 # crate.
-zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+zbus = { version = "5.19.1", default-features = false, features = ["async-io"] }
 # The connection to the user's message bus (D990): the runtime zbus uses for
 # it, and the hand-over of an open socket. Both are zbus's own versions.
 async-io = "2.6"

@@ -723,6 +723,7 @@ impl Workspace {
         self.forget_person_account(index);
         self.readers.forget_account(index);
         self.reroutes.forget_account(index);
+        self.forget_network_map_account(index, true, cx);
         self.rests.forget_account(index);
         self.tor_told.remove(&acct);
         if self.nav.account == index

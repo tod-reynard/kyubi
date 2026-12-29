@@ -109,6 +109,10 @@ mod mock_server;
 mod moderation;
 #[path = "../moderation_props.rs"]
 mod moderation_props;
+#[path = "../network_map.rs"]
+mod network_map;
+#[path = "../network_map_properties.rs"]
+mod network_map_properties;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]

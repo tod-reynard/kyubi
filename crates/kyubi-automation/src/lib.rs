@@ -42,10 +42,11 @@ use kyubi_automation_proto::{
     PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
     QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
     ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
-    RoomPreviewSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
-    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, TaskSnapshot, ThemeRowSnapshot,
-    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
+    RoomPreviewSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SelectedNetworkNodeSnapshot, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
+    TaskSnapshot, ThemeRowSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
+    VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -2581,6 +2582,46 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     selected: row.selected,
                 })
                 .collect(),
+        },
+        ModelSnap::NetworkMap(map) => PanelModel::NetworkMap {
+            spaces: map.spaces,
+            rooms: map.rooms,
+            people: map.people,
+            accounts: map.accounts,
+            canonical_edges: map.canonical_edges,
+            listed_edges: map.listed_edges,
+            account_filter: map.account_filter.map(|a| format!("acct:{a}")),
+            size_mode: map.size_mode.to_owned(),
+            window: map.window.to_owned(),
+            labels: map.labels.to_owned(),
+            show_hierarchy: map.show_hierarchy,
+            show_hulls: map.show_hulls,
+            show_people: map.show_people,
+            live_signals: map.live_signals,
+            activity_partial: map.activity_partial,
+            zoom_pct: map.zoom_pct,
+            inspector_open: map.inspector_open,
+            choosing_account: map
+                .choosing_account
+                .iter()
+                .map(|a| format!("acct:{a}"))
+                .collect(),
+            selected: map
+                .selected
+                .as_ref()
+                .map(|sel| SelectedNetworkNodeSnapshot {
+                    kind: sel.kind.to_owned(),
+                    id: sel.id,
+                    label: shown(&sel.label, clear),
+                    members: sel.members,
+                    msgs_per_day_tenths: sel.msgs_per_day_tenths,
+                    member_score: sel.member_score,
+                    activity_score: sel.activity_score,
+                    pinned: sel.pinned,
+                    seen_by: sel.seen_by.iter().map(|a| format!("acct:{a}")).collect(),
+                    canonical_parents: sel.canonical_parents,
+                    listed_parents: sel.listed_parents,
+                }),
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),

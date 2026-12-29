@@ -1031,7 +1031,7 @@ pub(super) fn join_rule(rule: Option<&SdkJoinRule>) -> JoinRule {
 /// The children an `m.space.child` event names in the room's state. A
 /// redacted event, or one with no `via`, is a removed edge (spec v1.19,
 /// spaces) and names nothing.
-async fn children(room: &Room) -> Vec<String> {
+pub(super) async fn children(room: &Room) -> Vec<String> {
     room.get_state_events_static::<SpaceChildEventContent>()
         .await
         .unwrap_or_default()
@@ -1049,7 +1049,7 @@ async fn children(room: &Room) -> Vec<String> {
 
 /// The room's `m.space.parent` events: each parent, its `canonical` flag
 /// and its sender. A redacted event, or one with no `via`, names nothing.
-async fn parent_events(room: &Room) -> Vec<(String, bool, OwnedUserId)> {
+pub(super) async fn parent_events(room: &Room) -> Vec<(String, bool, OwnedUserId)> {
     room.get_state_events_static::<SpaceParentEventContent>()
         .await
         .unwrap_or_default()
@@ -1067,7 +1067,7 @@ async fn parent_events(room: &Room) -> Vec<(String, bool, OwnedUserId)> {
 
 /// A user's power level in a room, with a room creator's unlimited power
 /// (room version 12, MSC4289) as `i64::MAX`.
-async fn level_in(room: &Room, user: &UserId) -> i64 {
+pub(super) async fn level_in(room: &Room, user: &UserId) -> i64 {
     let rules = room.clone_info().room_version_rules_or_default();
     if rules.authorization.explicitly_privilege_room_creators
         && room

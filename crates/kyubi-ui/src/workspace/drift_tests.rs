@@ -91,6 +91,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["privacy::SelectNext", "privacy::SelectPrev"],
     ),
     (
+        "network_map::SelectNode",
+        "absolute select of a graph node by click",
+        &["network_map::StepNext", "network_map::StepPrev"],
+    ),
+    (
         "settings_editor::Select",
         "absolute select",
         &["settings_editor::SelectNext", "settings_editor::SelectPrev"],

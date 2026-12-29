@@ -743,6 +743,8 @@ pub enum ModelSnap {
     Privacy(crate::workspace::PrivacySnap),
     /// The theme editor.
     ThemeEditor(crate::workspace::ThemeEditorSnap),
+    /// The 2D profile network map (D1070).
+    NetworkMap(crate::workspace::NetworkMapSnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.

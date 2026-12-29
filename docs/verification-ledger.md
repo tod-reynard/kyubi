@@ -77232,3 +77232,141 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `u64::MAX as u128`. For `score_log`, a simple `while p <= x / 2` loop
   computes `k` and `p = 2^k` and `u128` computes `((x - p) * 16) / p`
   without overflow.
+
+### 2026-12-29, The profile network map, verified
+
+- **Component and properties**:
+  [183. The profile network map](verification.md#183-the-profile-network-map),
+  `kyubi-core::network_map`, against the specification frozen in
+  `dac2256c1` (the entry of 2026-12-28 with the same name). Proved: NM-1
+  to NM-13, the whole contract of all nine public exec functions
+  (`rate_tenths_per_day`, `score_log`, `build_graph`,
+  `canonical_hull_members`, `open_room_decision`, `step_selection`,
+  `window_days`, `next_size_mode`, `cycle_label_mode`). Not proved: what
+  section 183 lists under *Not proved*.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry of the frozen spec (`gemini-4-neon`,
+    `xhigh`, Antigravity harness).
+  - Audit: `gemini-4-hydrogen`, `xhigh`, Antigravity harness, as the
+    `verus-auditor` (D89).
+  - Proof: `gemini-4-neon`, `xhigh`, Antigravity harness, as the
+    `verus-prover` (fallback because both `claudeAgent` and
+    Antigravity's third-party Claude quota were exhausted). No switch of
+    model; no subagent was started; no escalation to the specifier.
+
+- **Size**: `network_map.rs` went from 6,447 to 6,459 lines (net +12:
+  declaring 7 private submodules and replacing the 9 stub bodies; zero
+  frozen specification functions, contracts, public signatures or proof
+  lemmas changed). The 7 private submodules under
+  `crates/kyubi-core/src/network_map/` (`sort.rs` 984, `small.rs` 803,
+  `rooms.rs` 1,136, `edges.rs` 2,338, `people_sort.rs` 1,040,
+  `people.rs` 1,509, `assemble.rs` 666) total 8,476 formatted lines
+  (8,312 non-blank, 8,154 non-blank/non-comment), holding 69 private
+  exec functions, 15 private spec helpers, 10 private proof lemmas and 7
+  private helper structs. Zero `#[verifier::rlimit]` or
+  `#[verifier::spinoff_prover]` attributes were needed; every function
+  verifies at the default rlimit (10).
+
+- **Effort**: one prover session on 2026-12-28 to 2026-12-29 across five
+  Linux `on-ci.yml` (`setup=verus`) runs on branch `ci/network-map`:
+  - Run `52412415701` (`6a9742d21`): failed before SMT — 10 plain-Rust
+    erasure `E0425` errors (`RoomObsModel` gated under `cfg(verus_only)`
+    despite appearing in `Ghost<Seq<RoomObsModel>>` exec parameters), 18
+    `clippy::many_single_char_names` warnings on merge helpers, and 1
+    Verus parse error (`matches &&` precedence after `==>` in
+    `small.rs`).
+  - Run `52413312170` (`505698a75`): failed before SMT — 2 Verus `E0308`
+    type errors in `small.rs` `by (nonlinear_arith)` `requires` (spec
+    `*` typing as `int` rather than explicit `as nat`), plus 57 erasure
+    `clippy` pedantic warnings (`semicolon_if_nothing_returned` on
+    trailing `proof { ... }` blocks, `vec_init_then_push`,
+    `comparison_chain`, `doc_markdown`, and 3 unused exec parameters
+    replaced with `Ghost`).
+  - Run `52414425827` (`1d5606525`): erasure `clippy` and `rustdoc`
+    passed (`ERASURE_OK=1`); first SMT run across all 8 modules
+    (`network_map`, `assemble`, `people_sort`, and `rooms` passed with 0
+    errors; 15 errors across the remaining 4 modules): 1 quantifier
+    trigger inference error in `edges.rs` (`build_account_edges`), 1
+    missing loop-isolation `key == Pair { first, second }` invariant in
+    `sort.rs` (`binary_search_pair`), 2 missing trigger hints in
+    `people.rs` (`run_stage1_caps`), `spec_bit_len(1) == 1` needing
+    `spec_bit_len(0) == 0` for 2-step unfolding in `small.rs`, and
+    derived `PartialEq` (`==`) on `NodeKind`/`SpaceEdgeKind`/`NodeRef`
+    in `small.rs` replaced with `matches!` and structural `node_ref_eq`.
+  - Run `52415581265` (`4a13bb644`): erasure `clippy` and `rustdoc`
+    passed (`ERASURE_OK=1`); Verus reported `248 verified, 3 errors` in
+    24.9 s verify-crate wall time: 1 missing `ranked@[tb]` trigger
+    mention in `people.rs`, 1 missing `!spec_has_canon_edge_cand`
+    maintenance proof in `edges.rs`, and 1 overflow check on
+    `idx + 1 < pool.len()` in `small.rs` (`step_in_pool`, rewritten to
+    `idx < pool.len() - 1` under `pool.len() >= 1`), plus 18
+    low-confidence auto-trigger notes annotated explicitly.
+  - Run `52416554879` (`77cc3055a`): passed every gate in 12 min 25 s
+    total job time:
+    - Focused
+      `CARGO_BUILD_WARNINGS=warn cargo verus focus -p kyubi-core -- --verify-module network_map --expand-errors --time`:
+      `251 verified, 0 errors`, zero warnings and zero auto-trigger
+      notes in `network_map` and its 7 submodules, 21.1 s verify-crate
+      wall time (36.0 s total verify time / 26.7 s SMT time across 3
+      threads; 2 min 31 s cargo total).
+    - Unfocused `--no-cheating` gate `just verus kyubi-core`
+      (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`):
+      `11666 verified, 0 errors`, 7 min 57 s.
+    - Plain-Rust erasure under `CARGO_BUILD_WARNINGS=deny`:
+      `just erase kyubi-core` (`cargo build -p kyubi-core --locked`,
+      22.8 s), `cargo clippy -p kyubi-core --all-targets --locked` (16.5
+      s), and `cargo doc -p kyubi-core --no-deps --locked` (14.0 s) all
+      passed with zero warnings.
+    - Local `just lint` (`rumdl`, `skills-check`, `reuse lint`
+      2258/2258, `upstream-lint`, `verusfmt --check`,
+      `scripts/verus-api-check.py` 1219 files / 0 findings) passed.
+
+- **Exec bugs a failed proof exposed**: none of the computed outputs
+  were wrong. Run `52415581265` flagged a possible `usize` overflow on
+  `idx + 1 < pool.len()` in `small.rs` (`step_in_pool`) before
+  `pool.len()` constrained `pool@.len() <= usize::MAX`; rewriting to
+  `idx < pool.len() - 1` (guarded by `!pool.is_empty()`) avoids adding 1
+  when `idx` is the last index. All other failed runs were missing proof
+  hints, quantifier triggers, loop-isolation invariants, or derived
+  `PartialEq` comparisons on enum/struct types.
+
+- **Second statements**: as in the entry of the frozen spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: none yet, as in the entry of the frozen spec; the
+  `TODO.md` item stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none
+  (`crates/kyubi-core/src/trusted.rs` untouched).
+
+- **Spec review**: audited before the proof as recorded in the
+  frozen-spec entry (`dac2256c1`). The prover changed no specification
+  function, `requires`, `ensures`, `pub proof fn` or public signature
+  (`git diff dac2256c1 -- crates/kyubi-core/src/network_map.rs` modifies
+  only submodule declarations and the 9 exec bodies), and found no
+  statement false, unprovable or missing a case. On the high-stakes list
+  for NM-1 and NM-10; owner reading pending.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 183 lists under *Not proved*.
+
+- **Notes**: decomposing the exec implementation and proofs across 7
+  private submodules (`sort`, `small`, `rooms`, `edges`, `people_sort`,
+  `people`, `assemble`) kept each module's SMT context isolated so all
+  251 items verify at default rlimit (10) in 21.1 s wall time.
+  `build_graph` proves `spec_build_graph_post` and invokes the frozen
+  `lemma_post_implies_properties` to discharge all 25 direct literal
+  `ensures` clauses.

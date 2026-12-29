@@ -426,6 +426,7 @@ impl Workspace {
                         self.open_in_preview(kind.facts(), window, cx);
                     }
                     ViewKind::ThemeEditor => self.open_theme_editor(window, cx),
+                    ViewKind::NetworkMap => self.open_network_map(window, cx),
                     _ => self.open_view(kind, window, cx),
                 }
                 self.reconcile_composers(window, cx);

@@ -21,7 +21,7 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use eyeball_im::VectorDiff;
@@ -107,6 +107,7 @@ use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::mentions::{self, DraftText};
 use super::message_index::MessageIndex;
 use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
+use super::network_map::{self, NetworkMapSnapshot, NetworkPulse};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_reads::KeptNews;
@@ -943,6 +944,23 @@ pub enum Command {
         /// Answered `true` once the server accepted it.
         done: oneshot::Sender<bool>,
     },
+    /// Read this account's local synced rooms, spaces, cached members and
+    /// indexed message activity for the profile network map (D1070). Makes
+    /// zero Matrix HTTP requests.
+    CollectNetworkMap {
+        /// Earliest event timestamp in milliseconds since Unix epoch (`0` for
+        /// all locally indexed history).
+        cutoff_ms: u64,
+        /// Answered with this account's opaque local snapshot.
+        done: oneshot::Sender<NetworkMapSnapshot>,
+    },
+    /// Enable or disable forwarding live synced message signals as
+    /// [`AccountEvent::NetworkPulse`] while a network map panel is open
+    /// (D1070).
+    WatchNetworkPulses {
+        /// Whether live message pulses should be forwarded.
+        enabled: bool,
+    },
     /// Stop as [`Command::Shutdown`] does, and answer once every task has
     /// ended and the key pool was told: a removal's `StopActor` step
     /// (`super::removal::stop_actor`), and an account "require Tor" refuses
@@ -1376,6 +1394,9 @@ pub enum AccountEvent {
     /// An event-focused timeline's rows changed, or it could not open
     /// (D68, `super::focused`).
     Focused(FocusEvent),
+    /// A live synced message signal for the profile network map (D1070),
+    /// sent only while [`Command::WatchNetworkPulses`] is enabled.
+    NetworkPulse(NetworkPulse),
     /// A module's background service reported a status: a written-out
     /// word, never data.
     ServiceStatus {
@@ -2019,6 +2040,7 @@ pub async fn start_prepared(
     if let Some(ids) = options.notify.clone() {
         let _first = numbers.0.set(ids);
     }
+    let notify_ids = options.notify.clone().unwrap_or_default();
     // The store key also seals the thread memory (`threads`) and the
     // drafts (`drafts`).
     let thread_key = Arc::clone(&sessions.key);
@@ -2255,10 +2277,53 @@ pub async fn start_prepared(
     let to_device = incoming.clone();
     let in_room = incoming.clone();
     let seen = Arc::clone(&requests);
+    let network_pulses = Arc::new(AtomicBool::new(false));
+    let pulse_live = Arc::new(AtomicBool::new(false));
+    let (pulse_tx, pulse_rx) = mpsc::channel::<NetworkPulse>(64);
+    {
+        let pulse_live = Arc::clone(&pulse_live);
+        let mut states = sync.room_list_service().state();
+        tasks.push(tokio::spawn(
+            async move {
+                while let Some(state) = states.next().await {
+                    let running = matches!(
+                        notify::list_state(&state),
+                        kyubi_core::notify::ListState::Running
+                    );
+                    pulse_live.store(running, Ordering::Relaxed);
+                }
+            }
+            .instrument(span.clone()),
+        ));
+    }
+    let pulse_watch = Arc::clone(&network_pulses);
+    let pulse_ids = notify_ids.clone();
     // The messages that replies answer (D690): what a sync says of one
     // counts from the first sync on.
     let mut handlers = keys.quotes().listen(&client);
     handlers.extend([
+        client.add_event_handler(move |event: OriginalSyncRoomMessageEvent, room: Room| {
+            let pulse_watch = Arc::clone(&pulse_watch);
+            let pulse_live = Arc::clone(&pulse_live);
+            let pulse_ids = pulse_ids.clone();
+            let pulse_tx = pulse_tx.clone();
+            async move {
+                if !pulse_watch.load(Ordering::Relaxed)
+                    || !pulse_live.load(Ordering::Relaxed)
+                    || room.state() != RoomState::Joined
+                {
+                    return;
+                }
+                let pulse = NetworkPulse {
+                    room_shared_id: pulse_ids.room(room.room_id()),
+                    sender_shared_id: pulse_ids.user(&event.sender),
+                    sender_colour_seed: super::avatars::seed(event.sender.as_str()),
+                };
+                // Bounded lossy channel (capacity 64): overflow is dropped so
+                // a reconnect or burst never stalls sync or floods the UI.
+                let _dropped = pulse_tx.try_send(pulse);
+            }
+        }),
         client.add_event_handler(
             move |event: ToDeviceKeyVerificationRequestEvent, client: Client| {
                 let to_device = to_device.clone();
@@ -2612,6 +2677,9 @@ pub async fn start_prepared(
             room_previews,
             searches,
             index,
+            notify_ids,
+            network_pulses,
+            pulse_rx,
             focused,
             links,
             threads,
@@ -2764,6 +2832,12 @@ struct Actor {
     searches: Searches,
     /// What the searches look in.
     index: MessageIndex,
+    /// Profile-wide opaque interner shared with [`AccountHandle::shared_room`].
+    notify_ids: ProfileIds,
+    /// Whether synced messages emit [`AccountEvent::NetworkPulse`].
+    network_pulses: Arc<AtomicBool>,
+    /// Bounded lossy queue carrying live synced message pulses (capacity 64).
+    pulse_rx: mpsc::Receiver<NetworkPulse>,
     /// The open event-focused timelines (D68).
     focused: Focused,
     /// The events Matrix links named that were not loaded.
@@ -3052,6 +3126,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _busy = actor.busy.raise();
                 actor.heard.settle(room);
                 actor.unread(question).await;
+                continue;
+            }
+            Some(pulse) = actor.pulse_rx.recv() => {
+                if actor.network_pulses.load(Ordering::Relaxed) {
+                    let _closed = actor.events.send(AccountEvent::NetworkPulse(pulse));
+                }
                 continue;
             }
             Some(put_off) = actor.put_off.commands.recv() => Some(put_off),
@@ -3942,6 +4022,23 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     ok
                 );
                 let _answered = done.send(ok);
+            }
+            Command::CollectNetworkMap { cutoff_ms, done } => {
+                let client = actor.client.clone();
+                let index = actor.index.clone();
+                let ids = actor.notify_ids.clone();
+                let keys = actor.keys.clone();
+                actor.tasks.retain(|task| !task.is_finished());
+                actor.tasks.push(tokio::spawn(async move {
+                    let snap = network_map::collect(&client, &index, &ids, &keys, cutoff_ms).await;
+                    let _answered = done.send(snap);
+                }));
+            }
+            Command::WatchNetworkPulses { enabled } => {
+                actor.network_pulses.store(enabled, Ordering::Relaxed);
+                if !enabled {
+                    while actor.pulse_rx.try_recv().is_ok() {}
+                }
             }
             Command::Stop { done } => return Some(done),
             Command::Wake => actor.restart.wake(),

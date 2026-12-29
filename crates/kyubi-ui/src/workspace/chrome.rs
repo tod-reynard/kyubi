@@ -339,6 +339,16 @@ impl Workspace {
             window_buttons(End::Right, window, cx),
         );
         let chip = self.profile_chip(room >= BAR_PROFILE_ROOMY, cx);
+        if !resting
+            && !bar_is_crowded(
+                room,
+                (chip.is_some(), !resting),
+                buttons.len().max(2) + 1,
+                (own_left.is_some(), own_right.is_some()),
+            )
+        {
+            buttons.insert(0, self.render_network_map_button());
+        }
         let crowded = bar_is_crowded(
             room,
             (chip.is_some(), !resting),

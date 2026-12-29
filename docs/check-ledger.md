@@ -9277,3 +9277,231 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: changed the link fragment to `#adversaries`;
   `just md-check` and `just lint` pass.
 - **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, clippy, rustdoc and type check on the profile network map shell, slip
+
+- **Check**: `just clippy`, `cargo doc --workspace --no-deps --locked`
+  and `cargo nextest` across changed crates; on-demand `on-ci.yml` run
+  52423109481 (Linux, job 162163793369).
+- **Change under test**: `a2ae653c7` on `ci/network-map`, the initial
+  shell implementation of D1070 (`kyubi-settings`, `kyubi-matrix`,
+  `kyubi-ui`, `kyubi-automation-proto`, `kyubi-automation`,
+  `kyubi-ctl`).
+- **What failed**: in `kyubi-matrix/src/account/network_map.rs`, three
+  pedantic clippy lints (`map_unwrap_or` twice, `single_match_else`) and
+  one private intra-doc link to `MessageIndex::network_activity`. In
+  `kyubi-ui`, visibility slips (`pub(crate) mod actions` re-exported as
+  `pub use`, `pub(super)` on `render_network_map` /
+  `render_network_map_button` inside a nested submodule), stale field
+  names (`SpaceEdge::space`/`child_kind` instead of `parent`/`child`,
+  `canonical_hull_members(&nm.graph, ...)` taking `&NetworkGraph`,
+  `self.window_profile()` instead of `&self.profile`), missing
+  `ParentElement` import, `Stateful<Div>` return types for `scrolled`
+  and `render_network_hud_stats`, and deprecated `ScrollWheelEvent` /
+  `on_scroll_wheel`.
+- **Cause**: written without a local build (D93) across a newly added
+  module tree.
+- **Bug**: none.
+- **Follow-up**: fixed all diagnostics (plus `mod_module_files` by
+  moving `network_map/mod.rs` to `network_map.rs`, and
+  `let_underscore_must_use` and `cast_precision_loss` sites) in the
+  follow-up commit on `ci/network-map`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, clippy on `kyubi-ui` network map module, slip
+
+- **Check**: `just clippy` and `cargo nextest` compilation; on-demand
+  `on-ci.yml` run 52426589680 (Linux, job 162175527813).
+- **Change under test**: `1a55cff08` on `ci/network-map`, after fixing
+  the earlier type errors in `kyubi-ui`.
+- **What failed**: 18 clippy warnings in `kyubi-ui`
+  (`private_interfaces` on 4 `NetworkMapUi` fields referencing
+  `pub(super)` types in `sim`, `manual_midpoint` at 6 sites in `sim.rs`,
+  `type_complexity` on `prev_pos`, `assigning_clones` twice,
+  `unnecessary_lazy_evaluations` twice, `map_unwrap_or` twice, dead
+  field `PaintNode::highlighted`), plus E0624 calling `sim.is_active()`
+  from `view_tests/network_map.rs`.
+- **Cause**: written without a local clippy run (D93); earlier type
+  errors in `kyubi-ui` had hidden clippy lints on that crate.
+- **Bug**: none.
+- **Follow-up**: fixed all 18 warnings and exposed
+  `NetworkMapUi::sim_is_active` for tests in the next commit on
+  `ci/network-map`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, CI tests and clippy on network map shell (`0663785aa`), slip
+
+- **Check**: `just clippy`, `just test`, and `just test-ui` on
+  `on-ci.yml` run 52430176730 and `ci.yml` run 52430134973 (Linux and
+  Windows).
+- **Change under test**: `0663785aa` on `ci/network-map`.
+- **What failed**:
+  - 2 pedantic clippy warnings in `view_tests/network_map.rs`
+    (`items_after_statements` on `fn find`, `assert_is_empty` on
+    `choosing_account.is_empty()`).
+  - `kyubi-matrix::it actor_timelines::two_accounts_of_a_profile_number_a_room_alike`
+    failed (`Some(1)` vs `None`) because `start_prepared` populated
+    `numbers.0` unconditionally instead of only when `options.notify` is
+    `Some`.
+  - `kyubi-ui a11y::tests::a_faded_element_asks_the_theme` failed on
+    `network_map/paint.rs` calling `.opacity(...)` on `surface_raised`
+    and `text_muted` without `t.fade(...)` (D400).
+  - `kyubi-ui workspace::view_tests::marks::a_dock_s_button_shows_and_hides_it_at_any_width`
+    (Linux and Windows) and
+    `zoom_tests::the_bars_field_keeps_its_room_at_the_largest_zoom`
+    (Windows) failed because placing the Network Map button in the
+    window bar unconditionally crowded the bar at narrow widths and 300
+    % zoom.
+  - `kyubi-ui workspace::view_tests::new_tab::a_new_tab_lists_what_opens_and_opens_a_room_in_its_place`
+    expected the pre-Network-Map view list.
+  - `kyubi-matrix` integration tests `tests/network_map.rs` and
+    `tests/network_map_properties.rs` had not yet been registered in
+    `crates/kyubi-matrix/tests/it/main.rs`.
+  - Expected schema snapshot diffs in `kyubi-settings` and
+    `kyubi-automation-proto` (not yet regenerated with `--workspace`).
+- **Cause**: written without local compilation (D93) and missed the
+  narrow/zoomed window-bar budget, `options.notify` `None` contract,
+  `Tokens::fade` check, and `tests/it/main.rs` registration.
+- **Bug**: none (caught by CI before landing).
+- **Follow-up**: fixed all six items in the next commit on
+  `ci/network-map` and regenerated the `--workspace`-unified schema
+  snapshots via `on-ci.yml`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, compile error in newly registered `tests/network_map.rs`, slip
+
+- **Check**: `just clippy`; on-demand `on-ci.yml` run 52438504669
+  (Linux, job 162215426424).
+- **Change under test**: `c2ac7199c` on `ci/network-map`, registering
+  `crates/kyubi-matrix/tests/network_map.rs` in `tests/it/main.rs`.
+- **What failed**: 4 compile errors in `tests/network_map.rs` (E0599
+  calling `.subscribe()` on `Option` returned by `client.event_cache()`
+  and `.event_cache()` on `Room`; E0631 passing `Vec::len` to
+  `Option<Vec<_>>::map_or`). Every other crate including `kyubi-ui` (lib
+  and tests) passed clippy cleanly.
+- **Cause**: `tests/network_map.rs` had not been compiled before being
+  added to `tests/it/main.rs` (D93), and `MessageIndex::attend` already
+  handles event-cache wiring without calling `client.event_cache()`.
+- **Bug**: none.
+- **Follow-up**: removed the redundant `event_cache` calls and switched
+  `Vec::len` to `|reqs| reqs.len()` in `tests/network_map.rs`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, 2 test lint/macro slips in audit-fix commit (`5930055a1`), slip
+
+- **Check**: `just clippy`; on-demand `on-ci.yml` run 52441767201
+  (Linux, job 162226299819).
+- **Change under test**: `5930055a1` on `ci/network-map`.
+- **What failed**: `prop_assert!` format-string brace error on a block
+  closure in `network_map_properties.rs:722`, and
+  `clippy::implicit_clone` on `s.text().to_owned()` in
+  `view_tests/network_map.rs:451`. Every library crate and
+  `tests/network_map.rs` passed clippy cleanly.
+- **Cause**: written without a local clippy run (D93).
+- **Bug**: none.
+- **Follow-up**: bound `is_canon` before `prop_assert!` and switched to
+  `s.text().clone()`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, 3 pedantic clippy lints in `kyubi-matrix` network map tests (`7624e0c1f`), slip
+
+- **Check**: `just clippy`; on-demand `on-ci.yml` run 52443403788
+  (Linux, job 162231749227).
+- **Change under test**: `7624e0c1f` on `ci/network-map`.
+- **What failed**: 3 pedantic clippy warnings in `kyubi-matrix` (test
+  `it`): `needless_pass_by_value` on `raw_state` in
+  `tests/network_map.rs:93`, `doc_markdown` on `observed_span_days` in
+  `tests/network_map_properties.rs:317`, and `if_not_else` in
+  `tests/network_map_properties.rs:717`. Every other crate (including
+  `kyubi-ui` lib and tests) passed clippy cleanly.
+- **Cause**: written without a local clippy run (D93); the earlier
+  syntax error had hidden clippy lints on `kyubi-matrix::it`.
+- **Bug**: none.
+- **Follow-up**: took `&serde_json::Value` in `raw_state`, added
+  backticks around `observed_span_days`, and flipped `if !has_space`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, `joined_members_count` lower bound in `tests/network_map.rs` (`8ec7de322`), slip
+
+- **Check**: `cargo nextest` on `kyubi-matrix::it`; on-demand
+  `on-ci.yml` run 52445013293 (Linux, job 162237070990).
+- **Change under test**: `8ec7de322` on `ci/network-map`.
+- **What failed**: `just clippy`, `cargo doc -D warnings`, all 27 other
+  targeted tests (all 8 `view_tests::network_map`, all 10
+  `network_map_properties`,
+  `two_accounts_share_profile_ids_and_respect_window_cutoffs`, and every
+  regression test) passed; only
+  `network_map::collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarchy`
+  failed `chat_info.members >= 2` because `JoinedRoomBuilder` leaves the
+  sync summary's `joined_members_count` unset unless cached joined
+  members are taken as a lower bound.
+- **Cause**: `collect_at` read `room.joined_members_count()` alone
+  without taking `.max(cached_joined)` from `members_no_sync`.
+- **Bug**: none (real-world fallback improvement caught by the test).
+- **Follow-up**: took `room.joined_members_count().max(cached_joined)`
+  in `crates/kyubi-matrix/src/account/network_map.rs` and committed the
+  4 `--workspace`-unified schema snapshots from run 52445013293.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, synthetic event IDs with `!` and `:` in `tests/network_map.rs` (`dca6aeae3`), slip
+
+- **Check**: `cargo nextest` on `kyubi-matrix::it`; on-demand
+  `on-ci.yml` run 52448120290 (Linux, job 162247285618).
+- **Change under test**: `dca6aeae3` on `ci/network-map`.
+- **What failed**: `just clippy`, both schema snapshot tests, all 10
+  `network_map_properties`, and
+  `two_accounts_share_profile_ids_and_respect_window_cutoffs` passed;
+  `collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarchy`
+  failed `core -> chat edge` because the test fixture built synthetic
+  `event_id`s by interpolating `RoomId::as_str()` (containing `!` and
+  `:`), which ruma rejects when deserializing `m.space.child` and
+  `m.room.create` state events.
+- **Cause**: test fixture string interpolation produced invalid Matrix
+  v4+ event IDs.
+- **Bug**: none.
+- **Follow-up**: replaced the interpolated room IDs with plain
+  alphanumeric event-ID tags (`$create-core`, `$child-core-chat`, etc.)
+  in `crates/kyubi-matrix/tests/network_map.rs`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, cargo deny on zbus 5.19.0 and 6.5.0, upstream
+
+- **Check**: `cargo deny` (the `deny` recipe) in the
+  `clippy (ubuntu-26.04)` job 162265045646 of landing run 52453459899 on
+  `ci/landing`, at `f08ed394b`.
+- **Change under test**: D1070's 2D profile network map merged onto
+  `origin/master` (`ad3c7fd9e`); neither changed `zbus`.
+- **What failed**: RUSTSEC-2026-0724 (published 2026-12-26 against
+  `zbus <5.19.1` and `<6.9.0`): a peer on D-Bus sending a message with
+  an unknown header field or unknown flag cuts the program off from the
+  bus. `just clippy` itself passed on both Linux and Windows.
+- **Cause**: the advisory database gained RUSTSEC-2026-0724 after
+  master's last run; the defect is upstream in `zbus`.
+- **Bug**:
+  [B1213](bug-ledger.md#b1213-2026-12-29-a-d-bus-message-with-an-unknown-header-field-or-flag-cuts-zbus-off-from-the-bus).
+- **Follow-up**: raised the workspace `zbus` requirement to `5.19.1`,
+  moved `zbus` `5.19.0 -> 5.19.1` and `6.5.0 -> 6.9.0` (with `zocket`
+  pinned to `0.2.1` outside the 7-day cooldown and unrelated re-pointed
+  entries restored) in `Cargo.lock`, and updated
+  [dependencies.md](dependencies.md).
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, `hulls_and_stepping_match_built_graph` assumed space is `hull[0]`, slip
+
+- **Check**: `cargo nextest` in `test (ubuntu-26.04)` job 162265045607
+  of landing run 52453459899 on `ci/landing`, at `f08ed394b`.
+- **Change under test**: D1070's 2D profile network map (`ab5f85372`).
+- **What failed**: 4,782 of 4,783 tests passed; only the proptest
+  `network_map_properties::hulls_and_stepping_match_built_graph` failed
+  when a parent space (`id = 15`) had a canonical subspace with a
+  smaller ID (`id = 10`). `canonical_hull_members` returns members in
+  strictly ascending `(NodeKind, id)` order (NM-11), putting `Space 10`
+  before `Space 15`, whereas the test asserted `hull[0] == Space 15`.
+- **Cause**: test assertion forgot that a canonical subspace can sort
+  before its parent space in `(NodeKind, id)` order.
+- **Bug**: none (test assertion bug).
+- **Follow-up**: fixed `hulls_and_stepping_match_built_graph` in
+  `crates/kyubi-matrix/tests/network_map_properties.rs` to check
+  membership, strictly ascending `(NodeKind, id)` order, and canonical
+  child edges for all members other than the space itself.
+- **Model**: Gemini 4 Neon in T3 Code.

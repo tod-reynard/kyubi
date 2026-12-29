@@ -72,6 +72,7 @@ const INBOX: &str = "Inbox";
 const TASKS: &str = "Background tasks";
 const PRIVACY: &str = "Privacy";
 const THEME: &str = "Theme";
+const NETWORK_MAP: &str = "Network map";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
@@ -104,6 +105,7 @@ const AT_TASK: &str =
     "BackgroundTasks || Acting || RoomsQuestion || DeletingMessages || manage_saving";
 const IN_PRIVACY: &str = "PrivacyDashboard";
 const IN_THEME: &str = "ThemeEditor";
+const IN_NETWORK_MAP: &str = "NetworkMap";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
@@ -540,6 +542,122 @@ pub(crate) const ROWS: &[Row] = &[
         "theme_editor::Open",
         "Edit the theme",
         "editor colours colors fonts icons corners shape appearance",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "network_map::Open",
+        "Open the profile network map",
+        "graph spaces rooms people activity topology map",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "network_map::Toggle",
+        "Open or close the profile network map",
+        "graph spaces rooms topology map toggle",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::OpenSelected",
+        "Open the selected room from the network map",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::TogglePin",
+        "Pin or unpin the selected node",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleHierarchy",
+        "Show or hide space hierarchy arcs",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleHulls",
+        "Show or hide canonical space hulls",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::TogglePeople",
+        "Show or hide observed people",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleSignals",
+        "Pause or resume live message signals",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::BurstSignals",
+        "Emit sample message signals",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ZoomIn",
+        "Zoom the network map in",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ZoomOut",
+        "Zoom the network map out",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::Fit",
+        "Fit the network map to view",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::Reseed",
+        "Re-settle the network map layout",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleInspector",
+        "Show or hide the network map inspector",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleLegend",
+        "Show or hide the network map legend",
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::SetAccountFilter",
+        network_map_accounts,
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::SetSizeMode",
+        network_map_size_modes,
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::SetWindow",
+        network_map_windows,
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::SetLabels",
+        network_map_labels,
     ),
     each(THEME, IN_THEME, "theme_editor::ShowTab", theme_tabs),
     one(
@@ -2378,6 +2496,69 @@ fn theme_tabs(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(tab, title)| filled(ShowTab { tab }, title))
+    .collect()
+}
+
+fn network_map_accounts(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::SetAccountFilter;
+    if offer.accounts.len() < 2 {
+        return Vec::new();
+    }
+    let all = filled(
+        SetAccountFilter { account: None },
+        "Show every account in the network map",
+    );
+    let each = offer.accounts.iter().map(|(account, name)| {
+        let account = Some(*account);
+        naming(
+            SetAccountFilter { account },
+            "Show only the network map of",
+            name,
+        )
+    });
+    std::iter::once(all).chain(each).collect()
+}
+
+fn network_map_size_modes(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{SetSizeMode, SizeModeArg};
+    [
+        (
+            SizeModeArg::Dual,
+            "Size rooms by memberships and activity (dual)",
+        ),
+        (SizeModeArg::Members, "Size rooms by memberships only"),
+        (SizeModeArg::Activity, "Size rooms by message activity only"),
+    ]
+    .into_iter()
+    .map(|(mode, title)| filled(SetSizeMode { mode }, title))
+    .collect()
+}
+
+fn network_map_windows(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{SetWindow, WindowArg};
+    [
+        (WindowArg::Hours24, "Measure room activity over 24 hours"),
+        (WindowArg::Days7, "Measure room activity over 7 days"),
+        (WindowArg::Days30, "Measure room activity over 30 days"),
+        (
+            WindowArg::All,
+            "Measure room activity over all local history",
+        ),
+    ]
+    .into_iter()
+    .map(|(window, title)| filled(SetWindow { window }, title))
+    .collect()
+}
+
+fn network_map_labels(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{LabelsArg, SetLabels};
+    [
+        (LabelsArg::Auto, "Show network map labels automatically"),
+        (LabelsArg::All, "Show all network map labels"),
+        (LabelsArg::None, "Hide network map labels"),
+    ]
+    .into_iter()
+    .map(|(labels, title)| filled(SetLabels { labels }, title))
     .collect()
 }
 

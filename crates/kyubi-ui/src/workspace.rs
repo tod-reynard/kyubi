@@ -240,8 +240,11 @@ mod pausing;
 #[cfg(test)]
 mod pausing_tests;
 pub use pausing::start_mode;
+mod network_map;
 mod people;
 mod person;
+pub use network_map::actions as network_map_actions;
+pub use network_map::{NetworkMapSnap, SelectedNodeSnap};
 mod pins;
 mod pointed;
 mod pointing;
@@ -874,6 +877,8 @@ pub struct Workspace {
     tasks: tasks::TasksUi,
     /// The theme editor (`theme_editor.rs`, D889).
     theme_editor: theme_editor::ThemeEditorUi,
+    /// The 2D profile network map (`network_map.rs`, D1070).
+    network_map: network_map::NetworkMapUi,
     /// The window, which a notification's tag names.
     window: gpui::WindowId,
     /// Saving and restoring the layout (`session.rs`, D110).
@@ -1144,6 +1149,7 @@ impl Workspace {
             privacy: privacy::PrivacyUi::new(cx),
             tasks: tasks::TasksUi::new(cx.background_executor().now()),
             theme_editor: theme_editor::ThemeEditorUi::default(),
+            network_map: network_map::NetworkMapUi::default(),
             window: window.window_handle().window_id(),
             session,
             lost_rooms: std::collections::BTreeSet::new(),
@@ -1754,6 +1760,7 @@ impl Workspace {
         }
         // An open search of all accounts looks through this one too.
         self.searches_again(index, cx);
+        self.network_map_account_added(index, cx);
         index
     }
 
@@ -2712,9 +2719,15 @@ impl Workspace {
         f: impl FnOnce(&mut Layout) -> Result<T, EditError>,
     ) -> Option<T> {
         let was = self.focus_was();
+        let nm_was_open = self.network_map_is_open();
         let made = match f(&mut self.layout) {
             Ok(made) => {
                 self.layout_changed(cx);
+                if !nm_was_open && self.network_map_is_open() {
+                    self.on_network_map_opened(cx);
+                } else {
+                    self.sync_network_pulse_watch(cx);
+                }
                 self.status = None;
                 self.notice = None;
                 Some(made)
@@ -3294,6 +3307,9 @@ impl Workspace {
             PanelKind::View(ViewKind::ThemeEditor) => {
                 Some(ModelSnap::ThemeEditor(self.theme_editor_snap(cx)))
             }
+            PanelKind::View(ViewKind::NetworkMap) => {
+                Some(ModelSnap::NetworkMap(self.network_map_snap()))
+            }
             PanelKind::View(_) | PanelKind::Kept(_) => None,
         }
     }
@@ -3559,6 +3575,11 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
+                PanelKind::View(ViewKind::NetworkMap)
+                    if self.network_map.choosing_account.is_some() =>
+                {
+                    "NetworkMap choosing"
+                }
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
@@ -3716,6 +3737,7 @@ impl Workspace {
                                 | ViewKind::PrivacyDashboard
                                 | ViewKind::Tasks
                                 | ViewKind::ThemeEditor
+                                | ViewKind::NetworkMap
                         ) | PanelKind::Timeline(..)
                             | PanelKind::Thread(..)
                             | PanelKind::ThreadList(..)
@@ -3872,6 +3894,9 @@ impl Workspace {
                     .children(self.render_rooms_question(panel.raw(), view)),
                 PanelKind::View(ViewKind::ThemeEditor) => {
                     body.child(self.render_theme_editor(panel, cx))
+                }
+                PanelKind::View(ViewKind::NetworkMap) => {
+                    body.child(self.render_network_map(panel, cx))
                 }
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
                     body.child(self.render_features(panel, cx))
@@ -5453,6 +5478,7 @@ impl Render for Workspace {
             .map(|root| privacy::on_actions(root, cx))
             .map(|root| tasks::on_actions(root, cx))
             .map(|root| theme_editor::on_actions(root, cx))
+            .map(|root| network_map::on_actions(root, cx))
             .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
                 this.mute(a, w, cx);
             }))
@@ -6825,6 +6851,10 @@ impl Workspace {
                 this.privacy_account_changed(index, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::NetworkPulse(pulse) => {
+                this.receive_network_pulse(index, pulse, cx);
+                None
+            }
             event => Some(event),
         };
         let place = this.nav_place();
@@ -6861,6 +6891,10 @@ impl Workspace {
             );
             let heard = announcer::added_rows(&event, &account.timelines);
             let rooms = matches!(event, kyubi_matrix::account::actor::AccountEvent::Rooms(_));
+            let space_children = matches!(
+                event,
+                kyubi_matrix::account::actor::AccountEvent::SpaceChildren(_)
+            );
             let named = matches!(
                 event,
                 kyubi_matrix::account::actor::AccountEvent::Profile(_)
@@ -6923,6 +6957,10 @@ impl Workspace {
             if rooms {
                 this.inbox.rooms_changed();
                 this.privacy_rooms_changed(index, cx);
+                this.network_map_changed(cx);
+            }
+            if space_children {
+                this.network_map_changed(cx);
             }
             // Two accounts may have one name now.
             if named {
@@ -6944,10 +6982,12 @@ impl Workspace {
                 // asked about again (D110).
                 this.account_synced(index, cx);
                 this.privacy_account_changed(index, cx);
+                this.network_map_changed(cx);
             }
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);
                 this.browse_found(index, &batch, cx);
+                this.network_map_changed(cx);
             }
             if let Some((room, batch)) = timeline {
                 this.timeline_batch(index, room, &batch, cx);

@@ -490,6 +490,7 @@ impl Workspace {
             model.state = AccountState::Stopped;
         }
         self.searches_stopped(index);
+        self.forget_network_map_account(index, false, cx);
         self.status = Some(StatusLine::failed(STAYED_STOPPED));
         self.data_revision += 1;
         cx.notify();
@@ -503,6 +504,7 @@ impl Workspace {
             model.state = AccountState::Stopped;
         }
         self.searches_stopped(index);
+        self.forget_network_map_account(index, false, cx);
         self.status = Some(StatusLine::failed(NOT_LISTED));
         self.data_revision += 1;
         cx.notify();
@@ -610,5 +612,6 @@ impl Workspace {
         self.previews.ask_again(Some(index));
         self.readers.end_reading();
         self.rows_shown_changed(index, cx);
+        self.network_map_actor_replaced(index, cx);
     }
 }

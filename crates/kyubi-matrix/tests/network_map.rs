@@ -1,0 +1,535 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of the local profile network-map collector
+//! (`kyubi_matrix::account::network_map`, D1070) against `MatrixMockServer`:
+//!
+//! - `collect` issues **zero HTTP requests** (never calls `Room::members()`,
+//!   `/hierarchy`, or `/messages`);
+//! - reads joined spaces, joined rooms, `joined_members_count`, local
+//!   `m.space.child` and canonical vs. non-canonical `m.space.parent` with
+//!   sender power levels, and locally cached `Room::members_no_sync`;
+//! - aggregates per-room and per-sender activity counts and observed local
+//!   span from the account's encrypted `MessageIndex`;
+//! - `Debug` formatting of all snapshot and pulse types leaks no room ID,
+//!   MXID, or display name (D22, D92).
+
+use std::path::PathBuf;
+
+use kyubi_core::network_map::{
+    AccountObs, ActivityWindow, Filter, NodeKind, ParentClaim, PersonObs, RoomObs, SpaceEdgeKind,
+    build_graph,
+};
+use kyubi_matrix::account::message_index::MessageIndex;
+use kyubi_matrix::account::network_map::{NetworkPulse, collect_at};
+use kyubi_matrix::account::notify::ProfileIds;
+use kyubi_matrix::account::rows::Keys;
+use matrix_sdk::ruma::events::AnySyncStateEvent;
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, device_id, event_id, room_id, user_id};
+use matrix_sdk::store::StoreConfig;
+use matrix_sdk::test_utils::client::MockClientBuilder;
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::{Client, SqliteEventCacheStore};
+use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
+use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_test::event_factory::EventFactory;
+use serde_json::json;
+
+fn fox() -> &'static UserId {
+    user_id!("@fox:hs.test")
+}
+
+fn mira() -> &'static UserId {
+    user_id!("@mira:hs.test")
+}
+
+fn core_space() -> &'static RoomId {
+    room_id!("!space-core:hs.test")
+}
+
+fn listed_space() -> &'static RoomId {
+    room_id!("!space-extra:hs.test")
+}
+
+fn chat_room() -> &'static RoomId {
+    room_id!("!room-chat:hs.test")
+}
+
+struct Indexed {
+    index: MessageIndex,
+    dir: PathBuf,
+}
+
+impl Drop for Indexed {
+    fn drop(&mut self) {
+        let _gone = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Indexed {
+    async fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("kyubi-netmap-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a temp dir");
+        Self {
+            index: MessageIndex::open(&dir).await,
+            dir,
+        }
+    }
+
+    async fn client(&self, builder: MockClientBuilder) -> Client {
+        let events = SqliteEventCacheStore::open(self.dir.join("events"), None)
+            .await
+            .expect("an event cache store");
+        let events = self.index.watch(events);
+        let locks = CrossProcessLockConfig::multi_process("main");
+        builder
+            .on_builder(|b| b.store_config(StoreConfig::new(locks).event_cache_store(events)))
+            .build()
+            .await
+    }
+}
+
+fn raw_state(value: &serde_json::Value) -> Raw<AnySyncStateEvent> {
+    Raw::from_json_string(value.to_string()).expect("valid state json")
+}
+
+/// Collecting a network map snapshot reads synced state and local
+/// `MessageIndex` alone, issuing zero HTTP requests to the homeserver and
+/// feeding cleanly into the verified `kyubi_core::network_map::build_graph`.
+#[tokio::test(flavor = "multi_thread")]
+async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarchy() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed
+        .client(server.client_builder_for_crypto_end_to_end(fox(), device_id!("DEV1")))
+        .await;
+    indexed.index.attend(client.clone());
+
+    let day_ms: u64 = 86_400_000;
+    let now_ms: u64 = 1_750_000_000_000;
+    let two_days_ago = now_ms - 2 * day_ms;
+    let ten_days_ago = now_ms - 10 * day_ms;
+
+    let f_core = EventFactory::new().room(core_space()).sender(fox());
+    let f_extra = EventFactory::new().room(listed_space()).sender(fox());
+    let f_chat = EventFactory::new().room(chat_room()).sender(mira());
+
+    let space_create = |tag: &str| {
+        raw_state(&json!({
+            "type": "m.room.create",
+            "state_key": "",
+            "event_id": format!("$create-{tag}"),
+            "sender": fox().as_str(),
+            "origin_server_ts": ten_days_ago,
+            "content": { "room_version": "11", "type": "m.space" },
+        }))
+    };
+    let space_child = |tag: &str, child: &RoomId| {
+        raw_state(&json!({
+            "type": "m.space.child",
+            "state_key": child.as_str(),
+            "event_id": format!("$child-{tag}"),
+            "sender": fox().as_str(),
+            "origin_server_ts": ten_days_ago,
+            "content": { "via": ["hs.test"] },
+        }))
+    };
+    let space_parent = |tag: &str, parent: &RoomId, canonical: bool| {
+        raw_state(&json!({
+            "type": "m.space.parent",
+            "state_key": parent.as_str(),
+            "event_id": format!("$parent-{tag}"),
+            "sender": fox().as_str(),
+            "origin_server_ts": ten_days_ago,
+            "content": { "via": ["hs.test"], "canonical": canonical },
+        }))
+    };
+    let power_levels = |tag: &str| {
+        raw_state(&json!({
+            "type": "m.room.power_levels",
+            "state_key": "",
+            "event_id": format!("$pl-{tag}"),
+            "sender": fox().as_str(),
+            "origin_server_ts": ten_days_ago,
+            "content": {
+                "users": { fox().as_str(): 100 },
+                "events": { "m.space.child": 50 },
+                "state_default": 50,
+            },
+        }))
+    };
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(core_space())
+                .add_state_bulk([
+                    space_create("core"),
+                    power_levels("core"),
+                    space_child("core-chat", chat_room()),
+                    space_child("core-extra", listed_space()),
+                ])
+                .add_state_event(
+                    f_core
+                        .room_name("Core Space")
+                        .event_id(event_id!("$name-core")),
+                ),
+        )
+        .await;
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(listed_space())
+                .add_state_bulk([
+                    space_create("extra"),
+                    power_levels("extra"),
+                    space_child("extra-chat", chat_room()),
+                    space_child("extra-core", core_space()),
+                ])
+                .add_state_event(
+                    f_extra
+                        .room_name("Extra Space")
+                        .event_id(event_id!("$name-extra")),
+                ),
+        )
+        .await;
+
+    // Seed room with two synced messages (one 10d ago, one 2d ago) and two members.
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(chat_room())
+                .add_state_bulk([
+                    raw_state(&json!({
+                        "type": "m.room.create",
+                        "state_key": "",
+                        "event_id": "$create-chat",
+                        "sender": fox().as_str(),
+                        "origin_server_ts": ten_days_ago,
+                        "content": { "room_version": RoomVersionId::V11.as_str() },
+                    })),
+                    space_parent("chat-core", core_space(), true),
+                ])
+                .add_state_event(
+                    f_chat
+                        .room_name("General")
+                        .event_id(event_id!("$name-chat")),
+                )
+                .add_state_event(
+                    f_chat
+                        .member(mira())
+                        .sender(mira())
+                        .display_name("Mira")
+                        .event_id(event_id!("$mem-mira")),
+                )
+                .add_state_event(
+                    f_chat
+                        .member(fox())
+                        .sender(fox())
+                        .display_name("Fox")
+                        .event_id(event_id!("$mem-fox")),
+                )
+                .add_timeline_event(
+                    f_chat
+                        .text_msg("older")
+                        .event_id(event_id!("$m1"))
+                        .server_ts(ten_days_ago),
+                )
+                .add_timeline_event(
+                    f_chat
+                        .text_msg("recent")
+                        .event_id(event_id!("$m2"))
+                        .server_ts(two_days_ago),
+                ),
+        )
+        .await;
+
+    // Give the attended MessageIndex a moment to ingest the synced timeline,
+    // then count requests before `collect_at` so any HTTP request during
+    // collection fails the test.
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+    let requests_before = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
+
+    let ids = ProfileIds::default();
+    let keys = Keys::default();
+    let cutoff_7d = now_ms - 7 * day_ms;
+    let snap = collect_at(&client, &indexed.index, &ids, &keys, cutoff_7d, now_ms).await;
+
+    let requests_after = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
+    assert_eq!(
+        requests_after, requests_before,
+        "collect_at must issue zero HTTP requests"
+    );
+
+    assert_eq!(snap.rooms.len(), 3);
+    let chat_info = snap
+        .rooms
+        .iter()
+        .find(|r| r.shared_id == ids.room(chat_room()))
+        .expect("chat room info");
+    assert!(chat_info.members >= 2);
+    assert!(!chat_info.is_space);
+    assert_eq!(chat_info.name, "General");
+
+    // Feed snapshot straight into the verified core and verify canonical vs. listed edges.
+    let active = vec![AccountObs {
+        account: 1,
+        user_id: snap.own_user_id,
+    }];
+    let core_rooms: Vec<RoomObs> = snap
+        .rooms
+        .iter()
+        .map(|r| RoomObs {
+            account: 1,
+            room: r.shared_id,
+            is_space: r.is_space,
+            members: r.members,
+            msgs_in_window: r.msgs_in_window,
+            observed_span_days: r.observed_span_days,
+            child_level: r.child_level,
+            children: r.children.clone(),
+            parents: r
+                .parents
+                .iter()
+                .map(|&(space, canonical, sender_level)| ParentClaim {
+                    space,
+                    canonical,
+                    sender_level,
+                })
+                .collect(),
+        })
+        .collect();
+    let core_people: Vec<PersonObs> = snap
+        .people
+        .iter()
+        .map(|p| PersonObs {
+            account: 1,
+            person: p.shared_id,
+            room: p.room_shared_id,
+            msgs_in_window: p.msgs_in_window,
+        })
+        .collect();
+    let graph = build_graph(
+        &active,
+        &core_rooms,
+        &core_people,
+        &Filter {
+            account: None,
+            window: ActivityWindow::Days7,
+            show_hierarchy: true,
+            show_people: true,
+            max_people_per_room: 12,
+            max_people_total: 400,
+        },
+    );
+
+    let core_id = ids.room(core_space());
+    let extra_id = ids.room(listed_space());
+    let chat_id = ids.room(chat_room());
+    let canon = graph
+        .space_edges
+        .iter()
+        .find(|e| e.parent == core_id && e.child == chat_id)
+        .expect("core -> chat edge");
+    assert_eq!(canon.kind, SpaceEdgeKind::Canonical);
+
+    let listed = graph
+        .space_edges
+        .iter()
+        .find(|e| e.parent == extra_id && e.child == chat_id)
+        .expect("extra -> chat edge");
+    assert_eq!(listed.kind, SpaceEdgeKind::Listed);
+
+    let cycle_a = graph
+        .space_edges
+        .iter()
+        .find(|e| e.parent == core_id && e.child == extra_id)
+        .expect("core -> extra edge");
+    assert!(cycle_a.has_opposite);
+
+    // Local cached member Mira appears as a Person node; own user Fox folded into Account.
+    assert!(
+        graph
+            .nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Person && n.id == ids.user(mira()))
+    );
+    assert!(
+        !graph
+            .nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Person && n.id == ids.user(fox()))
+    );
+
+    // D22/D92: Debug output of snapshot, room, person, and pulse holds no Matrix ID or name.
+    let pulse = NetworkPulse {
+        room_shared_id: chat_id,
+        sender_shared_id: ids.user(mira()),
+        sender_colour_seed: 42,
+    };
+    let debug_all = format!("{snap:?} {:?} {:?} {pulse:?}", snap.rooms, snap.people);
+    for forbidden in [
+        "hs.test",
+        "@fox",
+        "@mira",
+        "!room-chat",
+        "!space-core",
+        "General",
+        "Core Space",
+        "Mira",
+    ] {
+        assert!(
+            !debug_all.contains(forbidden),
+            "Debug output leaked {forbidden:?}: {debug_all}"
+        );
+    }
+
+    indexed.index.stop().await;
+}
+
+/// Two accounts sharing a profile's `ProfileIds` produce identical `shared_id`
+/// handles for shared rooms and people, and `collect_at` honours window cutoff
+/// timestamps against the local `MessageIndex` with zero HTTP requests.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
+    let s1 = MatrixMockServer::new().await;
+    let s2 = MatrixMockServer::new().await;
+    let idx1 = Indexed::new().await;
+    let idx2 = Indexed::new().await;
+    let c1 = idx1
+        .client(s1.client_builder_for_crypto_end_to_end(fox(), device_id!("DEV1")))
+        .await;
+    let c2 = idx2
+        .client(s2.client_builder_for_crypto_end_to_end(mira(), device_id!("DEV2")))
+        .await;
+    idx1.index.attend(c1.clone());
+    idx2.index.attend(c2.clone());
+
+    let day_ms: u64 = 86_400_000;
+    let now_ms: u64 = 1_750_000_000_000;
+    let five_days_ago = now_ms - 5 * day_ms;
+    let one_hour_ago = now_ms - 3_600_000;
+    let f = EventFactory::new().room(chat_room()).sender(mira());
+
+    s1.sync_room(
+        &c1,
+        JoinedRoomBuilder::new(chat_room())
+            .add_state_event(f.room_name("Shared Room").event_id(event_id!("$n1")))
+            .add_state_event(
+                f.member(mira())
+                    .sender(mira())
+                    .display_name("Mira")
+                    .event_id(event_id!("$m-mira-1")),
+            )
+            .add_state_event(
+                f.member(fox())
+                    .sender(fox())
+                    .display_name("Fox")
+                    .event_id(event_id!("$m-fox-1")),
+            )
+            .add_timeline_event(
+                f.text_msg("five days ago")
+                    .event_id(event_id!("$old-1"))
+                    .server_ts(five_days_ago),
+            )
+            .add_timeline_event(
+                f.text_msg("just now")
+                    .event_id(event_id!("$new-1"))
+                    .server_ts(one_hour_ago),
+            ),
+    )
+    .await;
+
+    s2.sync_room(
+        &c2,
+        JoinedRoomBuilder::new(chat_room())
+            .add_state_event(f.room_name("Shared Room").event_id(event_id!("$n2")))
+            .add_state_event(
+                f.member(fox())
+                    .sender(fox())
+                    .display_name("Fox")
+                    .event_id(event_id!("$m-fox-2")),
+            )
+            .add_state_event(
+                f.member(mira())
+                    .sender(mira())
+                    .display_name("Mira")
+                    .event_id(event_id!("$m-mira-2")),
+            ),
+    )
+    .await;
+
+    let ids = ProfileIds::default();
+    let k1 = Keys::default();
+    let k2 = Keys::default();
+
+    // Wait briefly for MessageIndex on c1 to index both timeline events.
+    let mut snap1_30d = collect_at(&c1, &idx1.index, &ids, &k1, now_ms - 30 * day_ms, now_ms).await;
+    for _ in 0..25 {
+        if snap1_30d
+            .rooms
+            .first()
+            .is_some_and(|r| r.msgs_in_window >= 2)
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        snap1_30d = collect_at(&c1, &idx1.index, &ids, &k1, now_ms - 30 * day_ms, now_ms).await;
+    }
+
+    let req1_before = s1
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
+    let req2_before = s2
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
+
+    let snap1_24h = collect_at(&c1, &idx1.index, &ids, &k1, now_ms - day_ms, now_ms).await;
+    let snap2_24h = collect_at(&c2, &idx2.index, &ids, &k2, now_ms - day_ms, now_ms).await;
+
+    assert_eq!(
+        s1.server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .len(),
+        req1_before
+    );
+    assert_eq!(
+        s2.server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .len(),
+        req2_before
+    );
+
+    let r1_30d = snap1_30d.rooms.first().expect("c1 room 30d");
+    let r1_24h = snap1_24h.rooms.first().expect("c1 room 24h");
+    let r2_24h = snap2_24h.rooms.first().expect("c2 room 24h");
+    assert_eq!(r1_24h.shared_id, r2_24h.shared_id);
+    assert_eq!(r1_30d.msgs_in_window, 2);
+    assert_eq!(r1_24h.msgs_in_window, 1);
+
+    idx1.index.stop().await;
+    idx2.index.stop().await;
+}

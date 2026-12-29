@@ -145,6 +145,7 @@ impl Workspace {
         self.sync_focus(window, cx);
         self.open_state_changed(cx);
         self.window_activity(window, cx);
+        self.network_map_come_forward(cx);
         cx.notify();
     }
 
@@ -166,6 +167,7 @@ impl Workspace {
         self.quotes.step_back();
         self.shown = false;
         self.covered = false;
+        self.network_map_step_back(cx);
         self.follow_focus(cx);
         cx.notify();
     }
@@ -327,5 +329,6 @@ impl Workspace {
         self.refresh_markers(cx);
         self.notifications_settings_changed(cx);
         self.refresh_features(cx);
+        self.network_map_settings_changed(cx);
     }
 }

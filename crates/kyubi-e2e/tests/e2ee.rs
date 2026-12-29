@@ -333,6 +333,7 @@ impl Account {
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
             | AccountEvent::RoomPreview(_)
+            | AccountEvent::NetworkPulse(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
             | AccountEvent::PutOut(_)

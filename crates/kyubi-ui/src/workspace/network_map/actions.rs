@@ -1,0 +1,236 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Named actions for the 2D profile network map (`network_map::*`, D25, D1070).
+//!
+//! Every pointer click, drag or toolbar toggle maps onto one of these actions
+//! so mouse, keyboard, command palette and `kyubi-ctl do` share one surface.
+
+#![expect(
+    clippy::unsafe_derive_deserialize,
+    reason = "the unsafe is in the impls gpui's Action derive generates; these argument structs hold plain data"
+)]
+
+use gpui::Action;
+use kyubi_core::network_map::{ActivityWindow, LabelMode, NodeKind, SizeMode};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+/// Entity kind argument for [`SelectNode`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeKindArg {
+    /// An own account of the active profile.
+    Account,
+    /// A Matrix space.
+    Space,
+    /// A Matrix room.
+    Room,
+    /// A locally observed person.
+    Person,
+}
+
+impl NodeKindArg {
+    /// Converts into `kyubi_core::network_map::NodeKind`.
+    #[must_use]
+    pub const fn into_core(self) -> NodeKind {
+        match self {
+            Self::Account => NodeKind::Account,
+            Self::Space => NodeKind::Space,
+            Self::Room => NodeKind::Room,
+            Self::Person => NodeKind::Person,
+        }
+    }
+
+    /// Converts from `kyubi_core::network_map::NodeKind`.
+    #[must_use]
+    pub const fn from_core(kind: NodeKind) -> Self {
+        match kind {
+            NodeKind::Account => Self::Account,
+            NodeKind::Space => Self::Space,
+            NodeKind::Room => Self::Room,
+            NodeKind::Person => Self::Person,
+        }
+    }
+}
+
+/// Room sizing mode argument for [`SetSizeMode`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SizeModeArg {
+    /// Outer square = memberships; inner core & halo = msgs/day.
+    Dual,
+    /// Outer square = memberships only.
+    Members,
+    /// Outer square and core = msgs/day only.
+    Activity,
+}
+
+impl SizeModeArg {
+    /// Converts into `kyubi_core::network_map::SizeMode`.
+    #[must_use]
+    pub const fn into_core(self) -> SizeMode {
+        match self {
+            Self::Dual => SizeMode::Dual,
+            Self::Members => SizeMode::Members,
+            Self::Activity => SizeMode::Activity,
+        }
+    }
+}
+
+/// Activity window argument for [`SetWindow`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowArg {
+    /// Last 24 hours.
+    #[serde(rename = "24h")]
+    Hours24,
+    /// Last 7 days.
+    #[serde(rename = "7d")]
+    Days7,
+    /// Last 30 days.
+    #[serde(rename = "30d")]
+    Days30,
+    /// All locally indexed history.
+    All,
+}
+
+impl WindowArg {
+    /// Converts into `kyubi_core::network_map::ActivityWindow`.
+    #[must_use]
+    pub const fn into_core(self) -> ActivityWindow {
+        match self {
+            Self::Hours24 => ActivityWindow::Hours24,
+            Self::Days7 => ActivityWindow::Days7,
+            Self::Days30 => ActivityWindow::Days30,
+            Self::All => ActivityWindow::All,
+        }
+    }
+}
+
+/// Label visibility mode argument for [`SetLabels`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LabelsArg {
+    /// Prominent and zoomed-in labels with collision avoidance.
+    Auto,
+    /// All labels with collision avoidance.
+    All,
+    /// Hide canvas labels (selection/hover still appear in the inspector).
+    None,
+}
+
+impl LabelsArg {
+    /// Converts into `kyubi_core::network_map::LabelMode`.
+    #[must_use]
+    pub const fn into_core(self) -> LabelMode {
+        match self {
+            Self::Auto => LabelMode::Auto,
+            Self::All => LabelMode::All,
+            Self::None => LabelMode::None,
+        }
+    }
+}
+
+/// Select a specific node by `(kind, id)` (opaque profile-interned handle).
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct SelectNode {
+    /// Node entity kind.
+    pub kind: NodeKindArg,
+    /// Opaque profile-interned handle.
+    pub id: u64,
+}
+
+/// Open the selected room explicitly through one active-profile account (1-based).
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct OpenSelectedAs {
+    /// Account position in the active profile, starting from 1.
+    pub account: usize,
+}
+
+/// Filter the network map to one active-profile account (1-based), or all accounts when absent.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct SetAccountFilter {
+    /// Account position starting from 1; `None` shows the whole active profile.
+    #[serde(default)]
+    pub account: Option<usize>,
+}
+
+/// Switch how rooms encode membership size and message activity.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct SetSizeMode {
+    /// `dual`, `members`, or `activity`.
+    pub mode: SizeModeArg,
+}
+
+/// Change the local activity measurement window (`24h`, `7d`, `30d`, `all`).
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct SetWindow {
+    /// Window length.
+    pub window: WindowArg,
+}
+
+/// Set canvas label mode (`auto`, `all`, or `none`).
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct SetLabels {
+    /// Label visibility mode.
+    pub labels: LabelsArg,
+}
+
+gpui::actions!(
+    network_map,
+    [
+        /// Open or focus the active profile's 2D network map.
+        Open,
+        /// Open or close the active profile's 2D network map.
+        Toggle,
+        /// Select the next node in canonical order.
+        StepNext,
+        /// Select the previous node in canonical order.
+        StepPrev,
+        /// Jump selection to the next space hub.
+        StepSpaceNext,
+        /// Jump selection to the previous space hub.
+        StepSpacePrev,
+        /// Open the selected room (asking which account when 2+ share it).
+        OpenSelected,
+        /// Pin or unpin the selected node in place.
+        TogglePin,
+        /// Show or hide directed space hierarchy arcs.
+        ToggleHierarchy,
+        /// Show or hide soft convex hulls around canonical space members.
+        ToggleHulls,
+        /// Show or hide locally observed people nodes.
+        TogglePeople,
+        /// Cycle canvas labels between auto, all, and none.
+        CycleLabels,
+        /// Cycle room sizing between dual, members, and activity.
+        NextSizeMode,
+        /// Pause or resume live message signal animations along edges.
+        ToggleSignals,
+        /// Emit a sample burst of message signals along visible edges.
+        BurstSignals,
+        /// Zoom the network map canvas in.
+        ZoomIn,
+        /// Zoom the network map canvas out.
+        ZoomOut,
+        /// Fit all visible nodes inside the canvas viewport.
+        Fit,
+        /// Re-run the force layout from deterministic initial coordinates.
+        Reseed,
+        /// Show or hide the right-hand node inspector panel.
+        ToggleInspector,
+        /// Show or hide the visual encoding legend overlay.
+        ToggleLegend,
+        /// Clear the current node selection and close any chooser.
+        ClearSelection,
+        /// Cancel the multi-account room-open chooser.
+        CancelChooseAccount,
+    ]
+);

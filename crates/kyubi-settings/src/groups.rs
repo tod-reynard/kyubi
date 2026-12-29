@@ -1541,6 +1541,116 @@ pub struct Navigator {
     pub follow_open_room: bool,
 }
 
+/// How the profile network map sizes room nodes (D1070).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkMapSizeMode {
+    /// Outer square scales with membership count; inner core scales with
+    /// messages per day.
+    #[default]
+    Dual,
+    /// Room size reflects membership count alone.
+    Members,
+    /// Room size reflects messages per day alone.
+    Activity,
+}
+
+/// Which activity window the profile network map starts on (D1070).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum NetworkMapWindow {
+    /// Last 24 hours.
+    #[serde(rename = "24h")]
+    Hours24,
+    /// Last 7 days.
+    #[default]
+    #[serde(rename = "7d")]
+    Days7,
+    /// Last 30 days.
+    #[serde(rename = "30d")]
+    Days30,
+    /// All locally indexed history (up to 365-day span normalization).
+    #[serde(rename = "all")]
+    All,
+}
+
+/// Which labels the profile network map draws on its canvas (D1070).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkMapLabels {
+    /// Spaces, own accounts, prominent rooms, and whatever is focused or
+    /// hovered.
+    #[default]
+    Auto,
+    /// Every node that fits without overlapping another label.
+    All,
+    /// Only the hovered or selected node and its neighbours.
+    None,
+}
+
+/// # Network map
+/// Defaults for the 2D profile network map (D1070). Everything it shows is
+/// read from local synced state and asks no server for anything.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "network_map", order = 160)]
+pub struct NetworkMap {
+    /// # Room sizing
+    /// Whether rooms show memberships and message activity together
+    /// (`dual`), memberships alone (`members`), or activity alone
+    /// (`activity`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "size", "dual", "members", "activity"])]
+    pub size_mode: NetworkMapSizeMode,
+    /// # Activity window
+    /// How far back local message counts are measured (`24h`, `7d`, `30d`,
+    /// or `all`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "window", "activity", "days"])]
+    pub window: NetworkMapWindow,
+    /// # Show space hierarchy
+    /// Draw directed canonical and listed space arcs.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "spaces", "hierarchy"])]
+    pub show_hierarchy: bool,
+    /// # Show space hulls
+    /// Draw soft enclosures around each space's canonical children.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "spaces", "hulls"])]
+    pub show_hulls: bool,
+    /// # Show people
+    /// Include locally observed active people beside rooms and spaces.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "members"])]
+    pub show_people: bool,
+    /// # Labels
+    /// Which node labels are shown on the canvas (`auto`, `all`, or `none`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "labels"])]
+    pub labels: NetworkMapLabels,
+    /// # Live message signals
+    /// Animate incoming synced messages along edges while the map is open.
+    /// Off whenever reduced motion is active.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "signals", "animation", "live"])]
+    pub live_signals: bool,
+    /// # People per room
+    /// Most locally observed people shown for one room (0 to 100).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "cap", "limit"])]
+    pub max_people_per_room: Within<0, 100, 12>,
+    /// # Total people
+    /// Most locally observed people shown across the whole map (0 to 2000).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "cap", "limit"])]
+    pub max_people_total: Within<0, 2000, 400>,
+}
+
+impl Default for NetworkMap {
+    fn default() -> Self {
+        Self {
+            size_mode: NetworkMapSizeMode::default(),
+            window: NetworkMapWindow::default(),
+            show_hierarchy: true,
+            show_hulls: true,
+            show_people: true,
+            labels: NetworkMapLabels::default(),
+            live_signals: true,
+            max_people_per_room: Within::default(),
+            max_people_total: Within::default(),
+        }
+    }
+}
+
 /// The key that sends a message.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]

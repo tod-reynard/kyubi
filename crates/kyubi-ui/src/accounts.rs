@@ -896,8 +896,10 @@ impl AccountModel {
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::RoomSettings { .. }
             // And the workspace the settings of the spaces
-            // (`workspace/nav_style.rs`).
+            // (`workspace/nav_style.rs`) and live network map pulses
+            // (`workspace/network_map.rs`).
             | AccountEvent::SpaceSettings { .. }
+            | AccountEvent::NetworkPulse(_)
             // The workspace hands a space browser's hierarchy to the browser
             // before the model sees the event.
             | AccountEvent::Hierarchy { .. }

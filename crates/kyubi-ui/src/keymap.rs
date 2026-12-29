@@ -2135,6 +2135,48 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", theme::Cancel, FIND),
         ]);
     }
+    // The 2D profile network map (D1070).
+    {
+        use crate::workspace::network_map_actions as network_map;
+        const IN: &str = "NetworkMap && !Input";
+        const IN_PLAIN: &str = "NetworkMap && !choosing && !Input";
+        const CHOOSING: &str = "NetworkMap && choosing && !Input";
+        rows.extend([
+            all("secondary-shift-g", network_map::Open, "Workspace"),
+            vim("space o g", network_map::Open, WS),
+            all("down", network_map::StepNext, IN),
+            bare("j", network_map::StepNext, IN),
+            bare("n", network_map::StepNext, IN),
+            all("up", network_map::StepPrev, IN),
+            bare("k", network_map::StepPrev, IN),
+            bare("p", network_map::StepPrev, IN),
+            all("pagedown", network_map::StepSpaceNext, IN),
+            bare("]", network_map::StepSpaceNext, IN),
+            all("pageup", network_map::StepSpacePrev, IN),
+            bare("[", network_map::StepSpacePrev, IN),
+            all("enter", network_map::OpenSelected, IN_PLAIN),
+            bare("f", network_map::TogglePin, IN_PLAIN),
+            bare("h", network_map::ToggleHierarchy, IN_PLAIN),
+            bare("u", network_map::ToggleHulls, IN_PLAIN),
+            bare("m", network_map::NextSizeMode, IN_PLAIN),
+            bare("l", network_map::CycleLabels, IN_PLAIN),
+            bare("s", network_map::ToggleSignals, IN_PLAIN),
+            bare("shift-s", network_map::BurstSignals, IN_PLAIN),
+            bare("=", network_map::ZoomIn, IN_PLAIN),
+            bare("+", network_map::ZoomIn, IN_PLAIN),
+            bare("-", network_map::ZoomOut, IN_PLAIN),
+            bare("0", network_map::Fit, IN_PLAIN),
+            all("home", network_map::Fit, IN_PLAIN),
+            bare("r", network_map::Reseed, IN_PLAIN),
+            bare("i", network_map::ToggleInspector, IN_PLAIN),
+            bare("?", network_map::ToggleLegend, IN_PLAIN),
+            all("escape", network_map::ClearSelection, IN_PLAIN),
+            all("escape", network_map::CancelChooseAccount, CHOOSING),
+        ]);
+        for (key, account) in DIGITS.into_iter().zip(1..) {
+            rows.push(bare(key, network_map::OpenSelectedAs { account }, CHOOSING));
+        }
+    }
     // Timed mutes, and why something notified (D340, D342), with the
     // dialog of both.
     {

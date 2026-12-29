@@ -994,6 +994,7 @@ impl Workspace {
         for task in cut {
             self.task_gone(task, cx);
         }
+        self.network_map_stop_all();
     }
 
     /// The actor of account `account` has ended, or another takes its place.
@@ -1013,6 +1014,7 @@ impl Workspace {
             self.task_gone(task, cx);
         }
         self.previews_let_go(account, cx);
+        self.forget_network_map_account(account, false, cx);
     }
 
     /// Whether task `id` was cut off.

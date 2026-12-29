@@ -2502,6 +2502,148 @@ expression: s
         "network"
       ]
     },
+    "network_map.labels": {
+      "description": "Which node labels are shown on the canvas (auto, all, or none).",
+      "type": "string",
+      "enum": [
+        "auto",
+        "all",
+        "none"
+      ],
+      "enumDescriptions": [
+        "Spaces, own accounts, prominent rooms, and whatever is focused or\nhovered.",
+        "Every node that fits without overlapping another label.",
+        "Only the hovered or selected node and its neighbours."
+      ],
+      "markdownEnumDescriptions": [
+        "Spaces, own accounts, prominent rooms, and whatever is focused or\nhovered.",
+        "Every node that fits without overlapping another label.",
+        "Only the hovered or selected node and its neighbours."
+      ],
+      "title": "Labels",
+      "markdownDescription": "Which node labels are shown on the canvas (`auto`, `all`, or `none`).",
+      "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network_map.live_signals": {
+      "type": "boolean",
+      "title": "Live message signals",
+      "description": "Animate incoming synced messages along edges while the map is open.\nOff whenever reduced motion is active.",
+      "markdownDescription": "Animate incoming synced messages along edges while the map is open.\nOff whenever reduced motion is active.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network_map.max_people_per_room": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "title": "People per room",
+      "description": "Most locally observed people shown for one room (0 to 100).",
+      "markdownDescription": "Most locally observed people shown for one room (0 to 100).",
+      "default": 12,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network_map.max_people_total": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2000,
+      "title": "Total people",
+      "description": "Most locally observed people shown across the whole map (0 to 2000).",
+      "markdownDescription": "Most locally observed people shown across the whole map (0 to 2000).",
+      "default": 400,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network_map.show_hierarchy": {
+      "type": "boolean",
+      "title": "Show space hierarchy",
+      "description": "Draw directed canonical and listed space arcs.",
+      "markdownDescription": "Draw directed canonical and listed space arcs.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network_map.show_hulls": {
+      "type": "boolean",
+      "title": "Show space hulls",
+      "description": "Draw soft enclosures around each space's canonical children.",
+      "markdownDescription": "Draw soft enclosures around each space's canonical children.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network_map.show_people": {
+      "type": "boolean",
+      "title": "Show people",
+      "description": "Include locally observed active people beside rooms and spaces.",
+      "markdownDescription": "Include locally observed active people beside rooms and spaces.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network_map.size_mode": {
+      "description": "Whether rooms show memberships and message activity together\n(dual), memberships alone (members), or activity alone\n(activity).",
+      "type": "string",
+      "enum": [
+        "dual",
+        "members",
+        "activity"
+      ],
+      "enumDescriptions": [
+        "Outer square scales with membership count; inner core scales with\nmessages per day.",
+        "Room size reflects membership count alone.",
+        "Room size reflects messages per day alone."
+      ],
+      "markdownEnumDescriptions": [
+        "Outer square scales with membership count; inner core scales with\nmessages per day.",
+        "Room size reflects membership count alone.",
+        "Room size reflects messages per day alone."
+      ],
+      "title": "Room sizing",
+      "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
+      "default": "dual",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "network_map.window": {
+      "description": "How far back local message counts are measured (24h, 7d, 30d,\nor all).",
+      "type": "string",
+      "enum": [
+        "24h",
+        "7d",
+        "30d",
+        "all"
+      ],
+      "enumDescriptions": [
+        "Last 24 hours.",
+        "Last 7 days.",
+        "Last 30 days.",
+        "All locally indexed history (up to 365-day span normalization)."
+      ],
+      "markdownEnumDescriptions": [
+        "Last 24 hours.",
+        "Last 7 days.",
+        "Last 30 days.",
+        "All locally indexed history (up to 365-day span normalization)."
+      ],
+      "title": "Activity window",
+      "markdownDescription": "How far back local message counts are measured (`24h`, `7d`, `30d`,\nor `all`).",
+      "default": "7d",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.badge": {
       "description": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their number, a dot, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
       "type": "string",
@@ -7876,6 +8018,154 @@ expression: s
             }
           },
           "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "network_map": {
+      "type": "object",
+      "properties": {
+        "labels": {
+          "description": "Which node labels are shown on the canvas (auto, all, or none).",
+          "type": "string",
+          "enum": [
+            "auto",
+            "all",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Spaces, own accounts, prominent rooms, and whatever is focused or\nhovered.",
+            "Every node that fits without overlapping another label.",
+            "Only the hovered or selected node and its neighbours."
+          ],
+          "markdownEnumDescriptions": [
+            "Spaces, own accounts, prominent rooms, and whatever is focused or\nhovered.",
+            "Every node that fits without overlapping another label.",
+            "Only the hovered or selected node and its neighbours."
+          ],
+          "title": "Labels",
+          "markdownDescription": "Which node labels are shown on the canvas (`auto`, `all`, or `none`).",
+          "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "live_signals": {
+          "type": "boolean",
+          "title": "Live message signals",
+          "description": "Animate incoming synced messages along edges while the map is open.\nOff whenever reduced motion is active.",
+          "markdownDescription": "Animate incoming synced messages along edges while the map is open.\nOff whenever reduced motion is active.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "max_people_per_room": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "title": "People per room",
+          "description": "Most locally observed people shown for one room (0 to 100).",
+          "markdownDescription": "Most locally observed people shown for one room (0 to 100).",
+          "default": 12,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "max_people_total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000,
+          "title": "Total people",
+          "description": "Most locally observed people shown across the whole map (0 to 2000).",
+          "markdownDescription": "Most locally observed people shown across the whole map (0 to 2000).",
+          "default": 400,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "show_hierarchy": {
+          "type": "boolean",
+          "title": "Show space hierarchy",
+          "description": "Draw directed canonical and listed space arcs.",
+          "markdownDescription": "Draw directed canonical and listed space arcs.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "show_hulls": {
+          "type": "boolean",
+          "title": "Show space hulls",
+          "description": "Draw soft enclosures around each space's canonical children.",
+          "markdownDescription": "Draw soft enclosures around each space's canonical children.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "show_people": {
+          "type": "boolean",
+          "title": "Show people",
+          "description": "Include locally observed active people beside rooms and spaces.",
+          "markdownDescription": "Include locally observed active people beside rooms and spaces.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "size_mode": {
+          "description": "Whether rooms show memberships and message activity together\n(dual), memberships alone (members), or activity alone\n(activity).",
+          "type": "string",
+          "enum": [
+            "dual",
+            "members",
+            "activity"
+          ],
+          "enumDescriptions": [
+            "Outer square scales with membership count; inner core scales with\nmessages per day.",
+            "Room size reflects membership count alone.",
+            "Room size reflects messages per day alone."
+          ],
+          "markdownEnumDescriptions": [
+            "Outer square scales with membership count; inner core scales with\nmessages per day.",
+            "Room size reflects membership count alone.",
+            "Room size reflects messages per day alone."
+          ],
+          "title": "Room sizing",
+          "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
+          "default": "dual",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window": {
+          "description": "How far back local message counts are measured (24h, 7d, 30d,\nor all).",
+          "type": "string",
+          "enum": [
+            "24h",
+            "7d",
+            "30d",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Last 24 hours.",
+            "Last 7 days.",
+            "Last 30 days.",
+            "All locally indexed history (up to 365-day span normalization)."
+          ],
+          "markdownEnumDescriptions": [
+            "Last 24 hours.",
+            "Last 7 days.",
+            "Last 30 days.",
+            "All locally indexed history (up to 365-day span normalization)."
+          ],
+          "title": "Activity window",
+          "markdownDescription": "How far back local message counts are measured (`24h`, `7d`, `30d`,\nor `all`).",
+          "default": "7d",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false
