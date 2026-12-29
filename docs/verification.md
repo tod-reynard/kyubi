@@ -47318,18 +47318,29 @@ assumes, and does not prove:
   emitted `Space` or `Room`. Second statements: the five direct NM-7
   clauses on `build_graph`, and
   `lemma_nm6_nm7_filter_and_endpoints_in_values`.
-- NM-8. People cap and deterministic selection. When
-  `!filter.show_people`, `filter.max_people_per_room == 0`, or
-  `filter.max_people_total == 0`, zero `Person` nodes and zero `Person`
-  `MemberEdge`s are emitted (while `Account` edges stay). Otherwise, no
-  room has more than `filter.max_people_per_room` `Person` edges, total
-  `Person` nodes never exceed `filter.max_people_total`, every emitted
-  `Person` has at least one emitted `Person` edge, and selection
-  deterministically prefers higher `msgs_in_window` then lower `id`.
-  Second statements: the direct cap, toggle, zero-cap and non-orphan
+- NM-8. People cap, bridge ranking, and cross-room edge preservation
+  (amended by D1071). When `!filter.show_people`,
+  `filter.max_people_per_room == 0`, or `filter.max_people_total == 0`,
+  zero `Person` nodes and zero `Person` `MemberEdge`s are emitted (while
+  `Account` edges stay). Otherwise, Stage 1 seeds up to
+  `filter.max_people_per_room` candidate people per emitted room/space
+  ranked by `(room_msgs_in_window, candidate_room_count, lower id)`, and
+  Stage 2 emits up to `filter.max_people_total` distinct `Person` nodes
+  from those Stage-1 candidates ranked by
+  `(peak_msgs_in_window, candidate_room_count, lower id)`, so people who
+  bridge multiple rooms rank ahead of single-room lurkers at equal
+  activity. Once a `Person` node is emitted, every locally observed
+  candidate `(person, room)` edge to an emitted room or space is emitted
+  (so a kept person is never severed from another visible room by that
+  room's Stage-1 cap), every emitted `Person` has at least one emitted
+  `Person` edge, and no room has more than `filter.max_people_total`
+  `Person` edges. Second statements: the direct cap, toggle, zero-cap,
+  non-orphan, cross-room completeness, and candidate-peak consistency
   clauses on `build_graph`, `lemma_nm8_people_cap_in_values`,
-  `lemma_nm8_stage2_multiroom_and_zero_caps_in_values`, and
-  `lemma_nm8_stage2_ignores_dropped_and_tiebreaks_in_values`.
+  `lemma_nm8_stage2_multiroom_and_zero_caps_in_values`,
+  `lemma_nm8_cross_room_edges_preserved_in_values`,
+  `lemma_nm8_cand_room_count_distinct_and_filtered_in_values`, and
+  `lemma_nm8_shared_rooms_tiebreak_in_values`.
 - NM-9. Normalized activity rates and monotone integer dual scores.
   `rate_tenths_per_day(msgs, window, observed_span_days)` computes
   `floor(msgs * 10 / max(1, min(window_days(window), max(1, observed_span_days))))`
@@ -47412,16 +47423,21 @@ assumes, and does not prove:
    node and folds (by `max` across active room-observing entries) into
    that account's `Account -> Room` `MemberEdge` only when that account
    also has an active `RoomObs` for the room.
-4. **Two-stage people cap and peak activity ranking (NM-8).** Stage 1
-   retains the top `max_people_per_room` eligible non-own persons per
-   emitted room/space, ranked by
-   `(merged max msgs_in_window in that room DESC, person id ASC)`. Stage
-   2 ranks Stage-1 surviving persons by
-   `(peak max msgs_in_window across their Stage-1 rooms DESC, person id ASC)`
-   (avoiding `u64` sum overflow and double-counting) and keeps the top
-   `max_people_total` persons and their Stage-1 edges. A person's
-   `seen_by` lists all active accounts that both observe the person and
-   actively observe the room of that observation.
+4. **Two-stage people cap, bridge ranking, and cross-room edge
+   preservation (NM-8, D1071).** Stage 1 seeds up to
+   `max_people_per_room` eligible non-own persons per emitted
+   room/space, ranked by
+   `(merged max msgs_in_window in that room DESC, distinct candidate emitted room count DESC, person id ASC)`.
+   Stage 2 ranks Stage-1 surviving persons by
+   `(peak max msgs_in_window across all candidate emitted rooms DESC, distinct candidate emitted room count DESC, person id ASC)`
+   (avoiding `u64` sum overflow and double-counting) and emits the top
+   `max_people_total` persons. For every emitted person, every candidate
+   `(person, room)` edge to an emitted room or space is emitted (never
+   pruned by another room's Stage-1 cap), and the person node's
+   `msgs_in_window` equals the maximum `msgs_in_window` across their
+   emitted edges. A person's `seen_by` lists all active accounts that
+   both observe the person and actively observe the room of that
+   observation.
 5. **Normalized `msgs/day` rate and piecewise-linear Q4 binary logarithm
    (NM-9).** `observed_span_days` merges across active observations by
    `max` (the account with longer local history knows the true observed

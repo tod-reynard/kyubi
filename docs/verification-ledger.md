@@ -77370,3 +77370,29 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `build_graph` proves `spec_build_graph_post` and invokes the frozen
   `lemma_post_implies_properties` to discharge all 25 direct literal
   `ensures` clauses.
+
+### 2026-12-29, The profile network map (D1071 NM-8 amendment, frozen spec)
+
+- **Component**: 183 (`kyubi-core::network_map`), amending `NM-8` per
+  [D1071](architecture.md#decision-records) and
+  [B1214](bug-ledger.md#b1214-2026-12-29-network-map-strips-cross-room-edges-for-kept-people-and-hides-lazy-loaded-member-coverage).
+- **Attempt**: froze the amended `NM-8` specification in
+  `crates/kyubi-core/src/network_map.rs` (3-tuple ranking by
+  `(msgs_in_window, candidate_room_count, lower id)`,
+  `spec_cand_person_msgs` peak across all candidate rooms,
+  `spec_emitted_person_edge` preserving every candidate edge of an
+  emitted person, updated `build_graph` postconditions including
+  cross-room completeness, and two new value lemmas
+  `lemma_nm8_cross_room_edges_preserved_in_values` and
+  `lemma_nm8_shared_rooms_tiebreak_in_values`).
+- **Outcome**: audited by `verus-auditor` (`gemini-4-hydrogen`, `xhigh`,
+  D89; 0 `WRONG`, 3 `WEAK` findings). Refined to add direct
+  `build_graph` candidate-peak `ensures` against emitted `Person` edges,
+  upgrade `lemma_nm8_cross_room_edges_preserved_in_values` with a
+  Stage-1-dropped high-activity room, add
+  `lemma_nm8_cand_room_count_distinct_and_filtered_in_values` covering
+  duplicate, filtered/stale, and Stage-1-dropped bridge counts, and sync
+  `docs/verification.md` Reading 4 and doc comments.
+  `people::build_people` stays stubbed until the proof commit.
+- **Trusted assumptions added**: none.
+- **Model**: Gemini 4 Neon in T3 Code.

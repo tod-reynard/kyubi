@@ -17755,3 +17755,34 @@ land it on `master`.
   with Verus). The 2D Barnes–Hut velocity Verlet solver and GPUI
   `canvas` renderer live in `kyubi-ui` under `EX-1` with zero new
   third-party crates and Kani bounds checks on quadtree and curve math.
+
+### D1071. The profile network map preserves cross-room person edges and offers opt-in member-list sync (accepted)
+
+Amends [D1070](#decision-records) on 2026-12-29 after the owner tried
+the network map on real accounts and saw most people linked to only one
+room ([bug-ledger.md](bug-ledger.md), B1214). Two causes produced that:
+Matrix Simplified Sliding Sync lazy-loads `(m.room.member, "$LAZY")` so
+unopened rooms cache only recent senders, and `NM-8` pruned a kept
+person's edges outside each room's top `max_people_per_room`.
+
+- **Cross-room person edges and bridge ranking (`NM-8`).** In
+  `kyubi-core::network_map` (component 183), `max_people_per_room` caps
+  per-room candidate seeding (Stage 1) and `max_people_total` caps
+  emitted `Person` nodes (Stage 2), ranking candidates by
+  `(msgs_in_window, shared_room_count, lower id)` so people who bridge
+  multiple emitted rooms rank ahead of single-room lurkers at equal
+  activity. Once a `Person` node is emitted, every locally observed
+  candidate edge `(person, room)` to an emitted room or space is emitted
+  rather than pruned by Stage 1.
+- **Zero network on open; opt-in paced member-list fetch.** Opening,
+  filtering, or keeping `ViewKind::NetworkMap` open remains strictly
+  zero-egress (D1070). The HUD and room inspector report how many joined
+  rooms hold full cached member lists (`Room::are_members_synced`). An
+  explicit user action (`network_map::SyncMembers`, cancellable via
+  `network_map::CancelSyncMembers`) fetches missing joined room member
+  lists through `Room::sync_members()` (`GET /rooms/{roomId}/members`,
+  egress row 1) with gentle per-room pacing within each account and,
+  when syncing two or more accounts under `All accounts`, sequential
+  account turns spaced by `kyubi_core::timing::fan_out_schedule` from
+  fresh OS randomness (D11, D134). Once fetched, `matrix-sdk` persists
+  members in SQLite so later opens stay zero-egress.
