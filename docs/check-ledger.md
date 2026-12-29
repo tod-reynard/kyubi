@@ -9538,3 +9538,111 @@ Backfilled on 2026-12-19 (issue 2).
   membership, strictly ascending `(NodeKind, id)` order, and canonical
   child edges for all members other than the space itself.
 - **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, `build_cand_pr_and_stats` took exec `filter: &Filter` used only in ghost specs, erasure warning
+
+- **Check**: `sh e2e/harness/automation-build.sh dev` in `on-ci.yml` run
+  `52493523597` on `ci/network-map`, at `1458285d4`.
+- **Change under test**: D1071 proof (`390e4e2e3`) and shell
+  (`1458285d4`).
+- **What failed**: plain `cargo` build of `kyubi-core` (with
+  `build.warnings = deny`) failed with `unused variable: filter` at
+  `crates/kyubi-core/src/network_map/people.rs:531` because `filter` was
+  referenced only inside `requires`/`ensures`/`invariant`/`proof` blocks
+  and erased under plain rustc.
+- **Cause**: passed `filter: &Filter` instead of
+  `Ghost(filter): Ghost<Filter>`.
+- **Bug**: none (unused-parameter erasure warning; Verus verification of
+  `kyubi-core` passed unfocused with `11676 verified, 0 errors` in run
+  `52493517344`).
+- **Follow-up**: changed `build_cand_pr_and_stats` to take
+  `Ghost(filter): Ghost<Filter>`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, `SyncPhase` path and `model.acct` borrow in `kyubi-ui`, slip
+
+- **Check**: `sh e2e/harness/automation-build.sh dev` in `on-ci.yml` run
+  `52496433368` on `ci/network-map`, at `5fe575087`.
+- **Change under test**: D1071 shell-review fixes (`5fe575087`).
+- **What failed**: `kyubi-ui` failed to compile with `E0603`
+  (`SyncPhase` is publicly exported from `kyubi_core::gate`, not
+  re-exported by `kyubi_core::account_state`) and `E0502`
+  (`cancel_network_member_sync_for` borrowed `self` mutably while
+  `model.acct` was still borrowed in `require_tor.rs`).
+- **Cause**: did not check `SyncPhase`'s public module path or bind
+  `let acct = model.acct;` before mutably borrowing `self`.
+- **Bug**: none (compile errors on unlanded branch).
+- **Follow-up**: imported `kyubi_core::gate::SyncPhase` and copied
+  `let acct = model.acct;` before calling
+  `cancel_network_member_sync_for`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, `clippy::single_match_else` on `Option` `match` in `people.rs`, slip
+
+- **Check**: `cargo clippy --workspace --all-targets` in `on-ci.yml` run
+  `52499142893` on `ci/network-map`, at `a7ea51301`.
+- **Change under test**: D1071 proof (`390e4e2e3`..`a7ea51301`).
+- **What failed**: `kyubi-core` generated 2 `clippy::single_match_else`
+  warnings at `crates/kyubi-core/src/network_map/people.rs:979` and
+  `1418`
+  (`match binary_search_person_score_id(...) { Some(ci) => ..., None => ... }`).
+- **Cause**: wrote `match` instead of `if let Some(ci) = ... else` on
+  `Option` lookups in `run_stage1_caps` and `run_stage2_caps`.
+- **Bug**: none (clippy style lint).
+- **Follow-up**: rewrote both lookups as `if let Some(ci) = ... else`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, `clippy::items_after_statements` on `type SyncTurn` in `network_map.rs`, slip
+
+- **Check**: `cargo clippy --workspace --all-targets` in `on-ci.yml` run
+  `52504856721` on `ci/network-map`, at `d9f0d7cc1`.
+- **Change under test**: D1071 (`d9f0d7cc1`).
+- **What failed**: `kyubi-ui` generated 1
+  `clippy::items_after_statements` warning for `type SyncTurn` declared
+  after statements inside `Workspace::sync_network_members`.
+- **Cause**: placed a local type alias mid-function under workspace
+  `clippy::pedantic`.
+- **Bug**: none (clippy style lint).
+- **Follow-up**: moved `type SyncTurn` to module scope in
+  `crates/kyubi-ui/src/workspace/network_map.rs`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, `sync_missing_members` error test counted SDK 500 retry as extra request, slip
+
+- **Check**: `cargo nextest run --workspace` in `on-ci.yml` run
+  `52510750963` on `ci/network-map`, at `59d5ca502`.
+- **Change under test**: D1071 (`59d5ca502`).
+- **What failed**:
+  `network_map::sync_missing_members_handles_errors_midflight_cancel_and_left_rooms`
+  passed its `total == 3`, `failed == 1`, and `synced == 1` assertions,
+  then failed `reqs_after - reqs_before == 2` with `left: 3` because
+  `matrix-sdk` retried the mocked HTTP 500 on Room A before returning
+  the error.
+- **Cause**: asserted total raw HTTP request count instead of checking
+  per-room request paths.
+- **Bug**: none (test assertion slip).
+- **Follow-up**: updated the test to assert on the actual request paths
+  (Room A and Room B requested; cancelled Room C and `Left` room never
+  requested).
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, room-ID sort order and unrefreshed mock snapshot in D1071 tests, slip
+
+- **Check**: `cargo nextest run --workspace --no-fail-fast` in
+  `on-ci.yml` run `52514275527` on `ci/network-map`, at `54d649078`.
+- **Change under test**: D1071 (`54d649078`).
+- **What failed**: 27/29 tests passed; 2 failed on test setup slips:
+  `sync_missing_members_handles_errors_midflight_cancel_and_left_rooms`
+  named rooms `!room-err-a`, `!room-ok-b`, `!room-cancel-c` where
+  `!room-cancel-c` sorts alphabetically before `!room-err-a`, and
+  `sync_members_tracks_coverage_uses_turns_for_multi_account_and_cancels`
+  mutated account 2's mock snapshot back to `members_synced: false`
+  without re-collecting it into `Workspace`.
+- **Cause**: test-fixture naming order and missing re-collection call in
+  the second phase of the view test.
+- **Bug**: none (test setup slips).
+- **Follow-up**: renamed test rooms to `!room-1-err`, `!room-2-ok`,
+  `!room-3-cancel`, `!room-4-left` and called
+  `Workspace::collect_network_map_now` before re-running multi-account
+  `SyncMembers`.
+- **Model**: Gemini 4 Neon in T3 Code.

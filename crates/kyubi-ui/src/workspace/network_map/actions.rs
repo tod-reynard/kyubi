@@ -232,5 +232,10 @@ gpui::actions!(
         ClearSelection,
         /// Cancel the multi-account room-open chooser.
         CancelChooseAccount,
+        /// Fetch full member lists (`GET /rooms/{roomId}/members`) for lazy-loaded
+        /// rooms in the active profile so cross-room people links populate (D1071).
+        SyncMembers,
+        /// Cancel an in-progress network-map member-list fetch (D1071).
+        CancelSyncMembers,
     ]
 );

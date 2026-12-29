@@ -77396,3 +77396,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `people::build_people` stays stubbed until the proof commit.
 - **Trusted assumptions added**: none.
 - **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, The profile network map (D1071 NM-8 amendment, verified)
+
+- **Component**: 183 (`kyubi-core::network_map`), proving the frozen
+  D1071 `NM-8` specification (`456b17c23`).
+- **Attempt**: added `build_cand_pr_and_stats` in `people.rs` to sort
+  candidate `(person, room)` edges and compute each person's distinct
+  emitted candidate room count
+  (`lemma_cand_person_room_count_from_slice`) and candidate peak
+  activity (`lemma_cand_person_msgs_is_max`), updated `PersonScore` and
+  `people_sort.rs` for 3-tuple `spec_better_person` ranking, and emitted
+  all candidate edges for every emitted `Person` node from `cand_pr`.
+- **Outcome**: verified on the first Verus CI run (`52492380785`,
+  `network_map` module: `261 verified, 0 errors`, default rlimit 10,
+  zero rlimit overrides) and passed full unfocused
+  `just verus kyubi-core` (`--no-cheating`, run `52493517344`:
+  `11676 verified, 0 errors`). Re-verified after changing
+  `build_cand_pr_and_stats`'s ghost-only `filter` parameter to
+  `Ghost(filter)`.
+- **Trusted assumptions added**: none.
+- **Model**: Gemini 4 Neon in T3 Code.

@@ -1459,6 +1459,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             show_people,
             live_signals,
             activity_partial,
+            members_synced_rooms,
+            members_total_rooms,
+            syncing_members,
             zoom_pct,
             inspector_open,
             choosing_account,
@@ -1480,6 +1483,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("show_people", *show_people)
                 .flag("live_signals", *live_signals)
                 .flag("activity_partial", *activity_partial)
+                .attr("members_synced_rooms", members_synced_rooms.to_string())
+                .attr("members_total_rooms", members_total_rooms.to_string())
+                .flag("syncing_members", *syncing_members)
                 .attr("zoom_pct", zoom_pct.to_string())
                 .flag("inspector_open", *inspector_open);
             if !choosing_account.is_empty() {

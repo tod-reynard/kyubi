@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 84;
+pub const PROTOCOL_VERSION: u32 = 85;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1496,6 +1496,12 @@ pub enum PanelModel {
         live_signals: bool,
         /// Whether local message history coverage is partial.
         activity_partial: bool,
+        /// Visible rooms and spaces whose full member list is locally cached (D1071).
+        members_synced_rooms: usize,
+        /// Total visible rooms and spaces in the current view (D1071).
+        members_total_rooms: usize,
+        /// Whether an opt-in member-list fetch is currently running (D1071).
+        syncing_members: bool,
         /// Camera zoom percentage.
         zoom_pct: u32,
         /// Whether the right-hand inspector is open.

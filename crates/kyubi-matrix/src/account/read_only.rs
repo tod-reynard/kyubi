@@ -355,6 +355,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ReadKeyLoss { .. }
         | Command::CollectNetworkMap { .. }
         | Command::WatchNetworkPulses { .. }
+        | Command::SyncNetworkMembers { .. }
         | Command::Shutdown
         | Command::Stop { .. }
         | Command::Wake => Asks::Nothing,

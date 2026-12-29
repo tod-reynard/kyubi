@@ -25,10 +25,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::time::Duration;
 
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::{OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomMemberships, RoomState};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::avatars;
 use super::message_index::MessageIndex;
@@ -36,6 +38,14 @@ use super::message_index::table::NetworkActivity;
 use super::notify::{ProfileIds, now_ms};
 use super::room_settings::{children, level_in, parent_events};
 use super::rows::{Keys, RoomKey};
+
+/// Gentle pause between consecutive `GET /rooms/{roomId}/members` calls inside
+/// one account's opt-in member-list fetch (D1071).
+const MEMBER_SYNC_PAUSE: Duration = Duration::from_millis(250);
+
+/// Maximum time to wait for one room's `/members` response before marking it
+/// failed and continuing to the next room.
+const MEMBER_SYNC_ROOM_LIMIT: Duration = Duration::from_secs(20);
 
 /// One joined room or space as one local account observes it locally.
 /// `Debug` omits the display name and carries no Matrix identifier.
@@ -55,6 +65,9 @@ pub struct NetworkRoomInfo {
     pub is_direct: bool,
     /// Whether the room is end-to-end encrypted.
     pub encrypted: bool,
+    /// Whether this account's local store holds the room's full member list
+    /// (`Room::are_members_synced()`), or only lazy-loaded members (D1071).
+    pub members_synced: bool,
     /// Total joined members from the synced room summary.
     pub members: u64,
     /// Messages observed locally within the requested window.
@@ -77,6 +90,7 @@ impl fmt::Debug for NetworkRoomInfo {
             .field("is_space", &self.is_space)
             .field("is_direct", &self.is_direct)
             .field("encrypted", &self.encrypted)
+            .field("members_synced", &self.members_synced)
             .field("members", &self.members)
             .field("msgs_in_window", &self.msgs_in_window)
             .field("observed_span_days", &self.observed_span_days)
@@ -135,6 +149,20 @@ impl fmt::Debug for NetworkMapSnapshot {
             .field("activity_partial", &self.activity_partial)
             .finish()
     }
+}
+
+/// Progress update from [`sync_missing_members`] (D1071).
+/// Carries counts alone — no room ID, MXID, or display name (D22, D92).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkMembersSyncProgress {
+    /// Rooms whose full member list synced cleanly during this pass.
+    pub synced: usize,
+    /// Rooms whose member-list request failed or timed out.
+    pub failed: usize,
+    /// Total joined rooms whose member list was missing when this pass started.
+    pub total: usize,
+    /// True on the final update (completed, cancelled, or nothing to fetch).
+    pub done: bool,
 }
 
 /// A live synced message signal for animating edge comets in the network map.
@@ -209,6 +237,7 @@ pub async fn collect_at(
         let is_space = room.is_space();
         let is_direct = room.is_direct().await.unwrap_or(false);
         let encrypted = room.encryption_state().is_encrypted();
+        let members_synced = room.are_members_synced();
         let members = room.joined_members_count();
         let colour_seed = avatars::seed(room_id.as_str());
         let name = room
@@ -288,6 +317,7 @@ pub async fn collect_at(
             is_space,
             is_direct,
             encrypted,
+            members_synced,
             members,
             msgs_in_window,
             observed_span_days,
@@ -334,4 +364,147 @@ fn member_label(user: &UserId, display: Option<&str>) -> String {
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map_or_else(|| user.localpart().to_owned(), ToOwned::to_owned)
+}
+
+/// Fetches full joined-member lists (`GET /rooms/{roomId}/members`) for this
+/// account's joined rooms that are still lazy-loaded (`!room.are_members_synced()`),
+/// on the user's explicit network-map request (D1071).
+///
+/// When `turn` is `Some`, waits for the multi-account `fan_out_schedule` turn
+/// before issuing any request (D11, D134). Cancelling (`cancel` becoming `true`
+/// or its sender dropping) stops waiting or pacing immediately with no further
+/// HTTP calls.
+pub async fn sync_missing_members(
+    client: &Client,
+    turn: Option<oneshot::Receiver<()>>,
+    mut cancel: watch::Receiver<bool>,
+    progress: mpsc::UnboundedSender<NetworkMembersSyncProgress>,
+) {
+    if *cancel.borrow() {
+        let _closed = progress.send(NetworkMembersSyncProgress {
+            synced: 0,
+            failed: 0,
+            total: 0,
+            done: true,
+        });
+        return;
+    }
+
+    if let Some(rx) = turn {
+        let go = tokio::select! {
+            biased;
+            () = wait_cancelled(&mut cancel) => false,
+            res = rx => res.is_ok(),
+        };
+        if !go || *cancel.borrow() {
+            let _closed = progress.send(NetworkMembersSyncProgress {
+                synced: 0,
+                failed: 0,
+                total: 0,
+                done: true,
+            });
+            return;
+        }
+    }
+
+    let mut missing: Vec<Room> = client
+        .rooms()
+        .into_iter()
+        .filter(|room| room.state() == RoomState::Joined && !room.are_members_synced())
+        .collect();
+    missing.sort_by(|a, b| {
+        a.joined_members_count()
+            .cmp(&b.joined_members_count())
+            .then_with(|| a.room_id().cmp(b.room_id()))
+    });
+
+    let mut total = missing.len();
+    let initial_len = total;
+    let mut synced = 0usize;
+    let mut failed = 0usize;
+    if total == 0 {
+        let _closed = progress.send(NetworkMembersSyncProgress {
+            synced: 0,
+            failed: 0,
+            total: 0,
+            done: true,
+        });
+        return;
+    }
+    let _closed = progress.send(NetworkMembersSyncProgress {
+        synced,
+        failed,
+        total,
+        done: false,
+    });
+
+    for (i, room) in missing.into_iter().enumerate() {
+        if *cancel.borrow() {
+            break;
+        }
+        if room.state() != RoomState::Joined {
+            total = total.saturating_sub(1);
+            let _closed = progress.send(NetworkMembersSyncProgress {
+                synced,
+                failed,
+                total,
+                done: false,
+            });
+            continue;
+        }
+        if room.are_members_synced() {
+            synced += 1;
+            let _closed = progress.send(NetworkMembersSyncProgress {
+                synced,
+                failed,
+                total,
+                done: false,
+            });
+            continue;
+        }
+        let outcome = tokio::select! {
+            biased;
+            () = wait_cancelled(&mut cancel) => None,
+            res = tokio::time::timeout(MEMBER_SYNC_ROOM_LIMIT, room.sync_members()) => Some(res),
+        };
+        match outcome {
+            None => break,
+            Some(Ok(Ok(()))) => synced += 1,
+            Some(Ok(Err(_)) | Err(_)) => failed += 1,
+        }
+        let _closed = progress.send(NetworkMembersSyncProgress {
+            synced,
+            failed,
+            total,
+            done: false,
+        });
+        if i + 1 < initial_len {
+            let cancelled = tokio::select! {
+                biased;
+                () = wait_cancelled(&mut cancel) => true,
+                () = tokio::time::sleep(MEMBER_SYNC_PAUSE) => false,
+            };
+            if cancelled {
+                break;
+            }
+        }
+    }
+
+    let _closed = progress.send(NetworkMembersSyncProgress {
+        synced,
+        failed,
+        total,
+        done: true,
+    });
+}
+
+async fn wait_cancelled(cancel: &mut watch::Receiver<bool>) {
+    if *cancel.borrow() {
+        return;
+    }
+    loop {
+        if cancel.changed().await.is_err() || *cancel.borrow() {
+            return;
+        }
+    }
 }

@@ -5686,26 +5686,75 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),
-      [D5, D6, D10, D11, D15, D16, D20, D23, D37](docs/architecture.md#decision-records)).
+      [research](docs/research/2026-12-29-latex-math-and-merman-plugin.md),
+      [D5, D6, D10, D11, D15, D16, D20, D23, D37, D134, D850, D930](docs/architecture.md#decision-records)).
       *Problem:* decide whether and how third-party runtime extensions
       could work in a pure-Rust, privacy-first, Tor-capable E2EE client
-      without breaking transport isolation or leaking keys/messages.
-      *Intended outcome:* **defer until after the first release** and
-      exhaust declarative options first (themes, keymaps, layouts,
-      slash-command templates, room filters, compiled-in `FeatureModule`
-      crates). Native dynamic libraries (`abi_stable`, `stabby`) are
-      rejected because they share process memory and OS sockets. If
-      runtime plugins are later chosen, target WebAssembly Component
-      Model + WIT (`wasmi` or `wasmtime`, the latter requiring
-      `Apache-2.0 WITH LLVM-exception` in `deny.toml`) inside a separate
-      network-denied `kyubi-plugin-host` helper process (D5 pattern),
-      rendering only bounded declarative `WidgetNode` ASTs, gated by
-      verified default-deny capabilities, per-account sandbox isolation,
-      hash pinning, `--no-plugins` safe mode and explicit taint warnings
-      whenever `read.room_messages` meets any egress capability.
-      *Done when:* the user either records a decision not to support
-      runtime plugins, or approves 3–5 motivating use cases and kicks
-      off the Stage 1 WIT / `wasmi`-vs-`wasmtime` spike.
+      without breaking transport isolation, OS hardening (ACG / no-
+      `PROT_EXEC`), or leaking keys/messages. *Intended outcome:*
+      **defer until after the first release** and exhaust declarative
+      options first (themes, keymaps, layouts, slash-command templates,
+      room filters, compiled-in `FeatureModule` crates). Native dynamic
+      libraries (`abi_stable`, `stabby`) are rejected because they
+      share process memory and OS sockets. If runtime plugins are later
+      chosen, run **no-JIT WASM by default** (`wasmi 2.0` or
+      `wasmtime 52.0` Pulley, the latter requiring `Apache-2.0 WITH
+      LLVM-exception` in `deny.toml` and allowing an optional separate
+      non-ACG worker if per-plugin JIT is ever opted in) inside a
+      lazy-spawned, network-denied, dynamic-code-denied worker process
+      **per `(plugin, active profile)`** (D134), returning bounded
+      declarative `WidgetNode` ASTs or SVG routed through `kyubi-decoder`
+      (D850, D930), gated by verified default-deny per-account/room
+      capabilities, hash pinning, `--no-plugins` safe mode and explicit
+      taint warnings whenever `read.room_messages` meets any egress
+      capability. *Done when:* the user either records a decision not
+      to support runtime plugins, or approves 3–5 motivating use cases
+      (starting with [merman-plugin.md](docs/plans/merman-plugin.md))
+      and kicks off the Stage 1 `wasmi 2.0`-vs-`wasmtime` Pulley spike.
+
+- [ ] Exploratory: LaTeX math (`data-mx-maths`, Matrix v1.11 / MSC2191)
+      and on-demand `svg` code-block preview
+      ([plan](docs/plans/latex-math.md),
+      [research](docs/research/2026-12-29-latex-math-and-merman-plugin.md),
+      [D15, D21, D23, D25, D27, D180, D200, D207, D841, D842, D850, D930](docs/architecture.md#decision-records)).
+      *Problem:* Matrix v1.11 standardizes inline `<span data-mx-maths>`
+      and block `<div data-mx-maths>`, which Kyubi's sanitizer currently
+      drops, and users have no way to render or send LaTeX math safely
+      without bundling a TeX compiler or JS runtime; ` ```svg ` code
+      blocks can also preview on demand via D930's existing
+      `kyubi-decoder` `resvg` worker at zero extra dependency cost.
+      *Intended outcome:* run a Linux CI size/fuzz/licence spike on
+      pure-Rust math engines (`RaTeX 0.1.16` with `mhchem` off as
+      primary candidate; `latex-rust 4.0.2` blocked on D21/D27 while
+      `dvipsnames.tsv` carries `LPPL-1.3c`), extend
+      `kyubi_core::rich_text::sanitize` with formula caps and spoiler
+      precedence, render math inside confined `kyubi-decoder` returning
+      RGBA pixels + baseline metrics, wire atomic whole-formula
+      selection in `text_select.rs`, add `$...$`/`$$...$$` composer
+      sending with `code` or two-tier HTML approximation fallback, and
+      add click-to-preview on ` ```svg ` code blocks. *Done when:* the
+      Step 0 fuzz/size/licence spike is recorded in `docs/research/`,
+      open design choices are promoted to a `D`-record, and Steps 1–3
+      land and pass CI.
+
+- [ ] Exploratory: Mermaid diagrams (`merman`) as a WASM plugin
+      ([plan](docs/plans/merman-plugin.md),
+      [research](docs/research/2026-12-29-latex-math-and-merman-plugin.md),
+      [plugin-system.md](docs/plans/plugin-system.md),
+      [D25, D134, D200, D842, D850, D930](docs/architecture.md#decision-records)).
+      *Problem:* D930 keeps Mermaid out of core Kyubi because `merman`
+      adds 27–41 MB and ~1M lines of weekly-churning single-author code,
+      leaving users who want ` ```mermaid ` diagrams with raw source
+      code. *Intended outcome:* once `plugin-system.md` Stages 1–2
+      exist, package `merman` (`MIT OR Apache-2.0` default features, no
+      ELK, no `merman-resvg`) as an opt-in no-JIT WASM plugin under
+      `ui.render_code_block("mermaid")` emitting SVG into Kyubi's
+      existing `kyubi-decoder` `resvg` worker (D930), with a per-block
+      Diagram/Code toggle and atomic source-copy selection. *Done when:*
+      `plugin-system.md` Stages 1–2 land, `kyubi-plugin-merman` is built
+      and benchmarked under `wasmi 2.0` / `wasmtime` Pulley, and 50,000
+      fuzzed inputs pass the WASM -> `kyubi-decoder` pipeline without UI
+      freezes or leaks.
 
 - [ ] The proof of `clear_hidden` (component 96, WR-1 and WR-2) that a
       random seed stops

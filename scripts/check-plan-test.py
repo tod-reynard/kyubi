@@ -118,7 +118,8 @@ def expect(label: str, got: object, want: object, report: str) -> None:
 STAGE_CASES: list[tuple[str, list[str], set[str], str]] = [
     ("documentation, CI and the other workspaces run no stage and no cargo",
      ["docs/architecture.md", "AGENTS.md", "TODO.md", "README.md", ".github/workflows/ci.yml",
-      ".agents/skills/rust/SKILL.md", "fuzz/fuzz_targets/socks_feed.rs", "lint-canary/src/main.rs",
+      ".agents/skills/rust/SKILL.md", ".agents/agents/a.md", ".codex/agents/a.toml",
+      "fuzz/fuzz_targets/socks_feed.rs", "lint-canary/src/main.rs",
       "e2e/harness/e2e.sh", "scripts/sweep.py", "scripts/check-plan-test.py", "rustfmt.toml",
       ".config/nextest.toml"],
      set(), NO_CARGO),
@@ -164,7 +165,9 @@ def part_one() -> None:
         input=b"justfile\n", capture_output=True, check=True,
     ).stdout
     for label, paths, want in [
-        ("documentation alone is documentation alone", ["docs/architecture.md", "AGENTS.md", ".claude/agents/a.md"], "true"),
+        ("documentation alone is documentation alone",
+         ["docs/architecture.md", "AGENTS.md", ".agents/agents/a.md", ".claude/agents/a.md", ".codex/agents/a.toml"],
+         "true"),
         ("a workflow is not", ["docs/architecture.md", ".github/workflows/ci.yml"], "false"),
         ("a script is not", ["scripts/land.py"], "false"),
         ("a Markdown file inside a crate is not", ["crates/kyubi-ui/README.md"], "false"),

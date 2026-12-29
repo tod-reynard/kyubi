@@ -34,12 +34,18 @@ The plan for SVG avatars is of **2026-12-25** too. Its question is
 Q1200. The plans for confining `kyubi-tor`, native platform looks and
 system accessibility, and the profile network map were written on
 **2026-12-28** and are **proposed**, with candidate questions not yet
-assigned `Q`-numbers.
+assigned `Q`-numbers. The plans for LaTeX math (`data-mx-maths` and
+on-demand ` ```svg ` code-block preview) and for `merman` as a WASM
+plugin — together with the 2026-12-29 update to the plugin system plan —
+were written on **2026-12-29** and are **proposed**, with candidate
+questions not yet assigned `Q`-numbers.
 
 ## Index
 
 | Plan | Scope | Core / Verus impact | Touches existing decisions |
 |---|---|---|---|
+| [LaTeX math and `svg` code-block preview](latex-math.md) | Matrix v1.11 (`data-mx-maths`) inline/block LaTeX math rendered in confined `kyubi-decoder` (pure-Rust math engine, no TeX/JS), atomic whole-formula text selection, `$...$`/`$$...$$` composer sending with two-tier HTML approximation or `<code>` fallback, plus zero-dep click-to-preview for ` ```svg ` code blocks reusing D930 | `kyubi-core::rich_text` extending HS-1..HS-9 for `data-mx-maths`, byte/formula caps, spoiler precedence, and pure AST-to-HTML fallback walker | Extends D15, D25, D180, D200, D207, D841, D842, D850, D930; respects D21/D23/D27; builds on [2026-12-29-latex-math-and-merman-plugin.md](../research/2026-12-29-latex-math-and-merman-plugin.md) |
+| [Mermaid (`merman`) as a WASM plugin](merman-plugin.md) | Optional pure-Rust `merman` WASM plugin emitting SVG into Kyubi's existing `kyubi-decoder` `resvg` worker (D930), running no-JIT in a per-`(plugin, active profile)` worker with zero core binary bloat | Relies on `kyubi-core::plugin` (`ui.render_code_block`, input/memory caps, D134 profile boundary) | Keeps D930 intact in core Kyubi; depends on [plugin-system.md](plugin-system.md) Stages 1–2; builds on [2026-12-25-svg-and-mermaid.md](../research/2026-12-25-svg-and-mermaid.md) and [2026-12-29-latex-math-and-merman-plugin.md](../research/2026-12-29-latex-math-and-merman-plugin.md) |
 | [Profile network map](network-map.md) | 2D force-directed graph of the active profile's locally synced spaces, dual-encoded rooms (memberships + msgs/day), active people, own accounts, canonical vs. non-canonical space arcs, and live message comets — zero network requests and zero new crates; accepted as D1070 on 2026-12-28 | `kyubi-core::network_map` (component 183, `NM-1`..`NM-12`): profile boundary, canonical vs. listed edge classification, opposing-arc detection, filtering, people cap, monotone integer dual metrics, multi-account open check, keyboard focus step | Accepted as D1070; builds on D11, D15, D16, D17, D22, D23, D25, D37, D92, D106, D109, D134, D137, D200, D842, D890; builds on [2026-12-28-network-map.md](../research/2026-12-28-network-map.md); mockup [workspace.html?scene=network](../design/mockups/workspace.html?scene=network) |
 | [Native platform looks](native-platform-looks.md) | Native Windows 11 (Fluent 2 / Mica / Mica Alt / Acrylic / Smoke), macOS (Tahoe Liquid Glass via `NativeView` / Sequoia vibrancy), GNOME (Libadwaita), KDE Plasma (Breeze / `org.kde.kdeglobals.*` portal), and portable Linux/Flatpak themes, `system(...)` colour tokens, `[platform.*]` overrides, native window controls, tab/split styles, and OS accessibility defaults with opt-outs | `kyubi-core::theme_lookup` platform precedence & `system(...)` resolution; `see_through` explicit material fallback & alpha/Smoke proofs; `appearance` accessibility tri-states & text-scale clamp; `window_chrome` layout/style resolver; `identity` `Dim` scrim / `TabOnly` focus | Extends D880–D889, D1000–D1008, D400–D401, D200; keeps D15, D23, D25, D137, D842, D885; builds on [2026-12-28-native-platform-design.md](../research/2026-12-28-native-platform-design.md) |
 | [Confining `kyubi-tor`](tor-confinement.md) | OS confinement of the embedded Tor helper (`arti-client 0.49.0`): Linux Landlock (ABI v1–v6+) + targeted `seccomp`, Windows LPAC + Named-Pipe SOCKS bridge, macOS Seatbelt, runtime self-probe and pluggable-transport mode | `kyubi-core` confinement verdict permit and restart-on-PT-change rule | Builds on D5, D6, D15, D20, D35, D632 and D850; no new third-party crates (D842) |
@@ -49,7 +55,7 @@ assigned `Q`-numbers.
 | [Discord-grade threads](discord-grade-threads.md) | Per-thread notification overrides, sidebar thread sub-items, cross-room thread inbox and optional thread names | `kyubi-core::thread_rules` 4-level policy; sidebar cap/auto-collapse rules | **Supersedes D53** if local subscriptions notify without MSC4306; extends D49, D58, D60, D61 |
 | [i18n and l10n](i18n-and-l10n.md) | Context-safe, grammatically sound Rust localisation (Project Fluent + ICU4X) with compile-time checking | `kyubi-core` emits typed enums only (replaces hardcoded `"New message"` in `notify.rs`) | Preserves D23 / AT-5 fixed-English wire text |
 | [Themes](runtime-theming.md) | Theme directories with four colour schemes, a theme editor, see-through windows; decided 2026-12-25 (D880 to D884), being built | `kyubi-core::theme_lookup`: which themes give a value, and making a colour readable (component 156) | Extends Q117 / §37 theme contrast (`BC-1..BC-5`) |
-| [Plugin system (maybe)](plugin-system.md) | Exploratory evaluation of native dylibs, WASM Component Model (WIT), embedded scripting and out-of-process RPC | `kyubi-core::plugin` capability & taint/non-interference gate (if adopted) | Must uphold D6, D11, D16, D20, D23, D37; deferred behind declarative options |
+| [Plugin system (maybe)](plugin-system.md) | Exploratory evaluation of native dylibs, no-JIT WASM (`wasmi 2.0` / `wasmtime 52.0` Pulley default, optional per-plugin JIT in a separate worker), embedded scripting, per-`(plugin, active profile)` workers (D134), and `ui.render_code_block` SVG -> `kyubi-decoder` handoff | `kyubi-core::plugin` capability & taint/non-interference gate (if adopted) | Must uphold D6, D11, D16, D20, D23, D37, D134, D850, D930; deferred behind declarative options |
 | [Privacy dashboard](privacy-dashboard.md) | Unified audit panel for public device display names, `m.tz` timezone, 3PIDs, per-account IP/country checks, cross-account linkage and same-homeserver `paused`/`on_demand` startup controls | `kyubi-core::privacy_audit` pure ID-based findings, exclusive-group state invariant, D11-paced refresh | Reuses `device_name` (`DN-1`..`DN-8`); upholds D6, D11, D16, D22, D23, D25, D37, D46 |
 | [Per-account VPN proxies](per-account-vpn-proxies.md) | Evaluation of Mullvad Browser random SOCKS5 mode and five other privacy VPNs, plus a provider-agnostic sticky disjoint `proxy-pool` on top of `Route::UserProxy` | `kyubi-core::egress` disjoint pool assignment, CIDR validation and fail-closed checks (`PP-1`..`PP-4`) | Confirms D6 Tor isolation; stays inside `NetworkPolicy::Proxy` (`EG-6`, D16, D20, D48) |
 | [Performance and responsiveness](performance-and-responsiveness.md) | Scale plan for thousands of rooms, millions of users and hundreds of events/sec, DWIM non-blocking input composition, and deterministic CI benchmarks (`gungraun` + `divan`) | Replace O(N^2) `member_order` and `keys::rank` with verified O(N log N); `kyubi-core::input_queue` (`IQ-1`..`IQ-4`) | Preserves D13 sliding sync, D15 core purity and D18 sans-IO boundaries |
@@ -120,5 +126,13 @@ assigned `Q`-numbers.
   (**Runtime theming**).
 - **SVG avatars** take their colours from the theme
   (**Runtime theming**).
+- **LaTeX math** extends `kyubi-decoder` (D850) and reuses D930's
+  `resvg` path for on-demand ` ```svg ` code-block preview, keeping
+  heavy non-spec block renderers like **Mermaid (`merman`)** out of core
+  Kyubi as an optional **Plugin system** extension.
+- **Mermaid (`merman`) as a WASM plugin** is the flagship pure-transform
+  motivation for the **Plugin system**, exercising its no-JIT
+  per-`(plugin, active profile)` worker and `ui.render_code_block` SVG
+  -> `kyubi-decoder` handoff.
 - Every open tracking entry lives in
   [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).

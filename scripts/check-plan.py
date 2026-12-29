@@ -119,6 +119,7 @@ NO_CARGO_DIRS = (
     "docs/",
     ".agents/",
     ".claude/",
+    ".codex/",
     ".github/",
     "LICENSES/",
     "e2e/",
@@ -144,7 +145,7 @@ NO_CARGO_FILES = {
 
 # --docs-only: what no compiler, test or workflow reads, but for the
 # inventory test (see the docstring).
-DOC_DIRS = ("docs/", ".agents/", ".claude/", "LICENSES/")
+DOC_DIRS = ("docs/", ".agents/", ".claude/", ".codex/", "LICENSES/")
 DOC_FILES = {"AGENTS.md", "CLAUDE.md", "README.md", "TODO.md", "LICENSE", "REUSE.toml", ".rumdl.toml"}
 
 # The workspaces, by the directory of their manifest, and where their

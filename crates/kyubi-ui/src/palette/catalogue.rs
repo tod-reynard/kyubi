@@ -635,6 +635,18 @@ pub(crate) const ROWS: &[Row] = &[
         "network_map::ToggleLegend",
         "Show or hide the network map legend",
     ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::SyncMembers",
+        "Fetch missing room member lists",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::CancelSyncMembers",
+        "Cancel fetching room member lists",
+    ),
     each(
         NETWORK_MAP,
         IN_NETWORK_MAP,

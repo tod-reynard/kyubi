@@ -43,8 +43,8 @@ default:
 islands := ""
 
 # Format Rust (verusfmt inside verus!, rustfmt elsewhere) and Markdown, then
-# refresh the skill mirror.
-[doc("Format the Rust and Markdown, and refresh the skill mirror")]
+# refresh the skill and agent mirrors.
+[doc("Format the Rust and Markdown, and refresh the skill and agent mirrors")]
 fmt:
     cargo verus fmt --all -- --edition 2024
     cargo verus fmt --all --manifest-path tor/Cargo.toml -- --edition 2024
@@ -53,21 +53,22 @@ fmt:
     [ -z "{{ islands }}" ] || verusfmt --verus-only --edition 2024 {{ islands }}
     {{ rumdl }} fmt .
     just sync-skills
+    just sync-agents
 
 # Each step prints what it runs. The sweep comes first, so a check never builds
 # on top of copies nobody has used for days. CI is the gate (AGENTS.md,
 # Committing); this runs CI's clippy, test and verify jobs here, to reproduce a
 # CI failure locally.
 [doc("Run CI's clippy, test and verify jobs here, to reproduce a failure (slow)")]
-ci: sweep md-check skills-check reuse upstream-lint fmt-check clippy deny test verify erasure
+ci: sweep md-check skills-check agents-check reuse upstream-lint fmt-check clippy deny test verify erasure
 
 # The checks that build nothing, for while you iterate (D83): Markdown, the
-# skill mirror, REUSE, the list of what waits on other projects, the Rust
-# format check of what changed (`fmt-check-changed`) and the scan of what shells
-# can reach in verified code. `just check` runs them first; `just lint all`
-# checks the format of every file.
+# skill and agent mirrors, REUSE, the list of what waits on other projects,
+# the Rust format check of what changed (`fmt-check-changed`) and the scan of
+# what shells can reach in verified code. `just check` runs them first;
+# `just lint all` checks the format of every file.
 [doc("Check formatting, Markdown, licences and the Verus API; builds nothing")]
-lint scope="changed": md-check skills-check reuse upstream-lint (fmt-check-changed scope) api-check
+lint scope="changed": md-check skills-check agents-check reuse upstream-lint (fmt-check-changed scope) api-check
 
 # `just lint`, then the cargo stages the branch's changes can affect, and only
 # those (every stage with the scope `all`): clippy on the root workspace and
@@ -196,6 +197,18 @@ sync-skills:
 [doc("Check that .claude/skills matches .agents/skills")]
 skills-check:
     diff -r .agents/skills .claude/skills
+
+# Sync .claude/agents and .codex/agents from .agents/agents, preserving
+# harness-specific settings (scripts/sync-agents.py).
+[doc("Sync .claude/agents and .codex/agents from .agents/agents")]
+sync-agents:
+    uv run --no-project python scripts/sync-agents.py
+
+# Fail if .claude/agents or .codex/agents has drifted from .agents/agents
+# or breaks a harness's schema (scripts/sync-agents.py --check).
+[doc("Check that .claude/agents and .codex/agents match .agents/agents")]
+agents-check:
+    uv run --no-project python scripts/sync-agents.py --check
 
 # Fail on a file without copyright and licence information.
 [doc("Check that every file states its copyright and licence")]

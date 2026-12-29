@@ -63,7 +63,7 @@ use matrix_sdk_ui::timeline::{
     TimelineReadReceiptTracking,
 };
 use secrecy::{ExposeSecret as _, SecretString};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
@@ -107,7 +107,7 @@ use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::mentions::{self, DraftText};
 use super::message_index::MessageIndex;
 use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
-use super::network_map::{self, NetworkMapSnapshot, NetworkPulse};
+use super::network_map::{self, NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_reads::KeptNews;
@@ -960,6 +960,19 @@ pub enum Command {
     WatchNetworkPulses {
         /// Whether live message pulses should be forwarded.
         enabled: bool,
+    },
+    /// Fetch full joined-member lists (`GET /rooms/{roomId}/members`) for
+    /// joined rooms whose member list is still lazy-loaded, on the user's
+    /// explicit network-map request (D1071). When several accounts in one
+    /// profile fetch together, `turn` paces them via the core's
+    /// `fan_out_schedule` (D11, D134).
+    SyncNetworkMembers {
+        /// Wait for this turn before issuing any HTTP request, when `Some`.
+        turn: Option<oneshot::Receiver<()>>,
+        /// Stops waiting and further room fetches when `true` or dropped.
+        cancel: watch::Receiver<bool>,
+        /// Receives per-room progress and the final `done: true` update.
+        progress: mpsc::UnboundedSender<NetworkMembersSyncProgress>,
     },
     /// Stop as [`Command::Shutdown`] does, and answer once every task has
     /// ended and the key pool was told: a removal's `StopActor` step
@@ -4039,6 +4052,19 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 if !enabled {
                     while actor.pulse_rx.try_recv().is_ok() {}
                 }
+            }
+            Command::SyncNetworkMembers {
+                turn,
+                cancel,
+                progress,
+            } => {
+                let client = actor.client.clone();
+                let busy = actor.busy.raise();
+                actor.tasks.retain(|task| !task.is_finished());
+                actor.tasks.push(tokio::spawn(async move {
+                    let _busy = busy;
+                    network_map::sync_missing_members(&client, turn, cancel, progress).await;
+                }));
             }
             Command::Stop { done } => return Some(done),
             Command::Wake => actor.restart.wake(),

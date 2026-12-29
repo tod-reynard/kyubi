@@ -264,6 +264,7 @@ impl Workspace {
             ui: std::mem::take(&mut self.timeline_ui),
             threads: self.threads.take_state(),
         };
+        let nm_was_open = self.network_map_is_open();
         let replaced = std::mem::replace(&mut self.layout, layout);
         // A loaded workspace has no jump list yet. Focusing its focused group
         // again changes nothing else and records the room it shows, so that
@@ -281,6 +282,14 @@ impl Workspace {
         self.timeline_ui = state.ui;
         self.threads.put_state(state.threads);
         self.layout_changed(cx);
+        if !nm_was_open && self.network_map_is_open() {
+            self.on_network_map_opened(cx);
+        } else {
+            if nm_was_open && !self.network_map_is_open() {
+                self.cancel_network_member_sync();
+            }
+            self.sync_network_pulse_watch(cx);
+        }
         self.status = if dropped {
             Some(StatusLine::failed(ROOMS_DROPPED))
         } else {

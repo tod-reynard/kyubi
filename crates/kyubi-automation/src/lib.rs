@@ -2599,6 +2599,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             show_people: map.show_people,
             live_signals: map.live_signals,
             activity_partial: map.activity_partial,
+            members_synced_rooms: map.members_synced_rooms,
+            members_total_rooms: map.members_total_rooms,
+            syncing_members: map.syncing_members,
             zoom_pct: map.zoom_pct,
             inspector_open: map.inspector_open,
             choosing_account: map

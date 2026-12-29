@@ -22,10 +22,10 @@ use kyubi_core::network_map::{
 };
 
 use super::actions::{
-    BurstSignals, CancelChooseAccount, ClearSelection, CycleLabels, Fit, NodeKindArg, OpenSelected,
-    OpenSelectedAs, Reseed, SelectNode, SetAccountFilter, SetSizeMode, SetWindow, SizeModeArg,
-    Toggle, ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin,
-    ToggleSignals, WindowArg, ZoomIn, ZoomOut,
+    BurstSignals, CancelChooseAccount, CancelSyncMembers, ClearSelection, CycleLabels, Fit,
+    NodeKindArg, OpenSelected, OpenSelectedAs, Reseed, SelectNode, SetAccountFilter, SetSizeMode,
+    SetWindow, SizeModeArg, SyncMembers, Toggle, ToggleHierarchy, ToggleHulls, ToggleInspector,
+    ToggleLegend, TogglePeople, TogglePin, ToggleSignals, WindowArg, ZoomIn, ZoomOut,
 };
 use super::{format_rate, label_mode_name, node_kind_name};
 use crate::a11y::Pressable as _;
@@ -225,6 +225,39 @@ impl Workspace {
         } else {
             "Signals: Paused"
         };
+        let snap = self.network_map_snap();
+        let unsynced_members = snap
+            .members_total_rooms
+            .saturating_sub(snap.members_synced_rooms);
+        let sync_members_chip = if nm.syncing_members {
+            Some(
+                self.nm_chip(
+                    p,
+                    format!("{base}.sync_members"),
+                    "Cancel fetching missing member lists".to_owned(),
+                    true,
+                    Box::new(CancelSyncMembers),
+                )
+                .child(format!(
+                    "Fetching {}/{} · Cancel",
+                    nm.sync_members_done,
+                    nm.sync_members_total.max(1)
+                )),
+            )
+        } else if unsynced_members > 0 {
+            Some(
+                self.nm_chip(
+                    p,
+                    format!("{base}.sync_members"),
+                    format!("Fetch full member lists for {unsynced_members} rooms"),
+                    false,
+                    Box::new(SyncMembers),
+                )
+                .child(format!("Fetch members ({unsynced_members})")),
+            )
+        } else {
+            None
+        };
 
         let layers = div()
             .flex()
@@ -293,7 +326,8 @@ impl Workspace {
                     )
                     .child("Burst"),
                 )
-            });
+            })
+            .children(sync_members_chip);
 
         div()
             .flex_none()
@@ -373,6 +407,36 @@ impl Workspace {
                         .child("local history"),
                 )
             })
+            .when(snap.syncing_members, |d| {
+                d.child(
+                    div()
+                        .px(scaled(5.))
+                        .py(spaced(1.))
+                        .rounded(RADIUS_SMALL)
+                        .bg(t.selection)
+                        .text_size(scaled(10.))
+                        .text_color(t.text)
+                        .child("fetching members…"),
+                )
+            })
+            .when(
+                !snap.syncing_members && snap.members_synced_rooms < snap.members_total_rooms,
+                |d| {
+                    d.child(
+                        div()
+                            .px(scaled(5.))
+                            .py(spaced(1.))
+                            .rounded(RADIUS_SMALL)
+                            .bg(t.surface_raised)
+                            .text_size(scaled(10.))
+                            .text_color(t.text_muted)
+                            .child(format!(
+                                "{}/{} member lists",
+                                snap.members_synced_rooms, snap.members_total_rooms
+                            )),
+                    )
+                },
+            )
     }
 
     fn render_network_hud_legend(&self, p: u64, base: &str) -> Div {
@@ -578,11 +642,15 @@ impl Workspace {
                 div()
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
-                    .child("Built purely from locally synced rooms, spaces, cached members, and your local message index. Zero network requests."),
+                    .child("Built from locally synced rooms, spaces, cached members, and your local message index. Zero network requests unless you fetch missing member lists."),
             )
             .child(self.inspector_kv("Accounts", &snap.accounts.to_string()))
             .child(self.inspector_kv("Spaces", &snap.spaces.to_string()))
             .child(self.inspector_kv("Rooms", &snap.rooms.to_string()))
+            .child(self.inspector_kv(
+                "Full member lists",
+                &format!("{} / {}", snap.members_synced_rooms, snap.members_total_rooms),
+            ))
             .child(self.inspector_kv("Active people", &snap.people.to_string()))
             .child(self.inspector_kv("Canonical links", &snap.canonical_edges.to_string()))
             .child(self.inspector_kv("Listed links", &snap.listed_edges.to_string()))
@@ -693,17 +761,32 @@ impl Workspace {
                     .child(crate::emoji::text(drawn_label)),
             );
 
-        // Dual metrics (memberships + msgs/day) for rooms and spaces.
+        // Dual metrics (memberships + msgs/day + member-list coverage) for rooms and spaces.
         let metrics = matches!(node.kind, NodeKind::Room | NodeKind::Space).then(|| {
             let rate = format_rate(node.msgs_per_day_tenths);
             let mem_pct = (f32::from(node.member_score) / 1000.0).clamp(0.04, 1.0);
             let act_pct = (f32::from(node.activity_score) / 1000.0).clamp(0.04, 1.0);
+            let synced = self.network_room_members_synced(node.id);
+            let fetch_chip = (!synced && !nm.syncing_members).then(|| {
+                self.nm_chip(
+                    p,
+                    format!("{base}.inspector.sync_members"),
+                    "Fetch missing room member lists".to_owned(),
+                    false,
+                    Box::new(SyncMembers),
+                )
+                .child("Fetch missing member lists")
+            });
             div()
                 .flex()
                 .flex_col()
                 .gap(scaled(6.))
                 .child(self.inspector_meter("Members", &node.members.to_string(), mem_pct, hue))
                 .child(self.inspector_meter("Activity", &rate, act_pct, hue))
+                .child(
+                    self.inspector_kv("Member list", if synced { "full" } else { "lazy-loaded" }),
+                )
+                .children(fetch_chip)
         });
 
         // Multi-account open chooser (D11, NM-10) when active for this room.

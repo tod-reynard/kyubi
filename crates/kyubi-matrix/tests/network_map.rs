@@ -21,7 +21,9 @@ use kyubi_core::network_map::{
     build_graph,
 };
 use kyubi_matrix::account::message_index::MessageIndex;
-use kyubi_matrix::account::network_map::{NetworkPulse, collect_at};
+use kyubi_matrix::account::network_map::{
+    NetworkMembersSyncProgress, NetworkPulse, collect_at, sync_missing_members,
+};
 use kyubi_matrix::account::notify::ProfileIds;
 use kyubi_matrix::account::rows::Keys;
 use matrix_sdk::ruma::events::AnySyncStateEvent;
@@ -282,6 +284,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
         .expect("chat room info");
     assert!(chat_info.members >= 2);
     assert!(!chat_info.is_space);
+    assert!(!chat_info.members_synced);
     assert_eq!(chat_info.name, "General");
 
     // Feed snapshot straight into the verified core and verify canonical vs. listed edges.
@@ -532,4 +535,309 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
 
     idx1.index.stop().await;
     idx2.index.stop().await;
+}
+
+/// Opt-in `sync_missing_members` (D1071) honours `turn` gating and cancellation
+/// (zero HTTP when cancelled before turn), fetches `/members` only for unsynced
+/// rooms, and populates `are_members_synced()` + full member lists so a follow-up
+/// `collect_at` sees cross-room members with zero HTTP requests.
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_missing_members_respects_cancel_turn_and_populates_full_lists() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed
+        .client(server.client_builder_for_crypto_end_to_end(fox(), device_id!("DEV1")))
+        .await;
+    indexed.index.attend(client.clone());
+
+    let now_ms: u64 = 1_750_000_000_000;
+    let room_a = room_id!("!room-a:hs.test");
+    let room_b = room_id!("!room-b:hs.test");
+    let carol = user_id!("@carol:hs.test");
+    let fa = EventFactory::new().room(room_a).sender(fox());
+    let fb = EventFactory::new().room(room_b).sender(fox());
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_a)
+                .add_state_event(fa.room_name("Room A").event_id(event_id!("$name-a")))
+                .add_state_event(
+                    fa.member(fox())
+                        .display_name("Fox")
+                        .event_id(event_id!("$a-fox")),
+                ),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_b)
+                .add_state_event(fb.room_name("Room B").event_id(event_id!("$name-b")))
+                .add_state_event(
+                    fb.member(fox())
+                        .display_name("Fox")
+                        .event_id(event_id!("$b-fox")),
+                ),
+        )
+        .await;
+
+    let ids = ProfileIds::default();
+    let keys = Keys::default();
+
+    // Before fetching, both rooms are lazy-loaded and Carol is not cached yet.
+    let before = collect_at(&client, &indexed.index, &ids, &keys, 0, now_ms).await;
+    assert_eq!(before.rooms.len(), 2);
+    assert!(before.rooms.iter().all(|r| !r.members_synced));
+    assert!(before.people.iter().all(|p| p.shared_id != ids.user(carol)));
+
+    // Dropping the turn sender before granting the turn issues ZERO HTTP calls.
+    let reqs_before_cancel = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
+    {
+        let (go_tx, turn_rx) = tokio::sync::oneshot::channel();
+        drop(go_tx);
+        let (_cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+        let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel();
+        sync_missing_members(&client, Some(turn_rx), cancel_rx, prog_tx).await;
+        let last = prog_rx.recv().await.expect("done update");
+        assert!(last.done);
+        assert_eq!(last.synced, 0);
+        assert_eq!(last.total, 0);
+    }
+    assert_eq!(
+        server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .len(),
+        reqs_before_cancel,
+        "dropped turn must make zero HTTP requests"
+    );
+
+    // Mount /members responses returning Carol in BOTH rooms.
+    server
+        .mock_get_members()
+        .ok(vec![
+            fa.member(fox())
+                .display_name("Fox")
+                .event_id(event_id!("$ma-fox"))
+                .into_raw(),
+            fa.member(carol)
+                .display_name("Carol")
+                .event_id(event_id!("$ma-carol"))
+                .into_raw(),
+        ])
+        .mock_once()
+        .mount()
+        .await;
+    server
+        .mock_get_members()
+        .ok(vec![
+            fb.member(fox())
+                .display_name("Fox")
+                .event_id(event_id!("$mb-fox"))
+                .into_raw(),
+            fb.member(carol)
+                .display_name("Carol")
+                .event_id(event_id!("$mb-carol"))
+                .into_raw(),
+        ])
+        .mock_once()
+        .mount()
+        .await;
+
+    let (go_tx, turn_rx) = tokio::sync::oneshot::channel();
+    let (_cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel();
+    let _sent = go_tx.send(());
+    sync_missing_members(&client, Some(turn_rx), cancel_rx, prog_tx).await;
+
+    let mut updates: Vec<NetworkMembersSyncProgress> = Vec::new();
+    while let Ok(u) = prog_rx.try_recv() {
+        updates.push(u);
+    }
+    let last = updates.last().copied().expect("progress updates");
+    assert!(last.done);
+    assert_eq!(last.total, 2);
+    assert_eq!(last.synced, 2);
+    assert_eq!(last.failed, 0);
+
+    // Follow-up collect_at makes ZERO HTTP requests and now sees Carol in BOTH rooms.
+    let reqs_after_sync = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
+    let after = collect_at(&client, &indexed.index, &ids, &keys, 0, now_ms).await;
+    assert_eq!(
+        server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .len(),
+        reqs_after_sync
+    );
+    assert!(after.rooms.iter().all(|r| r.members_synced));
+    let carol_rooms: Vec<u64> = after
+        .people
+        .iter()
+        .filter(|p| p.shared_id == ids.user(carol))
+        .map(|p| p.room_shared_id)
+        .collect();
+    assert_eq!(carol_rooms.len(), 2);
+
+    // A second sync_missing_members call is a zero-HTTP no-op because both are synced.
+    let (_cancel_tx2, cancel_rx2) = tokio::sync::watch::channel(false);
+    let (prog_tx2, mut prog_rx2) = tokio::sync::mpsc::unbounded_channel();
+    sync_missing_members(&client, None, cancel_rx2, prog_tx2).await;
+    let noop = prog_rx2.recv().await.expect("noop done");
+    assert!(noop.done);
+    assert_eq!(noop.total, 0);
+    assert_eq!(
+        server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .len(),
+        reqs_after_sync
+    );
+
+    indexed.index.stop().await;
+}
+
+/// D1071: `sync_missing_members` skips non-joined (`Left`) rooms, continues
+/// past an HTTP 500 error while reporting `failed: 1`, and stops mid-flight
+/// during the inter-room pause when `cancel` fires so later rooms never hit
+/// the server.
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_missing_members_handles_errors_midflight_cancel_and_left_rooms() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed
+        .client(server.client_builder_for_crypto_end_to_end(fox(), device_id!("DEV1")))
+        .await;
+    indexed.index.attend(client.clone());
+
+    let room_a = room_id!("!room-1-err:hs.test");
+    let room_b = room_id!("!room-2-ok:hs.test");
+    let room_c = room_id!("!room-3-cancel:hs.test");
+    let room_left = room_id!("!room-4-left:hs.test");
+    let fa = EventFactory::new().room(room_a).sender(fox());
+    let fb = EventFactory::new().room(room_b).sender(fox());
+    let fc = EventFactory::new().room(room_c).sender(fox());
+
+    for (rid, name, f) in [
+        (room_a, "Err Room", &fa),
+        (room_b, "Ok Room", &fb),
+        (room_c, "Cancel Room", &fc),
+    ] {
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(rid)
+                    .add_state_event(f.room_name(name).event_id(event_id!("$nm")))
+                    .add_state_event(
+                        f.member(fox())
+                            .display_name("Fox")
+                            .event_id(event_id!("$mf")),
+                    ),
+            )
+            .await;
+    }
+    server
+        .sync_room(&client, matrix_sdk_test::LeftRoomBuilder::new(room_left))
+        .await;
+
+    // Room A returns 500; Room B succeeds; Room C is cancelled during the pause
+    // after Room B so its `/members` endpoint must never be called.
+    server
+        .mock_get_members()
+        .error500()
+        .mock_once()
+        .mount()
+        .await;
+    server
+        .mock_get_members()
+        .ok(vec![
+            fb.member(fox())
+                .display_name("Fox")
+                .event_id(event_id!("$mb-fox"))
+                .into_raw(),
+            fb.member(mira())
+                .display_name("Mira")
+                .event_id(event_id!("$mb-mira"))
+                .into_raw(),
+        ])
+        .mock_once()
+        .mount()
+        .await;
+
+    let reqs_before = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
+
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel();
+    let sync_client = client.clone();
+    let handle = tokio::spawn(async move {
+        sync_missing_members(&sync_client, None, cancel_rx, prog_tx).await;
+    });
+
+    let mut final_update = None;
+    while let Some(u) = prog_rx.recv().await {
+        // Cancel immediately after Room B succeeds (during the 250ms pause before Room C).
+        if u.synced == 1 && u.failed == 1 && !u.done {
+            let _gone = cancel_tx.send(true);
+        }
+        if u.done {
+            final_update = Some(u);
+            break;
+        }
+    }
+    handle.await.expect("sync task joins cleanly");
+
+    let last = final_update.expect("final done update");
+    assert_eq!(last.total, 3, "Left room must not be queued");
+    assert_eq!(last.failed, 1, "Room A HTTP 500 counted as failed");
+    assert_eq!(last.synced, 1, "Room B succeeded after Room A failed");
+
+    let reqs_after = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default();
+    let paths: Vec<String> = reqs_after[reqs_before..]
+        .iter()
+        .map(|r| r.url.path().to_owned())
+        .collect();
+    assert!(
+        paths.iter().any(|p| p.contains("room-1-err")),
+        "Room A should have been requested: {paths:?}"
+    );
+    assert!(
+        paths.iter().any(|p| p.contains("room-2-ok")),
+        "Room B should have been requested: {paths:?}"
+    );
+    assert!(
+        !paths.iter().any(|p| p.contains("room-3-cancel")),
+        "Room C cancelled during pause must never hit /members: {paths:?}"
+    );
+    assert!(
+        !paths.iter().any(|p| p.contains("room-4-left")),
+        "Left room must never hit /members: {paths:?}"
+    );
+
+    indexed.index.stop().await;
 }

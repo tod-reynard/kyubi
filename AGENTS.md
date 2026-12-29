@@ -32,7 +32,7 @@ Key entry points:
 | [docs/open-questions.md](docs/open-questions.md) | Open questions (`Q1`…), grouped by who can answer them |
 | [docs/milestones.md](docs/milestones.md), [TODO.md](TODO.md) | Milestones M0–M7 and planned work |
 | [docs/development.md](docs/development.md) | Repository map, `just` recipes, local checks, skills table, toolchain |
-| [.claude/agents/](.claude/agents/) | `verus-specifier.md` and `verus-prover.md` (Opus 5.5 `high`), `verus-auditor.md` (Fable 5.2 `high`), which audits each frozen spec before its proof (D89); `shell-reviewer.md` (Opus 5.6 `high`), which reviews risky unverified changes before they land (D90, D195) |
+| [.agents/agents/](.agents/agents/) | `verus-specifier`, `verus-prover`, `verus-auditor` (D89), `shell-reviewer` (D90, D195); synced to `.claude/agents/` and `.codex/agents/` |
 | `Cargo.toml`, [crates/](crates/), [tor/](tor/) | Root workspace and separate `tor/` workspace (`kyubi-tor`, `kyubi-socks`, D5) |
 
 ## Before changing anything
@@ -380,9 +380,10 @@ rule's behaviour. Keep `AGENTS.md` at or under 22,000 bytes
 
 ## Skills
 
-`.agents/skills/` is canonical; `.claude/skills/` is a byte-for-byte
-mirror (`just sync-skills`, checked by `just skills-check`). Edit only
-`.agents/skills/`.
+`.agents/skills/` and `.agents/agents/` are canonical; edit only there.
+`just sync-skills` mirrors `.claude/skills/` (`just skills-check`);
+`just sync-agents` syncs `.claude/agents/` and `.codex/agents/`
+(`just agents-check`).
 
 Skills are project-neutral; kyubi's pins, conventions and gotchas live
 in their companion docs under

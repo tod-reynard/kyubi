@@ -28,11 +28,12 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | [research/](research/) | The dated research records the design cites. They are frozen evidence and are not maintained |
 | [TODO.md](../TODO.md) | Planned work, in den's TODO format |
 | [milestones.md](milestones.md) | The order of the work: milestones M0 to M6, each with a `/goal`-ready exit condition |
-| [.claude/agents/verus-specifier.md](../.claude/agents/verus-specifier.md) | The subagent that writes and reviews Verus specifications, frozen before proof work (Opus 5.5 at `high`) |
-| [.claude/agents/verus-auditor.md](../.claude/agents/verus-auditor.md) | The subagent that audits a frozen spec against the design before its proof (Fable 5.2 at `high`, D89) |
-| [.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Opus 5.5 at `high`) |
-| [.claude/agents/shell-reviewer.md](../.claude/agents/shell-reviewer.md) | The subagent that reviews a change to unverified code touching networking, Tor, keys, account separation or what leaves the machine, once, before it lands (Opus 5.6 at `high`, D90, D195) |
+| [.agents/agents/verus-specifier.md](../.agents/agents/verus-specifier.md) | The subagent that writes and reviews Verus specifications, frozen before proof work (Antigravity `pro`; synced to `.claude/agents/` on Opus 5.5 at `high`, and `.codex/agents/` at `high`) |
+| [.agents/agents/verus-auditor.md](../.agents/agents/verus-auditor.md) | The subagent that audits a frozen spec against the design before its proof (Antigravity `pro` read-only; synced to `.claude/agents/` on Fable 5.2 at `high`, D89, and `.codex/agents/` at `high`) |
+| [.agents/agents/verus-prover.md](../.agents/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Antigravity `pro`; synced to `.claude/agents/` on Opus 5.5 at `high`, and `.codex/agents/` at `high`) |
+| [.agents/agents/shell-reviewer.md](../.agents/agents/shell-reviewer.md) | The subagent that reviews a change to unverified code touching networking, Tor, keys, account separation or what leaves the machine, once, before it lands (Antigravity `pro` read-only; synced to `.claude/agents/` on Opus 5.6 at `high`, D90, D195, and `.codex/agents/` at `high`) |
 | [.agents/skills/](../.agents/skills/) | Canonical skills for agents working here; `.claude/skills/` is a byte-for-byte mirror |
+| `scripts/sync-agents.py` | Syncs `.claude/agents/` and `.codex/agents/` from `.agents/agents/` while preserving harness-specific settings (`just sync-agents`, `just agents-check`) |
 | `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio`, `libsqlite3-sys` and `matrix-sdk-crypto` |
 | [tor/](../tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([implementation/rust.md](implementation/rust.md)) |
@@ -72,18 +73,18 @@ checks (D25), are in
 
 - `just fmt` formats Rust in both workspaces (`verusfmt` inside
   `verus!`, `rustfmt` elsewhere) and every Markdown file, and refreshes
-  the skill mirror.
+  the skill and agent mirrors (`just sync-skills`, `just sync-agents`).
 - `just md-check` runs `rumdl check .` and enforces the 22,000-byte cap
   on [AGENTS.md](../AGENTS.md).
 - `just lint` (D83) runs what builds nothing: `md-check`,
-  `skills-check`, `reuse`, `upstream-lint`, `fmt-check-changed` (the
-  format check narrowed to the Rust files changed since the merge base
-  with `origin/master`: `cargo fmt --check` on each changed crate
-  formatted as Rust, verusfmt on each changed file of `kyubi-core` and
-  `kyubi-socks`; the whole `fmt-check` when a formatter setting, the
-  toolchain, a workspace manifest or the justfile changed) and
-  `api-check` (`scripts/verus-api-check.py`, D75). Use it while
-  iterating.
+  `skills-check`, `agents-check`, `reuse`, `upstream-lint`,
+  `fmt-check-changed` (the format check narrowed to the Rust files
+  changed since the merge base with `origin/master`: `cargo fmt --check`
+  on each changed crate formatted as Rust, verusfmt on each changed file
+  of `kyubi-core` and `kyubi-socks`; the whole `fmt-check` when a
+  formatter setting, the toolchain, a workspace manifest or the justfile
+  changed) and `api-check` (`scripts/verus-api-check.py`, D75). Use it
+  while iterating.
 - `just check` (D83; on CI since D93) runs `just lint`, then only the
   cargo stages that the branch's changes can affect, as
   `scripts/check-plan.py` chooses them against the merge base of `HEAD`
@@ -134,14 +135,14 @@ checks (D25), are in
   minutes for every stage).
 - `just ci` runs, in order: `sweep` (deletes build output in `target/`,
   `tor/target/` and every worktree's `target/check/` unused for 72
-  hours, under cargo's own lock), `md-check`, `skills-check`, `reuse`,
-  `fmt-check`, `clippy` (the lint canary, then clippy and rustdoc on
-  both workspaces with warnings denied), `deny` (cargo-deny on both),
-  `test` (nextest, with insta snapshots checked through
-  `cargo insta test`, and doctests, on both), `verify` and `erasure`.
-  Each recipe also runs alone (`just clippy`, etc.). A cold run builds
-  GPUI, matrix-sdk and arti, taking tens of minutes and about 10 GB of
-  disk.
+  hours, under cargo's own lock), `md-check`, `skills-check`,
+  `agents-check`, `reuse`, `fmt-check`, `clippy` (the lint canary, then
+  clippy and rustdoc on both workspaces with warnings denied), `deny`
+  (cargo-deny on both), `test` (nextest, with insta snapshots checked
+  through `cargo insta test`, and doctests, on both), `verify` and
+  `erasure`. Each recipe also runs alone (`just clippy`, etc.). A cold
+  run builds GPUI, matrix-sdk and arti, taking tens of minutes and about
+  10 GB of disk.
 - `just e2e` runs the end-to-end tiers outside `just ci`: T0 (mock
   server), T1a (throwaway tuwunel on loopback), T1b (automation binaries
   built as `just automation-build` does, driving the real window
@@ -243,7 +244,11 @@ user's go-ahead, anywhere (D44).
 
 `.agents/skills/` is canonical; `.claude/skills/` is a byte-for-byte
 mirror refreshed by `just sync-skills` (and checked by
-`just skills-check`).
+`just skills-check`). Similarly, `.agents/agents/` is canonical for
+agent descriptions and prompt bodies; `.claude/agents/` (Claude Code)
+and `.codex/agents/` (Codex) are synced by `just sync-agents` and
+checked by `just agents-check` while keeping their harness-specific
+settings (`model`, `effort`, `model_reasoning_effort`).
 
 Skills are project-neutral and shared across repositories. Kyubi's
 conventions, pins, crate placement, setting keys and gotchas live in its

@@ -28,25 +28,40 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{Bounds, Context, InteractiveElement, Pixels, Task, Window};
+use kyubi_core::account_state::sync_phase;
+use kyubi_core::gate::SyncPhase;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, GraphNode, LabelMode, NetworkGraph, NodeKind, NodeRef,
     OpenDecision, ParentClaim, PersonObs, RoomObs, SizeMode, SpaceEdgeKind, StepDir, build_graph,
     cycle_label_mode, next_size_mode, open_room_decision, step_selection, window_days,
 };
+use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::{AccountState, Command};
-use kyubi_matrix::account::network_map::{NetworkMapSnapshot, NetworkPulse};
+use kyubi_matrix::account::network_map::{
+    NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse,
+};
 use kyubi_matrix::account::rows::{Membership, RoomKey};
+use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use kyubi_settings::groups::{
     NetworkMap as NetworkMapSettings, NetworkMapLabels, NetworkMapSizeMode, NetworkMapWindow,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot, watch};
 
 use self::sim::{Camera, MAX_PULSES, Pulse, Ripple, Simulation};
 use super::Workspace;
 use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
 use crate::views::ViewKind;
+
+/// Scheduled per-account turn for opt-in member-list syncing (D1071, D11).
+type SyncTurn = (
+    usize,
+    u32,
+    Option<oneshot::Sender<()>>,
+    mpsc::UnboundedReceiver<NetworkMembersSyncProgress>,
+    usize,
+);
 
 /// Debounce delay after room/space changes before re-collecting snapshots.
 const REFRESH_PAUSE: Duration = Duration::from_millis(450);
@@ -63,6 +78,11 @@ pub(super) struct RoomMeta {
     pub(super) is_space: bool,
     pub(super) is_direct: bool,
     pub(super) encrypted: bool,
+    /// Active-profile account indices that observe this room or space.
+    pub(super) seen_by_accounts: HashSet<usize>,
+    /// Active-profile account indices whose local store already holds this
+    /// room's full member list (`Room::are_members_synced()`, D1071).
+    pub(super) members_synced_by: HashSet<usize>,
     /// Per-account `RoomKey` so opening as account `idx` opens that actor's timeline.
     pub(super) keys: HashMap<usize, RoomKey>,
 }
@@ -165,6 +185,12 @@ pub struct NetworkMapSnap {
     pub live_signals: bool,
     /// Whether local activity coverage is partial.
     pub activity_partial: bool,
+    /// Visible rooms and spaces whose full member list is locally cached (D1071).
+    pub members_synced_rooms: usize,
+    /// Total visible rooms and spaces in the current view (D1071).
+    pub members_total_rooms: usize,
+    /// Whether an opt-in member-list fetch is currently running (D1071).
+    pub syncing_members: bool,
     /// Current camera zoom percentage.
     pub zoom_pct: u32,
     /// Whether the right-hand inspector is open.
@@ -225,6 +251,12 @@ pub(super) struct NetworkMapUi {
     pub(super) stale: bool,
     pub(super) watching_pulses: HashSet<usize>,
     pub(super) backgrounded: bool,
+    pub(super) syncing_members: bool,
+    pub(super) sync_members_done: usize,
+    pub(super) sync_members_failed: usize,
+    pub(super) sync_members_total: usize,
+    sync_members_cancels: HashMap<usize, watch::Sender<bool>>,
+    sync_members_task: Option<Task<()>>,
     due: Option<Task<()>>,
     collect_tasks: Vec<Task<()>>,
     anim_task: Option<Task<()>>,
@@ -288,6 +320,12 @@ impl Default for NetworkMapUi {
             stale: false,
             watching_pulses: HashSet::new(),
             backgrounded: false,
+            syncing_members: false,
+            sync_members_done: 0,
+            sync_members_failed: 0,
+            sync_members_total: 0,
+            sync_members_cancels: HashMap::new(),
+            sync_members_task: None,
             due: None,
             collect_tasks: Vec::new(),
             anim_task: None,
@@ -448,6 +486,13 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
                 this.network_map_acted(cx);
             }),
         )
+        .on_action(cx.listener(|this, _: &actions::SyncMembers, _, cx| {
+            this.sync_network_members(cx);
+        }))
+        .on_action(cx.listener(|this, _: &actions::CancelSyncMembers, _, cx| {
+            this.cancel_network_member_sync();
+            this.network_map_acted(cx);
+        }))
 }
 
 impl Workspace {
@@ -482,6 +527,7 @@ impl Workspace {
     /// Stops pulse watching and background tasks when another profile takes the window (D134).
     pub(super) fn network_map_step_back(&mut self, cx: &gpui::App) {
         self.network_map.backgrounded = true;
+        self.cancel_network_member_sync();
         self.network_map.due = None;
         self.network_map.collect_tasks.clear();
         self.network_map.anim_task = None;
@@ -505,6 +551,7 @@ impl Workspace {
     /// Stops all pulse watches and cancels network map tasks on profile retire / quit.
     pub(super) fn network_map_stop_all(&mut self) {
         self.network_map.backgrounded = true;
+        self.cancel_network_member_sync();
         self.network_map.due = None;
         self.network_map.collect_tasks.clear();
         self.network_map.anim_task = None;
@@ -557,6 +604,7 @@ impl Workspace {
 
     /// Re-watches pulses and re-collects after an account's actor is replaced (reroute).
     pub(super) fn network_map_actor_replaced(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        self.cancel_network_member_sync_for(index);
         self.network_map.watching_pulses.remove(&index);
         self.network_map.snapshots.remove(&index);
         self.sync_network_pulse_watch(cx);
@@ -576,6 +624,7 @@ impl Workspace {
         removed: bool,
         cx: &mut Context<'_, Self>,
     ) {
+        self.cancel_network_member_sync_for(index);
         self.network_map.snapshots.remove(&index);
         self.network_map.watching_pulses.remove(&index);
         if removed && self.network_map.account_filter == Some(index) {
@@ -663,12 +712,336 @@ impl Workspace {
     /// Toggles `ViewKind::NetworkMap`: closes it if already open, otherwise opens it.
     pub(super) fn toggle_network_map(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(panel) = self.layout.find(ViewKind::NetworkMap.key()) {
+            self.cancel_network_member_sync();
             self.edited(window, cx, |l| l.close(panel));
             self.sync_network_pulse_watch(cx);
             cx.notify();
         } else {
             self.open_network_map(window, cx);
         }
+    }
+
+    /// Cancels any running opt-in network-map member-list fetch (D1071).
+    pub(super) fn cancel_network_member_sync(&mut self) {
+        for (_, cancel) in self.network_map.sync_members_cancels.drain() {
+            let _gone = cancel.send(true);
+        }
+        self.network_map.sync_members_task = None;
+        self.network_map.syncing_members = false;
+        self.network_map.sync_members_done = 0;
+        self.network_map.sync_members_failed = 0;
+        self.network_map.sync_members_total = 0;
+    }
+
+    /// Cancels an in-flight or queued member-list fetch for a single account
+    /// (called when that account is paused, stopped, rerouted, removed, or moved).
+    pub(super) fn cancel_network_member_sync_for(&mut self, index: usize) {
+        if let Some(cancel) = self.network_map.sync_members_cancels.remove(&index) {
+            let _gone = cancel.send(true);
+        }
+    }
+
+    /// Whether account `index` is currently runnable (not removed, not manually
+    /// paused, and its verified `kyubi_core::account_state::sync_phase` is
+    /// neither `TokenRejected` nor `Stopped`).
+    fn network_account_runnable(&self, index: usize) -> bool {
+        self.accounts.get(index).is_some_and(|acct| {
+            !acct.removed
+                && !self.rests.by_hand(index)
+                && !matches!(
+                    sync_phase(acct.state),
+                    SyncPhase::TokenRejected | SyncPhase::Stopped
+                )
+        })
+    }
+
+    /// Starts an explicit, paced, cancellable fetch of missing full room member
+    /// lists (`GET /rooms/{roomId}/members`) for the active profile's filtered
+    /// accounts (D1071). When 2+ accounts fetch in one pass, they take turns via
+    /// the verified `kyubi_core::timing::fan_out_schedule` with fresh OS-random
+    /// gaps (D11, D134). Paused, stopped, locked, signed-out, or unsupported
+    /// accounts are never touched.
+    pub(super) fn sync_network_members(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.network_map_is_open() || !self.network_map_is_foreground() {
+            self.status = Some("Refused: open the network map first".into());
+            cx.notify();
+            return;
+        }
+        if self.network_map.syncing_members {
+            return;
+        }
+        let filter = self.network_map.account_filter;
+        let mut eligible: Vec<(usize, usize)> = Vec::new();
+        let mut skipped_inactive = false;
+        for index in self.live_accounts() {
+            if filter.is_some_and(|f| f != index) {
+                continue;
+            }
+            let Some(acct) = self.accounts.get(index) else {
+                continue;
+            };
+            let missing = self.network_map.snapshots.get(&index).map_or_else(
+                || {
+                    acct.rooms
+                        .iter()
+                        .filter(|r| r.membership == Membership::Joined)
+                        .count()
+                },
+                |(_, snap)| snap.rooms.iter().filter(|r| !r.members_synced).count(),
+            );
+            if missing == 0 {
+                continue;
+            }
+            if !self.network_account_runnable(index) {
+                skipped_inactive = true;
+                continue;
+            }
+            eligible.push((index, missing));
+        }
+
+        if eligible.is_empty() {
+            self.status = Some(if skipped_inactive {
+                "Some accounts are paused or signed out; resume them to fetch their missing member lists".into()
+            } else {
+                "All synced rooms already have full member lists".into()
+            });
+            self.network_map_acted(cx);
+            return;
+        }
+
+        // Clear any prior status before the randomness loop so a partial
+        // `random_seed()` failure warning survives into the rendered UI.
+        self.status = None;
+
+        let mut cancels: HashMap<usize, watch::Sender<bool>> = HashMap::new();
+        let mut turns: Vec<SyncTurn> = Vec::new();
+        if let &[(index, est)] = eligible.as_slice() {
+            let (cancel_tx, cancel_rx) = watch::channel(false);
+            let (prog_tx, prog_rx) = mpsc::unbounded_channel();
+            if let Some(acct) = self.accounts.get(index)
+                && acct
+                    .handle
+                    .command(Command::SyncNetworkMembers {
+                        turn: None,
+                        cancel: cancel_rx,
+                        progress: prog_tx,
+                    })
+                    .is_ok()
+            {
+                cancels.insert(index, cancel_tx);
+                turns.push((index, 0, None, prog_rx, est));
+            }
+        } else {
+            let mut draws = Vec::new();
+            let mut waiting: Vec<(u128, usize, usize)> = Vec::new();
+            for (index, est) in eligible {
+                let raw = self.accounts.get(index).map(|m| m.acct.as_u128());
+                let seed = kyubi_matrix::storage::keys::random_seed();
+                let (Some(raw), Ok(seed)) = (raw, seed) else {
+                    self.status = Some(
+                        "No randomness to space accounts' member-list fetches: some accounts skipped"
+                            .into(),
+                    );
+                    continue;
+                };
+                draws.push(Draw {
+                    account: kyubi_core::key_pool::AcctId::new(raw),
+                    seed,
+                });
+                waiting.push((raw, index, est));
+            }
+            let bounds = GapBounds {
+                min: FAN_OUT_MIN_GAP_MS,
+                max: FAN_OUT_MAX_GAP_MS,
+            };
+            for step in fan_out_schedule(&draws, bounds) {
+                let Some(at) = waiting
+                    .iter()
+                    .position(|(raw, ..)| *raw == step.account.raw())
+                else {
+                    continue;
+                };
+                let (_, index, est) = waiting.swap_remove(at);
+                let Some(acct) = self.accounts.get(index) else {
+                    continue;
+                };
+                let (cancel_tx, cancel_rx) = watch::channel(false);
+                let (go, turn) = oneshot::channel();
+                let (prog_tx, prog_rx) = mpsc::unbounded_channel();
+                if acct
+                    .handle
+                    .command(Command::SyncNetworkMembers {
+                        turn: Some(turn),
+                        cancel: cancel_rx,
+                        progress: prog_tx,
+                    })
+                    .is_ok()
+                {
+                    cancels.insert(index, cancel_tx);
+                    turns.push((index, step.wait, Some(go), prog_rx, est));
+                }
+            }
+        }
+
+        if turns.is_empty() {
+            self.network_map_acted(cx);
+            return;
+        }
+
+        let est_total: usize = turns.iter().map(|t| t.4).sum();
+        self.network_map.syncing_members = true;
+        self.network_map.sync_members_done = 0;
+        self.network_map.sync_members_failed = 0;
+        self.network_map.sync_members_total = est_total;
+        self.network_map.sync_members_cancels = cancels;
+
+        self.network_map.sync_members_task = Some(cx.spawn(async move |this, cx| {
+            let mut completed_done = 0usize;
+            let mut completed_failed = 0usize;
+            let mut running_total = est_total;
+
+            for (index, wait, go, mut prog_rx, est_missing) in turns {
+                // Skip this account's turn (without sleeping its gap) if it was
+                // cancelled, paused, stopped, rerouted, or removed mid-sync.
+                let still_active = this
+                    .update(cx, |ws, cx| {
+                        if !ws.network_map.syncing_members {
+                            return Some(false);
+                        }
+                        if !ws.network_map.sync_members_cancels.contains_key(&index)
+                            || !ws.network_account_runnable(index)
+                        {
+                            ws.cancel_network_member_sync_for(index);
+                            running_total = running_total.saturating_sub(est_missing);
+                            ws.network_map.sync_members_total =
+                                running_total.max(completed_done.saturating_add(completed_failed));
+                            ws.network_map_acted(cx);
+                            return Some(true);
+                        }
+                        None
+                    })
+                    .unwrap_or(Some(false));
+                match still_active {
+                    Some(false) => return,
+                    Some(true) => continue,
+                    None => {}
+                }
+
+                if let Some(go) = go {
+                    if wait > 0 {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(u64::from(wait)))
+                            .await;
+                    }
+                    // Re-check after the gap wait in case this account changed
+                    // state while sleeping.
+                    let ready = this
+                        .update(cx, |ws, cx| {
+                            if !ws.network_map.syncing_members {
+                                return Some(false);
+                            }
+                            if !ws.network_map.sync_members_cancels.contains_key(&index)
+                                || !ws.network_account_runnable(index)
+                            {
+                                ws.cancel_network_member_sync_for(index);
+                                running_total = running_total.saturating_sub(est_missing);
+                                ws.network_map.sync_members_total = running_total
+                                    .max(completed_done.saturating_add(completed_failed));
+                                ws.network_map_acted(cx);
+                                return Some(true);
+                            }
+                            None
+                        })
+                        .unwrap_or(Some(false));
+                    match ready {
+                        Some(false) => return,
+                        Some(true) => continue,
+                        None => {}
+                    }
+                    let _told = go.send(());
+                }
+
+                let mut adjusted = false;
+                let mut last_synced = 0usize;
+                let mut last_failed = 0usize;
+                let mut last_refreshed = 0usize;
+
+                while let Some(u) = prog_rx.recv().await {
+                    if !adjusted {
+                        adjusted = true;
+                        running_total = running_total
+                            .saturating_sub(est_missing)
+                            .saturating_add(u.total);
+                    }
+                    last_synced = u.synced;
+                    last_failed = u.failed;
+                    let should_refresh = (u.done && u.synced > last_refreshed)
+                        || u.synced.saturating_sub(last_refreshed) >= 5;
+                    if should_refresh {
+                        last_refreshed = u.synced;
+                    }
+                    let done_now = completed_done.saturating_add(u.synced);
+                    let failed_now = completed_failed.saturating_add(u.failed);
+                    let total_now = running_total.max(done_now.saturating_add(failed_now));
+                    let alive = this
+                        .update(cx, |ws, cx| {
+                            if !ws.network_map.syncing_members {
+                                return false;
+                            }
+                            ws.network_map.sync_members_done = done_now;
+                            ws.network_map.sync_members_failed = failed_now;
+                            ws.network_map.sync_members_total = total_now;
+                            if should_refresh
+                                && ws.network_map_is_open()
+                                && ws.network_map_is_foreground()
+                            {
+                                ws.collect_network_map_now(cx);
+                            }
+                            ws.network_map_acted(cx);
+                            true
+                        })
+                        .unwrap_or(false);
+                    if !alive {
+                        return;
+                    }
+                    if u.done {
+                        break;
+                    }
+                }
+                if !adjusted {
+                    running_total = running_total.saturating_sub(est_missing);
+                }
+                completed_done = completed_done.saturating_add(last_synced);
+                completed_failed = completed_failed.saturating_add(last_failed);
+                let _gone = this.update(cx, |ws, cx| {
+                    ws.network_map.sync_members_cancels.remove(&index);
+                    ws.network_map.sync_members_total =
+                        running_total.max(completed_done.saturating_add(completed_failed));
+                    cx.notify();
+                });
+            }
+
+            let _gone = this.update(cx, |ws, cx| {
+                ws.network_map.sync_members_cancels.clear();
+                ws.network_map.sync_members_task = None;
+                ws.network_map.syncing_members = false;
+                ws.network_map.sync_members_done = completed_done;
+                ws.network_map.sync_members_failed = completed_failed;
+                if completed_failed > 0 {
+                    ws.status = Some(
+                        format!(
+                            "Fetched member lists ({completed_done} rooms; {completed_failed} failed)"
+                        )
+                        .into(),
+                    );
+                }
+                if ws.network_map_is_open() && ws.network_map_is_foreground() {
+                    ws.collect_network_map_now(cx);
+                }
+                ws.network_map_acted(cx);
+            });
+        }));
+        self.network_map_acted(cx);
     }
 
     /// Whether a `ViewKind::NetworkMap` panel is currently open in this workspace.
@@ -851,6 +1224,10 @@ impl Workspace {
                     entry.is_space |= r.is_space;
                     entry.is_direct |= r.is_direct;
                     entry.encrypted |= r.encrypted;
+                    entry.seen_by_accounts.insert(index);
+                    if r.members_synced {
+                        entry.members_synced_by.insert(index);
+                    }
                     entry.keys.insert(index, r.room_key);
 
                     rooms.push(RoomObs {
@@ -927,6 +1304,7 @@ impl Workspace {
                     meta.is_space |= is_space;
                     meta.is_direct |= entry.direct;
                     meta.encrypted |= entry.encrypted;
+                    meta.seen_by_accounts.insert(index);
                     meta.keys.insert(index, entry.room);
 
                     rooms.push(RoomObs {
@@ -1482,14 +1860,44 @@ impl Workspace {
         }
     }
 
+    /// Whether every account matching the active filter that observes
+    /// `shared_id` already has a full local member list (D1071). Using `.all`
+    /// keeps the HUD/inspector coverage indicator in exact agreement with
+    /// `SyncMembers` eligibility.
+    pub(super) fn network_room_members_synced(&self, shared_id: u64) -> bool {
+        let filter = self.network_map.account_filter;
+        self.network_map.room_meta.get(&shared_id).is_some_and(|m| {
+            let mut matching = m
+                .seen_by_accounts
+                .iter()
+                .copied()
+                .filter(|&acct| filter.is_none_or(|f| f == acct))
+                .peekable();
+            matching.peek().is_some() && matching.all(|acct| m.members_synced_by.contains(&acct))
+        })
+    }
+
     /// Semantic snapshot for `kyubi-ctl` and view tests (D25, D22).
     pub(super) fn network_map_snap(&self) -> NetworkMapSnap {
         let g = &self.network_map.graph;
         let (mut spaces, mut rooms, mut people, mut accounts) = (0, 0, 0, 0);
+        let (mut members_synced_rooms, mut members_total_rooms) = (0, 0);
         for n in &g.nodes {
             match n.kind {
-                NodeKind::Space => spaces += 1,
-                NodeKind::Room => rooms += 1,
+                NodeKind::Space => {
+                    spaces += 1;
+                    members_total_rooms += 1;
+                    if self.network_room_members_synced(n.id) {
+                        members_synced_rooms += 1;
+                    }
+                }
+                NodeKind::Room => {
+                    rooms += 1;
+                    members_total_rooms += 1;
+                    if self.network_room_members_synced(n.id) {
+                        members_synced_rooms += 1;
+                    }
+                }
                 NodeKind::Person => people += 1,
                 NodeKind::Account => accounts += 1,
             }
@@ -1531,6 +1939,9 @@ impl Workspace {
             show_people: self.network_map.show_people,
             live_signals: self.network_map.live_signals,
             activity_partial: self.network_map.activity_partial,
+            members_synced_rooms,
+            members_total_rooms,
+            syncing_members: self.network_map.syncing_members,
             zoom_pct: self.network_map.camera.zoom_pct(),
             inspector_open: self.network_map.inspector_open,
             choosing_account,

@@ -323,7 +323,7 @@ attempt, successful or not, is recorded in
 | 179 | Smooth scrolling | `kyubi-core::glide` | GL-1 to GL-10 | A turn of the wheel passes as it came exactly where gliding is off, the system asks for less motion, or it is short and nothing glides; any other is added to what is left, or replaces it when it turns back; however the frames come, they scroll exactly what was asked, never back and never past it, and nothing is left after 150 ms; a jump shows at most its last screenful, and nothing right after another ([D1040, D1041](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
-| 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping prefers higher activity then lower ID, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070](architecture.md#decision-records)); frozen spec committed 2026-12-28, bodies not yet proved |
+| 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -47174,17 +47174,22 @@ canonical-edge, filtering, people-cap, integer-scoring, multi-account
 open, hull-membership, keyboard-stepping, and toolbar-cycling decision
 is over plain data and belongs in `kyubi-core::network_map` (D15).
 
-**Status.** Verified on 2026-12-29 against the specification frozen in
-`dac2256c1` (audited by `verus-auditor`, `gemini-4-hydrogen`, `xhigh`,
-D89, and refined on 2026-12-28): all nine public exec functions (NM-1 to
-NM-13) verify unfocused with `--no-cheating` and zero trusted
-assumptions (`11666 verified, 0 errors`; focused `network_map`:
-`251 verified, 0 errors`, zero rlimit overrides; ledger entry "The
-profile network map, verified"). Shell property tests (D77), the
-independent mutation pass (D84), and owner reading of the high-stakes
-properties remain pending. Because NM-1 enforces profile isolation (D37,
-D134) and NM-10 prevents silently acting as the wrong account when
-opening a shared room (D11), those two properties are on the
+**Status.** Verified on 2026-12-29 against the D1071-amended
+specification frozen in `456b17c23` (audited by `verus-auditor`,
+`gemini-4-hydrogen`, `xhigh`, D89; 0 `WRONG`, 3 `WEAK` findings resolved
+before proof): all nine public exec functions (NM-1 to NM-13) verify
+unfocused with `--no-cheating`, zero trusted assumptions, and zero
+rlimit overrides (`11676 verified, 0 errors`, CI run `52493517344`;
+focused `network_map`: `261 verified, 0 errors`, CI run `52492380785`;
+ledger entry "The profile network map (D1071 NM-8 amendment,
+verified)"). Shell property tests (D77, in
+`crates/kyubi-matrix/tests/network_map_properties.rs`) check cross-room
+edge preservation, peak activity consistency, and shared-room-count
+tie-breaking. The independent mutation pass (D84) and owner reading of
+the high-stakes properties remain pending. Because NM-1 enforces profile
+isolation (D37, D134) and NM-10 prevents silently acting as the wrong
+account when opening a shared room (D11), those two properties are on
+the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (each function carries the full contracts in `network_map.rs`):*

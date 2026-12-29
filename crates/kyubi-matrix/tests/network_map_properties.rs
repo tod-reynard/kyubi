@@ -627,11 +627,61 @@ proptest! {
             prop_assert!(connected_people.is_empty());
         }
         prop_assert!(emitted_people.len() <= max_total);
+        // D1071: per-room Person edges are bounded by max_total (every emitted
+        // person keeps all their candidate edges across emitted rooms).
         for &count in person_edges_per_room.values() {
-            prop_assert!(count <= max_per_room);
+            prop_assert!(count <= max_total);
         }
         for p in &emitted_people {
             prop_assert!(connected_people.contains(p));
+        }
+
+        // D1071 second check: for every emitted person and every emitted room/space,
+        // if any active account observed that room and observed that person in it,
+        // the edge MUST be emitted (never stripped by another room's Stage-1 cap),
+        // and Person.msgs_in_window MUST equal the max msgs_in_window over that
+        // person's emitted MemberEdges.
+        let emitted_people_set: BTreeSet<u64> = emitted_people.iter().copied().collect();
+        let emitted_rooms_set: BTreeSet<u64> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Room || n.kind == NodeKind::Space)
+            .map(|n| n.id)
+            .collect();
+        let acct_rooms: BTreeSet<(u64, u64)> = rooms
+            .iter()
+            .filter(|r| active_set.contains(&r.account))
+            .map(|r| (r.account, r.room))
+            .collect();
+        let emitted_person_edges: BTreeMap<(u64, u64), u64> = graph
+            .member_edges
+            .iter()
+            .filter(|e| e.member_kind == NodeKind::Person)
+            .map(|e| ((e.member, e.room), e.msgs_in_window))
+            .collect();
+        for po in &people {
+            if active_set.contains(&po.account)
+                && acct_rooms.contains(&(po.account, po.room))
+                && emitted_people_set.contains(&po.person)
+                && emitted_rooms_set.contains(&po.room)
+            {
+                prop_assert!(
+                    emitted_person_edges.contains_key(&(po.person, po.room)),
+                    "emitted person {} missing candidate edge to emitted room {}",
+                    po.person,
+                    po.room
+                );
+            }
+        }
+        for node in graph.nodes.iter().filter(|n| n.kind == NodeKind::Person) {
+            let max_edge_msgs = graph
+                .member_edges
+                .iter()
+                .filter(|e| e.member_kind == NodeKind::Person && e.member == node.id)
+                .map(|e| e.msgs_in_window)
+                .max()
+                .unwrap_or(0);
+            prop_assert_eq!(node.msgs_in_window, max_edge_msgs);
         }
 
         // Order independence: reversing room/person input order yields the exact same graph.
@@ -756,4 +806,100 @@ proptest! {
             }
         }
     }
+}
+
+/// D1071 deterministic second check: a person who loses Stage 1 in room A (high
+/// activity) but wins Stage 1 in room B keeps BOTH edges and carries peak
+/// activity across all candidate rooms; at equal activity, shared-room count
+/// breaks ties ahead of lower opaque ID.
+#[test]
+fn d1071_cross_room_edges_and_shared_room_tiebreak() {
+    let active = vec![AccountObs {
+        account: 1,
+        user_id: 999,
+    }];
+    let rooms = vec![
+        RoomObs {
+            account: 1,
+            room: 10,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 0,
+            observed_span_days: 7,
+            child_level: 50,
+            children: vec![],
+            parents: vec![],
+        },
+        RoomObs {
+            account: 1,
+            room: 20,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 0,
+            observed_span_days: 7,
+            child_level: 50,
+            children: vec![],
+            parents: vec![],
+        },
+    ];
+    // Room 10: person 50 (100 msgs) beats person 40 (80 msgs) with per_room = 1.
+    // Room 20: person 40 (0 msgs, 2 shared rooms) beats person 10 (0 msgs, 1 room)
+    // despite 40 > 10.
+    let people = vec![
+        PersonObs {
+            account: 1,
+            person: 50,
+            room: 10,
+            msgs_in_window: 100,
+        },
+        PersonObs {
+            account: 1,
+            person: 40,
+            room: 10,
+            msgs_in_window: 80,
+        },
+        PersonObs {
+            account: 1,
+            person: 40,
+            room: 20,
+            msgs_in_window: 0,
+        },
+        PersonObs {
+            account: 1,
+            person: 10,
+            room: 20,
+            msgs_in_window: 0,
+        },
+    ];
+    let filter = Filter {
+        account: None,
+        window: ActivityWindow::Days7,
+        show_hierarchy: true,
+        show_people: true,
+        max_people_per_room: 1,
+        max_people_total: 10,
+    };
+    let graph = build_graph(&active, &rooms, &people, &filter);
+    let p40 = graph
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Person && n.id == 40)
+        .expect("bridge person 40 wins Stage 1 in room 20 over lower-ID single-room person 10");
+    assert_eq!(
+        p40.msgs_in_window, 80,
+        "peak activity includes Stage-1-dropped candidate room 10"
+    );
+    let p40_rooms: Vec<u64> = graph
+        .member_edges
+        .iter()
+        .filter(|e| e.member_kind == NodeKind::Person && e.member == 40)
+        .map(|e| e.room)
+        .collect();
+    assert_eq!(p40_rooms, vec![10, 20]);
+    assert!(
+        !graph
+            .nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Person && n.id == 10)
+    );
 }
