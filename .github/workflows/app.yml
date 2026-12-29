@@ -53,6 +53,10 @@ jobs:
     container: ${{ matrix.name == 'linux' && 'rust@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Windows'
+        name: Exclude build paths from Windows Defender
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/scripts/windows-defender.ps1
       - if: runner.os == 'Linux'
         run: .github/scripts/linux-deps.sh
       - if: runner.os == 'Windows'

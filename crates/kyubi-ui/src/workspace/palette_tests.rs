@@ -827,17 +827,21 @@ const REFUSED: &[(&str, &str)] = &[
 /// Entries that say or show nothing here, each with the reason.
 const SILENT: &[(&str, &str)] = &[("app::Quit", "ends the program")];
 
-/// Runs every entry the palette offers at `from`, each in a window of its
-/// own, and gives those after which nothing is different and nothing is
-/// said, and those that are refused.
-fn run_all(from: From) -> (Vec<String>, Vec<String>) {
+/// Runs shard `shard` of `total` entries the palette offers at `from`, each in
+/// a window of its own, and gives those after which nothing is different and
+/// nothing is said, and those that are refused. Sharding keeps every single
+/// test under ~15 s so nextest parallelizes cleanly across runners.
+fn run_slice(from: From, shard: usize, total: usize) -> (Vec<String>, Vec<String>) {
     let mut app = TestAppContext::single();
     let ids = {
         let (workspace, _, cx) = window_at(from, &mut app);
         open_palette(&workspace, cx)
     };
     let (mut nothing, mut refused) = (Vec::new(), Vec::new());
-    for id in ids {
+    for (idx, id) in ids.into_iter().enumerate() {
+        if idx % total != shard {
+            continue;
+        }
         if SILENT.iter().any(|(name, _)| id.ends_with(name)) {
             continue;
         }
@@ -867,10 +871,29 @@ fn run_all(from: From) -> (Vec<String>, Vec<String>) {
 
 macro_rules! every_entry_does_something {
     ($($name:ident: $from:expr;)*) => {$(
-        #[test]
-        fn $name() {
-            let (nothing, refused) = run_all($from);
-            assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?}", $from);
+        mod $name {
+            use super::{From, run_slice};
+
+            #[test]
+            fn part_1() {
+                let (nothing, refused) = run_slice($from, 0, 4);
+                assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?} (1/4)", $from);
+            }
+            #[test]
+            fn part_2() {
+                let (nothing, refused) = run_slice($from, 1, 4);
+                assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?} (2/4)", $from);
+            }
+            #[test]
+            fn part_3() {
+                let (nothing, refused) = run_slice($from, 2, 4);
+                assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?} (3/4)", $from);
+            }
+            #[test]
+            fn part_4() {
+                let (nothing, refused) = run_slice($from, 3, 4);
+                assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?} (4/4)", $from);
+            }
         }
     )*};
 }

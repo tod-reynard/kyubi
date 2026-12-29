@@ -319,6 +319,16 @@ test:
     cargo test --doc --workspace --exclude wiremock --locked
     cargo test --doc --workspace --locked --manifest-path tor/Cargo.toml
 
+# Unit, integration and doc tests of both workspaces EXCEPT the GPUI view
+# crates (`kyubi-ui` and `kyubi-feature-*`), which `just test-ui` runs in
+# parallel shards in CI so neither duplicates the other's build or tests.
+[doc("Run non-UI unit, integration and doc tests of both workspaces")]
+test-non-ui:
+    INSTA_UPDATE=no cargo nextest run --workspace --locked --no-tests=pass -E 'not (package(kyubi-ui) | package(/^kyubi-feature-/))'
+    cargo nextest run --workspace --locked --no-tests=pass --manifest-path tor/Cargo.toml
+    cargo test --doc --workspace --exclude wiremock --locked
+    cargo test --doc --workspace --locked --manifest-path tor/Cargo.toml
+
 # The GPUI view tests alone: the tests of kyubi-ui and the feature crates,
 # where every #[gpui::test] lives. SEED and ITERATIONS pass through to GPUI's
 # test dispatcher (docs/testing-and-automation.md, 4). `just test-ui 1/2` runs
