@@ -2540,11 +2540,11 @@ expression: s
     "network_map.max_people_per_room": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 100,
+      "maximum": 5000,
       "title": "People per room",
-      "description": "Most locally observed people shown for one room (0 to 100).",
-      "markdownDescription": "Most locally observed people shown for one room (0 to 100).",
-      "default": 12,
+      "description": "Most locally observed people shown for one room (0 to 5000).",
+      "markdownDescription": "Most locally observed people shown for one room (0 to 5000).",
+      "default": 50,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2552,11 +2552,11 @@ expression: s
     "network_map.max_people_total": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 2000,
+      "maximum": 20000,
       "title": "Total people",
-      "description": "Most locally observed people shown across the whole map (0 to 2000).",
-      "markdownDescription": "Most locally observed people shown across the whole map (0 to 2000).",
-      "default": 400,
+      "description": "Most locally observed people shown across the whole map (0 to 20000).",
+      "markdownDescription": "Most locally observed people shown across the whole map (0 to 20000).",
+      "default": 1500,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -8063,11 +8063,11 @@ expression: s
         "max_people_per_room": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 100,
+          "maximum": 5000,
           "title": "People per room",
-          "description": "Most locally observed people shown for one room (0 to 100).",
-          "markdownDescription": "Most locally observed people shown for one room (0 to 100).",
-          "default": 12,
+          "description": "Most locally observed people shown for one room (0 to 5000).",
+          "markdownDescription": "Most locally observed people shown for one room (0 to 5000).",
+          "default": 50,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -8075,11 +8075,11 @@ expression: s
         "max_people_total": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 2000,
+          "maximum": 20000,
           "title": "Total people",
-          "description": "Most locally observed people shown across the whole map (0 to 2000).",
-          "markdownDescription": "Most locally observed people shown across the whole map (0 to 2000).",
-          "default": 400,
+          "description": "Most locally observed people shown across the whole map (0 to 20000).",
+          "markdownDescription": "Most locally observed people shown across the whole map (0 to 20000).",
+          "default": 1500,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

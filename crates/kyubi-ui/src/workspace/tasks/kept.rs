@@ -295,7 +295,8 @@ impl Workspace {
             | What::Settings(_)
             | What::Broadcast { .. }
             | What::Save { .. }
-            | What::Images(_) => {
+            | What::Images(_)
+            | What::NetworkMembers => {
                 return None;
             }
         };

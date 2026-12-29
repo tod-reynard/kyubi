@@ -175,6 +175,45 @@ pub struct SetWindow {
     pub window: WindowArg,
 }
 
+/// Force simulation parameter adjusted by [`AdjustForce`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ForceParamArg {
+    /// Centering gravity pull toward the origin.
+    Center,
+    /// Many-body repulsion strength multiplier.
+    Repel,
+    /// Spring attraction strength multiplier.
+    LinkStrength,
+    /// Spring rest-length multiplier.
+    LinkDistance,
+    /// Extra collision spacing between nodes.
+    Spacing,
+}
+
+/// Step one physics parameter by `delta` discrete steps (positive increases,
+/// negative decreases).
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct AdjustForce {
+    /// Which force parameter to adjust.
+    pub param: ForceParamArg,
+    /// Number of steps to move (`+1` or `-1` for steppers).
+    pub delta: i32,
+}
+
+/// Adjust in-panel people display caps (`None` keeps the current value).
+#[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct SetPeopleCaps {
+    /// Maximum people nominated per room (`0..=5000`).
+    #[serde(default)]
+    pub per_room: Option<usize>,
+    /// Maximum people displayed across the whole map (`0..=20000`).
+    #[serde(default)]
+    pub total: Option<usize>,
+}
+
 /// Set canvas label mode (`auto`, `all`, or `none`).
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = network_map)]
@@ -224,6 +263,12 @@ gpui::actions!(
         Fit,
         /// Re-run the force layout from deterministic initial coordinates.
         Reseed,
+        /// Unpin every node, re-seed positions, and fit the graph to view.
+        ResetLayout,
+        /// Restore default physics force parameters.
+        ResetForces,
+        /// Show or hide the Display & Forces popover panel.
+        ToggleControls,
         /// Show or hide the right-hand node inspector panel.
         ToggleInspector,
         /// Show or hide the visual encoding legend overlay.

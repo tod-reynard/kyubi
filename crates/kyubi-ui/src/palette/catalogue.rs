@@ -626,6 +626,24 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::ResetLayout",
+        "Reset network map layout and clear pins",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ResetForces",
+        "Reset network map physics forces to defaults",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleControls",
+        "Show or hide network map display and force controls",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::ToggleInspector",
         "Show or hide the network map inspector",
     ),

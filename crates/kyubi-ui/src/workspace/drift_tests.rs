@@ -96,6 +96,18 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["network_map::StepNext", "network_map::StepPrev"],
     ),
     (
+        "network_map::AdjustForce",
+        "what a press on a force stepper in the Display & Forces popover does; \
+         the popover also opens from the keyboard and ResetForces resets them",
+        &["network_map::ToggleControls", "network_map::ResetForces"],
+    ),
+    (
+        "network_map::SetPeopleCaps",
+        "what a press on a people-cap stepper in the Display & Forces popover \
+         does; the same caps are editable in settings_editor",
+        &["network_map::ToggleControls"],
+    ),
+    (
         "settings_editor::Select",
         "absolute select",
         &["settings_editor::SelectNext", "settings_editor::SelectPrev"],

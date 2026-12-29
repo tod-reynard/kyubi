@@ -258,6 +258,8 @@ pub(super) enum What {
     Save { name: String },
     /// It loads the images of this room.
     Images(RoomKey),
+    /// It fetches missing full member lists for the profile network map (D1071).
+    NetworkMembers,
 }
 
 /// What is done to messages.
@@ -274,7 +276,7 @@ impl What {
             Self::Messages { .. } => Kind::Messages,
             Self::Settings(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
-            Self::Save { .. } => Kind::Save,
+            Self::Save { .. } | Self::NetworkMembers => Kind::Save,
             Self::Images(_) => Kind::Images,
         }
     }
@@ -535,6 +537,12 @@ impl TasksUi {
 
     pub(super) fn task(&self, id: u64) -> Option<&Task> {
         self.list.iter().find(|task| task.id == id)
+    }
+
+    pub(super) fn cut_silent(&mut self, id: u64) {
+        if let Some(task) = self.task_mut(id) {
+            task.work.cut();
+        }
     }
 
     fn task_mut(&mut self, id: u64) -> Option<&mut Task> {
@@ -1281,6 +1289,7 @@ impl Workspace {
         match task.what {
             What::Broadcast { .. } => self.end_broadcast(id, cx),
             What::Save { .. } => self.give_up_save(id, cx),
+            What::NetworkMembers => self.cancel_network_member_sync_from_task(id, cx),
             What::People { .. }
             | What::Rooms { .. }
             | What::Messages { .. }
@@ -1422,7 +1431,7 @@ impl Workspace {
                 }
             }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
-            What::Save { .. } | What::Images(_) => {}
+            What::Save { .. } | What::Images(_) | What::NetworkMembers => {}
         }
     }
 
@@ -1632,6 +1641,9 @@ impl Workspace {
                 counted(steps, "room", "rooms")
             ),
             What::Save { name } => format!("Fetch {name} to save it"),
+            What::NetworkMembers => {
+                format!("Fetch member lists for {}", counted(steps, "room", "rooms"))
+            }
             What::Images(room) => format!(
                 "Load {} in {}",
                 counted(task.images, "image", "images"),

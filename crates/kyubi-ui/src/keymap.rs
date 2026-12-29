@@ -2169,6 +2169,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("0", network_map::Fit, IN_PLAIN),
             all("home", network_map::Fit, IN_PLAIN),
             bare("r", network_map::Reseed, IN_PLAIN),
+            bare("shift-r", network_map::ResetLayout, IN_PLAIN),
+            bare(",", network_map::ToggleControls, IN_PLAIN),
             bare("i", network_map::ToggleInspector, IN_PLAIN),
             bare("?", network_map::ToggleLegend, IN_PLAIN),
             all("escape", network_map::ClearSelection, IN_PLAIN),

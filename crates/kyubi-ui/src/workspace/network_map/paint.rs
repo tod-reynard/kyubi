@@ -1,430 +1,146 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! GPUI `canvas` renderer and pointer interaction for the 2D profile network
-//! map ([D1070](../../../../docs/architecture.md#decision-records);
+//! Dedicated GPUI `Entity` (`NetworkMapCanvas`) and batched GPU-friendly
+//! renderer for the 2D profile network map
+//! ([D1070](../../../../docs/architecture.md#decision-records);
 //! [plans/network-map.md](../../../../docs/plans/network-map.md)).
 //!
-//! Orthogonal visual channels:
-//! - **Hue:** deterministic Kyubi identity colour (`Tokens::hashed(seed)`)
-//! - **Silhouette:** flat-top double-framed hexagon (space), rounded square
-//!   (room), circle (person), double-ringed square chip (own profile account)
-//! - **Room dual encoding:** outer footprint = memberships, inner thermal core
-//!   + soft halo = window-normalized msgs/day; multi-account corner pip (`t.link`)
-//! - **Directed space edges:** solid curved parent-coloured arc + arrowhead for
-//!   canonical parents; lighter dashed curved arc + arrowhead for non-canonical
-//!   space listings; opposing arcs bow symmetrically apart
-//! - **Live signals:** sender-coloured comets along edges + arrival ripples
+//! Performance design:
+//! - Isolated inside its own GPUI `Entity` so 30 fps physics ticks, pan/zoom,
+//!   hover changes, and live message comets repaint ONLY the canvas instead of
+//!   re-rendering the entire `Workspace`.
+//! - Edges and curved arcs are batched into positively-wound filled quads and
+//!   arrowheads (`TriangleBatch` over `PathBuilder::fill`), collapsing
+//!   thousands of per-edge Lyon stroke tessellations into a handful of GPU
+//!   draw calls.
+//! - Every hull, edge, pulse, ripple, and node is viewport-culled before
+//!   submitting primitives.
+//! - Labels use a spatial `LabelGrid` + previous-frame hysteresis
+//!   (`shown_labels`) and test estimated bounding boxes *before* invoking
+//!   `window.text_system().shape_line`, avoiding wasted shaping and flicker.
 //!
 //! Geometry and painting live here under `EX-1`.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, BorderStyle, Bounds, Context, Font, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement as _, PathBuilder, Pixels, Point, ScrollDelta, ScrollEvent, SharedString,
-    Styled as _, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, quad, size,
-    transparent_black,
+    AnyElement, App, BorderStyle, Bounds, Context, Font, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    Path, PathBuilder, Pixels, Point, Render, ScrollDelta, ScrollEvent, ShapedLine, SharedString,
+    Styled as _, TextAlign, TextRun, WeakEntity, Window, canvas, div, fill, font, point, px, quad,
+    size, transparent_black,
 };
-use kyubi_core::network_map::{
-    LabelMode, NodeKind, NodeRef, SpaceEdgeKind, canonical_hull_members,
-};
+use kyubi_core::network_map::{LabelMode, NodeKind, NodeRef, SpaceEdgeKind};
 
 use super::sim::{
-    Camera, Pulse, Ripple, eval_quad_bezier, padded_convex_hull, quad_arc_control,
-    quad_bezier_tangent, room_core_metrics,
+    eval_quad_bezier, padded_convex_hull, quad_arc_control, quad_bezier_tangent, room_core_metrics,
 };
 use super::{NodeDrag, PanDrag};
 use crate::accounts::Reader;
 use crate::emoji::faces::with_emoji;
-use crate::theme::{Tokens, fonts};
+use crate::theme::fonts;
 use crate::workspace::Workspace;
 
-/// Pre-built immutable draw list handed to `gpui::canvas` for one frame.
-struct PaintFrame {
-    bounds_out: Rc<Cell<Bounds<Pixels>>>,
-    camera: Camera,
-    tokens: Tokens,
-    show_hulls: bool,
-    show_hierarchy: bool,
-    labels: LabelMode,
-    reduced_motion: bool,
-    selected: Option<NodeRef>,
-    hovered: Option<NodeRef>,
-    hulls: Vec<PaintHull>,
-    member_edges: Vec<PaintMemberEdge>,
-    space_edges: Vec<PaintSpaceEdge>,
-    pulses: Vec<PaintPulse>,
-    ripples: Vec<PaintRipple>,
-    nodes: Vec<PaintNode>,
+/// Dedicated GPUI view entity for the 2D network map canvas so animation ticks,
+/// hovering, panning, and zooming repaint only the canvas subtree.
+pub(super) struct NetworkMapCanvas {
+    workspace: WeakEntity<Workspace>,
+    panel: u64,
+    /// Labels drawn on the previous frame; win placement ties to prevent flicker.
+    shown_labels: Rc<RefCell<HashSet<(u8, u64)>>>,
 }
 
-struct PaintHull {
-    points: Vec<(f32, f32)>,
-    colour: Hsla,
-    highlighted: bool,
+impl NetworkMapCanvas {
+    pub(super) fn new(workspace: WeakEntity<Workspace>, panel: u64) -> Self {
+        Self {
+            workspace,
+            panel,
+            shown_labels: Rc::new(RefCell::new(HashSet::new())),
+        }
+    }
+
+    pub(super) fn set_panel(&mut self, panel: u64) {
+        self.panel = panel;
+    }
 }
 
-struct PaintMemberEdge {
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    colour: Hsla,
-    highlighted: bool,
-}
-
-struct PaintSpaceEdge {
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    target_r: f32,
-    canonical: bool,
-    has_opposite: bool,
-    colour: Hsla,
-    highlighted: bool,
-}
-
-struct PaintPulse {
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    t: f32,
-    colour: Hsla,
-}
-
-struct PaintRipple {
-    x: f32,
-    y: f32,
-    base_r: f32,
-    age: f32,
-    colour: Hsla,
-}
-
-struct PaintNode {
-    key: NodeRef,
-    x: f32,
-    y: f32,
-    radius: f32,
-    colour: Hsla,
-    label: String,
-    monogram: String,
-    core_ratio: f32,
-    glow: f32,
-    flash: f32,
-    multi_account: bool,
-    paused: bool,
-    pinned: bool,
-    dimmed: bool,
-    label_rank: u32,
-}
-
-impl Workspace {
-    /// Builds the interactive 2D graph canvas element for `panel`.
-    pub(super) fn render_network_canvas(
-        &self,
-        panel: u64,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let frame = self.build_network_paint_frame();
+impl Render for NetworkMapCanvas {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let ws_paint = self.workspace.clone();
+        let shown_labels = Rc::clone(&self.shown_labels);
         let canvas_el = canvas(
             move |bounds, _, _| bounds,
             move |bounds, _, window, cx| {
-                frame.bounds_out.set(bounds);
-                paint_frame(&frame, bounds, window, cx);
+                paint_workspace_canvas(&ws_paint, &shown_labels, bounds, window, cx);
             },
         )
         .size_full();
 
+        let ws_down = self.workspace.clone();
+        let ws_move = self.workspace.clone();
+        let ws_up = self.workspace.clone();
+        let ws_up_out = self.workspace.clone();
+        let ws_scroll = self.workspace.clone();
+
         div()
-            .id(SharedString::from(format!("network-map-{panel}-canvas")))
+            .id(SharedString::from(format!(
+                "network-map-{}-canvas",
+                self.panel
+            )))
             .relative()
             .size_full()
             .overflow_hidden()
             .cursor_grab()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.network_mouse_down(event, window, cx);
+                cx.listener(move |_this, event: &MouseDownEvent, window, cx| {
+                    if let Some(ws) = ws_down.upgrade() {
+                        ws.update(cx, |ws, cx| ws.network_mouse_down(event, window, cx));
+                    }
                 }),
             )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                this.network_mouse_move(event, cx);
+            .on_mouse_move(cx.listener(move |_this, event: &MouseMoveEvent, _, cx| {
+                if let Some(ws) = ws_move.upgrade() {
+                    ws.update(cx, |ws, cx| ws.network_mouse_move(event, cx));
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                    this.network_mouse_up(event, cx);
+                cx.listener(move |_this, event: &MouseUpEvent, _, cx| {
+                    if let Some(ws) = ws_up.upgrade() {
+                        ws.update(cx, |ws, cx| ws.network_mouse_up(event, cx));
+                    }
                 }),
             )
-            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                this.network_scroll_wheel(event, cx);
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(move |_this, event: &MouseUpEvent, _, cx| {
+                    if let Some(ws) = ws_up_out.upgrade() {
+                        ws.update(cx, |ws, cx| ws.network_mouse_up_out(event, cx));
+                    }
+                }),
+            )
+            .on_scroll(cx.listener(move |_this, event: &ScrollEvent, _, cx| {
+                if let Some(ws) = ws_scroll.upgrade() {
+                    ws.update(cx, |ws, cx| ws.network_scroll_wheel(event, cx));
+                }
             }))
             .child(canvas_el)
-            .into_any_element()
     }
+}
 
-    fn build_network_paint_frame(&self) -> PaintFrame {
-        let nm = &self.network_map;
-        let t = &self.tokens;
-        let focus_node = nm.hovered.or(nm.selected);
-
-        // Compute the 1-hop neighbourhood of the hovered/selected node so
-        // unrelated nodes and edges recede quietly during inspection.
-        let mut incident: HashSet<(u8, u64)> = HashSet::new();
-        if let Some(f) = focus_node {
-            incident.insert(ref_pair(f));
-            for e in &nm.graph.space_edges {
-                let src = NodeRef {
-                    kind: NodeKind::Space,
-                    id: e.parent,
-                };
-                let dst = NodeRef {
-                    kind: room_or_space_kind(&nm.graph.nodes, e.child),
-                    id: e.child,
-                };
-                if src == f || dst == f {
-                    incident.insert(ref_pair(src));
-                    incident.insert(ref_pair(dst));
-                }
-            }
-            for e in &nm.graph.member_edges {
-                let m = NodeRef {
-                    kind: e.member_kind,
-                    id: e.member,
-                };
-                let r_kind = room_or_space_kind(&nm.graph.nodes, e.room);
-                let r = NodeRef {
-                    kind: r_kind,
-                    id: e.room,
-                };
-                if m == f || r == f {
-                    incident.insert(ref_pair(m));
-                    incident.insert(ref_pair(r));
-                }
-            }
-        }
-
-        let mut pos_map: HashMap<(u8, u64), (f32, f32, f32)> =
-            HashMap::with_capacity(nm.sim.nodes.len());
-        for sn in &nm.sim.nodes {
-            pos_map.insert(ref_pair(sn.key), (sn.x, sn.y, sn.radius));
-        }
-
-        // 1. Canonical space hulls (verified canonical_hull_members, NM-11).
-        let mut hulls = Vec::new();
-        if nm.show_hulls {
-            for node in &nm.graph.nodes {
-                if node.kind != NodeKind::Space {
-                    continue;
-                }
-                let members = canonical_hull_members(&nm.graph, node.id);
-                if members.len() < 2 {
-                    continue;
-                }
-                let mut pts = Vec::with_capacity(members.len());
-                for m_ref in members {
-                    if let Some(&p) = pos_map.get(&ref_pair(m_ref)) {
-                        pts.push(p);
-                    }
-                }
-                if pts.len() >= 2 {
-                    let poly = padded_convex_hull(&pts);
-                    if poly.len() >= 3 {
-                        let nr = NodeRef {
-                            kind: NodeKind::Space,
-                            id: node.id,
-                        };
-                        let hue = t.hashed(self.node_colour_seed(nr));
-                        hulls.push(PaintHull {
-                            points: poly,
-                            colour: hue,
-                            highlighted: focus_node == Some(nr),
-                        });
-                    }
-                }
-            }
-        }
-
-        // 2. Member edges (Person/Account -> Room).
-        let mut member_edges = Vec::with_capacity(nm.graph.member_edges.len());
-        for e in &nm.graph.member_edges {
-            let from = NodeRef {
-                kind: e.member_kind,
-                id: e.member,
-            };
-            let to = NodeRef {
-                kind: room_or_space_kind(&nm.graph.nodes, e.room),
-                id: e.room,
-            };
-            let (Some(&(x0, y0, _)), Some(&(x1, y1, _))) =
-                (pos_map.get(&ref_pair(from)), pos_map.get(&ref_pair(to)))
-            else {
-                continue;
-            };
-            let highlighted = focus_node.is_some_and(|f| f == from || f == to);
-            let colour = if highlighted {
-                t.hashed(self.node_colour_seed(from))
-            } else {
-                t.divider
-            };
-            member_edges.push(PaintMemberEdge {
-                x0,
-                y0,
-                x1,
-                y1,
-                colour,
-                highlighted,
-            });
-        }
-
-        // 3. Directed space hierarchy arcs (canonical solid vs. listed dashed).
-        let mut space_edges = Vec::with_capacity(nm.graph.space_edges.len());
-        if nm.show_hierarchy {
-            for e in &nm.graph.space_edges {
-                let from = NodeRef {
-                    kind: NodeKind::Space,
-                    id: e.parent,
-                };
-                let to = NodeRef {
-                    kind: room_or_space_kind(&nm.graph.nodes, e.child),
-                    id: e.child,
-                };
-                let (Some(&(x0, y0, _)), Some(&(x1, y1, r1))) =
-                    (pos_map.get(&ref_pair(from)), pos_map.get(&ref_pair(to)))
-                else {
-                    continue;
-                };
-                let highlighted = focus_node.is_some_and(|f| f == from || f == to);
-                space_edges.push(PaintSpaceEdge {
-                    x0,
-                    y0,
-                    x1,
-                    y1,
-                    target_r: r1,
-                    canonical: e.kind == SpaceEdgeKind::Canonical,
-                    has_opposite: e.has_opposite,
-                    colour: t.hashed(self.node_colour_seed(from)),
-                    highlighted,
-                });
-            }
-        }
-
-        // 4. Live message comets & arrival ripples.
-        let pulses: Vec<PaintPulse> = if nm.reduced_motion {
-            Vec::new()
-        } else {
-            nm.pulses
-                .iter()
-                .filter_map(|p: &Pulse| {
-                    let &(x0, y0, _) = pos_map.get(&ref_pair(p.from))?;
-                    let &(x1, y1, _) = pos_map.get(&ref_pair(p.to))?;
-                    Some(PaintPulse {
-                        x0,
-                        y0,
-                        x1,
-                        y1,
-                        t: p.t,
-                        colour: t.hashed(p.colour_seed),
-                    })
-                })
-                .collect()
-        };
-        let ripples: Vec<PaintRipple> = if nm.reduced_motion {
-            Vec::new()
-        } else {
-            nm.ripples
-                .iter()
-                .filter_map(|r: &Ripple| {
-                    let &(x, y, base_r) = pos_map.get(&ref_pair(r.room))?;
-                    Some(PaintRipple {
-                        x,
-                        y,
-                        base_r,
-                        age: r.age,
-                        colour: t.hashed(r.colour_seed),
-                    })
-                })
-                .collect()
-        };
-
-        // 5. Nodes sorted back-to-front: People -> Rooms -> Spaces -> Accounts.
-        let mut nodes = Vec::with_capacity(nm.graph.nodes.len());
-        for gn in &nm.graph.nodes {
-            let nr = NodeRef {
-                kind: gn.kind,
-                id: gn.id,
-            };
-            let Some(&(x, y, radius)) = pos_map.get(&ref_pair(nr)) else {
-                continue;
-            };
-            let colour = t.hashed(self.node_colour_seed(nr));
-            let label = self.node_label_for(nr, Reader::Eye);
-            let monogram = first_monogram(&label);
-            let (core_ratio, glow) = if gn.kind == NodeKind::Room {
-                room_core_metrics(gn, nm.size_mode)
-            } else {
-                (0.0, 0.0)
-            };
-            let flash = if gn.kind == NodeKind::Room {
-                nm.room_flash.get(&gn.id).copied().unwrap_or(0.0)
-            } else {
-                0.0
-            };
-            let paused = gn.kind == NodeKind::Account
-                && nm.account_meta.get(&gn.id).is_some_and(|m| m.paused);
-            let pinned = nm.sim.is_pinned(nr);
-            let highlighted = focus_node == Some(nr);
-            let dimmed = focus_node.is_some() && !incident.contains(&ref_pair(nr));
-            let label_rank = label_priority(
-                gn.kind,
-                highlighted,
-                nm.selected == Some(nr),
-                gn.member_score,
-                gn.activity_score,
-            );
-            nodes.push(PaintNode {
-                key: nr,
-                x,
-                y,
-                radius,
-                colour,
-                label,
-                monogram,
-                core_ratio,
-                glow,
-                flash,
-                multi_account: gn.kind == NodeKind::Room && gn.seen_by.len() > 1,
-                paused,
-                pinned,
-                dimmed,
-                label_rank,
-            });
-        }
-        nodes.sort_by_key(|n| draw_layer(n.key.kind));
-
-        PaintFrame {
-            bounds_out: Rc::clone(&nm.canvas_bounds),
-            camera: nm.camera,
-            tokens: t.clone(),
-            show_hulls: nm.show_hulls,
-            show_hierarchy: nm.show_hierarchy,
-            labels: nm.labels,
-            reduced_motion: nm.reduced_motion,
-            selected: nm.selected,
-            hovered: nm.hovered,
-            hulls,
-            member_edges,
-            space_edges,
-            pulses,
-            ripples,
-            nodes,
-        }
+impl Workspace {
+    /// Returns the isolated interactive 2D graph canvas element for `panel`.
+    pub(super) fn render_network_canvas(
+        &self,
+        panel: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let entity = self.network_canvas_entity(panel, cx);
+        entity.into_any_element()
     }
 
     fn local_canvas_pos(&self, pos: Point<Pixels>) -> (f32, f32) {
@@ -435,7 +151,7 @@ impl Workspace {
         )
     }
 
-    fn network_mouse_down(
+    pub(super) fn network_mouse_down(
         &mut self,
         event: &MouseDownEvent,
         window: &mut Window,
@@ -488,7 +204,11 @@ impl Workspace {
         }
     }
 
-    fn network_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<'_, Self>) {
+    pub(super) fn network_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
         let (lx, ly) = self.local_canvas_pos(event.position);
         if let Some(mut drag) = self.network_map.dragging {
             let (wx, wy) = self.network_map.camera.screen_to_world(lx, ly);
@@ -501,7 +221,7 @@ impl Workspace {
                 self.ensure_network_anim(cx);
             }
             self.network_map.dragging = Some(drag);
-            cx.notify();
+            self.notify_network_canvas(cx);
             return;
         }
         if let Some(mut pan) = self.network_map.panning {
@@ -513,18 +233,18 @@ impl Workspace {
             self.network_map.camera.tx = pan.cam_tx + dx;
             self.network_map.camera.ty = pan.cam_ty + dy;
             self.network_map.panning = Some(pan);
-            cx.notify();
+            self.notify_network_canvas(cx);
             return;
         }
         let (wx, wy) = self.network_map.camera.screen_to_world(lx, ly);
         let hit = self.network_map.sim.hit_test(wx, wy);
         if hit != self.network_map.hovered {
             self.network_map.hovered = hit;
-            cx.notify();
+            self.notify_network_canvas(cx);
         }
     }
 
-    fn network_mouse_up(&mut self, _event: &MouseUpEvent, cx: &mut Context<'_, Self>) {
+    pub(super) fn network_mouse_up(&mut self, _event: &MouseUpEvent, cx: &mut Context<'_, Self>) {
         if let Some(drag) = self.network_map.dragging.take() {
             self.network_map.sim.set_alpha_target(0.0);
             if drag.moved {
@@ -541,7 +261,24 @@ impl Workspace {
         }
     }
 
-    fn network_scroll_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<'_, Self>) {
+    /// Clears any active node drag or canvas pan if the pointer button is
+    /// released outside the canvas bounds (e.g. over the toolbar, inspector,
+    /// or another window) so panning never gets stuck.
+    pub(super) fn network_mouse_up_out(
+        &mut self,
+        _event: &MouseUpEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(drag) = self.network_map.dragging.take() {
+            self.network_map.sim.set_alpha_target(0.0);
+            if drag.moved {
+                self.network_map_acted(cx);
+            }
+        }
+        self.network_map.panning = None;
+    }
+
+    pub(super) fn network_scroll_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<'_, Self>) {
         let dy = match event.delta {
             ScrollDelta::Lines(delta) => delta.y * 24.0,
             ScrollDelta::Pixels(delta) => f32::from(delta.y),
@@ -549,559 +286,955 @@ impl Workspace {
         if dy.abs() < 0.01 {
             return;
         }
+        let prev_pct = self.network_map.camera.zoom_pct();
         let (lx, ly) = self.local_canvas_pos(event.position);
         let factor = if dy > 0.0 { 1.12 } else { 1.0 / 1.12 };
         self.network_map.camera.zoom_around(lx, ly, factor);
         cx.stop_propagation();
-        cx.notify();
+        self.notify_network_canvas(cx);
+        // Only repaint the Workspace HUD if the displayed zoom percentage changed.
+        if self.network_map.camera.zoom_pct() != prev_pct {
+            cx.notify();
+        }
     }
 }
 
-fn paint_frame(
-    frame: &PaintFrame,
-    bounds: Bounds<Pixels>,
-    window: &mut Window,
-    cx: &mut gpui::App,
-) {
-    let ox = f32::from(bounds.origin.x);
-    let oy = f32::from(bounds.origin.y);
-    let width = f32::from(bounds.size.width);
-    let height = f32::from(bounds.size.height);
-    if width <= 2.0 || height <= 2.0 {
-        return;
-    }
+/// Batches straight segments, ribbons, and arrowheads as positively-wound
+/// filled polygons inside one `PathBuilder::fill()` so GPUI renders thousands
+/// of edges in a single GPU draw call without per-edge Lyon stroke tessellation.
+struct TriangleBatch {
+    path: PathBuilder,
+    contours: usize,
+    half_width: f32,
+}
 
-    let t = &frame.tokens;
-    let cam = frame.camera;
-    let z = cam.zoom;
-    let to_pt = |wx: f32, wy: f32| -> Point<Pixels> {
-        let (sx, sy) = cam.world_to_screen(wx, wy);
-        point(px(ox + sx), px(oy + sy))
-    };
-
-    // 0. Subtle dot grid background (omitted in high contrast).
-    if !t.high_contrast {
-        paint_dot_grid(ox, oy, width, height, cam, t, window);
-    }
-
-    // 1. Canonical space hulls.
-    if frame.show_hulls {
-        for hull in &frame.hulls {
-            let pts: Vec<Point<Pixels>> = hull.points.iter().map(|&(x, y)| to_pt(x, y)).collect();
-            if pts.len() < 3 {
-                continue;
-            }
-            if !t.high_contrast {
-                let mut fill_path = PathBuilder::fill();
-                fill_path.add_polygon(&pts, true);
-                if let Ok(path) = fill_path.build() {
-                    let alpha = if hull.highlighted { 0.12 } else { 0.055 };
-                    window.paint_path(path, hull.colour.opacity(alpha));
-                }
-            }
-            let mut stroke = PathBuilder::stroke(px(if hull.highlighted { 1.4 } else { 1.0 }));
-            stroke.add_polygon(&pts, true);
-            if let Ok(path) = stroke.build() {
-                let alpha = if t.high_contrast {
-                    0.75
-                } else if hull.highlighted {
-                    0.45
-                } else {
-                    0.22
-                };
-                window.paint_path(path, hull.colour.opacity(alpha));
-            }
+impl TriangleBatch {
+    fn new(width: f32) -> Self {
+        Self {
+            path: PathBuilder::fill(),
+            contours: 0,
+            half_width: (width * 0.5).max(0.25),
         }
     }
 
-    // 2. Member edges (quiet hairlines unless highlighted).
-    let has_focus = frame.hovered.is_some() || frame.selected.is_some();
-    for edge in &frame.member_edges {
-        let mut p = PathBuilder::stroke(px(if edge.highlighted { 1.5 } else { 0.9 }));
-        p.move_to(to_pt(edge.x0, edge.y0));
-        p.line_to(to_pt(edge.x1, edge.y1));
-        if let Ok(path) = p.build() {
-            let alpha = if edge.highlighted {
-                if t.high_contrast { 0.95 } else { 0.65 }
-            } else if has_focus {
+    fn polygon(&mut self, pts: &mut [Point<Pixels>]) {
+        let n = pts.len();
+        if n < 3 {
+            return;
+        }
+        let mut area = 0.0_f32;
+        for i in 0..n {
+            let p = pts[i];
+            let q = pts[(i + 1) % n];
+            area += f32::from(p.x) * f32::from(q.y) - f32::from(q.x) * f32::from(p.y);
+        }
+        if !area.is_finite() || area.abs() < 1e-6 {
+            return;
+        }
+        if area < 0.0 {
+            pts.reverse();
+        }
+        self.path.add_polygon(pts, true);
+        self.contours += 1;
+    }
+
+    fn segment(&mut self, ax: f32, ay: f32, bx: f32, by: f32) {
+        let dx = bx - ax;
+        let dy = by - ay;
+        let len = dx.hypot(dy);
+        if !len.is_finite() || len < 0.25 {
+            return;
+        }
+        let nx = (-dy / len) * self.half_width;
+        let ny = (dx / len) * self.half_width;
+        let mut quad_pts = [
+            point(px(ax + nx), px(ay + ny)),
+            point(px(bx + nx), px(by + ny)),
+            point(px(bx - nx), px(by - ny)),
+            point(px(ax - nx), px(ay - ny)),
+        ];
+        self.polygon(&mut quad_pts);
+    }
+
+    fn triangle(&mut self, a: Point<Pixels>, b: Point<Pixels>, c: Point<Pixels>) {
+        let mut tri = [a, b, c];
+        self.polygon(&mut tri);
+    }
+
+    fn polyline(&mut self, pts: &[(f32, f32)]) {
+        if pts.len() < 2 {
+            return;
+        }
+        for pair in pts.windows(2) {
+            self.segment(pair[0].0, pair[0].1, pair[1].0, pair[1].1);
+        }
+    }
+
+    fn build(self) -> Option<Path> {
+        if self.contours == 0 {
+            return None;
+        }
+        self.path.build().ok()
+    }
+}
+
+type LabelRect = (f32, f32, f32, f32);
+
+/// Uniform spatial grid for fast `O(1)` average label overlap checks before
+/// invoking text shaping.
+#[derive(Default)]
+struct LabelGrid {
+    cells: HashMap<(i32, i32), Vec<LabelRect>>,
+}
+
+impl LabelGrid {
+    const CELL: f32 = 48.0;
+
+    fn cell_range(rect: LabelRect) -> (i32, i32, i32, i32) {
+        let inv = 1.0 / Self::CELL;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "screen coordinates are bounded to viewport pixels"
+        )]
+        let (x0, y0, x1, y1) = (
+            (rect.0 * inv).floor() as i32,
+            (rect.1 * inv).floor() as i32,
+            (rect.2 * inv).floor() as i32,
+            (rect.3 * inv).floor() as i32,
+        );
+        (x0, y0, x1, y1)
+    }
+
+    fn fits(&self, rect: (f32, f32, f32, f32)) -> bool {
+        let (x0, y0, x1, y1) = Self::cell_range(rect);
+        for cy in y0..=y1 {
+            for cx in x0..=x1 {
+                let Some(bucket) = self.cells.get(&(cx, cy)) else {
+                    continue;
+                };
+                if bucket.iter().any(|&(ax0, ay0, ax1, ay1)| {
+                    rect.0 < ax1 && rect.2 > ax0 && rect.1 < ay1 && rect.3 > ay0
+                }) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn insert(&mut self, rect: (f32, f32, f32, f32)) {
+        let (x0, y0, x1, y1) = Self::cell_range(rect);
+        for cy in y0..=y1 {
+            for cx in x0..=x1 {
+                self.cells.entry((cx, cy)).or_default().push(rect);
+            }
+        }
+    }
+}
+
+struct DeferredText {
+    line: ShapedLine,
+    origin: Point<Pixels>,
+    line_height: Pixels,
+    pill: Option<(Bounds<Pixels>, Hsla)>,
+}
+
+struct LabelCandidate {
+    key: NodeRef,
+    sx: f32,
+    sy: f32,
+    r: f32,
+    label: String,
+    dimmed: bool,
+    is_focus: bool,
+    rank: u32,
+}
+
+fn seg_visible(ax: f32, ay: f32, bx: f32, by: f32, width: f32, height: f32) -> bool {
+    let margin = 48.0;
+    let min_x = ax.min(bx);
+    let max_x = ax.max(bx);
+    let min_y = ay.min(by);
+    let max_y = ay.max(by);
+    !(max_x < -margin || min_x > width + margin || max_y < -margin || min_y > height + margin)
+}
+
+/// Paints directly from `Workspace::network_map` without cloning `Tokens` or
+/// building intermediate frame vectors. Text lines that pass viewport culling
+/// and `LabelGrid` overlap checks are shaped in phase 1 and painted in phase 2
+/// after dropping the immutable `Workspace` borrow.
+fn paint_workspace_canvas(
+    ws_weak: &WeakEntity<Workspace>,
+    shown_labels: &Rc<RefCell<HashSet<(u8, u64)>>>,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(ws_entity) = ws_weak.upgrade() else {
+        return;
+    };
+
+    let deferred_text: Vec<DeferredText> = {
+        let ws = ws_entity.read(cx);
+        let nm = &ws.network_map;
+        nm.canvas_bounds.set(bounds);
+
+        let width = f32::from(bounds.size.width).max(1.0);
+        let height = f32::from(bounds.size.height).max(1.0);
+        let ox = f32::from(bounds.origin.x);
+        let oy = f32::from(bounds.origin.y);
+        let t = &ws.tokens;
+        let cam = nm.camera;
+        let z = cam.zoom;
+        let to_screen = |wx: f32, wy: f32| -> (f32, f32) { cam.world_to_screen(wx, wy) };
+        let to_pt = |wx: f32, wy: f32| -> Point<Pixels> {
+            let (sx, sy) = cam.world_to_screen(wx, wy);
+            point(px(ox + sx), px(oy + sy))
+        };
+
+        let focus_node = nm.hovered.or(nm.selected);
+        let has_focus = focus_node.is_some();
+
+        // Fast lookup from (kind, id) -> (wx, wy, radius).
+        let mut pos_map: HashMap<(u8, u64), (f32, f32, f32)> =
+            HashMap::with_capacity(nm.sim.nodes.len());
+        for sn in &nm.sim.nodes {
+            pos_map.insert(ref_pair(sn.key), (sn.x, sn.y, sn.radius));
+        }
+
+        // Compute 1-hop neighbourhood only when hovering or selecting a node.
+        let mut incident: HashSet<(u8, u64)> = HashSet::new();
+        if let Some(f) = focus_node {
+            incident.insert(ref_pair(f));
+            for e in &nm.graph.space_edges {
+                let src = NodeRef {
+                    kind: NodeKind::Space,
+                    id: e.parent,
+                };
+                let dst = NodeRef {
+                    kind: nm.room_kind(e.child),
+                    id: e.child,
+                };
+                if src == f || dst == f {
+                    incident.insert(ref_pair(src));
+                    incident.insert(ref_pair(dst));
+                }
+            }
+            for e in &nm.graph.member_edges {
+                let m = NodeRef {
+                    kind: e.member_kind,
+                    id: e.member,
+                };
+                let r = NodeRef {
+                    kind: nm.room_kind(e.room),
+                    id: e.room,
+                };
+                if m == f || r == f {
+                    incident.insert(ref_pair(m));
+                    incident.insert(ref_pair(r));
+                }
+            }
+        }
+
+        // 1. Canonical space hulls (cached member lists, viewport-culled).
+        if nm.show_hulls {
+            let mut pts = Vec::new();
+            for (space_id, members) in &nm.canonical_hulls {
+                pts.clear();
+                let mut any_visible = false;
+                for &m_ref in members {
+                    if let Some(&(wx, wy, wr)) = pos_map.get(&ref_pair(m_ref)) {
+                        let (sx, sy) = to_screen(wx, wy);
+                        if sx >= -120.0
+                            && sx <= width + 120.0
+                            && sy >= -120.0
+                            && sy <= height + 120.0
+                        {
+                            any_visible = true;
+                        }
+                        pts.push((wx, wy, wr));
+                    }
+                }
+                if !any_visible || pts.len() < 2 {
+                    continue;
+                }
+                let poly = padded_convex_hull(&pts);
+                if poly.len() < 3 {
+                    continue;
+                }
+                let nr = NodeRef {
+                    kind: NodeKind::Space,
+                    id: *space_id,
+                };
+                let hue = t.hashed(ws.node_colour_seed(nr));
+                let highlighted = focus_node == Some(nr);
+                let screen_pts: Vec<Point<Pixels>> =
+                    poly.iter().map(|&(x, y)| to_pt(x, y)).collect();
+
+                let mut fill_path = PathBuilder::fill();
+                fill_path.add_polygon(&screen_pts, true);
+                if let Ok(path) = fill_path.build() {
+                    let alpha = if t.high_contrast {
+                        0.09
+                    } else if highlighted {
+                        0.12
+                    } else {
+                        0.055
+                    };
+                    window.paint_path(path, hue.opacity(alpha));
+                }
+                let mut stroke = PathBuilder::stroke(px(if highlighted { 1.4 } else { 1.0 }));
+                stroke.add_polygon(&screen_pts, true);
+                if let Ok(path) = stroke.build() {
+                    let alpha = if t.high_contrast {
+                        0.75
+                    } else if highlighted {
+                        0.45
+                    } else {
+                        0.22
+                    };
+                    window.paint_path(path, hue.opacity(alpha));
+                }
+            }
+        }
+
+        // 2. Member edges batched into a single GPU fill path for all normal
+        //    edges, plus individual sender-coloured ribbons only for the 1-hop
+        //    focused neighbourhood.
+        let mut normal_edges = TriangleBatch::new(if has_focus { 0.85 } else { 0.95 });
+        let mut focused_edges: Vec<(f32, f32, f32, f32, Hsla)> = Vec::new();
+        for e in &nm.graph.member_edges {
+            let from = NodeRef {
+                kind: e.member_kind,
+                id: e.member,
+            };
+            let to = NodeRef {
+                kind: nm.room_kind(e.room),
+                id: e.room,
+            };
+            let (Some(&(x0, y0, _)), Some(&(x1, y1, _))) =
+                (pos_map.get(&ref_pair(from)), pos_map.get(&ref_pair(to)))
+            else {
+                continue;
+            };
+            let (sx0, sy0) = to_screen(x0, y0);
+            let (sx1, sy1) = to_screen(x1, y1);
+            if !seg_visible(sx0, sy0, sx1, sy1, width, height) {
+                continue;
+            }
+            if focus_node.is_some_and(|f| f == from || f == to) {
+                focused_edges.push((
+                    ox + sx0,
+                    oy + sy0,
+                    ox + sx1,
+                    oy + sy1,
+                    t.hashed(ws.node_colour_seed(from)),
+                ));
+            } else {
+                normal_edges.segment(ox + sx0, oy + sy0, ox + sx1, oy + sy1);
+            }
+        }
+        if let Some(path) = normal_edges.build() {
+            let alpha = if has_focus {
                 0.08
             } else if t.high_contrast {
                 0.45
             } else {
                 0.24
             };
-            window.paint_path(path, edge.colour.opacity(alpha));
+            window.paint_path(path, t.divider.opacity(alpha));
         }
-    }
-
-    // 3. Space hierarchy arcs (solid canonical vs. dashed listed + arrowhead).
-    if frame.show_hierarchy {
-        for edge in &frame.space_edges {
-            let ctrl = quad_arc_control(edge.x0, edge.y0, edge.x1, edge.y1, edge.has_opposite);
-            // Stop the stroke cleanly outside the target silhouette so the
-            // arrowhead meets the target border crisply.
-            let dist = (edge.x1 - edge.x0).hypot(edge.y1 - edge.y0).max(1.0);
-            let stop_t = (1.0 - (edge.target_r + 5.0) / dist).clamp(0.45, 0.95);
-            let tip = eval_quad_bezier((edge.x0, edge.y0), ctrl, (edge.x1, edge.y1), stop_t);
-            let tan = quad_bezier_tangent((edge.x0, edge.y0), ctrl, (edge.x1, edge.y1), stop_t);
-
-            let width_px = if edge.canonical {
-                if edge.highlighted { 2.2 } else { 1.55 }
-            } else if edge.highlighted {
-                1.65
-            } else {
-                1.15
-            };
-            let mut stroke = PathBuilder::stroke(px(width_px));
-            if !edge.canonical {
-                stroke = stroke.dash_array(&[px(4.5), px(3.5)]);
-            }
-            stroke.move_to(to_pt(edge.x0, edge.y0));
-            // Quadratic Bézier sub-curve control point for [0..stop_t].
-            let sub_ctrl = (
-                edge.x0 + (ctrl.0 - edge.x0) * stop_t,
-                edge.y0 + (ctrl.1 - edge.y0) * stop_t,
-            );
-            stroke.curve_to(to_pt(tip.0, tip.1), to_pt(sub_ctrl.0, sub_ctrl.1));
-
-            let alpha = if edge.highlighted {
-                if t.high_contrast { 1.0 } else { 0.92 }
-            } else if has_focus {
-                if edge.canonical { 0.18 } else { 0.11 }
-            } else if t.high_contrast {
-                if edge.canonical { 0.9 } else { 0.65 }
-            } else if edge.canonical {
-                0.62
-            } else {
-                0.38
-            };
-            let col = edge.colour.opacity(alpha);
-            if let Ok(path) = stroke.build() {
-                window.paint_path(path, col);
-            }
-
-            // Triangular arrowhead pointing along `tan` at `tip`.
-            let arrow_len = if edge.canonical { 7.5 } else { 6.0 };
-            let arrow_half = if edge.canonical { 3.6 } else { 2.8 };
-            let back = (tip.0 - tan.0 * arrow_len, tip.1 - tan.1 * arrow_len);
-            let perp = (-tan.1 * arrow_half, tan.0 * arrow_half);
-            let mut head = PathBuilder::fill();
-            head.add_polygon(
-                &[
-                    to_pt(tip.0, tip.1),
-                    to_pt(back.0 + perp.0, back.1 + perp.1),
-                    to_pt(back.0 - perp.0, back.1 - perp.1),
-                ],
-                true,
-            );
-            if let Ok(path) = head.build() {
-                window.paint_path(path, col);
+        if !focused_edges.is_empty() {
+            let focus_alpha = if t.high_contrast { 0.95 } else { 0.68 };
+            for (ax, ay, bx, by, col) in focused_edges {
+                let mut batch = TriangleBatch::new(1.55);
+                batch.segment(ax, ay, bx, by);
+                if let Some(path) = batch.build() {
+                    window.paint_path(path, col.opacity(focus_alpha));
+                }
             }
         }
-    }
 
-    // 4. Live message comets and arrival ripples.
-    if !frame.reduced_motion {
-        for pulse in &frame.pulses {
-            let tail_t = (pulse.t - 0.18).max(0.0);
-            let hx = pulse.x0 + (pulse.x1 - pulse.x0) * pulse.t;
-            let hy = pulse.y0 + (pulse.y1 - pulse.y0) * pulse.t;
-            let tx = pulse.x0 + (pulse.x1 - pulse.x0) * tail_t;
-            let ty = pulse.y0 + (pulse.y1 - pulse.y0) * tail_t;
+        // 3. Directed space hierarchy arcs (canonical solid vs. listed dashed),
+        //    rendered via batched ribbons + arrowheads without Lyon strokes.
+        if nm.show_hierarchy {
+            let mut curve_pts: Vec<(f32, f32)> = Vec::with_capacity(16);
+            for e in &nm.graph.space_edges {
+                let from = NodeRef {
+                    kind: NodeKind::Space,
+                    id: e.parent,
+                };
+                let to = NodeRef {
+                    kind: nm.room_kind(e.child),
+                    id: e.child,
+                };
+                let (Some(&(x0, y0, _)), Some(&(x1, y1, r1))) =
+                    (pos_map.get(&ref_pair(from)), pos_map.get(&ref_pair(to)))
+                else {
+                    continue;
+                };
+                let (sx0, sy0) = to_screen(x0, y0);
+                let (sx1, sy1) = to_screen(x1, y1);
+                if !seg_visible(sx0, sy0, sx1, sy1, width, height) {
+                    continue;
+                }
+                let canonical = e.kind == SpaceEdgeKind::Canonical;
+                let highlighted = focus_node.is_some_and(|f| f == from || f == to);
+                let ctrl = quad_arc_control(x0, y0, x1, y1, e.has_opposite);
+                let dist = (x1 - x0).hypot(y1 - y0).max(1.0);
+                let stop_t = (1.0 - (r1 + 5.0) / dist).clamp(0.45, 0.95);
+                let tip = eval_quad_bezier((x0, y0), ctrl, (x1, y1), stop_t);
+                let tan = quad_bezier_tangent((x0, y0), ctrl, (x1, y1), stop_t);
 
-            let mut streak = PathBuilder::stroke(px(2.4));
-            streak.move_to(to_pt(tx, ty));
-            streak.line_to(to_pt(hx, hy));
-            if let Ok(path) = streak.build() {
-                window.paint_path(path, pulse.colour.opacity(0.65));
+                let width_px = if canonical {
+                    if highlighted { 2.2 } else { 1.55 }
+                } else if highlighted {
+                    1.65
+                } else {
+                    1.15
+                };
+                let alpha = if highlighted {
+                    if t.high_contrast { 1.0 } else { 0.92 }
+                } else if has_focus {
+                    if canonical { 0.18 } else { 0.11 }
+                } else if t.high_contrast {
+                    if canonical { 0.9 } else { 0.65 }
+                } else if canonical {
+                    0.62
+                } else {
+                    0.38
+                };
+                let col = t.hashed(ws.node_colour_seed(from)).opacity(alpha);
+
+                let mut batch = TriangleBatch::new(width_px);
+                let screen_len = (sx1 - sx0).hypot(sy1 - sy0);
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "screen_len is clamped non-negative and bounded to 6..=20 steps"
+                )]
+                let steps = ((screen_len / 18.0).ceil() as usize).clamp(6, 20);
+                curve_pts.clear();
+                for step in 0..=steps {
+                    #[expect(clippy::cast_precision_loss, reason = "step and steps are <= 20")]
+                    let frac = (step as f32) / (steps as f32) * stop_t;
+                    let (wx, wy) = eval_quad_bezier((x0, y0), ctrl, (x1, y1), frac);
+                    let (sx, sy) = to_screen(wx, wy);
+                    curve_pts.push((ox + sx, oy + sy));
+                }
+                if canonical {
+                    batch.polyline(&curve_pts);
+                } else {
+                    // Dashed non-canonical space listing: alternating segments.
+                    for (idx, pair) in curve_pts.windows(2).enumerate() {
+                        if idx % 2 == 0 {
+                            batch.segment(pair[0].0, pair[0].1, pair[1].0, pair[1].1);
+                        }
+                    }
+                }
+
+                // Arrowhead triangle pointing along `tan` at `tip`.
+                let (tip_sx, tip_sy) = to_screen(tip.0, tip.1);
+                let arrow_len = if canonical { 7.5 } else { 6.0 };
+                let arrow_half = if canonical { 3.6 } else { 2.8 };
+                let bx = ox + tip_sx - tan.0 * arrow_len;
+                let by = oy + tip_sy - tan.1 * arrow_len;
+                let px_off = -tan.1 * arrow_half;
+                let py_off = tan.0 * arrow_half;
+                batch.triangle(
+                    point(px(ox + tip_sx), px(oy + tip_sy)),
+                    point(px(bx + px_off), px(by + py_off)),
+                    point(px(bx - px_off), px(by - py_off)),
+                );
+                if let Some(path) = batch.build() {
+                    window.paint_path(path, col);
+                }
             }
-            let head = to_pt(hx, hy);
-            let r = (3.4 * z).clamp(2.4, 5.5);
-            let dot = Bounds::new(
-                point(head.x - px(r), head.y - px(r)),
-                size(px(r * 2.0), px(r * 2.0)),
-            );
-            window.paint_quad(fill(dot, pulse.colour).corner_radii(px(r)));
         }
-        for ripple in &frame.ripples {
-            let center = to_pt(ripple.x, ripple.y);
-            let expand = (ripple.base_r + ripple.age * 16.0) * z;
-            let alpha = (1.0 - ripple.age).clamp(0.0, 1.0) * 0.65;
-            let box_bounds = Bounds::new(
-                point(center.x - px(expand), center.y - px(expand)),
-                size(px(expand * 2.0), px(expand * 2.0)),
-            );
-            let corner = (expand * 0.34).clamp(3.0, 12.0);
-            window.paint_quad(quad(
-                box_bounds,
-                px(corner),
-                transparent_black(),
-                px(1.5),
-                ripple.colour.opacity(alpha),
-                BorderStyle::Solid,
-            ));
-        }
-    }
 
-    // 5. Nodes (People, Rooms, Spaces, Accounts).
-    for node in &frame.nodes {
-        let center = to_pt(node.x, node.y);
-        let r = (node.radius * z).max(3.5);
-        let alpha = if node.dimmed { t.fade(0.28) } else { 1.0 };
-        let is_selected = frame.selected == Some(node.key);
-        let is_hovered = frame.hovered == Some(node.key);
-
-        match node.key.kind {
-            NodeKind::Person => {
-                let b = Bounds::new(
-                    point(center.x - px(r), center.y - px(r)),
+        // 4. Live message comets and arrival ripples.
+        if !nm.reduced_motion {
+            for pulse in &nm.pulses {
+                let (Some(&(x0, y0, _)), Some(&(x1, y1, _))) = (
+                    pos_map.get(&ref_pair(pulse.from)),
+                    pos_map.get(&ref_pair(pulse.to)),
+                ) else {
+                    continue;
+                };
+                let tail_t = (pulse.t - 0.18).max(0.0);
+                let hx = x0 + (x1 - x0) * pulse.t;
+                let hy = y0 + (y1 - y0) * pulse.t;
+                let tx = x0 + (x1 - x0) * tail_t;
+                let ty = y0 + (y1 - y0) * tail_t;
+                let (hsx, hsy) = to_screen(hx, hy);
+                let (tsx, tsy) = to_screen(tx, ty);
+                if !seg_visible(tsx, tsy, hsx, hsy, width, height) {
+                    continue;
+                }
+                let col = t.hashed(pulse.colour_seed);
+                let mut streak = TriangleBatch::new(2.4);
+                streak.segment(ox + tsx, oy + tsy, ox + hsx, oy + hsy);
+                if let Some(path) = streak.build() {
+                    window.paint_path(path, col.opacity(0.65));
+                }
+                let r = (3.4 * z).clamp(2.4, 5.5);
+                let dot = Bounds::new(
+                    point(px(ox + hsx - r), px(oy + hsy - r)),
                     size(px(r * 2.0), px(r * 2.0)),
                 );
-                let fill_col = node
-                    .colour
-                    .opacity(if node.dimmed { alpha * 0.7 } else { 0.85 });
+                window.paint_quad(fill(dot, col).corner_radii(px(r)));
+            }
+            for ripple in &nm.ripples {
+                let Some(&(wx, wy, base_r)) = pos_map.get(&ref_pair(ripple.room)) else {
+                    continue;
+                };
+                let (sx, sy) = to_screen(wx, wy);
+                let expand = (base_r + ripple.age * 16.0) * z;
+                if sx + expand < -10.0
+                    || sx - expand > width + 10.0
+                    || sy + expand < -10.0
+                    || sy - expand > height + 10.0
+                {
+                    continue;
+                }
+                let alpha = (1.0 - ripple.age).clamp(0.0, 1.0) * 0.65;
+                let col = t.hashed(ripple.colour_seed);
+                let box_bounds = Bounds::new(
+                    point(px(ox + sx - expand), px(oy + sy - expand)),
+                    size(px(expand * 2.0), px(expand * 2.0)),
+                );
+                let corner = (expand * 0.34).clamp(3.0, 12.0);
                 window.paint_quad(quad(
-                    b,
-                    px(r),
-                    fill_col,
-                    px(1.1),
-                    t.surface.opacity(alpha),
+                    box_bounds,
+                    px(corner),
+                    transparent_black(),
+                    px(1.5),
+                    col.opacity(alpha),
                     BorderStyle::Solid,
                 ));
             }
-            NodeKind::Room => {
-                let corner = (r * 0.32).clamp(3.0, 9.0);
-                // Activity halo (layered translucent outer glow).
-                let total_glow = (node.glow + node.flash * 0.45).clamp(0.0, 1.2);
-                if total_glow > 0.08 && !t.high_contrast && !node.dimmed {
-                    let halo_r = r + 3.5 + total_glow * 5.0 * z.clamp(0.6, 1.4);
-                    let hb = Bounds::new(
-                        point(center.x - px(halo_r), center.y - px(halo_r)),
-                        size(px(halo_r * 2.0), px(halo_r * 2.0)),
+        }
+
+        // 5. Nodes sorted back-to-front: People -> Rooms -> Spaces -> Accounts.
+        let mut node_order: Vec<usize> = (0..nm.graph.nodes.len()).collect();
+        node_order.sort_by_key(|&i| draw_layer(nm.graph.nodes[i].kind));
+
+        let mut deferred_text: Vec<DeferredText> = Vec::new();
+        let mut label_candidates: Vec<LabelCandidate> = Vec::new();
+        let family = fonts::interface();
+
+        for idx in node_order {
+            let gn = &nm.graph.nodes[idx];
+            let nr = NodeRef {
+                kind: gn.kind,
+                id: gn.id,
+            };
+            let Some(&(wx, wy, world_r)) = pos_map.get(&ref_pair(nr)) else {
+                continue;
+            };
+            let (sx, sy) = to_screen(wx, wy);
+            let r = (world_r * z).max(if gn.kind == NodeKind::Person {
+                2.5
+            } else {
+                3.5
+            });
+            let pad = r + 18.0;
+            if sx + pad < 0.0 || sx - pad > width || sy + pad < 0.0 || sy - pad > height {
+                continue;
+            }
+
+            let center = point(px(ox + sx), px(oy + sy));
+            let colour = t.hashed(ws.node_colour_seed(nr));
+            let is_selected = nm.selected == Some(nr);
+            let is_hovered = nm.hovered == Some(nr);
+            let dimmed = has_focus && !incident.contains(&ref_pair(nr));
+            let alpha = if dimmed { t.fade(0.28) } else { 1.0 };
+
+            match gn.kind {
+                NodeKind::Person => {
+                    let b = Bounds::new(
+                        point(center.x - px(r), center.y - px(r)),
+                        size(px(r * 2.0), px(r * 2.0)),
+                    );
+                    let fill_col = colour.opacity(if dimmed { alpha * 0.7 } else { 0.85 });
+                    if r >= 4.0 {
+                        window.paint_quad(quad(
+                            b,
+                            px(r),
+                            fill_col,
+                            px(1.0),
+                            t.surface.opacity(alpha),
+                            BorderStyle::Solid,
+                        ));
+                    } else {
+                        // Tiny zoomed-out person dots skip the border quad cost.
+                        window.paint_quad(fill(b, fill_col).corner_radii(px(r)));
+                    }
+                }
+                NodeKind::Room => {
+                    let (core_ratio, glow) = room_core_metrics(gn, nm.size_mode);
+                    let flash = nm.room_flash.get(&gn.id).copied().unwrap_or(0.0);
+                    let corner = (r * 0.32).clamp(3.0, 9.0);
+                    let total_glow = (glow + flash * 0.45).clamp(0.0, 1.2);
+                    if total_glow > 0.08 && !t.high_contrast && !dimmed {
+                        let halo_r = r + 3.5 + total_glow * 5.0 * z.clamp(0.6, 1.4);
+                        let hb = Bounds::new(
+                            point(center.x - px(halo_r), center.y - px(halo_r)),
+                            size(px(halo_r * 2.0), px(halo_r * 2.0)),
+                        );
+                        window.paint_quad(
+                            fill(hb, colour.opacity((total_glow * 0.18).min(0.26)))
+                                .corner_radii(px(corner + 4.0)),
+                        );
+                    }
+                    let outer = Bounds::new(
+                        point(center.x - px(r), center.y - px(r)),
+                        size(px(r * 2.0), px(r * 2.0)),
+                    );
+                    let border_w = (1.2 + glow * 1.1).clamp(1.2, 2.5);
+                    let border_col = colour.opacity(alpha * (0.68 + glow * 0.32).min(1.0));
+                    window.paint_quad(quad(
+                        outer,
+                        px(corner),
+                        t.surface_raised.opacity(t.fade(alpha)),
+                        px(border_w),
+                        border_col,
+                        BorderStyle::Solid,
+                    ));
+                    let core_r = (r * core_ratio).clamp(2.0, (r - 2.0).max(2.0));
+                    let inner = Bounds::new(
+                        point(center.x - px(core_r), center.y - px(core_r)),
+                        size(px(core_r * 2.0), px(core_r * 2.0)),
+                    );
+                    let core_alpha = if t.high_contrast {
+                        (0.4 + glow * 0.55 + flash * 0.25).min(1.0)
+                    } else {
+                        (0.24 + glow * 0.56 + flash * 0.3).min(0.95)
+                    } * alpha;
+                    window.paint_quad(
+                        fill(inner, colour.opacity(core_alpha))
+                            .corner_radii(px((corner * core_ratio).max(2.0))),
+                    );
+                    if gn.seen_by.len() > 1 {
+                        let pip_r = (3.0 * z).clamp(2.4, 4.5);
+                        let pip = Bounds::new(
+                            point(
+                                center.x + px(r - pip_r * 1.2),
+                                center.y - px(r + pip_r * 0.3),
+                            ),
+                            size(px(pip_r * 2.0), px(pip_r * 2.0)),
+                        );
+                        window.paint_quad(quad(
+                            pip,
+                            px(pip_r),
+                            t.link.opacity(alpha),
+                            px(1.2),
+                            t.surface,
+                            BorderStyle::Solid,
+                        ));
+                    }
+                }
+                NodeKind::Space => {
+                    let outer_pts = hex_points(center, r);
+                    let mut hex_fill = PathBuilder::fill();
+                    hex_fill.add_polygon(&outer_pts, true);
+                    if let Ok(path) = hex_fill.build() {
+                        window.paint_path(path, t.surface_raised.opacity(t.fade(alpha)));
+                    }
+                    let mut hex_tint = PathBuilder::fill();
+                    hex_tint.add_polygon(&outer_pts, true);
+                    if let Ok(path) = hex_tint.build() {
+                        let tint_a = if t.high_contrast { 0.28 } else { 0.16 };
+                        window.paint_path(path, colour.opacity(tint_a * alpha));
+                    }
+                    let mut outer_stroke = PathBuilder::stroke(px(1.9));
+                    outer_stroke.add_polygon(&outer_pts, true);
+                    if let Ok(path) = outer_stroke.build() {
+                        window.paint_path(path, colour.opacity(alpha));
+                    }
+                    let inner_pts = hex_points(center, (r * 0.74).max(3.0));
+                    let mut inner_stroke = PathBuilder::stroke(px(1.0));
+                    inner_stroke.add_polygon(&inner_pts, true);
+                    if let Ok(path) = inner_stroke.build() {
+                        window.paint_path(path, colour.opacity(0.55 * alpha));
+                    }
+                    if r >= 10.0 {
+                        let label = ws.node_label_for(nr, Reader::Eye);
+                        let mono = first_monogram(&label);
+                        if !mono.is_empty() {
+                            deferred_text.push(shape_centered_text(
+                                &mono,
+                                center,
+                                (r * 0.72).clamp(9.0, 14.0),
+                                FontWeight::SEMIBOLD,
+                                colour.opacity(alpha),
+                                &family,
+                                window,
+                            ));
+                        }
+                    }
+                }
+                NodeKind::Account => {
+                    let paused = nm.account_meta.get(&gn.id).is_some_and(|m| m.paused);
+                    let outer = Bounds::new(
+                        point(center.x - px(r), center.y - px(r)),
+                        size(px(r * 2.0), px(r * 2.0)),
+                    );
+                    let corner = (r * 0.36).clamp(3.0, 7.0);
+                    let border_style = if paused {
+                        BorderStyle::Dashed
+                    } else {
+                        BorderStyle::Solid
+                    };
+                    window.paint_quad(quad(
+                        outer,
+                        px(corner),
+                        t.surface_raised.opacity(t.fade(alpha)),
+                        px(1.9),
+                        colour.opacity(alpha),
+                        border_style,
+                    ));
+                    let inner_r = (r - 3.5).max(2.0);
+                    let inner = Bounds::new(
+                        point(center.x - px(inner_r), center.y - px(inner_r)),
+                        size(px(inner_r * 2.0), px(inner_r * 2.0)),
                     );
                     window.paint_quad(
-                        fill(hb, node.colour.opacity((total_glow * 0.18).min(0.26)))
-                            .corner_radii(px(corner + 4.0)),
+                        fill(inner, colour.opacity(0.24 * alpha))
+                            .corner_radii(px((corner - 1.5).max(2.0))),
                     );
+                    if r >= 9.0 {
+                        let label = ws.node_label_for(nr, Reader::Eye);
+                        let mono = first_monogram(&label);
+                        if !mono.is_empty() {
+                            deferred_text.push(shape_centered_text(
+                                &mono,
+                                center,
+                                (r * 0.76).clamp(9.0, 13.0),
+                                FontWeight::BOLD,
+                                t.text.opacity(alpha),
+                                &family,
+                                window,
+                            ));
+                        }
+                    }
                 }
-                // Outer square: membership footprint.
-                let outer = Bounds::new(
-                    point(center.x - px(r), center.y - px(r)),
-                    size(px(r * 2.0), px(r * 2.0)),
-                );
-                let border_w = (1.2 + node.glow * 1.1).clamp(1.2, 2.5);
-                let border_col = node
-                    .colour
-                    .opacity(alpha * (0.68 + node.glow * 0.32).min(1.0));
-                window.paint_quad(quad(
-                    outer,
-                    px(corner),
-                    t.surface_raised.opacity(t.fade(alpha)),
-                    px(border_w),
-                    border_col,
-                    BorderStyle::Solid,
-                ));
-                // Inner thermal core: message rate (msgs/day).
-                let core_r = (r * node.core_ratio).clamp(2.0, (r - 2.0).max(2.0));
-                let inner = Bounds::new(
-                    point(center.x - px(core_r), center.y - px(core_r)),
-                    size(px(core_r * 2.0), px(core_r * 2.0)),
-                );
-                let core_alpha = if t.high_contrast {
-                    (0.4 + node.glow * 0.55 + node.flash * 0.25).min(1.0)
+            }
+
+            // Selection / hover focus ring.
+            if is_selected || is_hovered {
+                let ring_r = r + 3.5;
+                let ring_col = if is_selected {
+                    t.focus_ring
                 } else {
-                    (0.24 + node.glow * 0.56 + node.flash * 0.3).min(0.95)
-                } * alpha;
-                window.paint_quad(
-                    fill(inner, node.colour.opacity(core_alpha))
-                        .corner_radii(px((corner * node.core_ratio).max(2.0))),
-                );
-                // Multi-account shared-room indicator pip (`t.link`).
-                if node.multi_account {
-                    let pip_r = (3.0 * z).clamp(2.4, 4.5);
-                    let pip = Bounds::new(
-                        point(
-                            center.x + px(r - pip_r * 1.2),
-                            center.y - px(r + pip_r * 0.3),
-                        ),
-                        size(px(pip_r * 2.0), px(pip_r * 2.0)),
+                    t.text.opacity(0.65)
+                };
+                let ring_w = if is_selected { 2.0 } else { 1.3 };
+                if gn.kind == NodeKind::Space {
+                    let pts = hex_points(center, ring_r);
+                    let mut ring = PathBuilder::stroke(px(ring_w));
+                    ring.add_polygon(&pts, true);
+                    if let Ok(path) = ring.build() {
+                        window.paint_path(path, ring_col);
+                    }
+                } else {
+                    let rb = Bounds::new(
+                        point(center.x - px(ring_r), center.y - px(ring_r)),
+                        size(px(ring_r * 2.0), px(ring_r * 2.0)),
                     );
+                    let corner = if gn.kind == NodeKind::Person {
+                        ring_r
+                    } else {
+                        (ring_r * 0.34).clamp(4.0, 11.0)
+                    };
                     window.paint_quad(quad(
-                        pip,
-                        px(pip_r),
-                        t.link.opacity(alpha),
-                        px(1.2),
-                        t.surface,
+                        rb,
+                        px(corner),
+                        transparent_black(),
+                        px(ring_w),
+                        ring_col,
                         BorderStyle::Solid,
                     ));
                 }
             }
-            NodeKind::Space => {
-                // Double-framed flat-top hexagon.
-                let outer_pts = hex_points(center, r);
-                let mut hex_fill = PathBuilder::fill();
-                hex_fill.add_polygon(&outer_pts, true);
-                if let Ok(path) = hex_fill.build() {
-                    window.paint_path(path, t.surface_raised.opacity(t.fade(alpha)));
-                }
-                let mut hex_tint = PathBuilder::fill();
-                hex_tint.add_polygon(&outer_pts, true);
-                if let Ok(path) = hex_tint.build() {
-                    let tint_a = if t.high_contrast { 0.28 } else { 0.16 };
-                    window.paint_path(path, node.colour.opacity(tint_a * alpha));
-                }
-                let mut outer_stroke = PathBuilder::stroke(px(1.9));
-                outer_stroke.add_polygon(&outer_pts, true);
-                if let Ok(path) = outer_stroke.build() {
-                    window.paint_path(path, node.colour.opacity(alpha));
-                }
-                let inner_pts = hex_points(center, (r * 0.74).max(3.0));
-                let mut inner_stroke = PathBuilder::stroke(px(1.0));
-                inner_stroke.add_polygon(&inner_pts, true);
-                if let Ok(path) = inner_stroke.build() {
-                    window.paint_path(path, node.colour.opacity(0.55 * alpha));
-                }
-                // Centered monogram initial.
-                if r >= 10.0 && !node.monogram.is_empty() {
-                    paint_centered_text(
-                        &node.monogram,
-                        center,
-                        (r * 0.72).clamp(9.0, 14.0),
-                        FontWeight::SEMIBOLD,
-                        node.colour.opacity(alpha),
-                        window,
-                        cx,
-                    );
-                }
-            }
-            NodeKind::Account => {
-                let outer = Bounds::new(
-                    point(center.x - px(r), center.y - px(r)),
-                    size(px(r * 2.0), px(r * 2.0)),
-                );
-                let corner = (r * 0.36).clamp(3.0, 7.0);
-                let border_style = if node.paused {
-                    BorderStyle::Dashed
-                } else {
-                    BorderStyle::Solid
-                };
-                window.paint_quad(quad(
-                    outer,
-                    px(corner),
-                    t.surface_raised.opacity(t.fade(alpha)),
-                    px(1.9),
-                    node.colour.opacity(alpha),
-                    border_style,
-                ));
-                let inner_r = (r - 3.5).max(2.0);
-                let inner = Bounds::new(
-                    point(center.x - px(inner_r), center.y - px(inner_r)),
-                    size(px(inner_r * 2.0), px(inner_r * 2.0)),
-                );
-                window.paint_quad(
-                    fill(inner, node.colour.opacity(0.24 * alpha))
-                        .corner_radii(px((corner - 1.5).max(2.0))),
-                );
-                if r >= 9.0 && !node.monogram.is_empty() {
-                    paint_centered_text(
-                        &node.monogram,
-                        center,
-                        (r * 0.76).clamp(9.0, 13.0),
-                        FontWeight::BOLD,
-                        t.text.opacity(alpha),
-                        window,
-                        cx,
-                    );
-                }
-            }
-        }
 
-        // Selection / hover focus ring.
-        if is_selected || is_hovered {
-            let ring_r = r + 3.5;
-            let ring_col = if is_selected {
-                t.focus_ring
-            } else {
-                t.text.opacity(0.65)
-            };
-            let ring_w = if is_selected { 2.0 } else { 1.3 };
-            if node.key.kind == NodeKind::Space {
-                let pts = hex_points(center, ring_r);
-                let mut ring = PathBuilder::stroke(px(ring_w));
-                ring.add_polygon(&pts, true);
-                if let Ok(path) = ring.build() {
-                    window.paint_path(path, ring_col);
-                }
-            } else {
-                let rb = Bounds::new(
-                    point(center.x - px(ring_r), center.y - px(ring_r)),
-                    size(px(ring_r * 2.0), px(ring_r * 2.0)),
+            // Pin marker dot at top-left if manually pinned.
+            if nm.sim.is_pinned(nr) {
+                let pin_r = 3.0;
+                let pb = Bounds::new(
+                    point(center.x - px(r + 1.0), center.y - px(r + 1.0)),
+                    size(px(pin_r * 2.0), px(pin_r * 2.0)),
                 );
-                let corner = if node.key.kind == NodeKind::Person {
-                    ring_r
-                } else {
-                    (ring_r * 0.34).clamp(4.0, 11.0)
-                };
                 window.paint_quad(quad(
-                    rb,
-                    px(corner),
-                    transparent_black(),
-                    px(ring_w),
-                    ring_col,
+                    pb,
+                    px(pin_r),
+                    t.accent,
+                    px(1.0),
+                    t.surface,
                     BorderStyle::Solid,
                 ));
             }
-        }
 
-        // Pin marker dot at top-left if manually pinned.
-        if node.pinned {
-            let pin_r = 3.0;
-            let pb = Bounds::new(
-                point(center.x - px(r + 1.0), center.y - px(r + 1.0)),
-                size(px(pin_r * 2.0), px(pin_r * 2.0)),
-            );
-            window.paint_quad(quad(
-                pb,
-                px(pin_r),
-                t.accent,
-                px(1.0),
-                t.surface,
-                BorderStyle::Solid,
-            ));
-        }
-    }
-
-    // 6. Collision-avoided screen-space labels.
-    if frame.labels != LabelMode::None {
-        paint_labels(frame, ox, oy, width, height, window, cx);
-    }
-}
-
-fn paint_dot_grid(
-    ox: f32,
-    oy: f32,
-    width: f32,
-    height: f32,
-    cam: Camera,
-    t: &Tokens,
-    window: &mut Window,
-) {
-    let step = (36.0 * cam.zoom).clamp(20.0, 64.0);
-    let start_x = cam.tx.rem_euclid(step);
-    let start_y = cam.ty.rem_euclid(step);
-    let col = t.divider.opacity(0.45);
-    let mut y = start_y;
-    while y < height {
-        let mut x = start_x;
-        while x < width {
-            let dot = Bounds::new(point(px(ox + x), px(oy + y)), size(px(1.5), px(1.5)));
-            window.paint_quad(fill(dot, col));
-            x += step;
-        }
-        y += step;
-    }
-}
-
-fn paint_labels(
-    frame: &PaintFrame,
-    ox: f32,
-    oy: f32,
-    width: f32,
-    height: f32,
-    window: &mut Window,
-    cx: &mut gpui::App,
-) {
-    let t = &frame.tokens;
-    let cam = frame.camera;
-    let z = cam.zoom;
-    let mut order: Vec<usize> = (0..frame.nodes.len()).collect();
-    order.sort_by(|&a, &b| frame.nodes[b].label_rank.cmp(&frame.nodes[a].label_rank));
-
-    let mut placed: Vec<(f32, f32, f32, f32)> = Vec::new();
-    let family = fonts::interface();
-    for idx in order {
-        let node = &frame.nodes[idx];
-        if node.label.is_empty() {
-            continue;
-        }
-        let is_focus = frame.selected == Some(node.key) || frame.hovered == Some(node.key);
-        if frame.labels == LabelMode::Auto && !is_focus {
-            match node.key.kind {
-                NodeKind::Person if z < 1.35 => continue,
-                NodeKind::Room if z < 0.65 && node.label_rank < 650 => continue,
-                _ => {}
+            // Collect label candidates for visible nodes only.
+            if nm.labels != LabelMode::None {
+                let is_focus = is_selected || is_hovered;
+                let eligible = match nm.labels {
+                    LabelMode::None => false,
+                    LabelMode::All => true,
+                    LabelMode::Auto => {
+                        is_focus
+                            || match gn.kind {
+                                NodeKind::Person => z >= 1.25,
+                                NodeKind::Room => {
+                                    z >= 0.55
+                                        || label_priority(
+                                            gn.kind,
+                                            is_focus,
+                                            is_selected,
+                                            gn.member_score,
+                                            gn.activity_score,
+                                        ) >= 650
+                                }
+                                NodeKind::Space | NodeKind::Account => true,
+                            }
+                    }
+                };
+                if eligible {
+                    let label = ws.node_label_for(nr, Reader::Eye);
+                    if !label.is_empty() {
+                        label_candidates.push(LabelCandidate {
+                            key: nr,
+                            sx,
+                            sy,
+                            r: r.max(4.0),
+                            label,
+                            dimmed,
+                            is_focus,
+                            rank: label_priority(
+                                gn.kind,
+                                is_focus,
+                                is_selected,
+                                gn.member_score,
+                                gn.activity_score,
+                            ),
+                        });
+                    }
+                }
             }
         }
-        let (sx, sy) = cam.world_to_screen(node.x, node.y);
-        let r = (node.radius * z).max(4.0);
-        if sx < -40.0 || sx > width + 40.0 || sy < -30.0 || sy > height + 30.0 {
-            continue;
-        }
-        let text_str = truncate_label(&node.label, 24);
-        let font_size_f = match node.key.kind {
-            NodeKind::Space | NodeKind::Account => 11.5,
-            NodeKind::Room => 10.5,
-            NodeKind::Person => 9.5,
-        };
-        let weight = match node.key.kind {
-            NodeKind::Space | NodeKind::Account => FontWeight::SEMIBOLD,
-            _ if is_focus => FontWeight::SEMIBOLD,
-            _ => FontWeight::NORMAL,
-        };
-        let colour = if node.dimmed {
-            t.text_muted.opacity(t.fade(0.45))
-        } else if is_focus || matches!(node.key.kind, NodeKind::Space | NodeKind::Account) {
-            t.text
-        } else {
-            t.text_muted
-        };
-        let run = TextRun {
-            len: text_str.len(),
-            font: with_emoji(Font {
-                weight,
-                ..font(family.clone())
-            }),
-            color: colour,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let line = window.text_system().shape_line(
-            SharedString::from(text_str),
-            px(font_size_f),
-            &[run],
-            None,
-        );
-        let lw = f32::from(line.width);
-        let lh = font_size_f + 4.0;
-        let lx = sx - lw * 0.5;
-        let ly = sy + r + 4.0;
-        let rect = (lx - 4.0, ly - 2.0, lx + lw + 4.0, ly + lh);
-        if !is_focus
-            && placed.iter().any(|&(ax0, ay0, ax1, ay1)| {
-                rect.0 < ax1 && rect.2 > ax0 && rect.1 < ay1 && rect.3 > ay0
-            })
-        {
-            continue;
-        }
-        placed.push(rect);
 
-        if is_focus || matches!(node.key.kind, NodeKind::Space | NodeKind::Account) {
-            let pill = Bounds::new(
-                point(px(ox + rect.0), px(oy + rect.1)),
-                size(px(rect.2 - rect.0), px(rect.3 - rect.1)),
-            );
-            window.paint_quad(
-                fill(
+        // 6. Spatial-grid collision-avoided labels with previous-frame hysteresis.
+        if label_candidates.is_empty() {
+            shown_labels.borrow_mut().clear();
+        } else {
+            let prev = shown_labels.borrow();
+            label_candidates.sort_by(|a, b| {
+                b.is_focus
+                    .cmp(&a.is_focus)
+                    .then_with(|| b.rank.cmp(&a.rank))
+                    .then_with(|| {
+                        let a_prev = prev.contains(&ref_pair(a.key));
+                        let b_prev = prev.contains(&ref_pair(b.key));
+                        b_prev.cmp(&a_prev)
+                    })
+                    .then_with(|| ref_pair(a.key).cmp(&ref_pair(b.key)))
+            });
+            drop(prev);
+
+            let mut placed = LabelGrid::default();
+            let mut next_shown = HashSet::with_capacity(label_candidates.len().min(128));
+            for cand in label_candidates {
+                let text_str = truncate_label(&cand.label, 24);
+                let font_size_f = match cand.key.kind {
+                    NodeKind::Space | NodeKind::Account => 11.5,
+                    NodeKind::Room => 10.5,
+                    NodeKind::Person => 9.5,
+                };
+                let lh = font_size_f + 4.0;
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "truncated label length is <= 25 chars"
+                )]
+                let est_w = (text_str.chars().count() as f32) * font_size_f * 0.56;
+                let est_lx = cand.sx - est_w * 0.5;
+                let ly = cand.sy + cand.r + 4.0;
+                let est_rect = (est_lx - 4.0, ly - 2.0, est_lx + est_w + 4.0, ly + lh);
+                if !cand.is_focus && !placed.fits(est_rect) {
+                    continue;
+                }
+
+                let weight = match cand.key.kind {
+                    NodeKind::Space | NodeKind::Account => FontWeight::SEMIBOLD,
+                    _ if cand.is_focus => FontWeight::SEMIBOLD,
+                    _ => FontWeight::NORMAL,
+                };
+                let colour = if cand.dimmed {
+                    t.text_muted.opacity(t.fade(0.45))
+                } else if cand.is_focus
+                    || matches!(cand.key.kind, NodeKind::Space | NodeKind::Account)
+                {
+                    t.text
+                } else {
+                    t.text_muted
+                };
+                let run = TextRun {
+                    len: text_str.len(),
+                    font: with_emoji(Font {
+                        weight,
+                        ..font(family.clone())
+                    }),
+                    color: colour,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line = window.text_system().shape_line(
+                    SharedString::from(text_str),
+                    px(font_size_f),
+                    &[run],
+                    None,
+                );
+                let lw = f32::from(line.width);
+                let lx = cand.sx - lw * 0.5;
+                let rect = (lx - 4.0, ly - 2.0, lx + lw + 4.0, ly + lh);
+                if !cand.is_focus && !placed.fits(rect) {
+                    continue;
+                }
+                placed.insert(rect);
+                next_shown.insert(ref_pair(cand.key));
+
+                let pill = (cand.is_focus
+                    || matches!(cand.key.kind, NodeKind::Space | NodeKind::Account))
+                .then(|| {
+                    (
+                        Bounds::new(
+                            point(px(ox + rect.0), px(oy + rect.1)),
+                            size(px(rect.2 - rect.0), px(rect.3 - rect.1)),
+                        ),
+                        t.surface.opacity(if t.high_contrast { 0.96 } else { 0.84 }),
+                    )
+                });
+                deferred_text.push(DeferredText {
+                    line,
+                    origin: point(px(ox + lx), px(oy + ly)),
+                    line_height: px(lh),
                     pill,
-                    t.surface.opacity(if t.high_contrast { 0.96 } else { 0.84 }),
-                )
-                .corner_radii(px(4.0)),
-            );
+                });
+            }
+            *shown_labels.borrow_mut() = next_shown;
         }
-        let _painted = line.paint(
-            point(px(ox + lx), px(oy + ly)),
-            px(lh),
+
+        deferred_text
+    };
+
+    // Phase 2: paint shaped text lines after releasing the Workspace read borrow.
+    for item in deferred_text {
+        if let Some((bounds, bg)) = item.pill {
+            window.paint_quad(fill(bounds, bg).corner_radii(px(4.0)));
+        }
+        let _painted = item.line.paint(
+            item.origin,
+            item.line_height,
             TextAlign::Left,
             None,
             window,
@@ -1110,20 +1243,20 @@ fn paint_labels(
     }
 }
 
-fn paint_centered_text(
+fn shape_centered_text(
     text: &str,
     center: Point<Pixels>,
     font_size_f: f32,
     weight: FontWeight,
     colour: Hsla,
-    window: &mut Window,
-    cx: &mut gpui::App,
-) {
+    family: &SharedString,
+    window: &Window,
+) -> DeferredText {
     let run = TextRun {
         len: text.len(),
         font: with_emoji(Font {
             weight,
-            ..font(fonts::interface())
+            ..font(family.clone())
         }),
         color: colour,
         background_color: None,
@@ -1138,7 +1271,12 @@ fn paint_centered_text(
     );
     let lh = font_size_f * 1.15;
     let origin = point(center.x - line.width * 0.5, center.y - px(lh * 0.5));
-    let _painted = line.paint(origin, px(lh), TextAlign::Left, None, window, cx);
+    DeferredText {
+        line,
+        origin,
+        line_height: px(lh),
+        pill: None,
+    }
 }
 
 fn hex_points(center: Point<Pixels>, r: f32) -> [Point<Pixels>; 6] {
@@ -1212,14 +1350,4 @@ fn label_priority(
         p += 2000;
     }
     p
-}
-
-pub(super) fn room_or_space_kind(
-    nodes: &[kyubi_core::network_map::GraphNode],
-    id: u64,
-) -> NodeKind {
-    nodes
-        .iter()
-        .find(|n| (n.kind == NodeKind::Room || n.kind == NodeKind::Space) && n.id == id)
-        .map_or(NodeKind::Room, |n| n.kind)
 }

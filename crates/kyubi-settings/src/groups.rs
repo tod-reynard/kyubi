@@ -1626,13 +1626,13 @@ pub struct NetworkMap {
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "signals", "animation", "live"])]
     pub live_signals: bool,
     /// # People per room
-    /// Most locally observed people shown for one room (0 to 100).
+    /// Most locally observed people shown for one room (0 to 5000).
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "cap", "limit"])]
-    pub max_people_per_room: Within<0, 100, 12>,
+    pub max_people_per_room: Within<0, 5000, 50>,
     /// # Total people
-    /// Most locally observed people shown across the whole map (0 to 2000).
+    /// Most locally observed people shown across the whole map (0 to 20000).
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "cap", "limit"])]
-    pub max_people_total: Within<0, 2000, 400>,
+    pub max_people_total: Within<0, 20000, 1500>,
 }
 
 impl Default for NetworkMap {

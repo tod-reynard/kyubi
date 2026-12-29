@@ -12,18 +12,18 @@
 //! coordinate sanitization, camera clamping and Bezier curve evaluation
 //! (D109). Zero third-party physics crates (D842).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use kyubi_core::network_map::{
     GraphNode, NetworkGraph, NodeKind, NodeRef, SizeMode, SpaceEdgeKind,
 };
 
 /// Minimum allowed camera zoom.
-pub(super) const ZOOM_MIN: f32 = 0.25;
+pub(super) const ZOOM_MIN: f32 = 0.12;
 /// Maximum allowed camera zoom.
 pub(super) const ZOOM_MAX: f32 = 3.5;
 /// Coordinate bound keeping simulated positions finite and well-behaved.
-const COORD_BOUND: f32 = 4000.0;
+const COORD_BOUND: f32 = 6000.0;
 /// Maximum Barnes–Hut quadtree depth so coincident points always terminate.
 const MAX_QUAD_DEPTH: u8 = 20;
 /// Barnes–Hut opening angle threshold.
@@ -36,10 +36,56 @@ const ALPHA_MIN: f32 = 0.002;
 const ALPHA_DECAY: f32 = 0.028;
 /// Per-tick velocity damping (`v *= 1 - VELOCITY_DECAY`).
 const VELOCITY_DECAY: f32 = 0.42;
-/// Gentle centering pull toward the origin.
-const GRAVITY: f32 = 0.032;
 /// Maximum live message comets kept simultaneously.
 pub(super) const MAX_PULSES: usize = 32;
+
+/// User-tunable 2D force-directed physics parameters (d3-force / Obsidian style).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ForceConfig {
+    /// Centering pull toward the origin (`0.0..=0.25`).
+    pub(super) center_strength: f32,
+    /// Many-body repulsion multiplier (`0.1..=3.0`).
+    pub(super) repel_strength: f32,
+    /// Spring attraction multiplier (`0.1..=3.0`).
+    pub(super) link_strength: f32,
+    /// Spring rest-length multiplier (`0.3..=2.5`).
+    pub(super) link_distance: f32,
+    /// Extra collision separation padding in world units (`0.0..=24.0`).
+    pub(super) collide_padding: f32,
+}
+
+impl Default for ForceConfig {
+    fn default() -> Self {
+        Self {
+            center_strength: 0.032,
+            repel_strength: 1.0,
+            link_strength: 1.0,
+            link_distance: 1.0,
+            collide_padding: 5.0,
+        }
+    }
+}
+
+impl ForceConfig {
+    #[must_use]
+    pub(super) fn sanitized(self) -> Self {
+        let clamp_or = |v: f32, lo: f32, hi: f32, fallback: f32| {
+            if v.is_finite() {
+                v.clamp(lo, hi)
+            } else {
+                fallback
+            }
+        };
+        let d = Self::default();
+        Self {
+            center_strength: clamp_or(self.center_strength, 0.0, 0.20, d.center_strength),
+            repel_strength: clamp_or(self.repel_strength, 0.2, 3.0, d.repel_strength),
+            link_strength: clamp_or(self.link_strength, 0.2, 3.0, d.link_strength),
+            link_distance: clamp_or(self.link_distance, 0.4, 2.4, d.link_distance),
+            collide_padding: clamp_or(self.collide_padding, 0.0, 20.0, d.collide_padding),
+        }
+    }
+}
 
 /// Clamp a float to finite range `[-COORD_BOUND, COORD_BOUND]`, turning NaN
 /// or infinity into `0.0`.
@@ -235,9 +281,17 @@ struct QuadTree {
 }
 
 impl QuadTree {
+    #[cfg(kani)]
     fn build(nodes: &[SimNode]) -> Self {
+        let mut cells = Vec::new();
+        Self::build_into(nodes, &mut cells);
+        Self { cells }
+    }
+
+    fn build_into(nodes: &[SimNode], cells: &mut Vec<QuadCell>) {
+        cells.clear();
         if nodes.is_empty() {
-            return Self { cells: Vec::new() };
+            return;
         }
         let mut min_x = f32::INFINITY;
         let mut max_x = f32::NEG_INFINITY;
@@ -253,15 +307,19 @@ impl QuadTree {
         let cy = f32::midpoint(min_y, max_y);
         let half = (0.5 * (max_x - min_x).max(max_y - min_y)).max(16.0) + 1.0;
 
+        let target_cap = nodes.len().saturating_mul(2).max(16);
+        if cells.capacity() < target_cap {
+            cells.reserve(target_cap - cells.len());
+        }
         let mut tree = Self {
-            cells: Vec::with_capacity(nodes.len().saturating_mul(2).max(16)),
+            cells: std::mem::take(cells),
         };
         tree.cells.push(QuadCell::empty(cx, cy, half));
         for n in nodes {
             tree.insert(0, n.x, n.y, n.charge, 0);
         }
         tree.finalize_mass();
-        tree
+        *cells = tree.cells;
     }
 
     fn insert(&mut self, cell_idx: usize, x: f32, y: f32, charge: f32, depth: u8) {
@@ -324,49 +382,61 @@ impl QuadTree {
         }
     }
 
+    #[cfg(kani)]
     fn apply_repulsion(&self, x: f32, y: f32, alpha: f32) -> (f32, f32) {
-        if self.cells.is_empty() {
-            return (0.0, 0.0);
-        }
-        let mut fx = 0.0_f32;
-        let mut fy = 0.0_f32;
         let mut stack = Vec::with_capacity(32);
-        stack.push(0usize);
-        let max_d2 = CHARGE_DISTANCE_MAX * CHARGE_DISTANCE_MAX;
-        while let Some(idx) = stack.pop() {
-            let cell = self.cells[idx];
-            if cell.mass.abs() <= 1e-6 {
-                continue;
-            }
-            let dx = cell.com_x - x;
-            let dy = cell.com_y - y;
-            let d2 = dx * dx + dy * dy;
-            if d2 > max_d2 {
-                continue;
-            }
-            let width = cell.half * 2.0;
-            if !cell.subdivided || (width * width < THETA * THETA * d2) {
-                if d2 < 1e-3 {
-                    // Slight deterministic nudge prevents coincident bodies from sticking.
-                    let jitter = f32::from(u16::try_from(idx & 0xFFFF).unwrap_or(0));
-                    fx += (jitter * 0.13).sin() * 0.25 * alpha;
-                    fy += (jitter * 0.17).cos() * 0.25 * alpha;
-                } else {
-                    let eff_d2 = d2.max(25.0);
-                    let w = cell.mass * alpha / eff_d2;
-                    fx += dx * w;
-                    fy += dy * w;
-                }
+        apply_repulsion_cells(&self.cells, &mut stack, x, y, alpha)
+    }
+}
+
+fn apply_repulsion_cells(
+    cells: &[QuadCell],
+    stack: &mut Vec<usize>,
+    x: f32,
+    y: f32,
+    alpha: f32,
+) -> (f32, f32) {
+    if cells.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mut fx = 0.0_f32;
+    let mut fy = 0.0_f32;
+    stack.clear();
+    stack.push(0usize);
+    let max_d2 = CHARGE_DISTANCE_MAX * CHARGE_DISTANCE_MAX;
+    while let Some(idx) = stack.pop() {
+        let cell = cells[idx];
+        if cell.mass.abs() <= 1e-6 {
+            continue;
+        }
+        let dx = cell.com_x - x;
+        let dy = cell.com_y - y;
+        let d2 = dx * dx + dy * dy;
+        if d2 > max_d2 {
+            continue;
+        }
+        let width = cell.half * 2.0;
+        if !cell.subdivided || (width * width < THETA * THETA * d2) {
+            if d2 < 1e-3 {
+                // Slight deterministic nudge prevents coincident bodies from sticking.
+                let jitter = f32::from(u16::try_from(idx & 0xFFFF).unwrap_or(0));
+                fx += (jitter * 0.13).sin() * 0.25 * alpha;
+                fy += (jitter * 0.17).cos() * 0.25 * alpha;
             } else {
-                for &child in &cell.children {
-                    if self.cells[child].mass.abs() > 1e-6 {
-                        stack.push(child);
-                    }
+                let eff_d2 = d2.max(25.0);
+                let w = cell.mass * alpha / eff_d2;
+                fx += dx * w;
+                fy += dy * w;
+            }
+        } else {
+            for &child in &cell.children {
+                if cells[child].mass.abs() > 1e-6 {
+                    stack.push(child);
                 }
             }
         }
-        (fx, fy)
     }
+    (fx, fy)
 }
 
 /// Complete 2D force-directed physics state for the active profile graph.
@@ -375,8 +445,16 @@ pub(super) struct Simulation {
     pub(super) nodes: Vec<SimNode>,
     pub(super) edges: Vec<SimEdge>,
     index: HashMap<(u8, u64), usize>,
+    edge_keys: HashSet<((u8, u64), (u8, u64))>,
+    forces: ForceConfig,
     alpha: f32,
     alpha_target: f32,
+    /// Reusable Barnes–Hut arena to avoid per-tick heap churn.
+    quad_cells: Vec<QuadCell>,
+    /// Reusable DFS traversal stack for Barnes–Hut repulsion.
+    quad_stack: Vec<usize>,
+    /// Reusable uniform spatial hash grid for `O(N)` overlap separation.
+    collide_grid: HashMap<(i32, i32), Vec<usize>>,
 }
 
 fn ref_key(r: NodeRef) -> (u8, u64) {
@@ -390,14 +468,44 @@ fn ref_key(r: NodeRef) -> (u8, u64) {
 }
 
 impl Simulation {
-    /// Synchronizes particles and springs from `graph`, preserving positions
-    /// and pinned coordinates of existing nodes (warm start) and placing new
-    /// nodes near their connected neighbour's centroid.
+    /// Current force-directed tuning parameters.
+    #[must_use]
+    pub(super) const fn force_config(&self) -> ForceConfig {
+        self.forces
+    }
+
+    /// Updates force tuning parameters and gently reheats so changes animate live.
+    pub(super) fn set_force_config(&mut self, cfg: ForceConfig) {
+        let next = cfg.sanitized();
+        if next != self.forces {
+            self.forces = next;
+            self.reheat(0.32);
+        }
+    }
+
+    /// Restores default force parameters and gently reheats.
+    pub(super) fn reset_forces(&mut self) {
+        self.set_force_config(ForceConfig::default());
+    }
+
+    /// Clears all manual pins, scatters nodes deterministically, and reheats.
+    pub(super) fn reset_layout(&mut self) {
+        for n in &mut self.nodes {
+            n.fx = None;
+            n.fy = None;
+        }
+        self.reseed();
+    }
+
+    /// Synchronizes particles and springs from `graph`, preserving positions,
+    /// velocities, and pinned coordinates of existing nodes (warm start) and
+    /// placing new nodes near their connected neighbour's centroid. Does NOT
+    /// reheat the simulation when graph topology is unchanged.
     pub(super) fn sync_from_graph(&mut self, graph: &NetworkGraph, size_mode: SizeMode) {
-        type PrevPos = (f32, f32, Option<f32>, Option<f32>);
-        let mut prev_pos: HashMap<(u8, u64), PrevPos> = HashMap::with_capacity(self.nodes.len());
+        type PrevState = (f32, f32, f32, f32, Option<f32>, Option<f32>);
+        let mut prev_pos: HashMap<(u8, u64), PrevState> = HashMap::with_capacity(self.nodes.len());
         for n in &self.nodes {
-            prev_pos.insert(ref_key(n.key), (n.x, n.y, n.fx, n.fy));
+            prev_pos.insert(ref_key(n.key), (n.x, n.y, n.vx, n.vy, n.fx, n.fy));
         }
 
         let had_any = !prev_pos.is_empty();
@@ -418,13 +526,15 @@ impl Simulation {
                 NodeKind::Room => -180.0 - (f32::from(gn.member_score) / 1000.0) * 140.0,
                 NodeKind::Person => -65.0,
             };
-            let (x, y, fx, fy) = if let Some(&(px, py, pfx, pfy)) = prev_pos.get(&rk) {
-                (px, py, pfx, pfy)
+            let (x, y, vx, vy, fx, fy) = if let Some(&(px, py, pvx, pvy, pfx, pfy)) =
+                prev_pos.get(&rk)
+            {
+                (px, py, pvx, pvy, pfx, pfy)
             } else {
                 // Golden-angle spiral gives deterministic spread without overlap.
                 #[expect(
                     clippy::cast_precision_loss,
-                    reason = "node count is small (<10_000) and used only for initial spiral angle"
+                    reason = "node count is small (<100_000) and used only for initial spiral angle"
                 )]
                 let idx = (i + 1) as f32;
                 let dist = match gn.kind {
@@ -437,6 +547,8 @@ impl Simulation {
                 (
                     sanitize_coord(angle.cos() * dist),
                     sanitize_coord(angle.sin() * dist),
+                    0.0,
+                    0.0,
                     None,
                     None,
                 )
@@ -446,8 +558,8 @@ impl Simulation {
                 key,
                 x,
                 y,
-                vx: 0.0,
-                vy: 0.0,
+                vx,
+                vy,
                 fx,
                 fy,
                 radius,
@@ -456,6 +568,7 @@ impl Simulation {
         }
 
         let mut next_edges = Vec::with_capacity(graph.space_edges.len() + graph.member_edges.len());
+        let mut next_edge_keys = HashSet::with_capacity(next_edges.capacity());
         for se in &graph.space_edges {
             let p_idx = next_index.get(&ref_key(NodeRef {
                 kind: NodeKind::Space,
@@ -477,6 +590,10 @@ impl Simulation {
                     SpaceEdgeKind::Canonical => (76.0, 0.55),
                     SpaceEdgeKind::Listed => (138.0, 0.16),
                 };
+                next_edge_keys.insert((
+                    ref_key(next_nodes[source].key),
+                    ref_key(next_nodes[target].key),
+                ));
                 next_edges.push(SimEdge {
                     source,
                     target,
@@ -506,6 +623,10 @@ impl Simulation {
                     NodeKind::Account => (118.0, 0.14),
                     _ => (62.0, 0.22),
                 };
+                next_edge_keys.insert((
+                    ref_key(next_nodes[source].key),
+                    ref_key(next_nodes[target].key),
+                ));
                 next_edges.push(SimEdge {
                     source,
                     target,
@@ -537,7 +658,7 @@ impl Simulation {
                 if cnt[i] > 0 {
                     #[expect(
                         clippy::cast_precision_loss,
-                        reason = "neighbour count and node index are small (<10_000) and used only for initial warm placement"
+                        reason = "neighbour count and node index are small (<100_000) and used only for initial warm placement"
                     )]
                     let (denom, angle) = (cnt[i] as f32, (i as f32) * golden);
                     n.x = sanitize_coord(sum_x[i] / denom + angle.cos() * 18.0);
@@ -547,7 +668,7 @@ impl Simulation {
         }
 
         let topology_changed = next_nodes.len() != self.nodes.len()
-            || next_edges.len() != self.edges.len()
+            || next_edge_keys != self.edge_keys
             || next_nodes
                 .iter()
                 .any(|n| !prev_pos.contains_key(&ref_key(n.key)));
@@ -555,14 +676,18 @@ impl Simulation {
         self.nodes = next_nodes;
         self.edges = next_edges;
         self.index = next_index;
+        self.edge_keys = next_edge_keys;
 
         if !had_any {
             self.alpha = 1.0;
         } else if topology_changed {
-            self.alpha = self.alpha.max(0.55);
-        } else {
-            self.alpha = self.alpha.max(0.18);
+            // Gentle reheat so added/removed nodes settle without violently
+            // jolting already-settled regions.
+            self.alpha = self.alpha.max(0.28);
         }
+        // When topology did not change (e.g. a background sync tick with
+        // identical rooms/people), leave `self.alpha` untouched so the settled
+        // graph stays completely still.
     }
 
     /// Updates collision/drawing radii without disturbing positions when
@@ -686,16 +811,25 @@ impl Simulation {
         }
         self.alpha += (self.alpha_target - self.alpha) * ALPHA_DECAY;
         let alpha = self.alpha;
+        let cfg = self.forces;
 
-        // 1. Barnes–Hut many-body repulsion.
-        let tree = QuadTree::build(&self.nodes);
+        // 1. Barnes–Hut many-body repulsion (reused arena + traversal stack).
+        QuadTree::build_into(&self.nodes, &mut self.quad_cells);
+        let repel_alpha = alpha * cfg.repel_strength;
+        let center_alpha = alpha * cfg.center_strength;
         for n in &mut self.nodes {
-            let (fx, fy) = tree.apply_repulsion(n.x, n.y, alpha);
+            let (fx, fy) = apply_repulsion_cells(
+                &self.quad_cells,
+                &mut self.quad_stack,
+                n.x,
+                n.y,
+                repel_alpha,
+            );
             n.vx += fx;
             n.vy += fy;
             // Gentle gravity holds disconnected components in view.
-            n.vx -= n.x * GRAVITY * alpha;
-            n.vy -= n.y * GRAVITY * alpha;
+            n.vx -= n.x * center_alpha;
+            n.vy -= n.y * center_alpha;
         }
 
         // 2. Link springs.
@@ -705,7 +839,8 @@ impl Simulation {
             let mut dx = tx - sx;
             let mut dy = ty - sy;
             let dist = (dx * dx + dy * dy).sqrt().max(1.0);
-            let delta = (dist - e.distance) / dist * alpha * e.strength;
+            let target_dist = e.distance * cfg.link_distance;
+            let delta = (dist - target_dist) / dist * alpha * e.strength * cfg.link_strength;
             dx *= delta;
             dy *= delta;
             self.nodes[e.target].vx -= dx * 0.5;
@@ -714,29 +849,8 @@ impl Simulation {
             self.nodes[e.source].vy += dy * 0.5;
         }
 
-        // 3. Pairwise overlap separation (padded collision radii).
-        // Capped softly so large graphs stay snappy on CPU.
-        let len = self.nodes.len();
-        if len <= 600 {
-            for i in 0..len {
-                for j in (i + 1)..len {
-                    let dx = self.nodes[j].x - self.nodes[i].x;
-                    let dy = self.nodes[j].y - self.nodes[i].y;
-                    let min_dist = self.nodes[i].radius + self.nodes[j].radius + 5.0;
-                    let d2 = dx * dx + dy * dy;
-                    if d2 < min_dist * min_dist {
-                        let dist = d2.sqrt().max(0.5);
-                        let push = (min_dist - dist) / dist * 0.42;
-                        let px = dx * push;
-                        let py = dy * push;
-                        self.nodes[j].x = sanitize_coord(self.nodes[j].x + px);
-                        self.nodes[j].y = sanitize_coord(self.nodes[j].y + py);
-                        self.nodes[i].x = sanitize_coord(self.nodes[i].x - px);
-                        self.nodes[i].y = sanitize_coord(self.nodes[i].y - py);
-                    }
-                }
-            }
-        }
+        // 3. `O(N)` uniform spatial hash grid overlap separation.
+        self.resolve_collisions(cfg.collide_padding);
 
         // 4. Integrate velocities with damping and enforce pins.
         let keep = 1.0 - VELOCITY_DECAY;
@@ -755,6 +869,78 @@ impl Simulation {
         }
 
         self.is_active()
+    }
+
+    fn resolve_collisions(&mut self, padding: f32) {
+        if self.nodes.len() < 2 {
+            return;
+        }
+        let max_r = self.nodes.iter().fold(8.0_f32, |acc, n| acc.max(n.radius));
+        let cell_size = (max_r * 2.0 + padding).max(16.0);
+        let inv_cell = 1.0 / cell_size;
+
+        for bucket in self.collide_grid.values_mut() {
+            bucket.clear();
+        }
+        for (i, n) in self.nodes.iter().enumerate() {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "coordinates are clamped to [-COORD_BOUND, COORD_BOUND] so cell indices fit well inside i32"
+            )]
+            let cx = (n.x * inv_cell).floor() as i32;
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "coordinates are clamped to [-COORD_BOUND, COORD_BOUND] so cell indices fit well inside i32"
+            )]
+            let cy = (n.y * inv_cell).floor() as i32;
+            self.collide_grid.entry((cx, cy)).or_default().push(i);
+        }
+
+        let len = self.nodes.len();
+        for i in 0..len {
+            let (xi, yi, ri) = (self.nodes[i].x, self.nodes[i].y, self.nodes[i].radius);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "coordinates are clamped to [-COORD_BOUND, COORD_BOUND]"
+            )]
+            let cx = (xi * inv_cell).floor() as i32;
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "coordinates are clamped to [-COORD_BOUND, COORD_BOUND]"
+            )]
+            let cy = (yi * inv_cell).floor() as i32;
+
+            for dy_cell in -1..=1 {
+                for dx_cell in -1..=1 {
+                    let Some(bucket) = self.collide_grid.get(&(cx + dx_cell, cy + dy_cell)) else {
+                        continue;
+                    };
+                    for &j in bucket {
+                        if j <= i {
+                            continue;
+                        }
+                        let dx = self.nodes[j].x - self.nodes[i].x;
+                        let dy = self.nodes[j].y - self.nodes[i].y;
+                        let min_dist = ri + self.nodes[j].radius + padding;
+                        let d2 = dx * dx + dy * dy;
+                        if d2 < min_dist * min_dist {
+                            let dist = d2.sqrt().max(0.5);
+                            let push = (min_dist - dist) / dist * 0.42;
+                            let px = dx * push;
+                            let py = dy * push;
+                            self.nodes[j].x = sanitize_coord(self.nodes[j].x + px);
+                            self.nodes[j].y = sanitize_coord(self.nodes[j].y + py);
+                            self.nodes[i].x = sanitize_coord(self.nodes[i].x - px);
+                            self.nodes[i].y = sanitize_coord(self.nodes[i].y - py);
+                        }
+                    }
+                }
+            }
+        }
+        // Drop empty buckets occasionally if the graph shrunk sharply.
+        if self.collide_grid.len() > len.saturating_mul(4).max(256) {
+            self.collide_grid.retain(|_, v| !v.is_empty());
+        }
     }
 
     /// Runs up to `max_steps` ticks synchronously until settled (used for
@@ -1028,5 +1214,111 @@ mod model_check {
         let tree = QuadTree::build(&nodes);
         let (fx, fy) = tree.apply_repulsion(x, y, 0.5);
         assert!(fx.is_finite() && fy.is_finite());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn room_node(id: u64) -> GraphNode {
+        GraphNode {
+            kind: NodeKind::Room,
+            id,
+            seen_by: vec![0],
+            members: 10,
+            msgs_in_window: 5,
+            msgs_per_day_tenths: 10,
+            member_score: 500,
+            activity_score: 500,
+        }
+    }
+
+    #[test]
+    fn unchanged_topology_does_not_reheat_settled_simulation() {
+        let graph = NetworkGraph {
+            nodes: vec![room_node(1), room_node(2)],
+            space_edges: Vec::new(),
+            member_edges: Vec::new(),
+        };
+        let mut sim = Simulation::default();
+        sim.sync_from_graph(&graph, SizeMode::Dual);
+        sim.settle_static(200);
+        assert!(!sim.is_active(), "simulation should be settled");
+
+        // Re-syncing identical topology (as on background Matrix sync ticks)
+        // must keep the simulation asleep instead of jolting nodes.
+        sim.sync_from_graph(&graph, SizeMode::Dual);
+        assert!(
+            !sim.is_active(),
+            "unchanged topology must not reheat settled simulation"
+        );
+    }
+
+    #[test]
+    fn spatial_grid_separates_overlapping_nodes() {
+        let mut sim = Simulation {
+            nodes: (0_u16..64)
+                .map(|i| SimNode {
+                    key: NodeRef {
+                        kind: NodeKind::Person,
+                        id: u64::from(i),
+                    },
+                    x: f32::from(i) * 0.1,
+                    y: 0.0,
+                    vx: 0.0,
+                    vy: 0.0,
+                    fx: None,
+                    fy: None,
+                    radius: 6.0,
+                    charge: -65.0,
+                })
+                .collect(),
+            ..Simulation::default()
+        };
+        sim.resolve_collisions(5.0);
+        let max_span = sim
+            .nodes
+            .iter()
+            .fold(0.0_f32, |acc, n| acc.max(n.x.abs().max(n.y.abs())));
+        assert!(max_span > 10.0, "overlapping nodes should push apart");
+    }
+
+    #[test]
+    fn force_config_sanitizes_and_reset_layout_clears_pins() {
+        let graph = NetworkGraph {
+            nodes: vec![room_node(1), room_node(2)],
+            space_edges: Vec::new(),
+            member_edges: Vec::new(),
+        };
+        let mut sim = Simulation::default();
+        sim.sync_from_graph(&graph, SizeMode::Dual);
+        let key = NodeRef {
+            kind: NodeKind::Room,
+            id: 1,
+        };
+        assert!(sim.toggle_pin(key));
+        assert!(sim.is_pinned(key));
+
+        sim.set_force_config(ForceConfig {
+            center_strength: f32::NAN,
+            repel_strength: 99.0,
+            link_strength: -5.0,
+            link_distance: 0.1,
+            collide_padding: 50.0,
+        });
+        let cfg = sim.force_config();
+        assert!((cfg.center_strength - ForceConfig::default().center_strength).abs() < 1e-6);
+        assert!((cfg.repel_strength - 3.0).abs() < 1e-6);
+        assert!((cfg.link_strength - 0.2).abs() < 1e-6);
+        assert!((cfg.link_distance - 0.4).abs() < 1e-6);
+        assert!((cfg.collide_padding - 20.0).abs() < 1e-6);
+
+        sim.reset_forces();
+        assert_eq!(sim.force_config(), ForceConfig::default());
+
+        sim.reset_layout();
+        assert!(!sim.is_pinned(key));
+        assert!(sim.is_active());
     }
 }

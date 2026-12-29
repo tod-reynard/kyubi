@@ -22,20 +22,24 @@ mod paint;
 pub(super) mod sim;
 mod view;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui::{Bounds, Context, InteractiveElement, Pixels, Task, Window};
+use gpui::{
+    App, AppContext as _, Bounds, Context, Entity, InteractiveElement, Pixels, Task, Window,
+};
 use kyubi_core::account_state::sync_phase;
 use kyubi_core::gate::SyncPhase;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, GraphNode, LabelMode, NetworkGraph, NodeKind, NodeRef,
     OpenDecision, ParentClaim, PersonObs, RoomObs, SizeMode, SpaceEdgeKind, StepDir, build_graph,
-    cycle_label_mode, next_size_mode, open_room_decision, step_selection, window_days,
+    canonical_hull_members, cycle_label_mode, next_size_mode, open_room_decision, step_selection,
+    window_days,
 };
+use kyubi_core::tasks::Item as TaskItem;
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::{AccountState, Command};
 use kyubi_matrix::account::network_map::{
@@ -48,8 +52,10 @@ use kyubi_settings::groups::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use self::sim::{Camera, MAX_PULSES, Pulse, Ripple, Simulation};
+use self::paint::NetworkMapCanvas;
+use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation};
 use super::Workspace;
+use super::tasks::{About, What};
 use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
 use crate::views::ViewKind;
@@ -221,11 +227,21 @@ pub(super) struct NetworkMapUi {
     pub(super) snapshots: HashMap<usize, (ActivityWindow, NetworkMapSnapshot)>,
     /// Verified graph output from `kyubi_core::network_map::build_graph`.
     pub(super) graph: NetworkGraph,
+    /// Precomputed `room_id -> NodeKind` (Room vs. Space) for `O(1)` painting.
+    pub(super) room_kinds: HashMap<u64, NodeKind>,
+    /// Precomputed canonical space hull member lists for `O(1)` painting.
+    pub(super) canonical_hulls: Vec<(u64, Vec<NodeRef>)>,
+    /// Total distinct non-own people observed across visible rooms before
+    /// `max_people_per_room` / `max_people_total` capping.
+    pub(super) observed_people: usize,
     pub(super) room_meta: HashMap<u64, RoomMeta>,
     pub(super) person_meta: HashMap<u64, PersonMeta>,
     pub(super) account_meta: HashMap<u64, AccountMeta>,
     pub(super) activity_partial: bool,
 
+    /// Isolated GPUI entity that owns canvas painting so 30 fps physics/signal
+    /// ticks and mouse hover/pan never re-render the rest of `Workspace`.
+    canvas_entity: RefCell<Option<Entity<NetworkMapCanvas>>>,
     sim: Simulation,
     camera: Camera,
     pub(super) fitted_once: bool,
@@ -238,6 +254,7 @@ pub(super) struct NetworkMapUi {
     pub(super) dragging: Option<NodeDrag>,
     pub(super) panning: Option<PanDrag>,
     pub(super) inspector_open: bool,
+    pub(super) controls_open: bool,
     pub(super) legend_open: bool,
     /// When opening a room visible to 2+ accounts under `All accounts`,
     /// stores `(room_shared_id, eligible_0_based_account_indices)`.
@@ -255,15 +272,32 @@ pub(super) struct NetworkMapUi {
     pub(super) sync_members_done: usize,
     pub(super) sync_members_failed: usize,
     pub(super) sync_members_total: usize,
+    sync_members_task_id: Option<u64>,
+    sync_members_reported_done: usize,
+    sync_members_reported_failed: usize,
+    sync_members_task_steps: usize,
     sync_members_cancels: HashMap<usize, watch::Sender<bool>>,
     sync_members_task: Option<Task<()>>,
     due: Option<Task<()>>,
-    collect_tasks: Vec<Task<()>>,
+    collect_task: Option<Task<()>>,
+    build_task: Option<Task<()>>,
     anim_task: Option<Task<()>>,
     generation: u64,
+    build_generation: u64,
 }
 
 impl NetworkMapUi {
+    /// Precomputed `NodeKind` (`Space` or `Room`) for a room/space ID in `O(1)`.
+    pub(super) fn room_kind(&self, id: u64) -> NodeKind {
+        self.room_kinds.get(&id).copied().unwrap_or(NodeKind::Room)
+    }
+
+    /// Current force-directed tuning parameters.
+    #[must_use]
+    const fn force_config(&self) -> ForceConfig {
+        self.sim.force_config()
+    }
+
     /// Whether the physics simulation still has active energy (used by reduced-motion view tests).
     #[cfg(test)]
     pub(super) fn sim_is_active(&self) -> bool {
@@ -274,6 +308,12 @@ impl NetworkMapUi {
     #[cfg(test)]
     pub(super) fn pulse_senders(&self) -> Vec<NodeRef> {
         self.pulses.iter().map(|p| p.from).collect()
+    }
+
+    /// Active Background Tasks ID for an in-flight member-list fetch (for tests).
+    #[cfg(test)]
+    pub(super) const fn sync_members_task_id(&self) -> Option<u64> {
+        self.sync_members_task_id
     }
 }
 
@@ -288,8 +328,8 @@ impl Default for NetworkMapUi {
             show_people: true,
             labels: LabelMode::Auto,
             live_signals: true,
-            max_people_per_room: 12,
-            max_people_total: 400,
+            max_people_per_room: 50,
+            max_people_total: 1500,
             settings_loaded: false,
             snapshots: HashMap::new(),
             graph: NetworkGraph {
@@ -297,10 +337,14 @@ impl Default for NetworkMapUi {
                 space_edges: Vec::new(),
                 member_edges: Vec::new(),
             },
+            room_kinds: HashMap::new(),
+            canonical_hulls: Vec::new(),
+            observed_people: 0,
             room_meta: HashMap::new(),
             person_meta: HashMap::new(),
             account_meta: HashMap::new(),
             activity_partial: false,
+            canvas_entity: RefCell::new(None),
             sim: Simulation::default(),
             camera: Camera::default(),
             fitted_once: false,
@@ -311,6 +355,7 @@ impl Default for NetworkMapUi {
             dragging: None,
             panning: None,
             inspector_open: true,
+            controls_open: false,
             legend_open: false,
             choosing_account: None,
             pulses: Vec::new(),
@@ -324,12 +369,18 @@ impl Default for NetworkMapUi {
             sync_members_done: 0,
             sync_members_failed: 0,
             sync_members_total: 0,
+            sync_members_task_id: None,
+            sync_members_reported_done: 0,
+            sync_members_reported_failed: 0,
+            sync_members_task_steps: 0,
             sync_members_cancels: HashMap::new(),
             sync_members_task: None,
             due: None,
-            collect_tasks: Vec::new(),
+            collect_task: None,
+            build_task: None,
             anim_task: None,
             generation: 0,
+            build_generation: 0,
         }
     }
 }
@@ -467,6 +518,46 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.network_map.camera = this.network_map.sim.fit(w, h);
             this.network_map_acted(cx);
         }))
+        .on_action(cx.listener(|this, _: &actions::ResetLayout, _, cx| {
+            this.network_map.sim.reset_layout();
+            this.settle_or_animate_network(cx);
+            let (w, h) = this.network_canvas_dims();
+            this.network_map.camera = this.network_map.sim.fit(w, h);
+            this.network_map_acted(cx);
+        }))
+        .on_action(cx.listener(|this, _: &actions::ResetForces, _, cx| {
+            this.network_map.sim.reset_forces();
+            this.settle_or_animate_network(cx);
+            this.network_map_acted(cx);
+        }))
+        .on_action(cx.listener(|this, a: &actions::AdjustForce, _, cx| {
+            this.adjust_network_force(a.param, a.delta, cx);
+        }))
+        .on_action(cx.listener(|this, a: &actions::SetPeopleCaps, _, cx| {
+            let mut changed = false;
+            if let Some(per_room) = a.per_room {
+                let clamped = per_room.min(5000);
+                if this.network_map.max_people_per_room != clamped {
+                    this.network_map.max_people_per_room = clamped;
+                    changed = true;
+                }
+            }
+            if let Some(total) = a.total {
+                let clamped = total.min(20_000);
+                if this.network_map.max_people_total != clamped {
+                    this.network_map.max_people_total = clamped;
+                    changed = true;
+                }
+            }
+            if changed {
+                this.rebuild_network_map_graph(cx);
+                this.network_map_acted(cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &actions::ToggleControls, _, cx| {
+            this.network_map.controls_open = !this.network_map.controls_open;
+            this.network_map_acted(cx);
+        }))
         .on_action(cx.listener(|this, _: &actions::ToggleInspector, _, cx| {
             this.network_map.inspector_open = !this.network_map.inspector_open;
             this.network_map_acted(cx);
@@ -477,7 +568,11 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         }))
         .on_action(cx.listener(|this, _: &actions::ClearSelection, _, cx| {
             this.network_map.choosing_account = None;
-            this.network_map.selected = None;
+            if this.network_map.selected.is_some() {
+                this.network_map.selected = None;
+            } else {
+                this.network_map.controls_open = false;
+            }
             this.network_map_acted(cx);
         }))
         .on_action(
@@ -490,7 +585,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.sync_network_members(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::CancelSyncMembers, _, cx| {
-            this.cancel_network_member_sync();
+            this.cancel_network_member_sync_with_cx(cx);
             this.network_map_acted(cx);
         }))
 }
@@ -525,11 +620,12 @@ impl Workspace {
     }
 
     /// Stops pulse watching and background tasks when another profile takes the window (D134).
-    pub(super) fn network_map_step_back(&mut self, cx: &gpui::App) {
+    pub(super) fn network_map_step_back(&mut self, cx: &App) {
         self.network_map.backgrounded = true;
         self.cancel_network_member_sync();
         self.network_map.due = None;
-        self.network_map.collect_tasks.clear();
+        self.network_map.collect_task = None;
+        self.network_map.build_task = None;
         self.network_map.anim_task = None;
         self.network_map.pulses.clear();
         self.network_map.ripples.clear();
@@ -553,7 +649,8 @@ impl Workspace {
         self.network_map.backgrounded = true;
         self.cancel_network_member_sync();
         self.network_map.due = None;
-        self.network_map.collect_tasks.clear();
+        self.network_map.collect_task = None;
+        self.network_map.build_task = None;
         self.network_map.anim_task = None;
         self.network_map.pulses.clear();
         self.network_map.ripples.clear();
@@ -649,7 +746,7 @@ impl Workspace {
     /// Synchronizes `Command::WatchNetworkPulses` per active-profile actor so
     /// live message signals only stream while the map is open, foregrounded,
     /// live, and not under reduced motion.
-    pub(super) fn sync_network_pulse_watch(&mut self, cx: &gpui::App) {
+    pub(super) fn sync_network_pulse_watch(&mut self, cx: &App) {
         let reduced = cx.reduce_motion();
         self.network_map.reduced_motion = reduced;
         let active_open = self.network_map_is_open() && self.network_map_is_foreground();
@@ -709,10 +806,35 @@ impl Workspace {
         }
     }
 
+    /// Adjusts one force-directed physics knob by `delta` discrete steps.
+    fn adjust_network_force(
+        &mut self,
+        param: actions::ForceParamArg,
+        delta: i32,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let mut cfg = self.network_map.sim.force_config();
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "delta is a small stepper click count"
+        )]
+        let step = delta as f32;
+        match param {
+            actions::ForceParamArg::Center => cfg.center_strength += step * 0.015,
+            actions::ForceParamArg::Repel => cfg.repel_strength += step * 0.2,
+            actions::ForceParamArg::LinkStrength => cfg.link_strength += step * 0.2,
+            actions::ForceParamArg::LinkDistance => cfg.link_distance += step * 0.15,
+            actions::ForceParamArg::Spacing => cfg.collide_padding += step * 2.0,
+        }
+        self.network_map.sim.set_force_config(cfg);
+        self.settle_or_animate_network(cx);
+        self.network_map_acted(cx);
+    }
+
     /// Toggles `ViewKind::NetworkMap`: closes it if already open, otherwise opens it.
     pub(super) fn toggle_network_map(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(panel) = self.layout.find(ViewKind::NetworkMap.key()) {
-            self.cancel_network_member_sync();
+            self.cancel_network_member_sync_with_cx(cx);
             self.edited(window, cx, |l| l.close(panel));
             self.sync_network_pulse_watch(cx);
             cx.notify();
@@ -721,16 +843,92 @@ impl Workspace {
         }
     }
 
-    /// Cancels any running opt-in network-map member-list fetch (D1071).
+    /// Cancels any running opt-in network-map member-list fetch (D1071) without
+    /// requiring `cx` (used from layout close and stop-all paths).
     pub(super) fn cancel_network_member_sync(&mut self) {
         for (_, cancel) in self.network_map.sync_members_cancels.drain() {
             let _gone = cancel.send(true);
+        }
+        if let Some(id) = self.network_map.sync_members_task_id.take() {
+            self.tasks.cut_silent(id);
         }
         self.network_map.sync_members_task = None;
         self.network_map.syncing_members = false;
         self.network_map.sync_members_done = 0;
         self.network_map.sync_members_failed = 0;
         self.network_map.sync_members_total = 0;
+        self.network_map.sync_members_reported_done = 0;
+        self.network_map.sync_members_reported_failed = 0;
+        self.network_map.sync_members_task_steps = 0;
+    }
+
+    /// Cancels an active member-list fetch and updates its Background Tasks
+    /// entry cleanly when `cx` is available.
+    fn cancel_network_member_sync_with_cx(&mut self, cx: &mut Context<'_, Self>) {
+        let task_id = self.network_map.sync_members_task_id.take();
+        let steps = self.network_map.sync_members_task_steps;
+        let reported = self
+            .network_map
+            .sync_members_reported_done
+            .saturating_add(self.network_map.sync_members_reported_failed);
+        self.cancel_network_member_sync();
+        if let Some(id) = task_id {
+            for step in reported..steps {
+                self.task_heard(id, step, TaskItem::NotSent, None, cx);
+            }
+            self.task_gone(id, cx);
+        }
+    }
+
+    /// Called by Background Tasks (`tasks::end_task`) when the user cancels
+    /// the member-list fetch from the Background Tasks dock.
+    pub(super) fn cancel_network_member_sync_from_task(
+        &mut self,
+        id: u64,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.network_map.sync_members_task_id != Some(id) {
+            return;
+        }
+        let steps = self.network_map.sync_members_task_steps;
+        let reported = self
+            .network_map
+            .sync_members_reported_done
+            .saturating_add(self.network_map.sync_members_reported_failed);
+        self.network_map.sync_members_task_id = None;
+        self.cancel_network_member_sync();
+        for step in reported..steps {
+            self.task_heard(id, step, TaskItem::NotSent, None, cx);
+        }
+        self.network_map_acted(cx);
+    }
+
+    /// Advances the Background Tasks entry to match the latest cumulative
+    /// synced/failed room counts.
+    fn report_network_member_task_progress(
+        &mut self,
+        done_now: usize,
+        failed_now: usize,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(id) = self.network_map.sync_members_task_id else {
+            return;
+        };
+        let cap = self.network_map.sync_members_task_steps;
+        let mut cursor = self
+            .network_map
+            .sync_members_reported_done
+            .saturating_add(self.network_map.sync_members_reported_failed);
+        while self.network_map.sync_members_reported_done < done_now && cursor < cap {
+            self.task_heard(id, cursor, TaskItem::Done, None, cx);
+            self.network_map.sync_members_reported_done += 1;
+            cursor += 1;
+        }
+        while self.network_map.sync_members_reported_failed < failed_now && cursor < cap {
+            self.task_heard(id, cursor, TaskItem::Failed, None, cx);
+            self.network_map.sync_members_reported_failed += 1;
+            cursor += 1;
+        }
     }
 
     /// Cancels an in-flight or queued member-list fetch for a single account
@@ -889,10 +1087,22 @@ impl Workspace {
         }
 
         let est_total: usize = turns.iter().map(|t| t.4).sum();
+        let task_steps = est_total.max(1);
+        let task_id = self.begin_task(
+            filter,
+            What::NetworkMembers,
+            (0..task_steps).map(|_| About::Unnamed).collect(),
+            None,
+            cx,
+        );
         self.network_map.syncing_members = true;
         self.network_map.sync_members_done = 0;
         self.network_map.sync_members_failed = 0;
         self.network_map.sync_members_total = est_total;
+        self.network_map.sync_members_task_id = Some(task_id);
+        self.network_map.sync_members_reported_done = 0;
+        self.network_map.sync_members_reported_failed = 0;
+        self.network_map.sync_members_task_steps = task_steps;
         self.network_map.sync_members_cancels = cancels;
 
         self.network_map.sync_members_task = Some(cx.spawn(async move |this, cx| {
@@ -991,6 +1201,7 @@ impl Workspace {
                             ws.network_map.sync_members_done = done_now;
                             ws.network_map.sync_members_failed = failed_now;
                             ws.network_map.sync_members_total = total_now;
+                            ws.report_network_member_task_progress(done_now, failed_now, cx);
                             if should_refresh
                                 && ws.network_map_is_open()
                                 && ws.network_map_is_foreground()
@@ -1022,11 +1233,26 @@ impl Workspace {
             }
 
             let _gone = this.update(cx, |ws, cx| {
+                ws.report_network_member_task_progress(completed_done, completed_failed, cx);
+                if let Some(id) = ws.network_map.sync_members_task_id.take() {
+                    let reported = ws
+                        .network_map
+                        .sync_members_reported_done
+                        .saturating_add(ws.network_map.sync_members_reported_failed);
+                    let steps = ws.network_map.sync_members_task_steps;
+                    for step in reported..steps {
+                        ws.task_heard(id, step, TaskItem::Done, None, cx);
+                    }
+                    ws.task_gone(id, cx);
+                }
                 ws.network_map.sync_members_cancels.clear();
                 ws.network_map.sync_members_task = None;
                 ws.network_map.syncing_members = false;
                 ws.network_map.sync_members_done = completed_done;
                 ws.network_map.sync_members_failed = completed_failed;
+                ws.network_map.sync_members_reported_done = 0;
+                ws.network_map.sync_members_reported_failed = 0;
+                ws.network_map.sync_members_task_steps = 0;
                 if completed_failed > 0 {
                     ws.status = Some(
                         format!(
@@ -1050,7 +1276,7 @@ impl Workspace {
     }
 
     /// Loads initial preferences from `network_map.*` once per workspace.
-    fn load_network_map_defaults(&mut self, cx: &gpui::App) {
+    fn load_network_map_defaults(&mut self, cx: &App) {
         if self.network_map.settings_loaded {
             return;
         }
@@ -1115,13 +1341,14 @@ impl Workspace {
     }
 
     /// Requests a fresh zero-egress local snapshot from every live account of
-    /// the active profile.
+    /// the active profile, batching their replies into one graph rebuild so
+    /// multi-account profiles do not flash or rebuild N times in a row.
     pub(super) fn collect_network_map_now(&mut self, cx: &mut Context<'_, Self>) {
         self.network_map.stale = false;
         self.network_map.generation = self.network_map.generation.wrapping_add(1);
         let generation = self.network_map.generation;
         let window = self.network_map.window;
-        self.network_map.collect_tasks.clear();
+        self.network_map.collect_task = None;
 
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1139,6 +1366,8 @@ impl Workspace {
             .snapshots
             .retain(|idx, _| live.contains(idx));
 
+        let mut receivers: Vec<(usize, oneshot::Receiver<NetworkMapSnapshot>)> =
+            Vec::with_capacity(live.len());
         for index in live {
             let Some(account) = self.accounts.get(index) else {
                 continue;
@@ -1150,24 +1379,35 @@ impl Workspace {
                     cutoff_ms,
                     done: tx,
                 })
-                .is_err()
+                .is_ok()
             {
-                continue;
+                receivers.push((index, rx));
             }
-            let task = cx.spawn(async move |this, cx| {
-                if let Ok(snap) = rx.await {
-                    let _gone = this.update(cx, |this, cx| {
-                        if this.network_map.generation != generation {
-                            return;
-                        }
-                        this.network_map.snapshots.insert(index, (window, snap));
-                        this.rebuild_network_map_graph(cx);
-                        cx.notify();
-                    });
-                }
-            });
-            self.network_map.collect_tasks.push(task);
         }
+        if receivers.is_empty() {
+            return;
+        }
+        self.network_map.collect_task = Some(cx.spawn(async move |this, cx| {
+            let mut arrived = Vec::with_capacity(receivers.len());
+            for (index, rx) in receivers {
+                if let Ok(snap) = rx.await {
+                    arrived.push((index, snap));
+                }
+            }
+            if arrived.is_empty() {
+                return;
+            }
+            let _gone = this.update(cx, |this, cx| {
+                if this.network_map.generation != generation {
+                    return;
+                }
+                for (index, snap) in arrived {
+                    this.network_map.snapshots.insert(index, (window, snap));
+                }
+                this.rebuild_network_map_graph(cx);
+                cx.notify();
+            });
+        }));
     }
 
     /// Rebuilds the verified `NetworkGraph` via `kyubi_core::network_map::build_graph`
@@ -1334,8 +1574,71 @@ impl Workspace {
             max_people_total: self.network_map.max_people_total,
         };
 
-        let graph = build_graph(&active_accounts, &rooms, &people, &filter);
+        self.network_map.build_generation = self.network_map.build_generation.wrapping_add(1);
+        let build_gen = self.network_map.build_generation;
+        self.network_map.build_task = None;
 
+        // Run `build_graph` on the background executor for large member tables
+        // (>256 observations) so 352-room profiles never stutter the UI thread,
+        // while keeping small graphs & view tests synchronous.
+        if people.len() > 256 {
+            self.network_map.build_task = Some(cx.spawn(async move |this, cx| {
+                let (graph, caches) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let graph = build_graph(&active_accounts, &rooms, &people, &filter);
+                        let caches = precompute_graph_caches(&graph, &active_accounts, &people);
+                        (graph, caches)
+                    })
+                    .await;
+                let _gone = this.update(cx, |this, cx| {
+                    if this.network_map.build_generation != build_gen {
+                        return;
+                    }
+                    this.apply_rebuilt_network_graph(
+                        graph,
+                        caches,
+                        room_meta,
+                        person_meta,
+                        account_meta,
+                        activity_partial,
+                        reduced,
+                        cx,
+                    );
+                    cx.notify();
+                });
+            }));
+        } else {
+            let graph = build_graph(&active_accounts, &rooms, &people, &filter);
+            let caches = precompute_graph_caches(&graph, &active_accounts, &people);
+            self.apply_rebuilt_network_graph(
+                graph,
+                caches,
+                room_meta,
+                person_meta,
+                account_meta,
+                activity_partial,
+                reduced,
+                cx,
+            );
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "applies all outputs of one network-map build pass atomically"
+    )]
+    fn apply_rebuilt_network_graph(
+        &mut self,
+        graph: NetworkGraph,
+        caches: GraphCaches,
+        room_meta: HashMap<u64, RoomMeta>,
+        person_meta: HashMap<u64, PersonMeta>,
+        account_meta: HashMap<u64, AccountMeta>,
+        activity_partial: bool,
+        reduced: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
         // Keep selection only if still present in the rebuilt graph.
         if let Some(sel) = self.network_map.selected
             && !graph
@@ -1349,6 +1652,9 @@ impl Workspace {
 
         let was_empty = self.network_map.graph.nodes.is_empty();
         self.network_map.graph = graph;
+        self.network_map.room_kinds = caches.room_kinds;
+        self.network_map.canonical_hulls = caches.canonical_hulls;
+        self.network_map.observed_people = caches.observed_people;
         self.network_map.room_meta = room_meta;
         self.network_map.person_meta = person_meta;
         self.network_map.account_meta = account_meta;
@@ -1373,6 +1679,32 @@ impl Workspace {
             let (w, h) = self.network_canvas_dims();
             self.network_map.camera = self.network_map.sim.fit(w, h);
             self.network_map.fitted_once = true;
+        }
+        self.notify_network_canvas(cx);
+    }
+
+    /// Returns (creating lazily if needed) the isolated `NetworkMapCanvas` entity.
+    fn network_canvas_entity(
+        &self,
+        panel: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Entity<NetworkMapCanvas> {
+        let mut slot = self.network_map.canvas_entity.borrow_mut();
+        if let Some(existing) = slot.as_ref() {
+            existing.update(cx, |c, _| c.set_panel(panel));
+            return existing.clone();
+        }
+        let weak = cx.weak_entity();
+        let created = cx.new(|_| NetworkMapCanvas::new(weak, panel));
+        *slot = Some(created.clone());
+        created
+    }
+
+    /// Repaints ONLY the isolated network-map canvas entity without triggering
+    /// a full `Workspace::render`.
+    pub(super) fn notify_network_canvas(&self, cx: &mut App) {
+        if let Some(canvas) = self.network_map.canvas_entity.borrow().as_ref() {
+            canvas.update(cx, |_, cx| cx.notify());
         }
     }
 
@@ -1465,7 +1797,7 @@ impl Workspace {
             colour_seed: pulse.sender_colour_seed,
         });
         self.ensure_network_anim(cx);
-        cx.notify();
+        self.notify_network_canvas(cx);
     }
 
     /// Emits a small synthetic burst of comets across visible member edges so
@@ -1553,7 +1885,7 @@ impl Workspace {
                         let moved = this.network_map.sim.tick();
                         let signals = this.step_network_signals(ANIM_STEP.as_secs_f32());
                         if moved || signals {
-                            cx.notify();
+                            this.notify_network_canvas(cx);
                             true
                         } else {
                             this.network_map.anim_task = None;
@@ -1996,7 +2328,52 @@ impl Workspace {
 
     fn network_map_acted(&mut self, cx: &mut Context<'_, Self>) {
         self.data_revision += 1;
+        self.notify_network_canvas(cx);
         cx.notify();
+    }
+}
+
+/// Precomputed `O(1)` lookup caches built once per graph rebuild rather than
+/// once per 30 fps frame.
+struct GraphCaches {
+    room_kinds: HashMap<u64, NodeKind>,
+    canonical_hulls: Vec<(u64, Vec<NodeRef>)>,
+    observed_people: usize,
+}
+
+fn precompute_graph_caches(
+    graph: &NetworkGraph,
+    active_accounts: &[AccountObs],
+    people: &[PersonObs],
+) -> GraphCaches {
+    let mut room_kinds: HashMap<u64, NodeKind> = HashMap::new();
+    let mut space_ids = Vec::new();
+    for n in &graph.nodes {
+        if matches!(n.kind, NodeKind::Room | NodeKind::Space) {
+            room_kinds.insert(n.id, n.kind);
+            if n.kind == NodeKind::Space {
+                space_ids.push(n.id);
+            }
+        }
+    }
+    let mut canonical_hulls = Vec::with_capacity(space_ids.len());
+    for space_id in space_ids {
+        let members = canonical_hull_members(graph, space_id);
+        if members.len() >= 2 {
+            canonical_hulls.push((space_id, members));
+        }
+    }
+    let own_users: HashSet<u64> = active_accounts.iter().map(|a| a.user_id).collect();
+    let mut observed: HashSet<u64> = HashSet::new();
+    for p in people {
+        if !own_users.contains(&p.person) && room_kinds.contains_key(&p.room) {
+            observed.insert(p.person);
+        }
+    }
+    GraphCaches {
+        room_kinds,
+        canonical_hulls,
+        observed_people: observed.len(),
     }
 }
 

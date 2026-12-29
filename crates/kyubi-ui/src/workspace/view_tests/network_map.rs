@@ -24,9 +24,10 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use super::super::network_map::NetworkMapSnap;
 use super::super::network_map::actions::{
-    CancelChooseAccount, CancelSyncMembers, ClearSelection, CycleLabels, LabelsArg, NextSizeMode,
-    NodeKindArg, Open, OpenSelected, OpenSelectedAs, SelectNode, SetAccountFilter, SetLabels,
-    SetSizeMode, SetWindow, SizeModeArg, StepNext, StepPrev, StepSpaceNext, SyncMembers, Toggle,
+    AdjustForce, CancelChooseAccount, CancelSyncMembers, ClearSelection, CycleLabels,
+    ForceParamArg, LabelsArg, NextSizeMode, NodeKindArg, Open, OpenSelected, OpenSelectedAs,
+    ResetForces, ResetLayout, SelectNode, SetAccountFilter, SetLabels, SetPeopleCaps, SetSizeMode,
+    SetWindow, SizeModeArg, StepNext, StepPrev, StepSpaceNext, SyncMembers, Toggle, ToggleControls,
     ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin,
     WindowArg,
 };
@@ -963,4 +964,70 @@ fn sync_members_cancels_on_panel_close_step_back_and_account_removal(cx: &mut Te
             "step_back mid-sync must cancel remaining fetches"
         );
     }
+}
+
+/// Display & Forces controls adjust physics/caps live, `ResetLayout` clears
+/// manual pins, and member-list downloads register in Background Tasks so
+/// cancelling from Background Tasks stops the network fetch.
+#[gpui::test]
+fn controls_forces_caps_and_background_task_cancellation(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+
+    // Open Display & Forces popover, tweak forces & caps, and reset.
+    cx.dispatch_action(ToggleControls);
+    cx.dispatch_action(AdjustForce {
+        param: ForceParamArg::Repel,
+        delta: 2,
+    });
+    cx.dispatch_action(SetPeopleCaps {
+        per_room: Some(1),
+        total: Some(1),
+    });
+    cx.run_until_parked();
+    assert_eq!(map_snap(&ws, cx).people, 1);
+
+    cx.dispatch_action(SetPeopleCaps {
+        per_room: Some(500),
+        total: Some(5000),
+    });
+    cx.dispatch_action(ResetForces);
+    cx.run_until_parked();
+    assert_eq!(map_snap(&ws, cx).people, 2);
+
+    // Pin a node, then ResetLayout clears pins.
+    cx.dispatch_action(StepNext);
+    cx.dispatch_action(TogglePin);
+    cx.run_until_parked();
+    assert!(map_snap(&ws, cx).selected.expect("selected").pinned);
+    cx.dispatch_action(ResetLayout);
+    cx.run_until_parked();
+    assert!(!map_snap(&ws, cx).selected.expect("selected").pinned);
+
+    // SyncMembers creates a Background Tasks entry; cancelling that task stops the fetch.
+    cx.dispatch_action(SetAccountFilter { account: Some(2) });
+    cx.dispatch_action(SyncMembers);
+    cx.run_until_parked();
+    assert!(map_snap(&ws, cx).syncing_members);
+    let task_id = cx.update(|_, cx| {
+        ws.read(cx)
+            .tasks
+            .rows()
+            .first()
+            .map(|r| r.task)
+            .or_else(|| ws.read(cx).network_map.sync_members_task_id())
+    });
+    let task_id = task_id.expect("SyncMembers registers a Background Task");
+    cx.dispatch_action(super::super::tasks::actions::Cancel {
+        task: Some(task_id),
+    });
+    cx.run_until_parked();
+    assert!(!map_snap(&ws, cx).syncing_members);
+    let mut r2 = logs[1].lock().unwrap_or_else(PoisonError::into_inner);
+    let call = r2.sync_calls.pop().expect("sync call");
+    assert!(
+        *call.cancel.borrow(),
+        "cancelling the Background Task must cancel the member-list fetch"
+    );
 }
