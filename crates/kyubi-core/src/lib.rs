@@ -113,6 +113,10 @@
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
+//! For a mention: what a message to everyone in the room counts as
+//! ([`levels::everyone`]), and what of a reply the push rules are asked about
+//! ([`levels::quoted`]). For the room list: which icon a room shows for a level
+//! of its own ([`levels::sign`]).
 //! For the index a search looks messages up in: what it holds of an event
 //! however often and in whatever order the event is seen, which edits may
 //! change a message, and which rooms are read again after a crash
