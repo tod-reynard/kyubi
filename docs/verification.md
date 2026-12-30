@@ -169,6 +169,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [167. What an address says](#167-what-an-address-says)
   - [172. Strengthened colour schemes](#172-strengthened-colour-schemes)
   - [173. Fonts a theme brings](#173-fonts-a-theme-brings)
+  - [174. Ticks](#174-ticks)
   - [176. Deleting many messages](#176-deleting-many-messages)
   - [177. Changes of the room](#177-changes-of-the-room)
   - [179. Smooth scrolling](#179-smooth-scrolling)
@@ -327,6 +328,7 @@ attempt, successful or not, is recorded in
 | 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-15 | A window is see-through only where that is asked for and the system can draw it, no picture is drawn behind everything in it, high contrast is off or the effect is wanted there too, and the system's transparency is not off or the effect is the user's own; each part of it is wanted as opaque as is said for it, and else as `auto` has it, which no gap between panels changes; a panel that lies over the centre is solid; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do; and a grain on such a ground is as strong as is wanted, or the strongest with which every ink still has its contrast; and the shades that are answered for a ground with a grain, for what lies on it, are exactly what can be seen there ([D883, D884, D885, D1002, D1004, D1008](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 174 | Ticks | `kyubi-core::ticks` | TC-1 to TC-15 | Several things of a list are ticked beside the selection, which the keys and a plain click move without touching a tick; a tick turns one thing over, in every row it has; a range ticks its rows, or takes their ticks off, beside what was ticked when it was started, gives back what it no longer covers and leaves what has no row; a menu opened with the pointer is about the ticked ones or its row alone, and changes no tick; *all* leaves what a filter hides; only what is gone from the list loses its tick; an act takes what is ticked, in the order of the list and each once, else the selected row, and nobody once everything ticked has left the list; one reaction to several messages is added to those that lack it, or taken back where none does ([D1010, D1011](architecture.md#decision-records)); specified and audited 2026-12-26, not proved yet |
 | 176 | Deleting many messages | `kyubi-core::sweep` | DL-1 to DL-10 | How far back `/delete` goes is one of a span, a number and everything, and leaving all three out is refused, never read as everything; of what a room holds only a message or an edit of somebody named is deleted, never a setting of the room, what is deleted already or what was sent before the span; `--last` takes exactly the newest messages that count, and a larger number takes the same ones first; a run ends once it has them or after 200 events in a row older than the span, and `--all` never by itself; an edit that does not go alone is on the list exactly where its message is, and every message stands before every edit; and one message is deleted only by the right that fits its sender, with the user's agreement to a list that had its place or `--yes`, under a permit that names its place in the list ([D467, D468](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 177 | Changes of the room | `kyubi-core::changes` | CG-1 to CG-15 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places; a deleted message has a line by itself where the user wrote it and somebody else deleted it, unless the setting is `none`, and always where a thread hangs on it or the deletion failed, and the others fold or are hidden, as the setting says ([D1030, D1031, D1033](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 179 | Smooth scrolling | `kyubi-core::glide` | GL-1 to GL-10 | A turn of the wheel passes as it came exactly where gliding is off, the system asks for less motion, or it is short and nothing glides; any other is added to what is left, or replaces it when it turns back; however the frames come, they scroll exactly what was asked, never back and never past it, and nothing is left after 150 ms; a jump shows at most its last screenful, and nothing right after another ([D1040, D1041](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
@@ -660,6 +662,7 @@ existing one:
 | Which settings the settings editor lists under a query, and which scope file a setting the edited one may not hold is set in | [55. Settings search](#55-settings-search) | [D150](architecture.md#decision-records) |
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Which rows of the log viewer's table are chosen after a click, a key or a new listing, and from where a range is drawn | [59. The log table's selection](#59-the-log-tables-selection) | [D157](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
+| Which things of a list are ticked after a click, a key or a new listing, and which of them an act takes; to which of several messages a reaction is added | [174. Ticks](#174-ticks) | [D1010, D1011](architecture.md#decision-records) |
 | Which parts of a selected stretch of a message's text are copied as text, and which as "(spoiler)" | [86. Copied text](#86-copied-text) | [D207](architecture.md#decision-records) |
 | Which messages the inbox lists and which count as read; its groups under a filter, their order and what a heading opens; which tab, which filter and "Show read" stand after a key or a click, and what is listed then; how many messages, invitations and requests to join wait, on each tab and in all; which account a room's requests stand under, and whether a press that lets somebody in is taken so soon after another or after the rows moved; which rooms "Mark all read" covers; which unread room is next; where the selection goes when a row leaves; which rooms are looked through after a start, what is unread there and when the look ends | [110. The inbox](#110-the-inbox) | [D430, D431, D433, D434, D437, D742, D1080](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-inbox) |
 | How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, which accounts are drawn, and what a press on a button that shows a view does | [109. The status bar](#109-the-status-bar) | [D420, D436](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
@@ -48804,6 +48807,274 @@ the loop in `one_font`. `lemma_total_of_two` is there for it: what is
 too much for the first files is too much for all of them, once it is
 known that a total is never below 0.
 
+### 174. Ticks
+
+**Purpose.** Which things of a list are ticked, for one act on several
+of them, after a click, a key or a new listing, and which of them the
+act takes ([D1010](architecture.md#decision-records)); and to which of
+several messages one reaction is added
+([D1011](architecture.md#decision-records)). These are decisions over
+plain data, so under [D15](architecture.md#decision-records) they are
+the core's, in `kyubi-core::ticks`. The member list, the timeline of a
+room and the navigator share them. In the member list they replace the
+shell's `mark_member`, `mark_members_to`, `mark_all_members`,
+`keep_marks_with` and `acted_on`.
+
+[Component 59](#59-the-log-tables-selection) is another rule: in the
+log's table the selection itself is what is chosen, and here ticks stand
+beside it.
+
+**Status.** Specified 2026-12-26 by the verus-specifier, audited the
+same day by the verus-auditor, changed after its findings and frozen
+again with stub bodies (ledger entry "Ticks, not verified"). Not proved
+yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Step { Tick(usize), Draw(usize), Move(usize), All, Clear }
+pub enum MenuBy { Pointer, Key }
+pub enum Takes { Ticked, Selected, Nobody }
+pub enum AllBox { Empty, Partial, Full }
+pub struct Counts { pub ticked: usize, pub hidden: usize, pub all: AllBox }
+pub struct Ticks { /* private: the ticked keys, the open range, whether they were lost */ }
+impl Ticks {
+    pub fn new() -> Ticks;                      // and Default
+    pub fn is_ticked(&self, key: u64) -> bool;
+    pub fn any(&self) -> bool;
+    pub fn is_lost(&self) -> bool;
+    pub fn range_start(&self) -> Option<usize>;
+    pub fn step(&mut self, rows: &[u64], selection: Option<usize>, step: Step) -> Option<usize>;
+    pub fn relist(&mut self, still: &[u64], start: Option<usize>);
+    pub fn takes(&self, rows: &[u64], selection: Option<usize>) -> Takes;
+    pub fn menu(&self, rows: &[u64], at: usize, by: MenuBy) -> Takes;
+    pub fn taken(&self, rows: &[u64], selection: Option<usize>, all: &[u64]) -> Vec<u64>;
+    pub fn counts(&self, rows: &[u64]) -> Counts;
+}
+pub struct Reactable { pub may_add: bool, pub may_take_back: bool, pub own: bool }
+pub enum React { Add, TakeBack, Leave }
+pub fn react_all(chosen: &[Reactable]) -> Vec<React>;
+```
+
+**What a caller must give.** The planned callers are the member list
+(`kyubi-ui`, `workspace/members.rs`), the timeline of a room and, later,
+the navigator.
+
+- **A key** is a number that stands for one thing and for no other as
+  long as the `Ticks` lives, such as a user's interned key. A thing may
+  have several rows, as a room in two spaces has. A `Ticks` is of one
+  list: one that shows other things, such as another membership or
+  another room, starts anew or gets `Clear`.
+- **`rows`** has the key of every row shown, in the order of the list as
+  it is drawn. A row that has no thing, such as a heading, has no place.
+- **`selection`** is the place of the selected row, or none. The caller
+  keeps it, by the thing or the row, and puts it where `step` answers.
+  Whatever else moves it by the user's doing is a `Move`, a menu opened
+  with the pointer included.
+- **After every change of `rows`**, a filter's included, `relist` comes
+  before the next step or question. `still` is all that exists, whether
+  a filter hides it or not: the members of the membership shown, or the
+  messages that are loaded and not deleted. Before it changes its rows,
+  the caller notes which row stands at `range_start`; `start` is where
+  that row is now, or none where it is not shown. Of a thing with two
+  rows it is the same one of them, not merely one with the same key.
+- **A row whose thing is not in `still`** must have no place in `rows`,
+  as a heading has none. Otherwise a click, a range or *all* ticks it
+  and the next `relist` takes the tick off again, and where nothing else
+  was ticked, an act is refused as if somebody had left the list.
+- **When a menu opens**, `menu` says what it is about, and the caller
+  keeps that until it closes. For `Ticked`, the act takes what `taken`
+  says at the click. For `Selected`, it takes the one key that the row
+  had when the menu opened, noted then, if that still exists: never what
+  `taken` says, which is the ticked ones wherever there are any, and not
+  the row at the same place later. The menu's names and counts follow
+  the same rule.
+- **After an act that takes its things off the list**, or whenever the
+  ticks have served, the caller gives `Clear`. Otherwise the members it
+  has just removed count as lost.
+- **`all`** has every key that exists, in the order that the list has
+  without its filter.
+- **`Reactable`**: `may_add` says that the account may add a reaction to
+  the message, `may_take_back` that it may take one of its own back, and
+  `own` that the message has this reaction of the account's. The first
+  two are apart because a room asks a power level for `m.reaction` and
+  another for `m.room.redaction`.
+
+**Properties.**
+
+- TC-1. A tick. `Tick` turns the thing of its row over: ticked if it was
+  not, and not if it was. No other changes. What is ticked is a thing
+  and not a row, so it is ticked in every row of it, or in none. The
+  selection goes to the row, and a range starts there.
+- TC-2. A range. `Draw` draws the open range to its row. Of the rows
+  from its start to that one, both included, in either direction, every
+  thing is ticked, or none if the range takes ticks off. Every other
+  thing that has a row is as it was *beside* the range, that is when the
+  range was started: so drawing it shorter gives back what only the
+  range had changed. A thing that has no row now, as under a filter, is
+  as it was before the step. The selection goes to the row.
+- TC-3. Where a range starts and what it does. The open one goes on,
+  from its start. The one that a tick starts takes ticks off where that
+  tick was taken off and, right after that, some row shown still has
+  one; otherwise it ticks. With none open, a draw opens one that ticks:
+  from the selected row, else from its own. What is beside a range is
+  what is ticked when it starts, and stays the same however often it is
+  drawn.
+- TC-4. The selection moves. `Move` leaves every tick as it is, ends the
+  range and puts the selection on its row. A menu opened with the
+  pointer is a move to its row.
+- TC-5. All. `All` ticks every row shown; where each is ticked already,
+  it takes these ticks off. What is not shown keeps its tick in both
+  cases. The range ends, and the selection stays.
+- TC-6. Clear. Nothing is ticked and no range is open; the selection
+  stays.
+- TC-7. A menu. One opened with the pointer on a row whose thing is
+  ticked is about all the ticked ones; on any other row it is about that
+  row alone, whatever is ticked and whether or not ticks were lost; and
+  on a place that is no row's about nobody. One opened with a key is
+  about what TC-11 says with its row selected: whatever is ticked, and
+  else the row, or nobody where the ticks are lost. Asking changes
+  nothing.
+- TC-8. A new listing. Exactly the things that exist no more lose their
+  tick, also beside the range, and none gains one. The range goes on
+  from the new place of its start, and ends where that is not shown.
+- TC-9. Lost. After a new listing the ticks are lost where nothing is
+  ticked, and something was before it or they were lost already. The
+  user's next step ends that. Nothing ticked is ever called lost.
+- TC-10. No row, no change. A step on a place that is no row's changes
+  nothing, nor does `All` on an empty list: not the ticks, the range,
+  the selection, or that they are lost.
+- TC-11. Whom an act is about. Whatever is ticked, shown or not. Where
+  nothing is, the selected row; and nobody where the ticks are lost or
+  nothing is selected.
+- TC-12. What an act takes. The things ticked, each once: first those
+  that have a row, in the order of the rows, and of several rows by the
+  first; then those that have none, in the order of `all`. Or the
+  selected row's thing alone, or nothing, as TC-11 says.
+- TC-13. The counts. `ticked` is how many things are ticked, each
+  counted once, and `hidden` how many of these have no row. The box is
+  full where there are rows and each is ticked, empty where none is, and
+  partial otherwise.
+- TC-14. Totality. No function has a precondition, and none panics.
+- TC-15. One reaction to several messages. Where one that may take it
+  lacks it, it is added to exactly those that may take it and lack it,
+  and nothing is taken back. Where there is none, it is taken back from
+  exactly those that have it and from which it may be taken back. Every
+  other message is left.
+
+**Second statements** ([D77](architecture.md#decision-records)). The
+first clause of each contract names a specification function; these say
+the rule again without it.
+
+- TC-1: the clause of `step` on `Tick`, `lemma_tc1_twice_is_nothing`,
+  and `lemma_tc1_a_thing_in_two_rows`.
+- TC-2: the clause of `step` on a drawn range, row by row, and the one
+  on what has no row; `lemma_tc2_a_range_is_drawn_anew`;
+  `lemma_tc2_clicks_in_values` with the mouse and
+  `lemma_tc2_keys_in_values` with the keys; and under a filter
+  `lemma_tc2_a_range_ticks_nothing_hidden_in_values` and
+  `lemma_tc2_a_range_unticks_nothing_hidden_in_values`.
+- TC-3: the clauses of `step` on the range a tick starts and on which
+  range is drawn, `lemma_tc3_a_range_takes_off_in_values`,
+  `lemma_tc3_the_last_tick_off_in_values` and
+  `lemma_tc3_where_it_starts_in_values`.
+- TC-4: the clause of `step` on `Move`, `lemma_tc2_clicks_in_values` and
+  `lemma_tc7_a_menu_ends_the_range`.
+- TC-5: the clauses of `step` on `All`, `lemma_tc5_all_in_values` and
+  `lemma_tc13_the_box_is_what_all_does`.
+- TC-6: the clause of `step` on `Clear`, and
+  `lemma_tc6_clear_in_values`.
+- TC-7: the clauses of `menu` on the pointer and on a key, and
+  `lemma_tc7_menus_in_values`.
+- TC-8: the clauses of `relist` on the ticks and the range,
+  `lemma_tc8_a_new_list_in_values` and
+  `lemma_tc8_none_comes_back_in_values`.
+- TC-9: the clause of `relist` on what is lost, that of `step`, the
+  clause of `is_lost`, `lemma_tc9_lost_in_values` and
+  `lemma_tc9_the_user_chooses_again`.
+- TC-10: the last clause of `step`.
+- TC-11: the clauses of `takes`, `lemma_tc6_clear_in_values` and
+  `lemma_tc9_lost_in_values`.
+- TC-12: the clauses of `taken`, which say the order over the rows with
+  `all` behind them, and `lemma_tc12_order_in_values`.
+- TC-13: the clauses of `counts` on none, all and the box,
+  `lemma_tc13_counts_in_values`, `lemma_tc13_the_box_is_what_all_does`
+  and, for a thing in two rows, `lemma_tc1_a_thing_in_two_rows`.
+- TC-14: the signatures, and `scripts/verus-api-check.py`.
+- TC-15: the clauses of `react_all`, and
+  `lemma_tc15_reactions_in_values`.
+
+**Readings chosen**, where D1010 and D1011 are silent or say two things:
+
+1. **A menu opened with a key is no step.** D1010 says what it is about,
+   and nothing of the range. The selection does not move, so the range
+   goes on under it, and lost ticks stay lost: such a menu is then about
+   nobody. One opened with the pointer is a `Move`: the user has pointed
+   at a row, so nothing is lost any more, and `shift` and a click after
+   it starts at that row.
+2. **An open range starts where it did.** `shift` and a click takes in
+   the rows "from the selected one", and a second one draws the range
+   "anew from the same start", though the selection has gone to the row
+   clicked first. So the selected row is the start only where no range
+   is open.
+3. **All and clear end the range**, as something else that was done.
+   `shift` and a click after either starts at the selected row.
+4. **A step that changes nothing is no step.** After one on a place that
+   is no row's, or `All` on an empty list, lost ticks are still lost: an
+   act is refused rather than done to somebody who was not chosen.
+   `Clear` always counts, on an empty list too.
+5. **Whether a range takes ticks off is settled at the tick.** "Unless
+   no row shown has a tick left" is judged over the rows shown right
+   after the tick was taken off. What a filter shows or hides before the
+   range is drawn does not change it, nor does a tick on what is hidden.
+6. **The rows of a range are those of now.** A row that has come between
+   the ends gets its tick when the range is drawn again, not when the
+   list is made anew. A list that is sorted another way does not end the
+   range, as it does in component 59.
+7. **A range that takes ticks off gives them back** when it is drawn
+   shorter, as one that ticks takes them off again. It does neither to
+   what has no row at the time; once that is shown again and the range
+   is drawn, the range says what it is, as of every row.
+8. **Of the ticks that are gone or lost, none comes back** when its
+   thing does. Lost ticks stay lost over any number of refused acts, as
+   D1010 has it, until the user's next step.
+9. **A thing in two rows** of which only one is in a range has both rows
+   ticked, or neither, since a row has no tick of its own.
+10. **A ticked key that neither `rows` nor `all` has** is not taken. It
+    counts as ticked and hidden until `relist` hears that it is gone.
+11. **A message that may not take the reaction has no say**: it does not
+    count as lacking it. D1011 takes the reaction back only where "every
+    one of them has it already"; that is read of those it could be added
+    to, as "an act takes the messages it can be done to". A message that
+    has it and may take no new one still gives it back with the others.
+12. **The box is about the rows shown.** It is empty where only hidden
+    things are ticked, and over an empty list.
+
+**Representation.** The keys are held in a `BTreeSet<u64>`, which vstd
+specifies without a trusted item, for `clone`, `insert`, `remove`,
+`contains` and `len`. A `HashSet` would be as easy to prove, but its
+`RandomState` reads random numbers from the OS, which the core does not
+do. A sorted `Vec` would need a sort or a merge of its own for each
+range.
+
+**Cost.** A note for the prover, no property: a list may have 50,000
+rows, so no body may search a `Vec` for each row. `step`, `relist`,
+`taken` and `counts` can each be a pass over their lists with one look
+in a set for each row, so O(n log n). `is_ticked`, which is asked for
+each row drawn, is O(log n), and `any`, `takes` and `range_start` take
+no time that depends on the list; `menu` takes one look in the set. A
+tick that is taken off needs one pass over `rows`, which can stop at the
+first row still ticked. `counts` allocates a set of the ticked rows, so
+the shell asks it once a change and not once a frame.
+
+**Not proved.** That the shell gives the rows as they are drawn, calls
+`relist` after every change and gives the right step for each click and
+key; that an act chosen in a menu takes what `menu` said; that a hidden
+thing is said to be hidden; what is drawn; and how long the functions
+take.
+
+**Effort.** The ledger entry gives it.
+
 ### 176. Deleting many messages
 
 **Purpose.** `/delete` finds messages in a room's history and deletes
@@ -50809,6 +51080,7 @@ island lands.
 | Changed identities | `kyubi-matrix` for the decisions and the store, `kyubi-ui` for the notice | Not built: `kyubi-core::identity_change` is proved (2026-12-25). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from accounts-and-crypto.md's "When somebody's identity changes" and D870 to D873 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `standing` over all 32 facts and the three states of what is owed against the design's table; `notice` over every room of up to four members and every state of its encryption; `held` over the same rooms, every kind of thing that goes out and every value of `encryption.send_to`; `settle` over the three answers, two keys and every pair of standings; `remembers` over what was read before, two keys and the same 96 facts; `still_owed` over them too; `own_alert` over its four inputs. And in the shell: against matrix-sdk's own store, that a person who was verified and has a new key, one never verified, and one whose verification went with the account's own identity read as broken, reset and lapsed, that dismissing and going on without leave them with nothing to say, that asking for a new verification leaves them standing as they did, over a restart too, while matrix-sdk then sends its steps, and that matrix-sdk refuses to encrypt where `held` says so and nothing is owed; and that each command of the window counts as what D871 names |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
 | The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified and proved (2026-12-26). An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
+| Ticks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of ticks"), by neither Verus role ([D77](architecture.md#decision-records)): from D1010 and D1011 without reading the specification functions, random runs of clicks, keys, filters and listings, over lists in which a thing may have two rows, against a model of sets kept with the standard library; and `react_all` over every choice of up to four messages |
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 
 Each trusted library specification of a verified island is exercised the

@@ -233,6 +233,10 @@
 //! For the move of the data folder out of the one that roams on Windows: what
 //! a start does next, and when it may open the new folder ([`data_move`]).
 //!
+//! For the lists in which several things can be ticked: what a click, a key or
+//! a new listing does to the ticks, which things an act takes, and to which of
+//! several messages a reaction is added ([`ticks`]).
+//!
 //! For the profile network map: profile-isolated graph unification,
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
@@ -502,6 +506,8 @@ pub mod theme_fonts;
 pub mod theme_lookup;
 
 pub mod thread_rules;
+
+pub mod ticks;
 
 pub mod timeline;
 

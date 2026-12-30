@@ -76,30 +76,31 @@ and time is never read.
 `message_text`, `command`, `reading`, `switch`, `levels`, `kept_read`,
 `database`, `room_sidebar`, `lock`, `log_file`, `image_packs`,
 `command_search`, `account_edit`, `reactions`, `link_browser`, `topic`,
-`knocking`, `taskbar`, `log_badge`, `encrypted_state`, `app_link`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it. Kept sends (component 99) are `send_queue`'s. Message edits and
-forwarding (component 93) are `message_edit`'s, completion (component
-108) is `completion`'s, and a broadcast's message in its room's send
-queue (component 91) is `broadcast_queue`'s. Which rooms a space keeps
-out of a broadcast (BR-21 of component 49) is `broadcast_spaces`'s. What
-a file gives away (component 125) is `exposure`'s. Sealed settings
-(component 129) are `sealed_settings`'s. Key badges (component 154) are
-in `keys`, in its `badges` module. The message a reply answers
-(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
-How a sum is spelled (component 164) is `sums`'s. Long messages
-(component 135) are `long_message`'s. Deleting many messages (component
-176) is `sweep`'s. The account's own name and picture in one room
-(component 182) are `own_member`'s. The profile network map (component
-183) is `network_map`'s. The redacted source (component 188) is
-`source_copy`'s. The message index (component 157) is `message_index`'s.
-Beyond the two crates, [D18](../architecture.md#decision-records) has
-agents also try *verified islands*: synchronous kernels inside shell
-crates that touch library types. The principle is **decided**; the
-mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
-`kyubi-settings` and `kyubi-media`) are **proposed** in
+`knocking`, `taskbar`, `log_badge`, `encrypted_state`, `app_link`,
+`ticks`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it. Kept sends (component 99) are `send_queue`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s. Which
+rooms a space keeps out of a broadcast (BR-21 of component 49) is
+`broadcast_spaces`'s. What a file gives away (component 125) is
+`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
+Key badges (component 154) are in `keys`, in its `badges` module. The
+message a reply answers (component 139) is `replied`'s. Vim keys
+(component 123) are `vim`'s. How a sum is spelled (component 164) is
+`sums`'s. Long messages (component 135) are `long_message`'s. Deleting
+many messages (component 176) is `sweep`'s. The account's own name and
+picture in one room (component 182) are `own_member`'s. The profile
+network map (component 183) is `network_map`'s. The redacted source
+(component 188) is `source_copy`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
+*verified islands*: synchronous kernels inside shell crates that touch
+library types. The principle is **decided**; the mechanics and the four
+candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
+`kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -302,6 +303,7 @@ From
   module `theme_fonts`).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
+- **`TC-`** is the prefix of ticks (component 174).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
