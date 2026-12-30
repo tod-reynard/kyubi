@@ -280,6 +280,10 @@
 //! room opening, canonical space hulls and keyboard stepping
 //! ([`network_map`]).
 //!
+//! For the settings of several rooms together: whether the rooms agree and
+//! which has what, the list of changes the user agrees to, and what may still
+//! be sent just before each request ([`several_rooms`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -540,6 +544,8 @@ pub mod settings_search;
 pub mod settle;
 
 pub mod source_copy;
+
+pub mod several_rooms;
 
 pub mod space;
 

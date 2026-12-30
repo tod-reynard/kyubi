@@ -20813,6 +20813,102 @@ buttons that show on a message, since the box shows there too.
 - **Messages keep their tick while they are loaded.** A message that is
   deleted loses it.
 
+### D1020. Several rooms are changed only as a list of changes said (accepted)
+
+2026-12-26, accepted by the owner that day from the mockup; extends D471
+to several rooms and spaces of one account. The page and its reasons are
+in
+[plans/several-rooms-at-once.md](plans/several-rooms-at-once.md).
+
+- **A setting the user did not edit is never written**, whatever the
+  rooms have. Where they differ, the page says so and shows no value as
+  if it were everybody's.
+- **A list of every change comes before anything is saved**: the room,
+  its value now and the new one. A change can be left out. Rooms that
+  have the value already, rooms where the user may not change it and
+  spaces that have no such setting are named and get no request.
+- **What was agreed to is what is done.** Just before a room's request
+  its value and the user's power there are read again. If the value is
+  not the one the list showed, the room is left alone and the user is
+  told. Matrix has no write that depends on the old value, so a change
+  by somebody else between that reading and the write can still be
+  overwritten.
+- **Each room is judged as the "Manage" view judges it**: one permission
+  for one change in one room, so that several rooms open no way around
+  the checks for one.
+- The core decides all of it (component 175,
+  `kyubi_core::several_rooms`); the requests run as one background task
+  of the account (D680).
+
+### D1021. What a change of several rooms does with one room (proposed)
+
+2026-12-26, details of D1020, from the audit of component 175's first
+spec.
+
+- **The room is left alone, not only the value.** All changes agreed to
+  for a room that have not gone out are read again before its first
+  request and before each later one. If one of them has another value
+  than the list showed, or cannot be read, none of them goes. What went
+  out before stays and is told as done. A value that is the new one
+  already is done, and stops nothing. This answers Q1283 with the words
+  of the page the owner accepted.
+- **One request for one state event, permissions last.** A room's
+  permissions go in one request after its other changes, so that an
+  account that lowers its own level does so last.
+- **Permissions are judged for the old levels the list showed**: a
+  permit that was asked for with other old levels is not used, since the
+  warnings depend on them.
+- **"Members of its spaces" means the spaces the room was in when the
+  list was shown**, as D471 names them for one room. A room in no space
+  the account knows cannot get it, and the list says so. If the room's
+  spaces changed by the time it is sent, the room is left alone. A room
+  whose rule is of that kind already but names no room lets nobody in;
+  it is not changed from here, and the list says that instead.
+- **The core knows which of the listed are spaces.** It gives a space no
+  change of a setting that only rooms have, encryption above all, and
+  counts spaces apart from rooms, for "7 changes in 3 rooms and 1
+  space".
+- **An encryption state that is not known is not "off"**: it counts as
+  not read.
+- **Permissions of one room are judged together, as they go out**: the
+  list asks about all of the room's ticked permissions at once and asks
+  again when a tick changes, since two changes can open to everyone what
+  neither opens alone. The warning stands at the permission it is about.
+  The levels before and after that the warnings rest on come from the
+  same reading as the list, which the shell answers for: the permit does
+  not hold them.
+- **Done means as the list said.** A room that already has the rule but
+  lets in members of other spaces than the list named is not done: it is
+  left alone, and the list says that its spaces differ.
+- **No line ends without a word.** Where a change and its permit do not
+  fit together, the room's changes are given back, to be read again or
+  told.
+- **The banned servers come later.** They are added to a list rather
+  than set, so they need a list of changes of their own. Until then the
+  page has no line for them.
+
+### D1022. Rooms selected in the navigator are marked read without a question (proposed)
+
+2026-12-26, details of D1010 and D1020 for the navigator, from the
+review of its first build.
+
+- **Marking several rooms read asks nothing.** "Mark all read" in the
+  inbox asks (D431) because one key covers rooms that nobody chose, and
+  a receipt cannot be taken back. Here every room has a tick the user
+  put there, and the bar counts them. With no tick the act is about the
+  selected row, and is refused if the list moved under the selection.
+- **It goes the way of every act that marks several rooms read**
+  ([D1082](#decision-records)): on the task list where the rooms are
+  many, and a room that fails keeps no other from its receipt.
+- **Only rooms with something unread get one**, by the core's rule for
+  the next unread room (IB-10), whatever mutes them.
+- **An act on ticked rooms is never done to the selected row instead.**
+  If every ticked room has gone, or the ticks changed while a menu about
+  them was open, it is refused.
+- **What the user takes off a question is not asked about again.** When
+  a background task is tried again and a room is unticked, the new task
+  is about the others alone and the old one leaves the list.
+
 ### D1030. The timeline draws changes of the room (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. Until now a timeline drew only messages. Memberships,

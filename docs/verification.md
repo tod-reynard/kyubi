@@ -176,6 +176,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [172. Strengthened colour schemes](#172-strengthened-colour-schemes)
   - [173. Fonts a theme brings](#173-fonts-a-theme-brings)
   - [174. Ticks](#174-ticks)
+  - [175. Several rooms at once](#175-several-rooms-at-once)
   - [176. Deleting many messages](#176-deleting-many-messages)
   - [177. Changes of the room](#177-changes-of-the-room)
   - [179. Smooth scrolling](#179-smooth-scrolling)
@@ -351,6 +352,7 @@ attempt, successful or not, is recorded in
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 174 | Ticks | `kyubi-core::ticks` | TC-1 to TC-15 | Several things of a list are ticked beside the selection, which the keys and a plain click move without touching a tick; a tick turns one thing over, in every row it has; a range ticks its rows, or takes their ticks off, beside what was ticked when it was started, gives back what it no longer covers and leaves what has no row; a menu opened with the pointer is about the ticked ones or its row alone, and changes no tick; *all* leaves what a filter hides; only what is gone from the list loses its tick; an act takes what is ticked, in the order of the list and each once, else the selected row, and nobody once everything ticked has left the list; one reaction to several messages is added to those that lack it, or taken back where none does ([D1010, D1011](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 175 | Several rooms at once | `kyubi-core::several_rooms` | MR-1 to MR-15 | A setting the user did not edit is in no change; rooms are said to agree only where all that have the setting were read and do, and one that could not be read is neither called the same nor changed; every room and every edited setting is exactly one of a change, left out, so already, impossible with its reason, or without such a setting, spaces get nothing that only rooms have, and the button counts the changes, their rooms and their spaces; only changes that stood in the list can be made, and only while everything left to do in their room has the value and the spaces that were shown; a room's power levels go once, together and last; and a request takes both that check and moderation's permit, for the same room, setting, value and old levels, or gives the room's changes back ([D1020, D1021](architecture.md#decision-records)); specified and revised 2026-12-26, not proved yet |
 | 176 | Deleting many messages | `kyubi-core::sweep` | DL-1 to DL-10 | How far back `/delete` goes is one of a span, a number and everything, and leaving all three out is refused, never read as everything; of what a room holds only a message or an edit of somebody named is deleted, never a setting of the room, what is deleted already or what was sent before the span; `--last` takes exactly the newest messages that count, and a larger number takes the same ones first; a run ends once it has them or after 200 events in a row older than the span, and `--all` never by itself; an edit that does not go alone is on the list exactly where its message is, and every message stands before every edit; and one message is deleted only by the right that fits its sender, with the user's agreement to a list that had its place or `--yes`, under a permit that names its place in the list ([D467, D468](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 177 | Changes of the room | `kyubi-core::changes` | CG-1 to CG-15 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places; a deleted message has a line by itself where the user wrote it and somebody else deleted it, unless the setting is `none`, and always where a thread hangs on it or the deletion failed, and the others fold or are hidden, as the setting says ([D1030, D1031, D1033](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 179 | Smooth scrolling | `kyubi-core::glide` | GL-1 to GL-10 | A turn of the wheel passes as it came exactly where gliding is off, the system asks for less motion, or it is short and nothing glides; any other is added to what is left, or replaces it when it turns back; however the frames come, they scroll exactly what was asked, never back and never past it, and nothing is left after 150 ms; a jump shows at most its last screenful, and nothing right after another ([D1040, D1041](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
@@ -732,6 +734,7 @@ existing one:
 | Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
 | Which servers an access list lets in, what an edit makes of it, and whether it may be sent | [115. Moderation](#115-moderation), MO-16 to MO-20 and MO-23 | [D472](architecture.md#decision-records) |
+| What a page for several rooms says of rooms that differ, which changes the user agrees to there, which are of rooms and which of spaces, what may still be sent to a room just before each request, and in which order | [175. Several rooms at once](#175-several-rooms-at-once) | [D1020, D1021](architecture.md#decision-records) |
 | What an account may do where it is read-only, or where that cannot be read; whether a paste asks first because its text was copied as another account | [102. Wrong-account guards](#102-wrong-account-guards) | [D350, D351](architecture.md#decision-records) |
 | Whether a changed identity is a reset, broken or lapsed; what a room says about its members' identities; whether something that goes out into it is held back for them; what the user's answer does; until when a verification that was asked for again is owed; when the key of a verified person is remembered; and whether the alert about the account's own identity is shown | [155. Changed identities](#155-changed-identities) | [accounts-and-crypto.md](accounts-and-crypto.md#when-somebodys-identity-changes), [D870 to D873](architecture.md#decision-records) |
 | When an account's send queue is switched on again after a failed send | [99. Kept sends](#99-kept-sends) | [D320](architecture.md#decision-records) |
@@ -52788,6 +52791,488 @@ take.
 
 **Effort.** The ledger entry gives it.
 
+### 175. Several rooms at once
+
+**Purpose.** A page changes the settings of several rooms and spaces
+together ([D1020](architecture.md#decision-records),
+[plans/several-rooms-at-once.md](plans/several-rooms-at-once.md)). What
+one line of it says of rooms that differ, which changes the user agrees
+to, and which of them may still be sent just before each request are
+choices over plain data, so under D15 the core makes them:
+`kyubi-core::several_rooms`. Whether one edit of one room may be made
+stays with [component 115](#115-moderation), the only judge and the only
+issuer of permits.
+
+**Status.** Specified on 2026-12-26 by the verus-specifier; audited that
+day (D89), and revised after it and after
+[D1021](architecture.md#decision-records), which settled what the audit
+found open. The revised spec was audited too, and was revised once more
+that day for what D1021 settled after it. This last text is not audited,
+and nothing is proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Setting { Topic, Encryption, Join, History, Listed, DefaultLevel, Level(u64), Own(u64) }
+pub struct Subject { pub setting: Setting, pub only_rooms: bool }
+pub enum Value { On(bool), Join(JoinRule), History(History), Level(i64), Other(u64) }
+pub enum Held { Without, Unread, Is(Value) }
+pub struct Field { pub setting: Setting, pub held: Held }
+pub struct RoomFacts { pub room: u64, pub space: bool, pub let_in: Option<u64>, pub fields: Vec<Field> }
+pub struct Edited { pub new: Value, pub allowed: Vec<u64>, pub left_out: Vec<u64> }
+pub struct Row { pub subject: Subject, pub edited: Option<Edited> }
+
+pub fn settable(setting: Setting, value: Value) -> (is_settable: bool);
+pub fn held_in(room: &RoomFacts, subject: Subject) -> (held: Held);
+
+pub enum Agreement { Same(Value), Different, Unclear, Nowhere }
+pub struct Group { pub value: Value, pub rooms: Vec<u64> }
+pub struct SettingState { pub agreement: Agreement, pub groups: Vec<Group>,
+                          pub unread: Vec<u64>, pub without: Vec<u64> }
+pub fn state_of(rooms: &[RoomFacts], subject: Subject) -> (state: SettingState);
+
+pub enum Why { Unread, Unsettable, NoSpace, NamesNone, Forbidden }
+pub enum Fate { Change, LeftOut, Same, Cannot(Why), Without }
+pub struct Pair { pub room: u64, pub space: bool, pub setting: Setting, pub old: Option<Value>,
+                  pub new: Value, pub let_in: Option<u64>, pub fate: Fate }
+pub struct Line { pub room: u64, pub setting: Setting, pub old: Value, pub new: Value,
+                  pub let_in: Option<u64> }
+pub struct Plan { .. }                                        // the list, made by `plan` alone
+pub fn plan(rooms: &[RoomFacts], rows: &[Row]) -> (plan: Plan);
+impl Plan {
+    pub fn pairs(&self) -> (pairs: &[Pair]);
+    pub fn changes(&self) -> (count: usize);
+    pub fn rooms(&self) -> (count: usize);
+    pub fn spaces(&self) -> (count: usize);
+    pub fn agreed(self) -> (groups: Vec<RoomChanges>);
+}
+
+pub struct RoomChanges { .. }                                 // from `Plan::agreed`, `over`, `again`
+pub enum Stop { Another, Unread, Spaces }
+pub struct Checked { pub done: Vec<Line>, pub next: Next }
+pub enum Next { Over, Go(Clear), Stop(Halt) }
+pub struct Halt { pub line: Line, pub why: Stop, pub left: Vec<Line> }
+impl RoomChanges {
+    pub fn room(&self) -> (room: u64);
+    pub fn lines(&self) -> (lines: &[Line]);
+    pub fn check(self, now: &RoomFacts) -> (checked: Checked);
+}
+impl Line { pub fn edit(self) -> (edit: Option<Edit>); }
+
+pub struct Clear { .. }                                       // token, from `RoomChanges::check` alone
+impl Clear {
+    pub fn lines(&self) -> (lines: &[Line]);
+    pub fn over(self) -> (changes: RoomChanges);
+    pub fn again(self) -> (changes: RoomChanges);
+}
+pub struct EditWrite { .. }                                   // token: `line`, `permit`, `over`, `again`
+pub fn edit_write(clear: Clear, permit: EditPermit) -> (write: Result<EditWrite, RoomChanges>);
+pub struct LevelsWrite { .. }                                 // token: `lines`, `permit`, `over`, `again`
+pub fn levels_write(clear: Clear, permit: LevelsPermit) -> (write: Result<LevelsWrite, RoomChanges>);
+pub struct OwnWrite { .. }                                    // token: `line`, `over`
+pub fn own_write(clear: Clear) -> (write: Result<OwnWrite, RoomChanges>);
+```
+
+`JoinRule` is [component 95](#95-joining-and-leaving-a-room)'s; `Edit`,
+`History`, `EditPermit` and `LevelsPermit` are component 115's.
+
+**One room, from the button to the last request.** `agreed` gives the
+changes by room. For each room, `check` takes all that is left to do and
+one reading of the room, and answers one of three things: nothing is
+left; the room is left alone, with the line that stops it and why; or a
+`Clear` for the next request. The `Clear` holds what is left after that
+request too, so there is no other way to the room's later requests than
+through it. Once the request has had its answer, `over` gives the rest
+without its lines; `again` gives them back where nothing went out, as
+after a wait that the homeserver wanted, or where nobody knows whether
+it did. Both lead to the next `check` with a new reading and to nothing
+else. The power levels are the last request and all in one, so a second
+one for the same room can come only from `again`, and then only if the
+room is read to have the old levels still. A write that cannot be made
+ends nothing without a word: `edit_write`, `levels_write` and
+`own_write` then give the `RoomChanges` back that `again` would.
+
+**How the two checks join.** A request for Matrix state needs two
+answers: that the room still has what was shown, which is here, and that
+the user may make this edit now, which is moderation's. Each gives a
+token with private fields that nothing copies: `Clear`, and `EditPermit`
+or `LevelsPermit` from `edit_step` or `levels_step`. `edit_write` and
+`levels_write` take both by value and give one token for them, only
+where both are for the same room, setting and value, and for power
+levels only where the old levels in the permit are those that were
+shown. Where they do not fit, the permit is used up and all that is left
+to do in the room comes back. The call that sends a request for several
+rooms takes that token and no other; the permit inside is only lent. So
+neither check can be left out on this way, and a permit for one change
+cannot carry another. A setting of Kyubi's own has a token of its own,
+`OwnWrite`, which no change of Matrix state gets. What plain data does
+not allow is to force the shell onto this way: the calls of the "Manage"
+view for one room take an `EditPermit` alone, and must not be used from
+here. That is for a test.
+
+**The callers** are not written yet; the thread that ordered this
+specification writes them next, in `kyubi-ui` (the page and the list)
+and `kyubi-matrix` (the requests, beside `account::room_admin`). What
+the shell is to do:
+
+- **It reads a room the same way both times**, for the page and before a
+  request. A `RoomFacts` is what `RoomAdmin` holds for the "Manage"
+  view: `space`, `RoomNow`'s four settings, the topic, and `Levels::of`
+  for each permission, which has the defaults in. A room that could not
+  be read has no fields; a public list the homeserver did not answer for
+  is `Unread`. The last reading asks the homeserver, not the store, as
+  `room_admin` does.
+- **An encryption state that is not known is `Unread`**, never "off"
+  (D1021). `RoomNow` cannot say so: `room_admin::now` takes
+  `encryption_state().is_encrypted()`, which is `false` for the SDK's
+  `EncryptionState::Unknown` too. The field is made from
+  `encryption_state()` itself.
+- **`let_in`** is a number for a set of rooms: where the room's rule
+  lets in the members of rooms, those it names, and else the joined
+  spaces that list it, as `write_join` writes them; `None` where the set
+  is empty. This is `RoomAdmin::let_in` but for a rule that names none,
+  for which that gives the joined spaces (reading 17). The same set has
+  the same number at both readings, whatever its order, and another set
+  another number. What the list and the request name are the rooms of
+  the line's `let_in`.
+- **`only_rooms`** says of a permission, and of a setting of Kyubi's
+  own, that spaces have none. For the other settings it is not looked
+  at.
+- **A value is what the page shows.** Two are the same exactly when the
+  page has the same words for them. Topics are compared as texts and get
+  one number each, no topic another; so do the values of a setting of
+  Kyubi's own, "Usual" among them. The numbers stay the same from the
+  page to the last request, and are the same for old and new values.
+- **`Level`'s number** stands for one permission throughout, and
+  `users_default` is always `DefaultLevel`.
+- **`allowed` comes from moderation, asked about this very edit** in
+  this room, to this new value, with the account's own power and the
+  level that this room needs for this kind of edit
+  (`Levels::needed(kind)`), without sending it. It holds a room exactly
+  where the answer is `Do`, `Ask` or `Unchanged` and the room's version
+  has the rule. `RoomAdmin::refuses` is not that question: it asks about
+  a name, and knows nothing of an entry above the account's own power.
+  For a permission it is `levels_step` with the one entry, which says
+  whether the user may; the warnings are asked for apart, as the next
+  item says. A room that was not asked about is not in it and is not
+  changed. That the room is in no space is not looked for here: the core
+  says it, with its own reason. The reason that is shown with
+  `Forbidden` is moderation's.
+- **The permissions of one room are asked about together** (D1021). For
+  the warnings of the list the shell gives `levels_step`, room by room,
+  all power levels the list has as a `Change` there at once: that of
+  `DefaultLevel` as `users_default`, or that level unchanged where it
+  has none, the others as the edits, and the `needs` of every permission
+  of the room before and after all of them. Two changes can open to
+  everyone what neither opens alone. It asks again for that room each
+  time a tick of one of them changes, and never puts the answer together
+  from those for single lines. A warning stands at the line of the
+  permission it is about, and the one about the account's own level at
+  that of the default level. A permission that everyone would get and
+  that has no line there is named at the line whose change opens it:
+  that of the default level where it has one, and else that of the other
+  default (`state_default`, `events_default`) the permission follows.
+- **For a setting of Kyubi's own `allowed` stays empty.** The core does
+  not look at it: the user may always change them.
+- **`left_out`** belongs to one edit and goes with it when the user
+  undoes it.
+- **It keeps the `Plan` that it draws**, and presses the button on that
+  one. Facts that arrive meanwhile make a new list only where the user
+  sees it.
+- **The list says of a `Pair` that is of a space and of a setting of
+  Kyubi's own** that the value also counts for the rooms in the space
+  that have none of their own.
+- **Before each request** it reads the room, asks `check`, asks
+  moderation with the same reading, and joins the two. The reading has
+  every setting of the lines that are left and, for power levels, always
+  the default level too: without it there is no `LevelsWrite`. Where
+  moderation says that the account is not in the room, that is told
+  before "could not be read".
+- **`levels_step` is asked with the lines of the `Clear`**: that of
+  `DefaultLevel`, which stands first, as `users_default`, and the others
+  as the edits, in their order. `old` is the entry the room's event has,
+  as it was just read. The core compares it with the line where there is
+  an entry. Where there is none it cannot know the number that counts in
+  its place, except for `users_default`, where that is 0: that `None`
+  stands only for an entry the event does not have, and that the value
+  read for it is then the default Matrix puts there, is the shell's to
+  guarantee, by making both from one reading of one event.
+- **The `needs` come from the same reading of the room as the old
+  levels**, and so do the level this edit takes, the account's own and
+  whether it has an entry. That is the shell's duty alone: the warnings
+  rest on them, a permit does not hold them, and nothing in the core
+  would notice others. For the list it is the reading that the list was
+  made from, and before the request the last one.
+- **It gives moderation the warning the user saw** at the line as
+  agreed, and none that was not shown.
+- **What is written is the token's lines**: for a topic the text of that
+  number, for a rule that lets in the members of its spaces the rooms of
+  that number, for power levels these entries and no other. Where the
+  room's rule names rooms already these are the ones that stay, and the
+  allow list is written back whole, with any entry that is no room.
+- **A join rule with an entry Kyubi does not know in its allow list is
+  `Unread`** (reading 3): the number is of the rooms alone, and would
+  call such a rule the same as one without the entry.
+- **After the request** it calls `over` for a change that was made or
+  refused, by the homeserver or, on the `Clear`, by moderation, and
+  `again` for one to be tried again. Where moderation asks there about
+  something the list did not show, nothing is sent: the change is told
+  as not made, with what it would open, and `over` is called.
+- **Where a write cannot be made** it has the room's changes back. It
+  reads the room again and asks both once more, or leaves the room alone
+  and tells their `lines` as not made; it does not try without end. A
+  misfit is a mistake of the shell's, such as a permit asked for with
+  another edit, and is logged as one.
+- **It tells what became of each line**: `done` of every `check` as made
+  already, `left` of a `Halt` as not made, with its line and reason. For
+  `Spaces` it says that the room's spaces differ from those the list
+  named, also where the room has the new rule already.
+
+**Properties.** The first clause of each contract names a specification
+function; what is listed as the second statement says the rule again in
+other terms.
+
+- MR-1. What is known. Of a setting in a room: what the first field that
+  names it says. It counts as not read where no field names it, where
+  the value is of another kind, and where it is a join rule or history
+  setting that Kyubi does not know. Not read is neither a value nor "no
+  such setting". Second statements: the clauses of `held_in` over the
+  first field (`spec_first_field`), and `lemma_mr1_in_values`.
+- MR-2. Whether the rooms agree. `Same` with a value exactly where some
+  room has it and every other has it too or has no such setting;
+  `Different` exactly where two that were read differ; `Nowhere` exactly
+  where no room has such a setting; and `Unclear` for the rest, where
+  one could not be read. Second statements: the clauses of `state_of`
+  over the rooms (`spec_all_have`, `spec_two_differ`), and
+  `lemma_mr2_in_values`.
+- MR-3. Which room has what. Every value is given once, in the order of
+  the first room that has it, with exactly the rooms that have it in
+  their order; so are, apart from the values, the rooms that could not
+  be read and those without the setting. How many have a value is the
+  length of its list. Second statements: `spec_lists_rooms` for each
+  list, and `lemma_mr3_every_room_is_counted_once`.
+- MR-4. What was not touched is not there. The list holds one pair for
+  every room and every setting the user edited, and none for any other
+  setting; the settings stand in the order of the page and under each
+  the rooms in theirs. Of a room or a setting that is named twice the
+  first counts. Second statements: `spec_covers`, by places on the page
+  and not by the walk,
+  `lemma_mr4_what_was_not_edited_is_not_in_the_list` and
+  `lemma_mr7_the_page_of_the_design`.
+- MR-5. One of five. A pair is, by the first of these that holds: the
+  room has no such setting (`Without`); it cannot be changed because its
+  value was not read; it has the new value already (`Same`); it cannot
+  be changed because no room can be given that value, because the room
+  is in no space the account knows (MR-14), or because the user may not;
+  the user left it out (`LeftOut`); else a `Change`. A setting of
+  Kyubi's own is never one the user may not change. The pair has the old
+  value wherever one was read. Second statements: `spec_judged`, each
+  answer exactly where it is due,
+  `lemma_mr5_leaving_out_takes_one_change_away`,
+  `lemma_mr5_what_is_not_known_is_not_changed` and
+  `lemma_mr5_in_values`.
+- MR-6. What can be set at all. A value of the setting's kind that Kyubi
+  knows, but never encryption off, and never the join rule `private`,
+  which the Matrix specification reserves. Second statements: the
+  clauses of `settable`, setting by setting, and `lemma_mr5_in_values`.
+- MR-7. What the button counts. The changes, and apart from each other
+  the rooms and the spaces they are in, each once. Second statements:
+  the clause of `changes` on zero, the clauses of `rooms` and `spaces`
+  by a list without repeats (`spec_names_changed`),
+  `lemma_mr7_rooms_and_changes`, `lemma_mr7_the_page_of_the_design`: the
+  rooms and edits of the design's picture give its list, line by line,
+  and "Make 7 changes in 4 rooms"; and `lemma_mr7_a_page_with_a_space`:
+  "7 changes in 3 rooms and 1 space" (D1021).
+- MR-8. What was agreed to. `agreed` gives exactly the pairs shown as a
+  change, those of one room together, the rooms in their order, and
+  nothing else makes a first `RoomChanges`. So a change exists only
+  where the user edited this setting to this value, the room was read
+  and had another one, the user may change it there and did not leave it
+  out. Second statements: the clauses of `agreed` over the pairs
+  (`spec_shows`) and over the groups (`spec_by_room`),
+  `lemma_mr8_what_a_change_stands_for`, which says the last sentence in
+  the terms of the page (`spec_asked_for`), both ways,
+  `lemma_mr8_the_rooms_have_what_the_button_counts` and
+  `lemma_mr8_the_page_of_the_design_by_room`.
+- MR-9. Just before a request the room is judged whole. Of all that is
+  left to do there: a line whose value is the new one already, for the
+  spaces that were agreed to (MR-14), is done and stops nothing. If any
+  other has neither the new value nor the one that was shown, or no such
+  setting (`Another`), could not be read (`Unread`), or was agreed to
+  for other spaces (`Spaces`, MR-14), nothing goes, and the first such
+  line is named. Facts of another room count as not read. Else the next
+  request goes. Second statements: the clauses of `check`, by the
+  reading (`spec_in_the_way`, `spec_stops_first`, `spec_stopped_for`),
+  `lemma_mr9_what_a_cleared_change_stands_for`,
+  `lemma_mr9_every_line_is_told_once` and `lemma_mr9_in_values`.
+- MR-10. Together with an edit's permit. There is an `EditWrite` exactly
+  where the permit is for the change's room and for the edit that sets
+  its setting to the value agreed to; for power levels and Kyubi's own
+  settings there is none. There is an `OwnWrite` exactly for a setting
+  of Kyubi's own. Where there is no write, all that was left to do in
+  the room comes back, the lines of this request first, and nothing else
+  does. Second statements: `spec_says`, edit by edit, in `edit_write`,
+  `own_write` and `Line::edit`, `spec_all_given_back`, line by line, in
+  `edit_write` and `own_write`, `lemma_mr10_an_edit_has_one_line` and
+  `lemma_mr10_every_change_can_be_asked_about`.
+- MR-11. Together with a permit for power levels. There is a
+  `LevelsWrite` exactly where the lines are power levels of the permit's
+  room; the permit sets the default level and each other to the level
+  agreed to, at its place; there are as many edits as changes; the
+  default level stays where no change is given for it; and the old
+  levels the permit holds are those that were shown: its default level,
+  0 where there was no entry, is the one just read, which is the old
+  value of its line if it has one, and each other entry the room had is
+  at the old level of its line. Where there is no write, the room's
+  changes come back as in MR-10. It says nothing of what the permit does
+  not hold: that the level each permission takes before and after, and
+  so the warnings, rest on the same reading of the room is the shell's
+  duty (above). Second statements: the clauses of `levels_write` after
+  the first, `spec_all_given_back` among them,
+  `lemma_mr11_no_level_changes_without_a_line`,
+  `lemma_mr11_what_was_judged_is_what_was_shown` and
+  `lemma_mr11_in_values`, whose first example is the audit's: the
+  default from 50 to 0 with a permit that was asked for as if it had
+  been 0.
+- MR-12. Totality. No function has a precondition, and none panics on
+  any input. The signatures state it.
+- MR-13. One request for one state event, permissions last. A `Clear` is
+  for one setting that is no power level, or, once nothing else is left,
+  for all the power levels of the room, the default one first. After it,
+  `over` leaves exactly what comes after it, so that nothing of it goes
+  again, and `again` that and its own lines. Second statements:
+  `spec_one_request` and `spec_in_order` in `check`, `lines` and
+  `agreed`, the last clause of `Clear::over`, `LevelsWrite::over`, after
+  which nothing is left, `lemma_mr13_power_levels_go_once_and_last` and
+  `lemma_mr13_in_values`.
+- MR-14. Members of its spaces. A rule that lets them in, with or
+  without asking (`Restricted`, `KnockRestricted`), cannot be given to a
+  room in no space that the account knows, for a reason of its own
+  (`NoSpace`), nor to one that has the other such rule and names no room
+  in it, for another (`NamesNone`). Else the list, the change and the
+  request carry the number of the set that was shown, and a room whose
+  set is another one or none before the request is left alone, for
+  `Spaces`, whether it has the old rule still or the new one already: it
+  is done only where the new rule lets in the members of the rooms that
+  were shown. For every other value the set neither is shown nor counts.
+  Second statements: `spec_judged`, `spec_asked_for` and
+  `spec_in_the_way`, which looks at the number and not at the rule, the
+  clauses of `check` on what is done (`spec_same_spaces`), and
+  `lemma_mr14_in_values`.
+- MR-15. What only rooms have. A space is `Without` encryption, by the
+  core itself, and without a permission or a setting of Kyubi's own of
+  which the page says so, even if the facts hold a value for it; no
+  other setting is kept from it. Second statements: `spec_not_for` in
+  `held_in` and `plan`,
+  `lemma_mr15_a_space_gets_nothing_that_only_rooms_have` and
+  `lemma_mr15_in_values`.
+
+MR-1 to MR-11 and MR-13 to MR-15 leave one answer to each function for
+any input.
+
+**Readings chosen**, where D1020, D1021 and the plan are silent:
+
+1. **A value that could not be read** cannot be changed (`Cannot`,
+   `Unread`). The list has to say from what to what, and the last check
+   needs a value that was shown.
+2. **It also keeps "the same in all" from being said.** The plan has two
+   words for a line, *The same in all* and *Not the same in all*. Where
+   those that were read agree and one was not, neither is true, so there
+   is a third answer, `Unclear`, which the page needs words for.
+3. **A rule Kyubi does not know counts as not read.** The page could not
+   say what would be replaced, and two unknown rules need not be the
+   same one. The "Manage" view for one room can still change it.
+4. **"So already" comes before "may not"**, as MO-11 has it, and the
+   design's picture does not show a room that is both. "Could not be
+   read" comes before "may not" too: where nothing could be read, the
+   user's power is not known either.
+5. **A room that is left out and could not be changed anyway** is told
+   as what it is, not as left out: there was no change to leave out.
+6. **Encryption off is `Unsettable`** where it is on, and `Same` where
+   it is off. The page does not offer it; the core holds it all the
+   same.
+7. (Taken back: each change was judged by itself. D1021 decides that the
+   room is left alone whole.)
+8. **A value that is the new one already is no failure**: somebody else
+   made the same change, or a request is made again after a wait that
+   the homeserver wanted.
+9. **Which spaces a join rule lets in is no part of the value.** The
+   page shows *Members of its spaces* in the same words for each room,
+   so two rooms that let in the members of different spaces are the
+   same, and a room that has the rule when the list is made is so
+   already, whichever spaces it names: the list names none for it. MO-11
+   does the same. The set counts for a line that is to write the rule
+   (MR-14), and from then on also where the room has the rule by the
+   time of the request (D1021).
+10. **"Usual" is a value** of a setting of Kyubi's own. Two rooms at
+    "Usual" are the same though their spaces or accounts may give them
+    different ones.
+11. **A room or a setting that is named twice** counts where it first
+    stands, even where the first line of the setting is not edited and
+    the second is.
+12. **A power level is compared by what holds**, not by whether the
+    room's event names it, since the page shows no difference.
+13. **A room whose rule names rooms already** keeps them (D471), so
+    these are its set, and it is not "in no space" even if the account
+    knows none of them.
+14. **"In no space" comes before "may not"**, as what no room can be
+    given does: the first is about the change and the second about who
+    makes it. `room_admin` tells them the other way round, one room at a
+    time.
+15. **A change that moderation or the homeserver refuses** takes only
+    itself out, and the room's others go on, each checked again. D1021
+    leaves the room alone for a value that is another one, and the
+    "Manage" view goes on after a refusal.
+16. **The default level counts in every permit for power levels**, also
+    where only others change: what everyone would get by the edit
+    depends on it.
+17. **A rule that lets in the members of rooms and names none** lets
+    nobody in, so its set is empty and not the spaces the room is in. If
+    a room has such a rule by the time of the request, it is not done.
+    When the list is made, such a room cannot be changed to the other
+    rule that names spaces, and the list says why (`NamesNone`), which
+    is not that it is in no space; the "Manage" view for one room can
+    change it, and puts the room's spaces in.
+18. **What comes back where a write cannot be made** are `RoomChanges`
+    and not the `Clear`, so that the next request has a new reading. The
+    permit does not come back: moderation is asked anew with that
+    reading.
+
+**Not here.** The banned servers: entries are added to a room's list or
+taken out of it, and a list is never replaced, so they need a list of
+changes of their own and come in a later step (D1021). `Setting` has no
+such case, and until then the page has no line for them. Nor are the
+words of the list for a value on a space that also counts for the rooms
+in it; the core gives the page the `Pair`s that need them.
+
+**Not proved.**
+
+- What the shell is to do, as listed above: among it that the facts are
+  the room's at that moment, that the numbers of topics, permissions,
+  settings and sets of spaces mean the same throughout, and that the
+  plan agreed to is the one on screen.
+- That the `Clear` and the permit rest on the same reading, the `needs`
+  behind the permit's warnings among it, and that either is fresh.
+  Between the reading and the write somebody can still change the value
+  (D1020).
+- That the edits a `LevelsPermit` holds are of the permissions the
+  changes name: it holds numbers and no names. What is written is taken
+  from the changes, so a permission that was not agreed to is not
+  written; where two changes of a room go from and to the same levels,
+  one could have been judged for the other, which gives the same answer.
+- That an entry a permit has no old level for is one the room does not
+  have. If the shell were wrong there, moderation would miss that the
+  entry is above the account's own power, and the homeserver would
+  refuse the request.
+- That the permissions of a room are asked about together for the
+  warnings of the list, and again when a tick changes.
+- That `over` is called only once the request has had its answer.
+- That a plan is made in little time. A room is looked up in `allowed`
+  and in `left_out` once for each edited setting, and compared with
+  those before it.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 176. Deleting many messages
 
 **Purpose.** `/delete` finds messages in a room's history and deletes
@@ -56974,6 +57459,7 @@ island lands.
 | Ticks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of ticks"), by neither Verus role ([D77](architecture.md#decision-records)): from D1010 and D1011 without reading the specification functions, random runs of clicks, keys, filters and listings, over lists in which a thing may have two rows, against a model of sets kept with the standard library; and `react_all` over every choice of up to four messages |
 | The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified and proved (2026-12-26). An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
+| Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
 
 Each trusted library specification of a verified island is exercised the

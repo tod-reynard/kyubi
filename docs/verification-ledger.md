@@ -88680,6 +88680,399 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the contract. Tried outside the tree with ten hostile texts, 64 KiB
   took at most 0.4 ms and 4 MiB at most 31 ms, in a release build.
 
+### 2026-12-26, Several rooms at once, not verified
+
+- **Component and properties**:
+  [175. Several rooms at once](verification.md#175-several-rooms-at-once),
+  a new component, MR-1 to MR-12, in a new module,
+  `kyubi-core::several_rooms`, for D1020
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies in the commit "Freeze the spec of changing
+  several rooms together"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that plans D1020 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started.
+
+- **Size**: `several_rooms.rs` 1,880 lines, 1,302 without blank and
+  comment lines: the specification functions, 16 lemmas and 19 exec
+  functions, all stubs but for `Plan::pairs` and the two `permit`, which
+  can give nothing but what they hold. In `fmt.rs` 200 lines of `Debug`.
+
+- **Effort**: one session. Verus ran on CI alone (`check-verus.yml`), on
+  the whole crate with `--no-cheating`, some 13 minutes a run. The first
+  run found the module well formed: 9,822 verified and 30 errors, all in
+  this module, which are the 19 exec functions and 11 of the 16 lemmas,
+  all left with empty bodies.
+  `lemma_mr5_what_is_not_known_is_not_changed`, both lemmas of MR-10 and
+  both of MR-11 need no hint. A clause added to `Change::check` for a
+  value that is another one by now changed nothing in the second run.
+  Clippy and rustdoc with warnings denied and the API scan passed here
+  and on CI; the layout is verusfmt's, taken from CI's format check.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: MR-1: the clauses of `held_in` over
+  `spec_first_field`, and `lemma_mr1_in_values`. MR-2: the clauses of
+  `state_of` over `spec_all_have` and `spec_two_differ`, and
+  `lemma_mr2_in_values`. MR-3: `spec_lists_rooms`, and
+  `lemma_mr3_every_room_is_counted_once`. MR-4: `spec_covers`,
+  `lemma_mr4_what_was_not_edited_is_not_in_the_list` and
+  `lemma_mr7_the_page_of_the_design`. MR-5: `spec_judged`,
+  `lemma_mr5_leaving_out_takes_one_change_away`,
+  `lemma_mr5_what_is_not_known_is_not_changed` and
+  `lemma_mr5_in_values`. MR-6: the clauses of `settable`, and
+  `lemma_mr5_in_values`. MR-7: the clause of `changes` on zero,
+  `spec_names_changed`, `lemma_mr7_rooms_and_changes` and
+  `lemma_mr7_the_page_of_the_design`. MR-8: the clause of `agreed` over
+  the pairs, and `lemma_mr8_what_a_change_stands_for`. MR-9: the four
+  clauses of `check`, `lemma_mr9_what_a_cleared_change_stands_for` and
+  `lemma_mr9_in_values`. MR-10: `spec_says`,
+  `lemma_mr10_an_edit_has_one_line` and
+  `lemma_mr10_every_change_can_be_asked_about`. MR-11:
+  `lemma_mr11_no_level_changes_without_a_line` and
+  `lemma_mr11_in_values`. MR-12: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) MR-1, a setting that no field names is one the room does
+  not have: the clause of `held_in` on no field, and the example; (2)
+  MR-1, an unknown join rule is a value like any other: the clause on
+  `spec_known` holds with it, the example does not; (3) MR-1, the last
+  field counts: `spec_first_field`, and the example; (4) MR-2, a room
+  that could not be read is passed over, so that the others are "the
+  same in all": `spec_all_have`, and the example; (5) MR-2, a space
+  without the setting counts as different: the same; (6) MR-2, one
+  unread room makes two that differ unclear: `spec_two_differ`, and the
+  example; (7) MR-3, a room without the setting is listed with those
+  that could not be read: `spec_lists_rooms`; (8) MR-4, a setting that
+  was not edited gives pairs that say "same": `spec_covers`, and
+  `lemma_mr4_what_was_not_edited_is_not_in_the_list`; (9) MR-4, the
+  rooms in order and under each its settings: the last clause of
+  `spec_covers`, and the design's picture; (10) MR-5, a room that could
+  not be read is a change from an unknown value: `spec_judged`,
+  `lemma_mr5_what_is_not_known_is_not_changed`, and
+  `lemma_mr8_what_a_change_stands_for`; (11) MR-5, "may not" before "so
+  already": `spec_judged`, and the example; (12) MR-5, leaving out comes
+  first: `spec_judged`, `lemma_mr5_leaving_out_takes_one_change_away`,
+  and the example; (13) MR-5, a room that `allowed` does not name may be
+  changed where the list is empty: `spec_judged`, and
+  `lemma_mr5_what_is_not_known_is_not_changed`; (14) MR-6, encryption
+  can be turned off: the clause of `settable` on `Encryption`, and the
+  example; (15) MR-7, the button counts the rooms on the page, or those
+  that are not left out: `spec_names_changed`, and the design's picture;
+  (16) MR-8, what was left out is agreed to as well: the clause of
+  `agreed`, and `lemma_mr8_what_a_change_stands_for`; (17) MR-9, a value
+  that could not be read goes on, since nothing says that it changed:
+  the clause of `check` on `Go`, and the example; (18) MR-9, every value
+  but the new one goes on: the same, and
+  `lemma_mr9_what_a_cleared_change_stands_for`; (19) MR-9, facts of
+  another room are taken for this one's: the clause on the room, and the
+  example; (20) MR-10, encryption off asks moderation to turn it on:
+  `spec_says`, and `lemma_mr10_an_edit_has_one_line`; (21) MR-11, the
+  default level may change where no change is given for it:
+  `lemma_mr11_no_level_changes_without_a_line`, and the example; (22)
+  MR-11, the edits may be more than the changes: the same. Slips, the
+  body alone: (23) MR-3, a value listed again for a room named twice;
+  (24) MR-4, the second line of a setting taken too; (25) MR-5, the room
+  looked for in `left_out` where `allowed` is meant; (26) MR-7, the
+  rooms counted once for each setting; (27) MR-9, `old` and `new` taken
+  for each other; (28) MR-10, the room of the permit not compared; (29)
+  MR-11, the number at a place compared with the level before the edit;
+  (30) MR-11, a permission that has two changes let through.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of several rooms at once").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1020, the plan, the
+  design's two pictures and D471, and against `room_admin` and the
+  "Manage" view, which do this for one room; the callers are not written
+  yet. The numbers of the second picture are a lemma. A script outside
+  the tree, not committed, held transcriptions of the walks against ones
+  of the literal clauses of MR-2 to MR-5, MR-7 and MR-8 over 60,000
+  random pages, with rooms and settings named twice, missing fields and
+  unknown values among them, and found no difference. It is the
+  specifier's own and no second check. On the high-stakes list, since it
+  says for which rooms a request may be made: the owner has not read the
+  top-level statements. Audited after this entry (D89): see the next
+  one. Left to the owner: Q1283.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 175 lists under *Not here* and *Not proved*.
+
+- **Notes**: for the prover. The walks over rooms, lines and pairs recur
+  from the end, so a loop from the start carries them over `take(i)`;
+  `spec_held` recurs from the front, as a search does. `plan` makes the
+  changes with the pairs, and each carries the facts of the whole list
+  as ghost state, so its invariant needs that a line of a part of the
+  list is a line of the list. The two `exists` that need a witness are
+  in `Plan::rooms` (the list without repeats that the body keeps) and in
+  `spec_covers`. `lemma_mr7_the_page_of_the_design` unfolds twelve
+  pairs; row by row should do.
+
+### 2026-12-26, Several rooms at once, revised after the audit, not verified
+
+- **Component and properties**:
+  [175. Several rooms at once](verification.md#175-several-rooms-at-once),
+  in `kyubi-core::several_rooms`, first specified in the entry
+  [Several rooms at once](#2026-12-26-several-rooms-at-once-not-verified).
+  MR-5 and MR-7 to MR-11 are changed, MR-13 to MR-15 are new, and MR-1
+  to MR-4, MR-6 and MR-12 say what they said. Frozen again, with stub
+  bodies, in the commit "Freeze the revised spec of changing several
+  rooms together (component 175)"; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the revision, `claude-opus-5-6`, as the
+  verus-specifier, another subagent of the session that plans D1020 than
+  the first version's (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started. The audit before it, `claude-fable-5-2`, as the
+  verus-auditor: see *Spec review*.
+
+- **Size**: `several_rooms.rs` 2,985 lines, 2,115 without blank and
+  comment lines: the specification functions, 26 lemmas and 29 exec
+  functions. 17 of these are stubs; the others hand out what they hold
+  or call one that is. In `fmt.rs` 240 lines of `Debug`.
+
+- **Effort**: one session. Verus ran on CI alone (`check-verus`
+  51945584343, on the draft `9fba1af4`), on the whole crate with
+  `--no-cheating`, in some 9 minutes, and found the module well formed:
+  9,831 verified and 45 errors, all in this module, which are 25 of the
+  exec functions and 20 of the 26 lemmas, all left with empty bodies.
+  `RoomChanges::room`, `EditWrite::over` and `again` and
+  `OwnWrite::over` verify, and so do, without a hint,
+  `lemma_mr5_what_is_not_known_is_not_changed`, both lemmas of MR-10,
+  `lemma_mr11_in_values`, `lemma_mr11_what_was_judged_is_what_was_shown`
+  and `lemma_mr15_in_values`. Clippy and rustdoc with warnings denied
+  and the API scan passed here and on CI. The frozen text differs from
+  the draft only in one comment and in its layout, which is verusfmt's,
+  taken from CI's format check.
+
+- **What changed**, and why:
+  - `Change` is gone, and with it a check of one line at a time.
+    `Plan::agreed` gives one `RoomChanges` for each room, and its
+    `check` judges all that is left to do there by one reading. Before,
+    a room's other changes still went when one of its values had become
+    another one (D1021).
+  - A `Clear` is for the room's next request and holds what comes after
+    it; `over` and `again` are the only ways on. The power levels are
+    the last request, all in one. Before, nothing kept a second request
+    for them, or one before the others, from being made.
+  - `levels_write` compares the levels that moderation judged from. The
+    audit's example, the default level from 50 to 0 with a permit that
+    was asked for as if it had been 0, was accepted, though nobody had
+    been asked about the account's own level falling. Beyond the
+    finding, the default level a permit was judged for has to be the one
+    just read also where only other levels change.
+  - `RoomFacts` and `Pair` say what is a space, `Subject` says of a line
+    of the page whether spaces have it, and the core keeps encryption
+    from them itself. `Plan::spaces` counts them apart.
+  - `RoomFacts`, `Pair` and `Line` have `let_in`, the number of the set
+    of rooms whose members "members of its spaces" lets in, with the
+    reasons `Why::NoSpace` and `Stop::Spaces`.
+  - A setting of Kyubi's own needs no `allowed`, and has a token of its
+    own, `OwnWrite`. Before, it was written for the `Clear` alone, which
+    a change of Matrix state has too.
+  - The permits are lent by `EditWrite` and `LevelsWrite` and no longer
+    given back.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: MR-1 to MR-4 and MR-6 as in the first entry.
+  MR-5: `spec_judged`, `lemma_mr5_leaving_out_takes_one_change_away`,
+  `lemma_mr5_what_is_not_known_is_not_changed` and
+  `lemma_mr5_in_values`. MR-7: the clause of `changes` on zero,
+  `spec_names_changed`, `lemma_mr7_rooms_and_changes`,
+  `lemma_mr7_the_page_of_the_design` and
+  `lemma_mr7_a_page_with_a_space`. MR-8: `spec_shows` and `spec_by_room`
+  in `agreed`, `lemma_mr8_what_a_change_stands_for`,
+  `lemma_mr8_the_rooms_have_what_the_button_counts` and
+  `lemma_mr8_the_page_of_the_design_by_room`. MR-9: the clauses of
+  `check` over `spec_in_the_way`, `spec_stops_first` and
+  `spec_stopped_for`, `lemma_mr9_what_a_cleared_change_stands_for`,
+  `lemma_mr9_every_line_is_told_once` and `lemma_mr9_in_values`. MR-10:
+  `spec_says`, `lemma_mr10_an_edit_has_one_line` and
+  `lemma_mr10_every_change_can_be_asked_about`. MR-11: the last clauses
+  of `levels_write`, `lemma_mr11_no_level_changes_without_a_line`,
+  `lemma_mr11_what_was_judged_is_what_was_shown` and
+  `lemma_mr11_in_values`. MR-12: the signatures. MR-13:
+  `spec_one_request` and `spec_in_order`, the last clause of
+  `Clear::over`, `LevelsWrite::over`,
+  `lemma_mr13_power_levels_go_once_and_last` and `lemma_mr13_in_values`.
+  MR-14: `spec_judged`, `spec_asked_for`, `spec_in_the_way` and
+  `lemma_mr14_in_values`. MR-15: `spec_not_for` in `held_in` and `plan`,
+  `lemma_mr15_a_space_gets_nothing_that_only_rooms_have` and
+  `lemma_mr15_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. (1) to (16), (20), (23) to (26) and (28) of the first entry
+  stand. Changed, applied to the specification function and the body
+  together: (17) to (19), MR-9, are of `check`'s clauses over
+  `spec_in_the_way`, and the example; (21) and (22), MR-11, of the
+  revised lemmas and example. Slips, the body alone: (27) stands, for
+  `check`; (29), the number at a place compared with the level before
+  the edit, stands beside (45); (30) is withdrawn, since a `Clear`
+  cannot have two lines of one setting. New misreadings, applied to
+  both: (31) MR-9, only the line that is another one stays out and the
+  room's others go: the clause of `check` on `Stop`, and the example;
+  (32) MR-9, only the lines of the next request are looked at, not those
+  after it: the same; (33) MR-9, a value that is the new one already
+  stops the room: the clauses on `done` and `Over`, and the example;
+  (34) MR-9, once the room is stopped, a line that is done is told as
+  not made: the clause on `done`, `lemma_mr9_every_line_is_told_once`
+  and the example; (35) MR-13, power levels go in the order of the page,
+  before the others: `spec_in_order`, the design's page by room, and the
+  example; (36) MR-13, one request for each level: `spec_one_request`,
+  `lemma_mr13_power_levels_go_once_and_last`, and the example; (37)
+  MR-13, `over` leaves the lines that went out: the last clause of
+  `Clear::over`; (38) MR-11, the levels a permit was judged from do not
+  count: `lemma_mr11_what_was_judged_is_what_was_shown`, and the
+  example; (39) MR-11, a default level without an entry fits any old
+  value: the same, and the last clause of `levels_write`; (40) MR-11, a
+  permit without a change of the default level may be judged for another
+  one: the same; (41) MR-14, a room in no space gets the rule and names
+  nobody: `spec_judged`, `lemma_mr8_what_a_change_stands_for`, and the
+  example; (42) MR-14, only `Restricted` names spaces: `spec_judged`,
+  and the example; (43) MR-14, other spaces by the time of the request
+  do not matter: `spec_in_the_way`, and the example; (44) MR-14, or they
+  stop a change of the topic too: the same. (45) Slip, MR-11: the old
+  level of the entry at the next place compared. (46) MR-15, the page's
+  word counts for encryption too, so that a space gets it:
+  `spec_not_for`,
+  `lemma_mr15_a_space_gets_nothing_that_only_rooms_have`, and the
+  example; (47) MR-15, or for a topic, so that a space has none:
+  `held_in`'s clause by the field, and the example; (48) MR-7, a space
+  counted as a room: `spec_names_changed`, and
+  `lemma_mr7_a_page_with_a_space`; (49) MR-5, a setting of Kyubi's own
+  that no room was named for cannot be changed: `spec_judged`, and
+  `lemma_mr5_what_is_not_known_is_not_changed`; (50) MR-10, an
+  `OwnWrite` for a change that moderation has no edit for, power levels
+  among them: the second clause of `own_write`. Slips, the body alone:
+  (51) MR-9, the last line in the way named instead of the first; (52)
+  MR-13, `again` gives back the rest without the request; (53) MR-14,
+  the number of the new reading put into the line; (54) MR-8, the rooms
+  in the order of their first change and not of the page. Added with the
+  second audit's answers (see *Spec review*), misreadings, applied to
+  both: (55) MR-14, a room that has the new rule already is done,
+  whichever spaces it names: the clauses of `check` on `done`, `Over`
+  and `Stop`, and `lemma_mr14_in_values`; (56) MR-14, such a room is as
+  it was shown, so that the rule is written again: the clauses on `Stop`
+  and `Go`, and the example; (57) MR-14, it is stopped, but for
+  `Another`: `spec_stopped_for`, and the example; (58) MR-10 and MR-11,
+  where there is no write only what comes after the request is given
+  back, as after `over`: `spec_all_given_back`. Slips, the body alone:
+  (59) MR-10, no changes at all given back by `own_write`; (60) MR-11,
+  the lines of the request put after the rest: the first clause of
+  `levels_write` on what is given back. For (43) the example is now of a
+  room with either rule. Added with the third audit's answer, a
+  misreading, applied to both: (61) MR-14, a room whose rule names no
+  room is told that it is in no space: `spec_judged`, and
+  `lemma_mr14_in_values`.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  widened for D1021, for neither Verus role (D77), and is an item of
+  `TODO.md` ("The property test of several rooms at once").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the first version, `b54b49df`, was audited on
+  2026-12-26 by the verus-auditor (`claude-fable-5-2`, D89), which read
+  it and did not run Verus. The specifier has the findings as the
+  session that plans D1020 passed them on, after it had settled in D1021
+  what the design left open. The answers: (1) a room's other changes
+  still go when one value is another one: changed, MR-8 and MR-9, and
+  reading 7 is taken back; (2) a permit judged for other old levels is
+  accepted: changed, MR-11; for an entry the room does not have, except
+  the default level's, plain data cannot tell what counts in its place,
+  and section 175 says what the shell guarantees; (3) the core does not
+  know what is a space: changed, MR-7 and MR-15; (4) "members of its
+  spaces" in a room that is in none, or in others by now: changed,
+  MR-14; (5) nothing keeps a room's power levels to one request after
+  the others: changed, MR-13; (6) the shell's list does not say how
+  `allowed` is filled for Kyubi's own settings, what an encryption state
+  that is not known is, and what moderation is asked: said there, the
+  first by the core itself, and the server access list is named as a
+  later step. Checked by the specifier against D1020, D1021, D471, the
+  plan and the design's pictures, and against `write_join`,
+  `judge_levels`, `RoomAdmin::let_in` and the order of `run_edits` in
+  `room_admin`, which do this for one room; the callers are not written
+  yet. A script outside the tree, not committed, held transcriptions of
+  the walks against ones of the literal clauses of MR-5, MR-7 to MR-9
+  and MR-13 to MR-15 over 60,000 random pages, and ran each room's
+  changes to their end against a room that changed at random between the
+  requests; and it held the examples of MR-7 and MR-11. It found no
+  difference. It is the specifier's own and no second check. The
+  revision, `3aa8cfc5`, was audited the same day by the verus-auditor
+  (`claude-fable-5-2`), which again did not run Verus. The specifier has
+  what it left open as D1021 settles it, not its report. The answers, in
+  the commit after `f961a4de` that revises the frozen spec, by
+  `claude-opus-5-6` as the verus-specifier at effort 8, another subagent
+  of the same session: (1) MR-11 claimed that a permit was judged from
+  what was shown, and the `needs` on which the warnings rest are not in
+  it: the text claims the permit's own old levels alone, and the rest is
+  the shell's duty in section 175; (2) `edit_write`, `own_write` and
+  `levels_write` lost the `Clear` where they made no write: they return
+  a `Result` whose error is the room's `RoomChanges`, MR-10 and MR-11;
+  (3) two permissions can open together what neither opens alone:
+  section 175 says that the list asks about all of a room's ticked ones
+  at once and again when a tick changes; (4) a room that had the new
+  rule by the time of the request was done, whichever spaces it named:
+  it is left alone for `Spaces`, MR-9 and MR-14, in `spec_standing`,
+  `spec_in_the_way`, `spec_stopped_for`, the clauses of `check` on
+  `done` and `Over`, and `lemma_mr14_in_values`. A script outside the
+  tree held `spec_standing` against these clauses for every join rule,
+  set and reading, and found no difference. Verus accepts its text on
+  CI, with the 45 unproved functions as its only errors. On the
+  high-stakes list: the owner has not read the top-level statements. The
+  third audit, of `923d83b2` on the same day by the same agent, found
+  nothing that lets a request out that D1020 or D1021 rule out, and one
+  wrong reason: a room whose members-only rule names no room was told to
+  be in no space. Changed by the session that planned D1020, as the
+  audit proposed: `Why::NamesNone`, in `spec_fate` and `spec_judged`.
+  Three doubts are answered in section 175's duties of the shell: an
+  allow entry that is no room makes the rule not read, moderation asking
+  about what the list did not show ends the change, and where a warning
+  without a line stands.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what section 175 lists under *Not here* and *Not proved*.
+
+- **Notes**: for the prover. What the first entry says of the walks
+  holds. `Plan` keeps the changes by room, so `plan` can make each
+  `RoomChanges` with its ghost facts; the order of the rooms is that of
+  the facts and not of the first change. `check` tells `Spaces` by the
+  number in the line, while `spec_standing` asks the rule: that the two
+  agree follows from the list (`lemma_mr8_what_a_change_stands_for`). It
+  also needs that a line in the list has different old and new values.
+  `own_write`'s second clause needs that a listed value can be set.
+
 ### 2026-12-30, Encrypted state held back for a changed identity, verified
 
 - **Component and properties**:

@@ -130,6 +130,8 @@ Changed identities (component 155) are `identity_change`'s.
 
 How the rails are arranged (component 162) is `rail_order`'s.
 
+The settings of several rooms (component 175) are `several_rooms`'s.
+
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
@@ -322,6 +324,8 @@ From
   the room (component 186).
 - **`HA-`** is the prefix of sharing the history of a space's rooms
   ahead with an invitation (component 189).
+- **`MR-`** is the prefix of the settings of several rooms (component
+  175; `SR-` is the settings resolver's).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
@@ -424,14 +428,18 @@ one room, with one reason or none), `ActPermit` (one act on one person
 in one room), `DeletePermit` (the deletion of the message at one place
 of a list), `EditPermit` (one edit of a room's settings), `LevelsPermit`
 (one edit of its power levels), `AclPermit` (one server access list for
-one room), `RevealPermit` (something the automation endpoint shows in
-clear), `ReplacePermit` (the rename of an encrypted copy over its
-database), `DecodePermit` (one file for one decoding process), `Request`
-(that file, as the process is asked for it), `Again` (the second request
-for a file) and `Authorized` (a SOCKS connection). Each has private
-fields, no public constructor other than its verified decision function
-and no `Clone`, and the shell's effect function takes it by value. The
-core cannot make the shell ask for a token, so a shell integration test
+one room), `Clear` (the next request to one of several rooms, in which
+all that is left to do still is as it was shown), `EditWrite` and
+`LevelsWrite` (such a request with moderation's permit for it),
+`OwnWrite` (such a change of one of Kyubi's own settings),
+`RevealPermit` (something the automation endpoint shows in clear),
+`ReplacePermit` (the rename of an encrypted copy over its database),
+`DecodePermit` (one file for one decoding process), `Request` (that
+file, as the process is asked for it), `Again` (the second request for a
+file) and `Authorized` (a SOCKS connection). Each has private fields, no
+public constructor other than its verified decision function and no
+`Clone`, and the shell's effect function takes it by value. The core
+cannot make the shell ask for a token, so a shell integration test
 checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
@@ -2164,9 +2172,13 @@ room visible to two or more active accounts under `All accounts` asks
 instead of picking one silently. Component 155 (changed identities) is
 on it too: CK-4 and CK-5, when nothing encrypted goes out into a room,
 CK-6, what takes a verification back, and CK-10, until when one that is
-owed keeps the room held. Component 184 (a message on one line) is on it
-too: OL-2, what is covered on the line over a reply, OL-3, what is left
-out of it, and OL-7, when the plain body may stand there instead.
+owed keeps the room held. Component 175 (several rooms at once) is on it
+too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to MR-15, which rooms and
+settings a request may be made for, whom a join rule lets in, and that a
+room's power levels go once and last. Component 184 (a message on one
+line) is on it too: OL-2, what is covered on the line over a reply,
+OL-3, what is left out of it, and OL-7, when the plain body may stand
+there instead.
 
 ### Checking a spec by mutating it
 
