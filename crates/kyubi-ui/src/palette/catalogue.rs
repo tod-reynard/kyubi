@@ -1002,6 +1002,7 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ToggleNthReaction",
         toggle_reactions,
     ),
+    each(MESSAGE, REACTABLE, "timeline::PressButton", press_buttons),
     on_message("timeline::Quote", "Quote the selected message"),
     one(
         MESSAGE,
@@ -2522,6 +2523,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("theme_editor::SelectFirst", "Go to the first value"),
     ("source::ScrollToTop", "Go to the top"),
     ("media_viewer::Top", "Go to the top"),
+    ("timeline::PressButton", "Press a button of the message"),
     ("tab_group::FocusDown", "Go to the group below"),
     ("tab_group::FocusLeft", "Go to the group on the left"),
     ("tab_group::FocusNext", "Go to the next group"),
@@ -3246,6 +3248,14 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
             };
             filled(accounts::ToggleNthReaction { nth }, title)
         })
+        .collect()
+}
+
+/// The buttons under the selected message.
+fn press_buttons(offer: &Offer) -> Vec<Filled> {
+    let buttons = offer.buttons.iter();
+    buttons
+        .map(|(press, name)| naming(press.clone(), "Press the button", name))
         .collect()
 }
 

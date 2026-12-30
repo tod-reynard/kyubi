@@ -19,6 +19,10 @@ use kyubi_feature_api::registry::Modules;
 #[cfg(feature = "feature-broadcast")]
 use kyubi_feature_broadcast as _;
 
+// The bots module (features-and-mscs.md, Commands of bots).
+#[cfg(feature = "feature-bots")]
+use kyubi_feature_bots as _;
+
 // The pins module (features-and-mscs.md, Pinned events).
 #[cfg(feature = "feature-pins")]
 use kyubi_feature_pins as _;

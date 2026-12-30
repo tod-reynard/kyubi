@@ -86,7 +86,7 @@ impl AccountHandle for Following {
     }
 }
 
-fn member(
+pub(super) fn member(
     user: u64,
     name: Option<&str>,
     membership: Membership,
@@ -177,7 +177,11 @@ fn open_with(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, members_
 }
 
 /// Hands room 1's members view a list, as its actor would send one.
-fn deliver(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, members_list: Vec<Member>) {
+pub(super) fn deliver(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    members_list: Vec<Member>,
+) {
     workspace.update(cx, |ws, cx| {
         ws.members_event(
             0,

@@ -17,6 +17,8 @@ mod announce_tests;
 pub mod assets;
 pub mod at_rest;
 #[cfg(test)]
+mod bot_command_property_tests;
+#[cfg(test)]
 mod broadcast_rules_tests;
 pub mod capture;
 #[cfg(test)]

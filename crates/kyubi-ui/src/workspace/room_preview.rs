@@ -653,6 +653,12 @@ impl Workspace {
         }
     }
 
+    /// Whether `panel` is the preview of a room its account has not joined.
+    pub(super) fn is_preview(&self, panel: PanelId) -> bool {
+        matches!(self.panel_kind(panel), PanelKind::Event(.., focus)
+            if self.focused.preview(focus).is_some())
+    }
+
     /// The focused preview: its account, its room and its number.
     pub(super) fn previewed(&self) -> Option<(usize, RoomKey, u64)> {
         match self.panel_kind(self.layout.focused_panel()) {

@@ -464,6 +464,13 @@ pub const ACCOUNT_RESTED: &str = "account.rested";
 /// The room list's room subscriptions were set; `rooms` counts them
 /// (in-room verifications and open timelines).
 pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
+/// The commands of a room's bots were given to the UI; `commands` counts
+/// them.
+pub const ACCOUNT_BOT_COMMANDS: &str = "account.bot_commands";
+/// The homeserver was asked for the commands described in a room, or for the
+/// member events of the bots that described them, which `bots` counts; `ok`
+/// says whether it answered.
+pub const ACCOUNT_BOT_COMMANDS_ASKED: &str = "account.bot_commands_asked";
 /// A poll command finished; `command` names it (`create`, `respond`,
 /// `end`), `ok` says whether the event was queued and `reason` why not.
 pub const ACCOUNT_POLL_SENT: &str = "account.poll_sent";
@@ -1555,6 +1562,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOMS_SUBSCRIBED,
         level: "debug",
         fields: &[("rooms", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_BOT_COMMANDS,
+        level: "debug",
+        fields: &[("commands", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_BOT_COMMANDS_ASKED,
+        level: "debug",
+        fields: &[("bots", "number"), ("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_POLL_SENT,

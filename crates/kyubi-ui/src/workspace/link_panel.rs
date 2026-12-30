@@ -414,7 +414,7 @@ impl Workspace {
             (_, None) => self.say(NO_ADDRESS, cx),
             (Decision::CopyOnly, Some(address)) => {
                 let href = address.as_str().to_owned();
-                self.ask_link(from.panel, LinkAsk::Copy { href }, cx);
+                self.ask_link(from.panel, LinkAsk::copy(href), cx);
             }
             (Decision::AskSystem { leaves }, Some(address)) => {
                 self.open_link_panel(from, address, None, leaves, window, cx);

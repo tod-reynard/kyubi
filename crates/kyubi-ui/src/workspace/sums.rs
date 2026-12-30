@@ -41,7 +41,7 @@ pub(super) enum SumKind {
 /// `/calculate` or `/convert`.
 pub(super) struct SumCommand {
     /// How it is written.
-    pub(super) spec: CommandSpec,
+    pub(super) spec: CommandSpec<'static>,
     pub(super) kind: SumKind,
 }
 
@@ -448,7 +448,7 @@ impl Sums {
 impl Workspace {
     /// What is wrong with `text` behind the command `known`, where that is a
     /// sum and typing on cannot put it right.
-    pub(super) fn sum_problem(&self, known: Known, text: &str) -> Option<&'static str> {
+    pub(super) fn sum_problem(&self, known: &Known, text: &str) -> Option<&'static str> {
         let Known::Sum(command) = known else {
             return None;
         };

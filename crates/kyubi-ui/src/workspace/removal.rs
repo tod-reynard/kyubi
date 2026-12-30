@@ -708,6 +708,8 @@ impl Workspace {
         self.file_facts.forget_account(index);
         self.arrived.forget_account(index);
         self.packs.forget_account(index);
+        self.bots.forget_account(index);
+        self.buttons.forget_account(index);
         self.drafts.forget_account(index);
         self.edits.forget_account(index);
         self.manage.forget_account(index);

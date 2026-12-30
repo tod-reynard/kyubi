@@ -125,7 +125,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|edit\|convert` subcommands | everything below, `gpui_platform` |
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-platform` (the browsers links open in, D901), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-feature-api`, `url`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
-| `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
+| `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `bots`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `kyubi-platform` (one process starts at a time, D850), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify`, `sha2` (which files a theme's font has, D1006) |
@@ -19093,6 +19093,189 @@ how the account connects.
 Found by the audit of the last additions to
 [component 158](verification.md#158-which-browser-a-link-opens-in)
 (2026-12-26). It narrows D902 for this one case.
+
+### D920. A room's bots add their commands to the composer (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for custom commands of bots and for
+buttons in their messages. Both are built on proposals in review: the
+commands on
+[MSC4391](https://github.com/matrix-org/matrix-spec-proposals/pull/4391),
+the buttons, later, on
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604).
+The [plan](plans/bots.md) has the order of work; what is built is in
+[features-and-mscs.md](features-and-mscs.md#commands-of-bots).
+
+- **Under the proposals' names.** The unstable names of both are sent
+  and read, and none of Kyubi's own (D23). The format may change with
+  the proposals.
+- **A bot never takes a command of Kyubi's**, also where Kyubi's is
+  switched off or cannot be used in the room. A bot's command of the
+  same name is typed with the bot behind an `@`. The core decides which
+  command a name means and how each is written (component 160, BO-1 to
+  BO-15), and never guesses between two bots. The case of a letter makes
+  no way around this: alone, `/Ban` is Kyubi's, which says that its own
+  is `/ban`, and a bot's `Ban` is typed `/Ban@bot`.
+- **Only what a reader can tell apart is offered.** A command is left
+  out if its name, or the localpart of its bot, cannot be typed (BO-13)
+  or holds a character that is not drawn as itself (TF-12). A key is
+  typed with a hyphen for each byte that is no letter, digit or hyphen
+  of ASCII. A fixed value that would be shown otherwise than it is sent
+  makes its parameter one that Kyubi cannot fill. All other texts of a
+  bot lose the characters that are not seen.
+- **Nothing comes from an ignored user**, or from a bot that is not in
+  the room. Of the others at most 100 commands of one bot and 500 of a
+  room are looked at, in the order of their state keys.
+- **What was read is asked again when it is sent.** The bot must be in
+  the room still and not ignored, and describe the command with the same
+  name and parameters, with a message or without one as before; else the
+  draft stays. This asks what the account knows then and not the
+  homeserver, so a change of the last ten minutes may be missed.
+- **A command never goes out as a message by a slip.** With white space
+  before it, a name that several bots have is refused as Kyubi's own is,
+  and so is any name of letters, digits and hyphens while the room's
+  list has not been read. A list that could not be read is said to be
+  so, and is asked for again after half a minute.
+- **A command is sent like a message**: by the account of the panel, to
+  the room or the thread it shows, through the same checks (D11, D350).
+  It is refused in a draft that answers a message, since the proposal
+  has no place for the answer (**proposed**).
+- **Optional parameters are flags and stand first** (**proposed**), as
+  in Kyubi's own commands (D460). What looks like a flag behind the
+  first value is refused, unless it is quoted or `--` stands before the
+  values, so that a mistyped flag never reaches a bot as text.
+- **What a bot wrote is a stranger's text.** It is shortened to one
+  line, shown with the bot's name above it, and never logged. The menu,
+  the line over the composer, the question of `composer.confirm_send`
+  and the line that says that a command without a message went name the
+  bot. Its user ID is drawn beside the name where another bot of the
+  room has the same one, and in its place where it has none (D92).
+  Labels, snapshots and the status line never have it, nor any other
+  identifier that a bot wrote.
+- **A switch, `features.bots`, off by default** (**proposed**): the
+  maturity table keeps a module whose proposal is in review off, and the
+  startup check enforces it (RG-10). Without it nothing is asked of the
+  homeserver.
+
+Reason: the bots that people run already describe their commands this
+way, and a command that has to be known by heart is found by nobody. A
+bot is a stranger in the room, so it may add to the menu and never
+change what a command of Kyubi's does.
+
+### D921. Buttons under a bot's message (accepted; the choices listed as proposed are proposed)
+
+The second step of the [plan](plans/bots.md): the buttons of
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604),
+in review, read 2026-12-26. What is built is in
+[features-and-mscs.md](features-and-mscs.md#buttons-of-bots), and the
+rules are component 170's (BB-1 to BB-12).
+
+- **Which are drawn.** The first 50 buttons that have an ID and a label
+  or a picture, in the bot's rows if those follow the proposal's rule
+  and else in one that wraps. Of two with one ID the first is drawn,
+  since the bot could not tell them apart. An ID has 1 to 255 bytes.
+  They stand under a message of a room or a thread and nowhere else: not
+  in search results, among pinned messages or in the history of edits.
+  MSC4604 lets anybody send buttons, so Kyubi draws them under anybody's
+  message.
+- **A button says what it does before it is pressed.** Its tooltip and
+  its label name the command and the bot that gets it, whether a message
+  shows it, or the whole address. A bot may write anything on a button.
+- **A press sends one command, to who wrote the message.** It goes the
+  way of a typed one (D920): the read-only gate, the question about a
+  thread that another account's keys opened, `composer.confirm_send`. No
+  other person can be named by the button.
+- **A link and a text to copy ask first**, as a link in a message does
+  ([link actions](verification.md#link-actions)). Only `https`, `http`
+  and Matrix links open. The text is shown whole, with each character
+  that is not seen named, since what is pasted in a terminal may run.
+- **A form comes first** where the command takes values, with what the
+  bot proposes standing in its fields, so that nothing is sent that was
+  not shown. A required value is never left out. A command whose only
+  parameters are optional ones of a kind that Kyubi does not know is
+  sent without a form (**proposed**): the proposal has clients ask for
+  parameters, and there is nothing to ask.
+- **What the user saw is what is pressed.** A press names the revision
+  of the message and the button on it. The account reads the message
+  again just before it sends, and sends nothing if the bot edited it
+  meanwhile. A form asks only that its own button is still the same, so
+  that a bot may go on editing its text while somebody fills it.
+- **A press answers where it was made.** The message of a thread is
+  answered in the thread, wherever it is shown, and the first message of
+  a thread in the place where its button was pressed. The settings of
+  that place decide whether it may be written to.
+- **A menu presses what it named.** The palette and a message's menu
+  hold the revision they were opened on, and an entry of an older one is
+  refused.
+- **A row that another account's keys opened has no buttons**
+  (**proposed**). A press would tell the bot that this account read the
+  message (D46).
+- **One press at a time.** A button is under way until its event was
+  sent or taken out of the send queue; an error that may pass does not
+  free it. A command that the homeserver refuses for good is taken out
+  of the queue and the user is told. After a restart nothing is under
+  way, though an event may still be queued (**proposed**).
+- **A bot that has left the room** still gets the command
+  (**proposed**): the message is there, and the room gets the event.
+- **Pictures on buttons are not fetched** (superseded by D923): a sign
+  stands for one. An emoji is drawn.
+- **One switch**, `features.bots`, off by default as D920 says. Off, the
+  message shows its text alone.
+
+Reason: people answer a bot by pressing what it offers, and a button is
+a stranger's text with an action behind it. So the user learns what a
+press does and to whom, it does no more than a typed command could, and
+nothing that changed since is sent.
+
+### D922. The tag of a bot, and a bot that prepares a reply (accepted; the choices listed as proposed are proposed)
+
+The third step of the [plan](plans/bots.md), 2026-12-26. What is built
+is in [features-and-mscs.md](features-and-mscs.md#marks-of-bots).
+
+- **Who is taken for a bot.** No released version of the specification
+  says which accounts are bots. Kyubi goes by what it has: somebody who
+  describes commands in the room (D920), and somebody who wrote a
+  message with buttons there that Kyubi loaded (D921). It asks the
+  homeserver nothing for it, so a bot that has done neither has no tag.
+  The other way round, no tag never says that somebody is a person.
+- **Buttons are evidence too** (**proposed**), though MSC4604 lets
+  anybody send them: hardly any client for people does. The tag's
+  tooltip says "Taken for a bot" and on what ground.
+- **For the room alone, until Kyubi quits.** What was seen in one room
+  is not said in another, and nothing of it is written to disk. A bot
+  that takes its buttons away keeps the tag until then.
+- **Where.** Behind the name at the head of a message, in a room and in
+  a thread, and in the list of members. The label of every message says
+  "from a bot", since a message that continues another has no head.
+- **The typing line** says "Helper is preparing a reply…" of a bot and
+  "is typing…" of everybody else, people first. The typing notice is the
+  same for both; nothing new is sent or asked.
+- **One switch**, `features.bots`, off by default as D920 says. Off,
+  nobody has a tag and everybody types.
+
+Reason: whom one talks to matters before one answers, and "is typing" is
+wrong of a program. A mark that a bot states itself needs a profile
+field, which is step 4.
+
+### D923. Pictures on the buttons of bots (accepted)
+
+Takes the place of what D921 says of pictures, 2026-12-26. A button's
+picture is a small picture like a custom emoji (D510) and loads by the
+same rules (D190): with its button on screen, through the account that
+shows the message, under the room's setting for previews and the limits
+of size, and decoded as every preview is. An encrypted one is fetched
+and decrypted as an encrypted image without a thumbnail is, by the size
+that it states. Only a Matrix content address or an encrypted file
+counts; a web address is no picture. While it loads its place is kept,
+and where it may not load or fails a sign stands for it. A button that
+has an emoji as well shows that until the picture is there, and where it
+does not come. The bot may state the picture's width and height, which
+only size its place, at most three times as wide as high.
+
+A button whose picture alone changes is still the same button to a form
+that is open.
+
+Reason: a second way to fetch media would need a second review, and who
+turned previews off for a room did not mean all but the buttons.
 
 ### D930. Received SVG pictures are drawn, whole, each in a decoding process with a short time limit; Mermaid stays code (accepted; the choices listed as proposed are proposed)
 

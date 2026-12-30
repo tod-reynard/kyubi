@@ -264,6 +264,8 @@ data.
 
 Key query parameters on `mockups/workspace.html`:
 
+- `?scene=bots` (`&bots=menu|buttons|form`) shows the commands and
+  buttons of bots.
 - `?frameless=1` hides the top mockup control bar for clean captures.
 - `?theme=dark|light|hc-dark|hc-light` selects a colour scheme.
 - `?look=kyubi|system|fluent|macos|adwaita|breeze|gruvbox|aizome|iron|terminal|clear`
@@ -343,6 +345,9 @@ Key query parameters on `mockups/workspace.html`:
 | Translation — Timeline & composer | [mockups/workspace-translate-dark.png](mockups/workspace-translate-dark.png) | Silent local language detection, quiet clickable translate icon beside the timestamp (`g o` to toggle original), right-click menu, and slim outgoing composer preview |
 | Translation — Bilingual & `/translate` | [mockups/workspace-translate-slash-dark.png](mockups/workspace-translate-slash-dark.png) | Optional bilingual stacked view, per-room translation popover, and `/translate` composer slash command draft preview |
 | Translation — Engines & LLM privacy | [mockups/workspace-translate-setup-dark.png](mockups/workspace-translate-setup-dark.png) | Pure-Rust GlotLID, Bergamot (`fxtranslate`) vs `Hy-MT3-1.8B` vs opt-in AI Agent LLMs, privacy packs, fail-closed remote/auto gates (D16 item 9), and sealed per-space/per-room overrides |
+| Bots — Commands | [mockups/workspace-bots-menu-dark.png](mockups/workspace-bots-menu-dark.png) | Bots' commands in the `/` menu, grouped by bot; Kyubi's own `/ban` keeps the bare name |
+| Bots — Buttons & marks | [mockups/workspace-bots-buttons-dark.png](mockups/workspace-bots-buttons-dark.png) | Buttons under a bot's message, the "Bot" tag, "AI-generated" behind the text, the command that a press sent, and the typing line of a known bot |
+| Bots — Values of a command | [mockups/workspace-bots-form-dark.png](mockups/workspace-bots-form-dark.png) | The form a button opens when its command needs values |
 
 Note that several scenes above illustrate post-M6 designs recorded under
 [../plans/](../plans/README.md) rather than behaviour already shipped in

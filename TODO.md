@@ -3234,24 +3234,6 @@ What M6 built is under Done. What is left of the rules in
       packs". Done when it stands in `kyubi-matrix` and `kyubi-ui` and
       passes on the proved bodies.
 
-- [ ] The property test of bot buttons
-      ([verification.md](docs/verification.md#170-bot-buttons)), by
-      neither Verus role and by an agent that has not read
-      `bot_button`'s specification functions (D77). `placed`,
-      `address_opens`, `press`, `has_form`, `filled` and `reported` are
-      specified and have no check that does not come from the
-      specification. What it covers is in verification.md,
-      *Property tests in the shell*, "Bot buttons". Done when it stands
-      in `kyubi-matrix` and `kyubi-ui` and passes on the proved bodies.
-
-- [ ] The mutation pass of bot buttons, component 170
-      ([verification.md](docs/verification.md#170-bot-buttons), D84), by
-      an agent that is neither its specifier nor its prover, once the
-      bodies are proved. The ledger's entry "Bot buttons, not verified"
-      has the planned mutants. Done when each has run, with the pass's
-      own, and every misreading that Verus accepts has a second
-      statement that fails it.
-
 - [ ] The property test of merged reactions
       ([verification.md](docs/verification.md#132-reactions-of-one-meaning)),
       by neither Verus role and by an agent that has not read
@@ -6557,6 +6539,26 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       test gates pass without weakening Matrix transport isolation or
       E2EE guarantees.
 
+- [ ] Bots' commands, buttons and marks ([plan](docs/plans/bots.md),
+      [design mockup](docs/design/mockups/workspace.html); proposed
+      2026-12-25). *Problem:* a bot's commands have to be known by heart
+      and typed as text, its buttons are not shown, and nothing tells a
+      bot from a person. *Steps 1 to 3 are built*: the commands
+      ([D920](docs/architecture.md#decision-records)), the buttons with
+      their form ([D921](docs/architecture.md#decision-records)) and the
+      tag with the typing line
+      ([D922](docs/architecture.md#decision-records), 2026-12-26),
+      tested against a fake bot and tried in the running app with
+      scripted ones, never with a bot of somebody else's. Step 4 is
+      open. *Intended outcome:* commands of bots in the composer's `/`
+      menu (MSC4391), buttons with a form for values (MSC4604), a "Bot"
+      tag from what Kyubi knows already, and a typing line that says a
+      bot prepares a reply, behind `features.bots`. *Done when:* the
+      four steps of the plan's order of work are built and tested, each
+      with its record; the last one waits for the owner to read the
+      drafts of a profile field for bots and of a mark for AI-generated
+      text.
+
 - [ ] Local machine translation with optional AI-agent LLM backend
       ([plan](docs/plans/machine-translation.md),
       [design mockup](docs/design/mockups/workspace.html),
@@ -7138,6 +7140,43 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Pictures on the buttons of bots
+      ([D923](docs/architecture.md#decision-records),
+      [features-and-mscs.md](docs/features-and-mscs.md#buttons-of-bots)),
+      done 2026-12-26: they load as custom emoji do. Evidence: the view
+      test `a_picture_loads_with_its_button` (asked for only while its
+      button is drawn, the sign where it fails) and, against a mock
+      homeserver, `pictures_on_buttons_are_in_the_row`. Whether a room's
+      setting lets a preview load is asked in one place for all of them,
+      and tested there (D190).
+
+- [x] Second statements for the misreadings of bot commands that Verus
+      accepted
+      ([verification.md](docs/verification.md#160-bot-commands)), done
+      2026-12-26. The mutation pass (D84) had found 23: 22 of BO-7 and
+      one of BO-1. Evidence: the values that caught each of them in the
+      pass's trial stand as four lemmas of `bot_command`, and the module
+      verifies (124 verified, 0 errors). The 23 were not run again with
+      the lemmas as they stand (ledger entry "Bot commands, second
+      statements in values, verified").
+
+- [x] The property test and the mutation pass of bot buttons
+      ([verification.md](docs/verification.md#170-bot-buttons)), done
+      2026-12-26, each by neither Verus role (D77, D84). Evidence: the
+      11 tests of `kyubi-matrix`'s `account/buttons_property_tests.rs`
+      pass on the proved bodies; Verus rejected 127 of 129 planted
+      misreadings, and the statements in values that the other two
+      called for are proved (ledger entry "Bot buttons, the mutation
+      pass, verified").
+
+- [x] The property test of bot commands
+      ([verification.md](docs/verification.md#160-bot-commands)), done
+      2026-12-26 by neither Verus role and by an agent that had not read
+      `bot_command`'s specification functions (D77). Evidence: the 20
+      tests of `kyubi-ui`'s `bot_command_property_tests.rs` pass on the
+      proved bodies and catch 51 planted faults of 51; what they cover
+      is in verification.md, *Property tests in the shell*.
 
 - [x] A decoder that outlives an update (D850, B1300), done 2026-12-26:
       an update may replace the program files while kyubi runs, and the

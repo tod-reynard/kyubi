@@ -238,7 +238,7 @@ impl Workspace {
     /// One field of a form under its label, in key context `context`.
     pub(super) fn add_field(
         &self,
-        label: &'static str,
+        label: impl Into<SharedString>,
         context: &'static str,
         field: &Entity<InputState>,
     ) -> gpui::Div {
@@ -251,7 +251,7 @@ impl Workspace {
                 div()
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
-                    .child(label),
+                    .child(label.into()),
             )
             .child(
                 div()

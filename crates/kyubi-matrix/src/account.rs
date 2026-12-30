@@ -21,7 +21,11 @@ pub mod advice;
 mod arrivals;
 pub mod attachments;
 pub mod avatars;
+pub mod bots;
 pub mod broadcast;
+pub mod buttons;
+#[cfg(test)]
+mod buttons_property_tests;
 pub mod changes;
 mod counts;
 pub mod crypto;

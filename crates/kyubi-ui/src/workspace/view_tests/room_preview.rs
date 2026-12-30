@@ -33,6 +33,7 @@ use tokio::sync::oneshot;
 
 use super::super::create_join::actions as create;
 use super::super::link_opener::LinkAsk;
+use super::super::messages_at::MessagesAt;
 use super::super::one_place_tests::only_when_asked;
 use super::super::room_preview::actions as preview;
 use super::super::{PanelKind, Workspace};
@@ -454,6 +455,33 @@ fn previewing(
     tell(workspace, cx, state);
     take(inbox);
     number
+}
+
+/// D921: a bot's button sends a command, so in a preview it is off: the
+/// account has not joined the room. In the room's own panel it is not.
+#[gpui::test]
+fn a_bots_buttons_are_off_in_a_preview(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    let joined = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, _| {
+            ws.may_press(MessagesAt {
+                panel: ws.layout.focused_panel(),
+                account: 0,
+                room: FAR,
+                thread: None,
+            })
+            .joined
+        })
+    };
+    previewing(&workspace, &inbox, JoinRule::Public, cx);
+    assert!(!joined(&workspace, cx));
+    press(cx, "a");
+    let Some(Asked::Join(_, done)) = take(&inbox).pop() else {
+        panic!("a join");
+    };
+    done.send(Ok(FAR)).expect("waited for");
+    cx.run_until_parked();
+    assert!(joined(&workspace, cx));
 }
 
 /// The one look that waits says that the account can ask; gives what was

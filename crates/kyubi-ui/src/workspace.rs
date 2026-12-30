@@ -107,9 +107,13 @@ mod badge_tests;
 mod badges;
 #[cfg(test)]
 mod beside_tests;
+mod bot_commands;
+mod bot_marks;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
+mod button_form;
+mod buttons;
 mod change_words;
 mod changes;
 mod chrome;
@@ -425,6 +429,7 @@ mod threads_view;
 pub(crate) mod tick;
 mod timeline_list;
 mod timeline_view;
+mod to_bot;
 mod topic;
 mod trust_mark;
 mod typed_in;
@@ -467,6 +472,8 @@ pub use account_page::actions as account_actions;
 pub use add_account::actions as add_account_actions;
 pub use attachment_review::actions as attachment_review_actions;
 pub use broadcast::actions as broadcast_actions;
+pub use button_form::actions as button_form_actions;
+pub use buttons::actions as buttons_actions;
 pub use changes::actions as change_actions;
 pub use connection_form::{ConnectionSnap, actions as account_connection_actions};
 pub use context_menu::actions as context_menu_actions;
@@ -744,6 +751,10 @@ pub struct Workspace {
     file_facts: file_facts::FileFactsUi,
     /// The image packs of the rooms (`custom_emoji.rs`).
     packs: custom_emoji::PacksUi,
+    /// The commands of the rooms' bots (`bot_commands.rs`).
+    bots: bot_commands::BotsUi,
+    /// The buttons under bots' messages (`buttons.rs`, `button_form.rs`).
+    buttons: buttons::ButtonsUi,
     /// The files being saved (`media.rs`).
     media: media::MediaUi,
     /// A message being forwarded (`forward.rs`).
@@ -1057,7 +1068,9 @@ impl Workspace {
             ),
         };
         let motions = motions::Motions::new(cx);
-        let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
+        let this = cx.weak_entity();
+        let light = Tokens::for_look(ThemeMode::Light);
+        let which_key = cx.new(|cx| WhichKey::new(light, this, window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
             os_window::refresh(cx);
@@ -1181,6 +1194,8 @@ impl Workspace {
             arrived: arrived::Arrived::default(),
             file_facts: file_facts::FileFactsUi::new(cx),
             packs: custom_emoji::PacksUi::new(cx),
+            bots: bot_commands::BotsUi::default(),
+            buttons: buttons::ButtonsUi::default(),
             media: media::MediaUi::default(),
             forwards: forward::ForwardUi::default(),
             viewer: None,
@@ -2427,6 +2442,17 @@ impl Workspace {
                 }
                 return;
             }
+            slash::Composed::ToBot(_) if reply.is_some() => {
+                self.refuse(
+                    "Refused: a command to a bot answers no message. Cancel the reply first",
+                    cx,
+                );
+                return;
+            }
+            slash::Composed::ToBot(order) => {
+                self.send_order(at, *order, window, cx);
+                return;
+            }
         };
         // A reply target set by `timeline::Reply` makes this message its
         // reply, carrying the confirmation the user gave for a pooled row
@@ -2602,6 +2628,7 @@ impl Workspace {
         self.share_history.keep(&live);
         self.file_facts.keep(&live);
         self.keep_poll_dialogs(&live, cx);
+        self.keep_button_forms(&live);
         self.text_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
         self.keep_paste(&panels);
@@ -2802,6 +2829,7 @@ impl Workspace {
         all.extend(self.share_history.panel_keys());
         all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
+        all.extend(self.buttons.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
         all.extend(self.pastes.panel_keys());
@@ -2858,6 +2886,7 @@ impl Workspace {
     fn dialog_open(&self, panel: u64) -> bool {
         self.review_dialogs.dialogs.contains_key(&panel)
             || self.poll_dialogs.is_open(panel)
+            || self.buttons.forms.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
@@ -3450,7 +3479,7 @@ impl Workspace {
                         .filter(|_| self.long_ask(panel.raw()).is_none())
                         .map(|s| SendAsSnap {
                             send: s.name(),
-                            text: send_as::confirm_text(&model.label),
+                            text: send_as::question(s, &model.label, Reader::Tree),
                         }),
                     long_message: self.long_ask(panel.raw()).map(long_message::LongAsk::snap),
                     read_only: self.reads_only(panel),
@@ -3889,6 +3918,9 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
+                PanelKind::Thread(..) if self.buttons.forms.contains_key(&panel.raw()) => {
+                    "ThreadPanel dialog_open"
+                }
                 PanelKind::Thread(..) if self.card_open(panel.raw()) => {
                     "ThreadPanel reactions_open"
                 }
@@ -5802,6 +5834,49 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::PickReaction, w, cx| {
                 this.pick_reaction(w, cx);
             }))
+            .on_action(
+                cx.listener(|this, a: &buttons::actions::PressButton, w, cx| {
+                    this.press_button(a, w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &button_form::actions::Next, w, cx| {
+                this.button_form_step(button_form::FormStep::Next, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &button_form::actions::Previous, w, cx| {
+                    this.button_form_step(button_form::FormStep::Previous, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &button_form::actions::NextChoice, w, cx| {
+                    this.button_form_step(button_form::FormStep::Choice(true), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &button_form::actions::PreviousChoice, w, cx| {
+                    this.button_form_step(button_form::FormStep::Choice(false), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &button_form::actions::Choose, w, cx| {
+                    this.button_form_step(
+                        button_form::FormStep::Choose {
+                            field: a.field,
+                            value: a.value,
+                        },
+                        w,
+                        cx,
+                    );
+                }),
+            )
+            .on_action(cx.listener(|this, _: &button_form::actions::Send, w, cx| {
+                this.button_form_step(button_form::FormStep::Send, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &button_form::actions::Cancel, w, cx| {
+                    this.button_form_step(button_form::FormStep::Cancel, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, a: &accounts::ToggleNthReaction, w, cx| {
                 this.toggle_nth_reaction(a.nth, w, cx);
             }))
@@ -7107,6 +7182,7 @@ impl Workspace {
         // The announcer hears what failed to send, read against the rows
         // held before the event, and a lost Tor connection (`announcer.rs`).
         let failed = this.failed_sends(index, &event);
+        this.note_bots(index, &event);
         let state = match &event {
             kyubi_matrix::account::actor::AccountEvent::State(state) => Some(*state),
             _ => None,
@@ -7148,6 +7224,14 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::BotCommands {
+                room,
+                commands,
+                listing,
+            } => {
+                this.bots_loaded(index, room, commands, listing, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Quotes { room } => {

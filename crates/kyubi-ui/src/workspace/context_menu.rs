@@ -45,6 +45,7 @@ use kyubi_settings::groups::{AccountRail, RoomSort};
 
 use self::actions::{At, Subject};
 use super::account_page::actions as account_actions;
+use super::buttons::actions::PressButton;
 use super::changes::actions::ToggleFold;
 use super::forward::actions::Forward;
 use super::inbox::Line;
@@ -67,7 +68,7 @@ use super::timeline_view::{SHOW_THREADS, THREADS};
 use super::unsent::actions as unsent;
 use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _, Pressables};
-use crate::accounts::{self, navigator};
+use crate::accounts::{self, Text, navigator};
 use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
 use crate::features::{self, PaletteOffer};
 use crate::notify::actions::{RowArg, Select};
@@ -289,7 +290,10 @@ const UNPIN_SPACE: &str = "Unpin from the space rail";
 struct Item {
     /// Names it in its accessibility ID, `kyubi.menu.item.<id>`.
     id: &'static str,
-    label: SharedString,
+    /// Its place among several entries of one `id`, from 1.
+    place: Option<usize>,
+    /// What it says, as drawn and in its label.
+    label: Text,
     /// What it does; none for a line that only says something.
     action: Option<Box<dyn Action>>,
     /// Whether the action acts on what is selected or focused, so that the
@@ -312,23 +316,25 @@ struct TabEntry {
     mixed: bool,
 }
 
-impl Item {
-    /// Its ID's end: `id`, and in the menu of a group's tabs, whose entries
-    /// share one, the panel's number.
-    fn key(&self) -> String {
-        self.tab.map_or_else(
-            || self.id.to_owned(),
-            |tab| format!("{}.{}", self.id, tab.panel.raw()),
-        )
-    }
-}
-
 /// The entries of a menu as they are gathered.
 #[derive(Default)]
 struct Items {
     all: Vec<Item>,
     /// Whether the next entry starts a group.
     line: bool,
+}
+
+impl Item {
+    /// Its name among the menu's entries, the end of its ID: `id`, with its
+    /// place among several of one, and in the menu of a group's tabs, whose
+    /// entries share one, with the panel's number.
+    fn name(&self) -> String {
+        match (self.place, self.tab) {
+            (Some(place), _) => format!("{}_{place}", self.id),
+            (None, Some(tab)) => format!("{}.{}", self.id, tab.panel.raw()),
+            (None, None) => self.id.to_owned(),
+        }
+    }
 }
 
 impl Items {
@@ -339,24 +345,25 @@ impl Items {
         action: Box<dyn Action>,
         on: bool,
     ) {
-        self.add(id, label.into(), Some(action), on);
+        self.add(id, &label.into(), Some(action), on);
     }
 
     /// A line that says something and does nothing.
     fn says(&mut self, id: &'static str, label: impl Into<SharedString>) {
-        self.add(id, label.into(), None, false);
+        self.add(id, &label.into(), None, false);
     }
 
     fn add(
         &mut self,
         id: &'static str,
-        label: SharedString,
+        label: &SharedString,
         action: Option<Box<dyn Action>>,
         on: bool,
     ) {
         self.all.push(Item {
             id,
-            label,
+            place: None,
+            label: Text::from(label.to_string()),
             action,
             on_chosen: on,
             starts_group: std::mem::take(&mut self.line) && !self.all.is_empty(),
@@ -367,6 +374,21 @@ impl Items {
     /// An action on the menu's subject once that is chosen.
     fn on_chosen(&mut self, id: &'static str, label: &'static str, action: impl Action) {
         self.push(id, label, Box::new(action), true);
+    }
+
+    /// The `buttons` that a bot put under the menu's message (D921): what
+    /// presses each, and what it is called.
+    fn buttons(&mut self, buttons: Vec<(PressButton, Text)>) {
+        for (at, (press, name)) in buttons.into_iter().enumerate() {
+            self.push("button", "", Box::new(press), true);
+            if let Some(item) = self.all.last_mut() {
+                item.place = Some(at + 1);
+                item.label = Text {
+                    drawn: format!("Press “{}”", name.drawn),
+                    label: format!("Press “{}”", name.label),
+                };
+            }
+        }
     }
 
     /// An action that names its object itself.
@@ -1245,6 +1267,11 @@ impl Workspace {
             }
             items.on_chosen("save", "Save file", media::Save::default());
             items.on_chosen("metadata", "Metadata", facts::ShowDetails::default());
+            items.line();
+        }
+        let buttons = self.button_names(at, row);
+        if !buttons.is_empty() {
+            items.buttons(buttons);
             items.line();
         }
         let has_emoji = !self.emoji_of(panel, (at.account, at.room), row).is_empty();
@@ -2532,11 +2559,11 @@ impl ContextMenu {
         let Some(action) = &item.action else {
             // Read with the entries around it; no key and no press selects it.
             return div()
-                .id(SharedString::from(format!("menu-item-{}", item.id)))
-                .debug_selector(|| format!("menu-item-{}", item.id))
+                .id(SharedString::from(format!("menu-item-{}", item.name())))
+                .debug_selector(|| format!("menu-item-{}", item.name()))
                 .role(Role::MenuItem)
-                .aria_label(item.label.clone())
-                .accessibility_id(format!("kyubi.menu.item.{}", item.id))
+                .aria_label(item.label.label.clone())
+                .accessibility_id(format!("kyubi.menu.item.{}", item.name()))
                 .aria_position_in_set(ix + 1)
                 .aria_size_of_set(self.items.len())
                 .px(scaled(9.))
@@ -2544,7 +2571,7 @@ impl ContextMenu {
                 .text_size(scaled(12.5))
                 .text_color(t.text_muted)
                 .truncate()
-                .child(item.label.clone())
+                .child(crate::emoji::text(item.label.drawn.clone()))
                 .into_any_element();
         };
         let selected = self.quick_at.is_none() && ix == self.selected;
@@ -2554,7 +2581,7 @@ impl ContextMenu {
             .as_ref()
             .and_then(|back| a11y::shortcut(action.as_ref(), back, window, cx));
         let menu = cx.entity().downgrade();
-        let key = item.key();
+        let key = item.name();
         let drawn = item.tab.and_then(|tab| {
             let workspace = self.workspace.upgrade()?;
             Some(workspace.read(cx).listed_tab(tab.panel, tab.mixed))
@@ -2566,7 +2593,7 @@ impl ContextMenu {
         div()
             .id(SharedString::from(format!("menu-item-{key}")))
             .role(Role::MenuItem)
-            .aria_label(spoken.unwrap_or_else(|| item.label.clone()))
+            .aria_label(spoken.unwrap_or_else(|| item.label.label.clone().into()))
             .keys_on(selected)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.items.len())
@@ -2613,7 +2640,7 @@ impl ContextMenu {
                     .min_w_0()
                     .truncate()
                     .when(shown, |d| d.font_weight(FontWeight::SEMIBOLD))
-                    .child(item.label.clone()),
+                    .child(crate::emoji::text(item.label.drawn.clone())),
             )
             .children(mark)
             .children(keys.map(|keys| {

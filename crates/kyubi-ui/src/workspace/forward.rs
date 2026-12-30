@@ -42,6 +42,7 @@ use super::Workspace;
 use super::broadcast::ForwardRoom;
 use super::focused_row::MessagePanel;
 use super::media::file_of;
+use super::row_actions::TimelineUi;
 use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -634,7 +635,7 @@ impl Workspace {
         let asks = self
             .timeline_ui
             .get(&at.panel)
-            .is_some_and(super::TimelineUi::asks_to_send);
+            .is_some_and(TimelineUi::asks_to_send);
         let waits = asks
             || self
                 .panel_numbered(at.panel)

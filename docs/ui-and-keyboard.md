@@ -3822,6 +3822,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g shift-m` | hide the warning about a file of the user's own until kyubi quits (`media::HideWarning`, D581) | yes |
 | `g w` | with the details open, write to the sender about them: a draft in the direct chat (`media::TellSender`, D581) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
+| `b 1` … `b 9` | press the nth button that a bot put under the message (`timeline::PressButton` with `nth`, D921; [Buttons of bots](#buttons-of-bots)); further ones are in the message's menu and the palette. In a thread panel too | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
 | `space i u` | invite someone to the room through the panel's account, sharing the room's history (`invite::Open`; in the dialog `up` and `down` select a suggested person, `enter` puts them in the field and then invites, `tab` goes to the field for a reason and back, `escape` cancels; D498). In the navigator, to the selected room or space; "Invite someone…" in their menus does the same (2026-12-27) | yes |
@@ -3829,6 +3830,34 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `space i r` / `space i w` | for the room's failed invite: retry, sharing the history again / invite without history (`invite::RetryWithHistory` / `SendWithoutHistory`; [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)) | yes |
 | `v 1` … `v 9` / `v e` (`kyubi`); `space v` (Vim keys) in place of `v`; none in `standard`, where the buttons and the palette do it | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
+
+##### Buttons of bots
+
+*Built 2026-12-26 ([D921](architecture.md#decision-records);
+[what they do](features-and-mscs.md#buttons-of-bots)), where `labs.bots`
+is on.* The buttons stand under the text of their message
+(`kyubi.panel.<view>.<p>.row.<key>.button.<n>`, counted from 1). A click
+presses one, and so do `b` and its number on the selected row, the row's
+menu and the palette. An entry of a menu or of the palette that was
+opened before the bot edited its message is refused. A label ends in "…"
+where a form comes first. The label for screen readers says what the
+button does and whom it is for, or why it is off, and no label or
+snapshot has a user ID.
+
+The form stands over the composer (`kyubi.panel.<view>.<p>.button_form`,
+context `ButtonForm`), and takes the focus when it opens.
+
+| Keys | Action |
+|---|---|
+| `enter`, `tab` | the next field; `enter` in the last one sends (`button_form::Next`) |
+| `shift-tab` | the field before (`button_form::Previous`) |
+| `alt-down`, `alt-up` | the next or the previous of a field's fixed values, which are buttons too (`button_form::NextChoice`, `PreviousChoice`) |
+| `secondary-enter` | send from any field (`button_form::Send`) |
+| `escape` | close the form and send nothing (`button_form::Cancel`) |
+
+A value that is missing or does not fit is named under its field, which
+gets the focus. A form or question that is taller than its panel
+scrolls, so its answers and the composer stay in reach.
 
 *Built (2026-12-22, [D250](architecture.md#decision-records)):* editing
 and deleting (`workspace/message_edit.rs`). `e` opens the selected
@@ -7366,7 +7395,10 @@ is `workspace/quick_reactions.rs` and `kyubi-matrix`'s
 Between a timeline panel's rows and its composer, a line names the other
 people typing in the room ([D186](architecture.md#decision-records)):
 "Mara is typing…", "Mara and Tove are typing…", and of more than three
-people the first two and a count.
+people the first two and a count. Of a bot it says "Helper is preparing
+a reply…", after the people
+([D922](architecture.md#decision-records),
+[Marks of bots](features-and-mscs.md#marks-of-bots)).
 
 - The line keeps its height with nobody in it, so nothing moves.
 - It empties when the account stops syncing.
@@ -7834,6 +7866,16 @@ handling, and stable accessibility IDs.
   `composer::RunCommand` runs a line given to it, for a key of one's own
   or `kyubi-ctl do composer::RunCommand '{"line":"/me waves"}'`; the
   draft stays as it is.
+- **Commands of bots** ([D920](architecture.md#decision-records), built
+  2026-12-25, where `labs.bots` is on; how they are typed is in
+  [features-and-mscs.md](features-and-mscs.md#commands-of-bots)) stand
+  below Kyubi's in the same menu, under a line with their bot's name and
+  the tag "Bot", and are chosen with the same keys and clicks. An
+  entry's label ends in "from the bot Gatekeeper". The line of the
+  command also says what the bot wrote about the part at the caret
+  (`kyubi.panel.<view>.<p>.command.about`). Of what a bot wrote
+  `kyubi-ctl` shows the length alone, unless it may show texts. No label
+  and no snapshot has a bot's user ID.
 - **The question of `/join`, `/leave`, `/topic` and `/roomname`** stands
   in the panel, takes the focus and lists every room with what leaving
   it loses (`kyubi.panel.<view>.<p>.rooms`, context `RoomsQuestion`).

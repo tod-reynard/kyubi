@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::attachment::{AttachmentPermit, Unstrippable};
+use kyubi_core::bot_button::Why;
 use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
@@ -34,7 +35,7 @@ use kyubi_core::levels::RoomLevel;
 use kyubi_core::message_arrivals::Came;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::quick_reactions::{Counting, counting};
-use kyubi_core::send::SendPermit;
+use kyubi_core::send::{PrivacyRead, SendPermit};
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
@@ -73,10 +74,12 @@ use super::attachments::{
     self, Attachment, AttachmentSend, Drawn, Items, NotSent, PrepareError, Review,
 };
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
+use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
     file_wait,
 };
+use super::buttons::{Allowed, Buttons, UnderWay, off_text};
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
     IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryKey, RecoveryOutcome,
@@ -394,6 +397,16 @@ pub enum Command {
     },
     /// Send a pack's picture as a sticker, under the send-as check.
     SendSticker(StickerSend),
+    /// Read the commands the bots of a room describe (`super::bots`, D920).
+    /// Answered with [`AccountEvent::BotCommands`] at once, and again when
+    /// asking the homeserver changed them.
+    LoadBotCommands {
+        /// The room.
+        room: RoomKey,
+    },
+    /// Send a bot's command, as a message or without one, under the send-as
+    /// check (D920).
+    SendToBot(BotCommandSend),
     /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
     /// outside any space, or one joined space's rooms (the navigator, D38).
     /// Nothing leaves the machine: the tab is an SDK room-list filter over
@@ -1281,6 +1294,15 @@ pub enum AccountEvent {
         /// The packs.
         packs: Vec<ImagePack>,
     },
+    /// The commands the bots of a room offer, in the order they are listed.
+    BotCommands {
+        /// The room.
+        room: RoomKey,
+        /// The commands.
+        commands: Arc<RoomCommands>,
+        /// How far the homeserver was heard about them.
+        listing: Listing,
+    },
     /// The reactions the account sent most from this computer, the most used
     /// first, each with its plain key (D516): at the start where there are
     /// any, and whenever the counts changed.
@@ -1650,6 +1672,17 @@ pub enum SendError {
     /// The message is not one the account may delete.
     #[error("this account may not delete this message")]
     NotDeletable,
+    /// The bot a command is for, or a person, a room or an event that one of
+    /// its values names, is not one the account can name.
+    #[error("the bot, or something the command names, is not known")]
+    NotNamed,
+    /// The bot of a command is not in the room any more or is ignored now, or
+    /// it does not offer the command as it was when it was read.
+    #[error("the bot has left or changed this command")]
+    BotChanged,
+    /// A press on this button does nothing now, for the core's reason (D921).
+    #[error("{}", off_text(*.0))]
+    ButtonOff(Why),
     /// What was to be sent again or given up holds nothing back any more.
     #[error("it no longer waits to be sent")]
     NothingFailed,
@@ -2898,6 +2931,7 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
     );
+    let bots = Bots::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let downloads = Downloads::new(
         client.clone(),
         acct,
@@ -3021,6 +3055,8 @@ pub async fn start_prepared(
             previews,
             texts,
             packs,
+            bots,
+            pressed: UnderWay::default(),
             downloads,
             file_looks,
             items: Items::default(),
@@ -3218,6 +3254,9 @@ struct Actor {
     texts: Texts,
     /// The image packs of its rooms.
     packs: Packs,
+    bots: Bots,
+    /// The buttons whose press is on its way.
+    pressed: UnderWay,
     /// The files the user saves or views.
     downloads: Downloads,
     /// What the files the UI draws give away.
@@ -3620,6 +3659,18 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
+            }
+            Command::LoadBotCommands { room } => {
+                let online = matches!(actor.sync.state().get(), SyncState::Running);
+                actor.bots.load(room, online);
+            }
+            Command::SendToBot(mut send) => {
+                let _busy = actor.busy.raise();
+                let result = match send.button.take() {
+                    None => actor.bot_command(&send).await,
+                    Some(button) => actor.press_button(&send, button).await,
+                };
+                let _answered = send.done.send(sent_logged(result));
             }
             Command::HeldImagePacks { room } => actor.packs.load(room, true, false),
             Command::SendSticker(send) => {
@@ -4543,6 +4594,7 @@ async fn serve(mut actor: Actor) {
     actor.previews.stop().await;
     actor.texts.stop().await;
     actor.packs.stop().await;
+    actor.bots.stop().await;
     actor.downloads.stop().await;
     actor.file_looks.stop().await;
     actor.gate.stop_all().await;
@@ -4640,6 +4692,9 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NoSuchRow => "no_such_row",
             SendError::NotEditable => "not_editable",
             SendError::NotDeletable => "not_deletable",
+            SendError::NotNamed => "not_named",
+            SendError::BotChanged => "bot_changed",
+            SendError::ButtonOff(_) => "button_off",
             SendError::NothingFailed => "nothing_failed",
             SendError::Busy => "busy",
             SendError::SentMeanwhile => "sent_meanwhile",
@@ -7043,6 +7098,21 @@ async fn answering(
     Ok(quoted::sticker_relation(message))
 }
 
+/// Why something was not queued in a thread, as the composer is told.
+fn unqueued(error: ThreadError) -> SendError {
+    match error {
+        ThreadError::SendAs(error) => error,
+        ThreadError::Queue(error) => SendError::Queue(error),
+        ThreadError::NeedsConfirmation => SendError::NeedsConfirmation,
+        ThreadError::Gone => SendError::Gone,
+        ThreadError::Unknown
+        | ThreadError::NotOpen
+        | ThreadError::Unavailable
+        | ThreadError::Request(_)
+        | ThreadError::NoPermit => SendError::NotOpen,
+    }
+}
+
 impl Actor {
     /// Checks and sends a sticker that answers nothing.
     async fn sticker(
@@ -7108,17 +7178,138 @@ impl Actor {
             .queue_reply(permit, thread, sticker, confirmed, main)
             .await
             .map(|_handle| ())
-            .map_err(|error| match error {
-                ThreadError::SendAs(error) => error,
-                ThreadError::Queue(error) => SendError::Queue(error),
-                ThreadError::NeedsConfirmation => SendError::NeedsConfirmation,
-                ThreadError::Gone => SendError::Gone,
-                ThreadError::Unknown
-                | ThreadError::NotOpen
-                | ThreadError::Unavailable
-                | ThreadError::Request(_)
-                | ThreadError::NoPermit => SendError::NotOpen,
-            })
+            .map_err(unqueued)
+    }
+
+    /// Checks and sends a bot's command (D920), in a thread as
+    /// [`Self::sticker_in_thread`] sends a sticker.
+    async fn bot_command(&mut self, send: &BotCommandSend) -> Result<(), SendError> {
+        let (permit, main) = self.may_send_to_bot(send).await?;
+        if !self.bots.offers(send).await {
+            return Err(SendError::BotChanged);
+        }
+        let invocation = Invocation::of(&self.client, &self.keys, send, send.hidden)
+            .await
+            .ok_or(SendError::NotNamed)?;
+        let Some(thread) = send.thread else {
+            return self.invoke(permit, invocation).await;
+        };
+        self.permitted_room(&permit)?;
+        let message = ThreadMessage::Command(invocation);
+        self.threads
+            .queue_reply(permit, thread, message, send.confirmed, main)
+            .await
+            .map(|_handle| ())
+            .map_err(unqueued)
+    }
+
+    /// Asks what a command to a bot asks before it is sent: the pool's
+    /// question about the root of the thread it goes to, and the send-as
+    /// check. Gives its permit, and the room's live timeline if the command
+    /// goes to a thread.
+    async fn may_send_to_bot(
+        &mut self,
+        send: &BotCommandSend,
+    ) -> Result<(SendPermit, Option<(Arc<Timeline>, u64)>), SendError> {
+        let room = send.room;
+        let mut main = None;
+        if let Some(thread) = send.thread {
+            let open = self.timelines.get(&room);
+            main = open.map(|open| (Arc::clone(&open.timeline), open.generation));
+            let timeline = main.as_ref().map(|(timeline, _)| Arc::clone(timeline));
+            if !send.confirmed && self.threads.asks_at(room, thread, timeline).await {
+                return Err(SendError::NeedsConfirmation);
+            }
+        }
+        let permit = self
+            .send_checks
+            .check(
+                &self.client,
+                &self.keys,
+                send.send_as,
+                room,
+                LookupFor::of(send.thread.as_ref()),
+                Some(send.target),
+            )
+            .await?;
+        Ok((permit, main))
+    }
+
+    /// Sends the command of a button that was pressed (D921), as the core
+    /// allows it for what the message and its room are now. It goes to
+    /// `send.thread`, which every question before it is asked of too.
+    async fn press_button(
+        &mut self,
+        send: &BotCommandSend,
+        button: ButtonPress,
+    ) -> Result<(), SendError> {
+        let place = edits::Place {
+            room: send.room,
+            thread: button.shown_in,
+            row: button.pressed.row,
+        };
+        let (permit, _) = self.may_send_to_bot(send).await?;
+        self.permitted_room(&permit)?;
+        // Read after the questions, which take a while: the message may have
+        // been edited meanwhile (B1424).
+        let (timeline, item) = self.message_at(send.room, place).await?;
+        let ButtonPress { pressed, over, .. } = button;
+        let changed = || SendError::ButtonOff(Why::Changed);
+        let event = item.event_id().ok_or_else(changed)?.to_owned();
+        let goes = match send.thread {
+            None => None,
+            Some(thread) => Some(self.threads.root_of(thread).ok_or(SendError::NotOpen)?.1),
+        };
+        let sdk_room = timeline.room();
+        let own = sdk_room.own_user_id();
+        let original = item.original_json().map(|raw| raw.json().get());
+        let edit = item.latest_edit_json().map(|raw| raw.json().get());
+        let now = Buttons::read(original, edit, own.as_str());
+        let bots = self.keys.user(item.sender()) == send.bot;
+        let stands = item.content().thread_root();
+        if !bots || !pressed.is_for(&send.name, (&event, stands.as_deref()), goes.as_deref()) {
+            return Err(changed());
+        }
+        let mark = pressed.mark(sdk_room.room_id().to_owned(), event.clone());
+        // `ReadOnly::admit` refused the command where the setting is on or
+        // cannot be read.
+        let read_only = PrivacyRead::Value(false);
+        let allowed = Allowed::in_room(sdk_room, send.hidden, read_only).await;
+        let under_way = self.pressed.holds(&mark);
+        let hidden = pressed
+            .now(now.as_ref(), &send.arguments, allowed, under_way)
+            .map_err(SendError::ButtonOff)?;
+        let invocation = Invocation::of(&self.client, &self.keys, send, hidden)
+            .await
+            .ok_or(SendError::NotNamed)?;
+        let invocation = invocation.of_button(pressed.said(&event), &event, goes.as_deref());
+        let (content, kind) = invocation
+            .into_raw()
+            .map_err(|e| SendError::Queue(Box::new(e)))?;
+        let queue = sdk_room.send_queue();
+        let failed = |e| SendError::Queue(Box::new(matrix_sdk_ui::timeline::Error::from(e)));
+        let (_, updates) = queue.subscribe().await.map_err(failed)?;
+        let handle = queue.send_raw(content, kind).await.map_err(failed)?;
+        self.pressed
+            .follow(mark, sdk_room.clone(), handle, updates, over);
+        if let Some(thread) = send.thread {
+            self.threads.took_part(thread).await;
+        }
+        Ok(())
+    }
+
+    /// Queues a bot's command in the room `permit` names, under the send-as
+    /// check's permit, taken by value (SA-7).
+    async fn invoke(&self, permit: SendPermit, invocation: Invocation) -> Result<(), SendError> {
+        let room = self.permitted_room(&permit)?;
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let raw = invocation.into_raw();
+        let (content, kind) = raw.map_err(|e| SendError::Queue(Box::new(e)))?;
+        let queue = open.timeline.room().send_queue();
+        let queued = queue.send_raw(content, kind).await;
+        queued
+            .map(|_handle| ())
+            .map_err(|e| SendError::Queue(Box::new(e.into())))
     }
 
     /// Carries out a draft command, one at a time, so that the store holds

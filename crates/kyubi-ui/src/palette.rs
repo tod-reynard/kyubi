@@ -40,6 +40,7 @@ use crate::theme::{
     OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled, shape::Depth as _, spaced,
 };
 use crate::workspace::Workspace;
+use crate::workspace::buttons_actions::PressButton;
 use crate::workspace::forward::{Tick, actions as forward};
 use crate::workspace::key_tip::key_cap;
 use crate::workspace::switcher::{Destination, How, Places};
@@ -297,6 +298,9 @@ pub struct Offer {
     pub muted_accounts: Vec<usize>,
     /// The reactions the focused timeline's selected message has.
     pub reactions: Vec<String>,
+    /// The buttons a bot put under the selected message, by what they are
+    /// called.
+    pub buttons: Vec<(PressButton, Text)>,
     /// The user's own quick reactions there: each one's place and name.
     pub quick_reactions: Vec<(usize, String)>,
     /// Whether an invite of the focused timeline's room failed and waits
@@ -353,6 +357,7 @@ impl Offer {
             muted: true,
             muted_accounts: Vec::new(),
             reactions: Vec::new(),
+            buttons: Vec::new(),
             quick_reactions: Vec::new(),
             failed_invite: true,
             status_bar: kyubi_settings::groups::StatusBar::default(),

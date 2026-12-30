@@ -77055,6 +77055,282 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   of BO-3, BO-10 and BO-13. `Debug` for the new types is in `fmt.rs`
   (D30).
 
+### 2026-12-26, Bot commands, verified
+
+- **Component and properties**:
+  [160. Bot commands](verification.md#160-bot-commands), against the
+  spec of the third freeze (e090b68e). Proved: BO-1 to BO-15, which are
+  the contracts of the fourteen functions and all 25 lemmas. Not proved:
+  none. The entry of the specification is "Bot commands, not verified",
+  above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in that entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model,
+    no subagent, and no escalation to the specifier.
+
+- **Size**: `bot_command.rs` went from 2461 to 3983 lines, and from 1883
+  to 3310 without blank and comment lines. Of the 1427 added, about 420
+  are exec code and 1010 specification, contracts and proof, by a script
+  that counts `spec fn`, `proof fn`, clauses, `proof` blocks and asserts
+  as proof: a ratio of 2.4. New and private: 13 exec functions, 25
+  lemmas and 5 specification functions.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. All bodies and proofs were written before the first run.
+  Runs of the module (`focus`, `--verify-module bot_command`, 85 to 153
+  s where they reached the solver):
+  - One stopped before the solver: a lemma of component 114 that became
+    `pub(crate)` named a specification function that was not.
+  - 114 verified and 6 errors. In three functions a `return` inside a
+    loop needed its lemma called there, since a loop knows nothing from
+    before it; one lemma lacked a trigger; and in two the prover did not
+    know that a slice has no more than `usize::MAX` elements.
+  - 120 verified, 0 errors: every obligation, at the second run that
+    reached the solver.
+  - 119 and 1: clippy's `usize::from` of a boolean has no specification.
+    Written with two calls instead; 120 and 0.
+  - Trimming: one run without any of the 87 one-line asserts, 8 on a
+    copy outside the tree that took one hint in each function away, and
+    one that showed a hint of `lemma_forms` to be needed after all,
+    which the copy had passed without. 42 went.
+  - The whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,966 verified, 0 errors, in 8 min 31 s before trimming and 5 min 58
+    s after it. The module took 2.9 s of solver time; the dearest
+    function is `lemma_bo5_the_range_is_where_it_may_come_to`, with 6.9
+    million units.
+  - `cargo clippy -p kyubi-core --all-targets -- -D warnings`, rustdoc
+    with warnings denied, the plain build, verusfmt and
+    `scripts/verus-api-check.py` (807 files, 0 findings) passed. So did
+    `cargo test -p kyubi-core`, which holds no test.
+
+- **Exec bugs a failed proof exposed**: none; every failure was a
+  missing hint, or a library function without a specification.
+
+- **Second statements**: as in the specification's entry; all proved.
+
+- **Mutants**: run on 2026-12-26 by an independent mutation pass (D84),
+  Claude Opus 5.6, neither the specifier nor the prover, on a copy of
+  6e97e2a23 outside the tree. 129 run, 105 rejected, 24 accepted: one is
+  the same function, and 23 are misreadings, 22 of BO-7 and one of BO-1,
+  which go to the specifier. No specification was changed.
+
+  The runs were focused (`focus`, `--verify-module`), not the whole
+  gate. That is enough here: by grep, no other module of `kyubi-core`
+  uses a specification function of `bot_command` (only `fmt.rs` names
+  its types), and no mutant touches `command`. Most runs held up to 22
+  mutants, each in a copy of the module of its own, so that no error of
+  one could be another's. Each of the 24 was then run alone in the place
+  of `bot_command.rs`: 120 verified, 0 errors. A failed `compute_only`
+  hides a module's other errors, so 57 of the misreadings the values
+  caught ran again without those lemmas.
+
+  Of the planned 55, in 58 variants, all were rejected. The misreadings:
+  (1) to (7), (9), (12) to (22), (32) to (34), (36), (38) to (43) and
+  (48) to (53) by the lemmas in values; (8), (11), (37) and (44) by the
+  literal clauses of `share`, `whole_number`, `parameter_at` and
+  `takes`, (11) also by the round trip and (37) by the relation of BO-5;
+  (10) by the round trip and the values; and (35) by the prover's
+  `lemma_forms`. Without the values all of them but (13) still fail: (5)
+  to (7) by `spec_dealt`, (9) by `lemma_bo5_the_hint_is_what_runs`,
+  (14), (15), (38) and (39) by the literal clauses of `fit`, (20) by
+  `lemma_bo10_no_bot_stands_in_the_way`, (36), (43), (48) and (52) by
+  those of their functions, and the others in the proof of a body or in
+  a private lemma that states the literal clause. (13), the server name
+  before the number, has nothing but the values. The slips (23) to (31),
+  (45) to (47), (54) and (55) each failed inside the changed function;
+  (24) was run for both kinds of broken word, (27) for twenty digits and
+  for zeros in front, and (30) in `offered` and in `is_offered`.
+
+  Of its own, 61 misreadings and 10 slips. Rejected misreadings: BO-1,
+  only `"` quotes, and an empty quotation is no word; BO-2, a quotation
+  without an end is a word, a mention may stand right behind a closing
+  mark, or one that starts with a space may, `at` is the mark's place,
+  an offset at the end is refused, and a mention before `from` is not
+  the draft's; BO-3, an array may get no word; BO-4, the last word is
+  the one too many; BO-5, one word too many leaves none a parameter,
+  `first` is `last` before a free string, and `first` is the last array
+  up to `last`; BO-6, `-0` is refused, and `+5` read; BO-7, in marks a
+  text goes before a fixed text, a quoted word is never a number, a
+  mixed word is nothing, a mention's text is a boolean or a server name,
+  and a mention is never a text; BO-8, the default of an untypable or of
+  a required parameter is not judged, and a key counts as given twice
+  only among optional or among readable parameters; BO-9, the localpart
+  makes another command; BO-10, `Nobody` is `Plain`, and a localpart of
+  two bots is ambiguous whoever has the name; BO-12, never the bare
+  name, Kyubi's own name does not lengthen the form, and a second
+  description has the form of the first; BO-13, no digit in front of a
+  key, no `/` within a name, only U+FE0F of the variation selectors, and
+  only U+E0000 to U+E007F of the last block; BO-14, an array of booleans
+  takes nothing, and one of strings is a free string; BO-15, `y` is
+  true, and mixed case is refused. In seven, (35) among them, what
+  failed was a private lemma of the prover or the proof of the body. For
+  each a counterexample, proved in the copy, shows that a frozen clause
+  is false too. Nine slips failed inside the changed function: a
+  mention's place taken too late, the hint's array compared with the
+  word itself, the bots in the way asked by the bare name, a key not
+  compared with the one before, the closing mark looked for from the
+  opening one, a character of three at the name's end not looked at, the
+  last place of the list not looked at, a lost minus, and a wrong place
+  for the best variant.
+
+  The tenth slip is no other behaviour: `word - taker < over` for `<=`
+  in `parameter_at`, as `word - over` is `taker` where the two are
+  equal.
+
+  **Survivors, BO-7** (22). `spec_reads` and `spec_order` are open, and
+  every clause of `fit` that says which kinds fit and which goes first
+  names them, so a wrong arm changes the clause with the body. The
+  literal clauses and the values never speak of an alias, a room or an
+  event, never have a server name for an answer, and have in quotation
+  marks only a number, a text and fixed values. Accepted were:
+  - What a word is read as: a link to an event is also a room; an alias
+    is also a room; a room ID is also an alias; the facts of an alias, a
+    room and an event change places; an event cannot be read at all, or
+    a server name; a user ID is also a server name; a whole number or a
+    boolean is no server name.
+  - In quotation marks: a boolean, a server name or a user cannot be
+    read.
+  - A mention: that of a room is no alias; it names no alias, no room
+    and no event; it is never a text, unless `quoted`, which the shell
+    never sets with it. Without that exception the clause on quotation
+    marks catches it, by facts that never occur together.
+  - The order: a room before an alias; an event before a room; a boolean
+    before a number; a user before both; a server name before a user; a
+    text before a server name; a text before an alias, a room, an event
+    and a server name; a fixed text before a fixed number listed ahead
+    of it.
+
+  With the facts the shell gives now, five of the order's change nothing
+  that is sent: event and room, boolean and number, user and number, and
+  server name and user never meet in one word, and a text and a server
+  name are sent alike. The other 17 send another value, refuse a right
+  word or take a wrong one. A room before an alias is one of them: the
+  shell sets both facts for the mention of a room that has an address,
+  so the reading of section 160 that beside server names "no word can be
+  two" does not hold.
+
+  **Survivor, BO-1** (1). A mark within a mention's name closes a
+  quotation: `spec_close` and `close` called with no mentions. No value
+  has a mention in a quotation, `lemma_bo1_any_text_can_be_a_word` has
+  no mentions, and `spec_marked` asks of the first mark alone that no
+  mention holds it. With `the boys'` a mention, `'ask the boys' now'` is
+  then two words, and with `O'Brien` one, `'ask O'Brien'` is refused.
+
+  What would catch them, tried in the copy and not added: for BO-7,
+  values of a word with every fact against all eight kinds listed from
+  the last to the first, and again without the kind that won; of each
+  fact alone against every kind but its own; of each kind but a text
+  alone for a quoted word, and of the four names and a text for a
+  mention; and the fixed number listed before the fixed text. For BO-1,
+  the value of a quotation around a mention that holds its mark. The
+  unchanged module verifies with them, and each of the 23 fails.
+
+- **Second check**: `kyubi-ui`'s `bot_command_property_tests.rs`,
+  2026-12-26, by neither Verus role (D77): 20 tests, all passing on the
+  proved bodies, which find nothing and catch 51 planted faults of 51.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `usize::from(bool)` has no
+  specification. No assumption was needed.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The verus-auditor audited the first two freezes
+  and not the third, which is the one proved (D89). On the high-stakes
+  list; the owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 160 lists under *Not proved*.
+
+- **Notes**:
+  - In component 114, eight exec helpers (`parts`, `word_start`,
+    `word_end`, `span`, `quoted`, `close`, `space`, `wide`), eight
+    lemmas (seven of `command/words.rs`, and `lemma_escaped` of
+    `command/built.rs`) and three specification functions (`spec_apart`,
+    `spec_passed`, `spec_none`) became `pub(crate)`. Their bodies and
+    contracts did not change.
+  - `resolve` and `written` do not call `offered`. `first_meant` and
+    `others` go through the descriptions and ask whether one is offered
+    only where it could be meant, and `lemma_meant` ties them to the
+    walks of the specification.
+  - Measured once in a release build outside the tree, with no claim
+    beyond that container: `value_words` took 0.6 ms or less on 64 KiB,
+    with 32,768 mentions too, and grew with the length; `resolve` and
+    `written` took under 0.02 ms on 5,000 descriptions, and `offered` 34
+    ms.
+
+### 2026-12-26, Bot commands, second statements in values, verified
+
+- **Component and properties**:
+  [160. Bot commands](verification.md#160-bot-commands), BO-1 and BO-7.
+  Four lemmas more, all proved:
+  `lemma_bo1_a_mark_in_a_mention_in_values`,
+  `lemma_bo7_the_order_in_values`,
+  `lemma_bo7_each_fact_is_of_one_kind_in_values` and
+  `lemma_bo7_quoted_and_mentioned_in_values`. No specification function,
+  contract or body changed. They answer the 23 misreadings that the
+  mutation pass found accepted (the entry "Bot commands, verified",
+  above).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. The lemmas
+  evaluate values, so no prover was needed.
+
+- **Size**: 445 lines added to `bot_command.rs`, all proof.
+
+- **Effort**: one run of the module, 124 verified and 0 errors, in 2 min
+  6 s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: these are.
+
+- **Mutants**: the 23 were not run again. The mutation pass had tried
+  the values that would catch them, and each of the 23 failed with
+  those. The four lemmas state every one of those values, and beside
+  them: a number, a boolean and a server name alone against every kind
+  but their own; a text alone; a number in quotation marks; that a
+  mention is no number, boolean or server name; and a mention at whose
+  mark the quotation would be cut in two. The other 106 mutants were not
+  run again either; a lemma more cannot make Verus accept one.
+
+- **Second check**: `kyubi-ui`'s `bot_command_property_tests.rs`, as
+  before.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier compared each value with the prose of
+  BO-1 and BO-7. The verus-auditor has not seen the lemmas.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing new.
+
+- **Notes**: none.
+
 ### 2026-12-26, Bot buttons, not verified
 
 - **Component and properties**:
@@ -77288,6 +77564,195 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `is_https` and `utf8` of `network` are `pub(crate)`. `spec_rows_hold`
   subtracts rows and does not add to them, as the body should. `Debug`
   for the new types is in `fmt.rs` (D30).
+
+### 2026-12-26, Bot buttons, one lemma not verified
+
+- **Component and properties**:
+  [170. Bot buttons](verification.md#170-bot-buttons), against the spec
+  of the second freeze (8de9359b2). Proved: the contracts of the six
+  functions, which state BB-1 to BB-12, and 14 of the 15 lemmas. Not
+  proved: `lemma_bb6_a_form_only_turns_into_sending`, a second statement
+  of BB-6, which is false as written (*Spec review*). It stands with its
+  full `ensures`, failing, so the gate on `kyubi-core` fails on it. The
+  entry of the specification is "Bot buttons, not verified", above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in that entry.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model
+    and no subagent. One escalation to the specifier, the false lemma.
+
+- **Size**: `bot_button.rs` went from 1809 to 2426 lines, and from 1459
+  to 2038 without blank and comment lines. New and private: 12 lemmas
+  and five exec functions (`taken`, `rows_hold`, `fields_of`, `stopped`,
+  `press_command`). In `bot_command.rs` `lemma_push` is `pub(crate)`,
+  and `lemma_required_is_kept` is new, so that `lemma_kept` stays
+  private.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. All bodies and proofs were written before the first run.
+  Runs of the module (`focus`, `--verify-module`, 1 min 49 s to 2 min 25
+  s, most of it the build of the crate):
+  - `bot_button` and `bot_command`: 182 verified, 3 errors.
+    `lemma_rows_agree` lacked a call that the bot's rows rise; the loop
+    of `filled` lacked in its invariant what `kept` had answered; and
+    `lemma_sent_or_not` was stated without a bound on the list, under
+    which it is false.
+  - `bot_button` alone: 58 verified, 2 errors. The bound was missing at
+    two calls. In `press` it needed the slice's `len()` named, as the
+    finding of 2026-12-07 has it; the other is the false lemma.
+  - Both: 185 verified, 1 error, that lemma.
+  - On a copy outside the tree: the counterexample and the lemma with a
+    bound (63 verified, and the frozen lemma's error).
+  - Trimming, on that copy with the bound added: one run of 42 variants
+    of the module, each without one assert, and three that took out
+    together what each could do without. 21 of the 42 asserts went, with
+    the branches they emptied.
+  - The whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    9,488 verified, 1 error, in 8 min 42 s; after the changes for clippy
+    below the same, in 8 min 26 s.
+  - `cargo clippy -p kyubi-core --all-targets -- -D warnings` found six
+    things at its first run (three `len() == 0`, a `match` for a
+    `let .. else`, and a binding and a block that only the proof used),
+    and rustdoc two links whose target the new `use` made redundant.
+    With those mended both pass, as do `cargo test -p kyubi-core`, which
+    holds no test, verusfmt and `scripts/verus-api-check.py` (857 files,
+    0 findings).
+
+- **Exec bugs a failed proof exposed**: none; the failures were missing
+  hints, and the one lemma.
+
+- **Second statements**: as in the specification's entry; all proved but
+  the relation `lemma_bb6_a_form_only_turns_into_sending`. BB-6 has the
+  clauses of `press` on `Form` and `Send`,
+  `lemma_bb6_what_is_required_is_given` and
+  `lemma_bb6_commands_in_values` beside it.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: missing, as in the specification's entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature. Two links in doc comments
+  lost a target that had become redundant.
+
+  Escalated: `lemma_bb6_a_form_only_turns_into_sending` bounds neither
+  `parameters` nor `given`. `spec_sent` reads the field at
+  `(given.len() - 1) as usize`, and `spec_kept` gives the places of the
+  parameters as `usize`, while `spec_is_filled` asks each field by its
+  own place. Past `usize::MAX` these are different fields. Verus does
+  not know how wide `usize` is, and with 32 bits the lemma is false. The
+  counterexample, proved on the copy, where `usize::MAX` is `u32::MAX`
+  and the casts of `usize::MAX + 1` and `usize::MAX + 2` wrap to 0 and
+  1: `usize::MAX + 3` parameters with keys of their own, all readable
+  and required, but the one at 1, which is optional, and the one at
+  `usize::MAX + 1`, which is optional, not readable and so left out; and
+  a value that fits in each field but the last, which is empty. The last
+  field's place wraps to the parameter at 1, so `spec_is_filled` holds;
+  `spec_sent` reads field 0, which is required, and finds it missing. So
+  with nothing in the way a press shows the form with those values as
+  without them, where the lemma says that it sends. With 64 bits there
+  are not enough keys for a list that long, so there the lemma holds,
+  but Verus is told nothing of the width.
+
+  With `parameters.len() <= usize::MAX` in the `requires`, which is
+  Kyubi's wording for such lemmas (the finding of 2026-12-07 in
+  [implementation/verus.md](implementation/verus.md)) and what
+  `lemma_bb6_what_is_required_is_given` has already, the body that
+  stands in the tree proves it; that was run on the copy. No exec
+  function is affected, as a slice's length is a `usize`.
+
+  No misreading that the spec would let pass was noticed while proving.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `lemma_bb6_a_form_only_turns_into_sending`, an
+  open item of `TODO.md`; and what section 170 lists under *Not proved*.
+
+- **Notes**: `egress` had to export nothing more.
+  `lemma_la7_the_answer_is_a_function_of_the_link`, which it exports
+  already, says that a `file` address has none of the known schemes, and
+  that is all `lemma_bb8_what_opens_is_not_refused` needs. `press` asks
+  `kept` twice for a command, once for the number of fields and once in
+  `filled`; a command has few parameters.
+
+### 2026-12-26, Bot buttons, verified
+
+- **Component and properties**:
+  [170. Bot buttons](verification.md#170-bot-buttons), BB-1 to BB-12,
+  whole: `lemma_bb6_a_form_only_turns_into_sending`, which "Bot buttons,
+  one lemma not verified" left failing, has
+  `parameters.len() <= usize::MAX` in its `requires`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in that entry.
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  shell, which is neither the specifier nor the prover. It took over the
+  precondition the prover had proposed and tried; a specifier has not
+  looked at it again.
+- **Size**: one line.
+- **Effort**: one run of the module (`focus`), without an error.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: all proved.
+- **Mutants**: planned in "Bot buttons, not verified", not run (D84).
+- **Second check**: missing, an open item of `TODO.md` (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: no contract of a function changed. A slice has never
+  more elements than `usize::MAX`, so no call is left out.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 170 lists under *Not proved*.
+- **Notes**: none.
+
+### 2026-12-26, Bot buttons, the mutation pass, verified
+
+- **Component and properties**:
+  [170. Bot buttons](verification.md#170-bot-buttons), BB-1 and BB-3. A
+  case more in `lemma_bb1_drawn_in_values` and one in
+  `lemma_bb3_rows_in_values`. No specification function, contract or
+  body changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the pass by a subagent of `claude-opus-5-6` that
+  was neither specifier nor prover and had read the proofs too; the two
+  cases by the session that builds the shell.
+- **Size**: 36 lines, all proof.
+- **Effort**: 15 runs that verify for the pass, and one for the two
+  cases: 60 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: the two cases are.
+- **Mutants**: 129, the planned ones among them, each a misreading of
+  one rule in the specification functions. 127 were rejected. Two were
+  accepted once the literal second statement was misread too: a button
+  with a picture alone that holds no ID against a later one (BB-1), and
+  a later button with a used ID that does not count for the rule of the
+  rows (BB-3). Both cases were tried by the pass and fail the two.
+  `spec_kept` and `spec_act_answer`, which are other components', were
+  not changed.
+- **Second check**: `kyubi-matrix`'s
+  `account/buttons_property_tests.rs`, built the same day: 11 tests, by
+  neither Verus role. It found nothing.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none beyond the pass.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 170 lists under *Not proved*.
+- **Notes**: none.
 
 ### 2026-12-26, Fetching old messages, not verified
 

@@ -75,6 +75,7 @@ use super::stickers::Sticker;
 use super::thread_reactions::{Asks, ThreadReaction};
 use super::timeline_list::{EARLIER_ROW_GONE, NO_EARLIER_ROW, Record, RowMove};
 use super::timeline_view::RowFrame;
+use super::to_bot::ToBot;
 use super::who_reacted::Card;
 use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::accounts::Reader;
@@ -210,6 +211,14 @@ enum ThreadWaiting {
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
+    /// A command to a bot the actor refused for the same reason.
+    PooledToBot {
+        /// The command.
+        send: ToBot,
+        /// Whether it already carried the user's confirmation that
+        /// `composer.confirm_send` asked for, which it carries again.
+        send_confirmed: bool,
+    },
     /// A reaction to one of the thread's messages (`thread_reactions.rs`).
     Reaction {
         /// The reaction.
@@ -304,8 +313,9 @@ impl PanelUi {
             Some(
                 ThreadWaiting::PooledRoot { .. }
                     | ThreadWaiting::PooledSend(_)
+                    | ThreadWaiting::PooledToBot { .. }
                     | ThreadWaiting::Long { .. }
-                    | ThreadWaiting::Send(PendingSend::Text { .. })
+                    | ThreadWaiting::Send(PendingSend::Text { .. } | PendingSend::ToBot(_))
             )
         )
     }
@@ -347,6 +357,7 @@ impl ThreadState {
             match &mut ui.send_confirm {
                 Some(ThreadWaiting::Send(pending)) => pending.move_to(now),
                 Some(ThreadWaiting::PooledSticker { sticker, .. }) => sticker.move_to(now),
+                Some(ThreadWaiting::PooledToBot { send, .. }) => send.move_to(now),
                 Some(ThreadWaiting::Reaction { reaction, .. }) => reaction.move_to(now),
                 Some(
                     ThreadWaiting::PooledSend(_)
@@ -784,6 +795,16 @@ impl ThreadsUi {
         let slot = &mut self.panels.entry(panel).or_default().send_confirm;
         let arriving = ThreadWaiting::PooledSticker {
             sticker,
+            send_confirmed,
+        };
+        hold_thread(slot, arriving).is_some()
+    }
+
+    /// The same for a command to a bot.
+    pub(super) fn hold_to_bot(&mut self, panel: u64, send: ToBot, send_confirmed: bool) -> bool {
+        let slot = &mut self.panels.entry(panel).or_default().send_confirm;
+        let arriving = ThreadWaiting::PooledToBot {
+            send,
             send_confirmed,
         };
         hold_thread(slot, arriving).is_some()
@@ -2569,6 +2590,10 @@ impl Workspace {
                 }
                 return true;
             }
+            super::slash::Composed::ToBot(order) => {
+                self.send_order(at, *order, window, cx);
+                return true;
+            }
         };
         self.dispatch_thread_send(panel, body, false, window, cx);
         true
@@ -2790,8 +2815,8 @@ impl Workspace {
             ThreadWaiting::Send(change @ PendingSend::Change { .. }) => {
                 Some((change.name(), super::send_as::confirm_text(label)))
             }
-            ThreadWaiting::Send(sticker @ PendingSend::Sticker(_)) => {
-                Some((sticker.name(), super::send_as::confirm_text(label)))
+            ThreadWaiting::Send(send @ (PendingSend::Sticker(_) | PendingSend::ToBot(_))) => {
+                Some((send.name(), super::send_as::question(send, label, reader)))
             }
             ThreadWaiting::Send(
                 PendingSend::Text { .. }
@@ -2803,7 +2828,9 @@ impl Workspace {
             }
             // A question of its own (`long_message.rs`).
             ThreadWaiting::Long { .. } | ThreadWaiting::Send(PendingSend::Long { .. }) => None,
-            ThreadWaiting::PooledRoot { .. } | ThreadWaiting::PooledSticker { .. } => {
+            ThreadWaiting::PooledRoot { .. }
+            | ThreadWaiting::PooledSticker { .. }
+            | ThreadWaiting::PooledToBot { .. } => {
                 let by = self.root_decrypter(reader, account, room, thread);
                 Some((
                     POOLED_THREAD_REPLY,
@@ -2813,6 +2840,21 @@ impl Workspace {
             ThreadWaiting::Reaction { reaction, asks } => {
                 Some(("react", self.reaction_question(reader, reaction, *asks)?))
             }
+        }
+    }
+
+    /// The user ID that the same dialog draws, where the command that waits is
+    /// for a bot whose name does not tell it apart.
+    pub(super) fn thread_waiting_bot(&self, panel: PanelId) -> Option<&str> {
+        match self
+            .threads
+            .panels
+            .get(&panel.raw())?
+            .send_confirm
+            .as_ref()?
+        {
+            ThreadWaiting::Send(send) => send.bot()?.drawn_id(),
+            _ => None,
         }
     }
 
@@ -2922,6 +2964,13 @@ impl Workspace {
                 sticker,
                 send_confirmed,
             } => self.send_sticker(sticker.confirmed_root(), send_confirmed, window, cx),
+            ThreadWaiting::Send(PendingSend::ToBot(send)) => {
+                self.send_to_bot(send, true, window, cx);
+            }
+            ThreadWaiting::PooledToBot {
+                send,
+                send_confirmed,
+            } => self.send_to_bot(send.confirmed_root(), send_confirmed, window, cx),
             ThreadWaiting::Reaction { reaction, asks } => {
                 self.send_thread_reaction(reaction.confirmed(asks), window, cx);
             }
@@ -3154,6 +3203,10 @@ impl Workspace {
             div().child(crate::emoji::text(text)).into_any_element()
         };
         let mut below = vec![body];
+        below.extend(
+            self.messages_at(panel)
+                .and_then(|at| self.render_buttons(at, r)),
+        );
         below.extend(self.render_reactions(THREAD_VIEW, p, r));
         let row = self.row_frame(frame, below);
         let at = (p, account);

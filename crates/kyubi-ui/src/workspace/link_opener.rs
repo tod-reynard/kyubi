@@ -59,8 +59,7 @@
 use std::io;
 
 use gpui::{
-    AnyElement, App, Context, IntoElement as _, ParentElement as _, Role, Styled as _, Task,
-    Window, div,
+    AnyElement, App, Context, IntoElement, ParentElement as _, Role, Styled as _, Task, Window, div,
 };
 use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
@@ -195,6 +194,24 @@ pub(super) const LINK_WAITS: &str = "Refused: a question waits for an answer in 
 /// when they were elsewhere.
 pub(super) const LINK_DONE: &str = "What the link asked for is done: it is in the room list";
 
+/// What a question offers to copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Copied {
+    /// A link.
+    Link(String),
+    /// The text that a bot's button copies (D921).
+    Text(String),
+}
+
+impl Copied {
+    /// The link or the text.
+    pub(super) fn as_str(&self) -> &str {
+        match self {
+            Self::Link(said) | Self::Text(said) => said,
+        }
+    }
+}
+
 /// Whether the user agreed to what a link asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Agreed {
@@ -216,10 +233,11 @@ pub(super) fn linked_user(href: &str) -> Option<String> {
 /// it shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum LinkAsk {
-    /// The core's `CopyOnly`: offer to copy the link.
+    /// The core's `CopyOnly`: offer to copy the link; or copy the text that
+    /// a bot's button copies.
     Copy {
-        /// The link.
-        href: String,
+        /// The link or the text.
+        href: Copied,
     },
     /// The core's `AskJoin`: join the room the Matrix link names.
     Join {
@@ -238,16 +256,51 @@ pub(super) enum LinkAsk {
 }
 
 impl LinkAsk {
-    /// The link the question shows.
+    /// Asks before `href` is copied.
+    pub(super) const fn copy(href: String) -> Self {
+        Self::Copy {
+            href: Copied::Link(href),
+        }
+    }
+
+    /// Asks before `text`, which a bot's button copies, is.
+    pub(super) const fn copy_text(text: String) -> Self {
+        Self::Copy {
+            href: Copied::Text(text),
+        }
+    }
+
+    /// What the question offers to copy.
+    fn copied(self) -> Copied {
+        match self {
+            Self::Copy { href } => href,
+            ask => Copied::Link(ask.href().to_owned()),
+        }
+    }
+
+    /// The text the question shows, where that is no link.
+    const fn shown_text(&self) -> Option<&String> {
+        match self {
+            Self::Copy {
+                href: Copied::Text(text),
+            } => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The link the question shows, or the text.
     pub(super) fn href(&self) -> &str {
         match self {
-            Self::Copy { href } | Self::Join { href } | Self::Chat { href, .. } => href,
+            Self::Copy { href } => href.as_str(),
+            // Only what is copied may be no link.
+            Self::Join { href } | Self::Chat { href, .. } => href,
         }
     }
 
     /// What is asked, as snapshots name it.
     pub(super) fn name(&self) -> &'static str {
         match self {
+            Self::Copy { .. } if self.shown_text().is_some() => "text",
             Self::Copy { .. } => "copy",
             Self::Join { .. } => "join",
             Self::Chat { .. } => "chat",
@@ -266,6 +319,11 @@ impl LinkAsk {
     /// without what [`Self::own`] adds.
     pub(super) fn text(&self) -> String {
         match self {
+            Self::Copy { .. } if self.shown_text().is_some() => {
+                "Copy this text? A bot wrote it: read it before you paste it, above all in a \
+                 terminal."
+                    .to_owned()
+            }
             Self::Copy { .. } => {
                 "Kyubi hands links of this kind to no other program. Copy the link?".to_owned()
             }
@@ -281,6 +339,7 @@ impl LinkAsk {
     /// The answers the dialog has buttons for.
     fn answers(&self) -> Vec<Answer> {
         let (yes, copies) = match self {
+            Self::Copy { .. } if self.shown_text().is_some() => ("Copy the text", false),
             Self::Copy { .. } => ("Copy link", false),
             Self::Join { .. } => ("Join", true),
             Self::Chat { .. } => ("Start the chat", true),
@@ -301,19 +360,23 @@ impl LinkAsk {
     }
 }
 
-/// What the core's link decision reads of a link (`LinkFacts`). EX-5: the
-/// scheme is what stands before the first `:`, and a UNC path starts with
-/// two backslashes. Whether the link is a Matrix link is the answer of the
-/// core's parser (HS-3), never the shell's.
+/// What the core's link decision reads of a link (`LinkFacts`): the one
+/// reading of it that a bot's button gets too.
 pub(super) fn facts(href: &str) -> LinkFacts {
-    LinkFacts {
-        scheme: href
-            .split_once(':')
-            .map_or("", |(scheme, _)| scheme)
-            .to_owned(),
-        matrix: MatrixUri::parse_link(href).is_some(),
-        unc_path: href.starts_with("\\\\"),
-    }
+    kyubi_matrix::account::links::link_facts(href)
+}
+
+/// The text that `ask` offers to copy, each line of it, with its characters
+/// all seen; none where it asks about a link.
+fn shown_text(ask: &LinkAsk) -> Option<impl IntoElement> {
+    let text = kyubi_matrix::account::buttons::shown_whole(ask.shown_text()?);
+    let lines = text.lines().map(|line| {
+        let line = if line.is_empty() { " " } else { line };
+        div().child(line.to_owned())
+    });
+    let lines: Vec<_> = lines.collect();
+    let shown = div().flex().flex_col().font_family(crate::assets::MONO);
+    Some(shown.children(lines))
 }
 
 /// Whether `href` is for a browser, so that there is one to choose: not a
@@ -540,7 +603,8 @@ impl Workspace {
     /// `link::Copy`: copies the link the focused panel's question shows.
     pub(super) fn link_copy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(panel) = self.links.panel.take() {
-            self.copy_link(panel.address(), cx);
+            let address = Copied::Link(panel.address().to_owned());
+            self.copy_link(&address, cx);
             self.data_revision += 1;
             cx.notify();
             return;
@@ -549,7 +613,7 @@ impl Workspace {
             return;
         };
         self.chat_declined(panel, window, cx);
-        self.copy_link(ask.href(), cx);
+        self.copy_link(&ask.copied(), cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -687,10 +751,14 @@ impl Workspace {
 
     /// Puts `href` on the clipboard, as `timeline::CopySource` puts a
     /// row's source, and says whether it got there.
-    fn copy_link(&mut self, href: &str, cx: &mut Context<'_, Self>) {
+    fn copy_link(&mut self, href: &Copied, cx: &mut Context<'_, Self>) {
         let from = self.focused_origin();
-        let copied = clipboard::copy(href, from.as_ref(), cx);
-        self.status = Some(StatusLine::copied("Link", copied));
+        let what = match href {
+            Copied::Link(_) => "Link",
+            Copied::Text(_) => "Text",
+        };
+        let copied = clipboard::copy(href.as_str(), from.as_ref(), cx);
+        self.status = Some(StatusLine::copied(what, copied));
     }
 
     /// Whether panel `panel` waits for an answer to a link's question, in it
@@ -778,8 +846,13 @@ impl Workspace {
                 .child(
                     div()
                         .text_size(scaled(12.))
-                        .text_color(t.link)
-                        .child(ask.href().to_owned()),
+                        .text_color(if ask.shown_text().is_some() {
+                            t.text
+                        } else {
+                            t.link
+                        })
+                        .children(shown_text(ask))
+                        .children(ask.shown_text().is_none().then(|| ask.href().to_owned())),
                 )
                 .child(self.answers(p, &id, ask.answers(), &[]))
                 .into_any_element(),

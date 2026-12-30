@@ -2049,6 +2049,7 @@ impl Workspace {
         let ticked = state.ticks.is_ticked(key);
         let name = member_name(member);
         let power = member_power(member);
+        let bot = self.is_bot(account, room, member.user);
         let holds_keys = !self.members_shown(panel) || self.active_sidebar(panel).is_some();
         let label = name.as_deref().unwrap_or(UNNAMED);
         let id = member.user_id.as_str();
@@ -2121,6 +2122,9 @@ impl Workspace {
             .role(Role::ListItem)
             .aria_label({
                 let mut said = format!("{label}, {}", member.role.name());
+                if bot {
+                    said.push_str(", bot");
+                }
                 if let Some(reason) = &reason {
                     said.push_str(", reason: ");
                     said.push_str(&with_end(reason));
@@ -2210,6 +2214,9 @@ impl Workspace {
                 .map(|d| super::timeline_view::opens_person(d, panel, Some(member.user))),
             )
             .child(names)
+            .children(
+                bot.then(|| super::bot_marks::told(self, format!("members-{panel}-{key}-bot"))),
+            )
             .children(power.map(|power| {
                 div()
                     .flex_none()

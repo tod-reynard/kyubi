@@ -19,6 +19,7 @@ default-members = [
   "crates/kyubi-core",
   "crates/kyubi-decoder",
   "crates/kyubi-feature-api",
+  "crates/kyubi-feature-bots",
   "crates/kyubi-feature-broadcast",
   "crates/kyubi-feature-pins",
   "crates/kyubi-feature-polls",
@@ -51,6 +52,7 @@ kyubi-core = { path = "crates/kyubi-core" }
 kyubi-decoder = { path = "crates/kyubi-decoder" }
 kyubi-e2e-peer = { path = "crates/kyubi-e2e-peer" }
 kyubi-feature-api = { path = "crates/kyubi-feature-api" }
+kyubi-feature-bots = { path = "crates/kyubi-feature-bots" }
 kyubi-feature-broadcast = { path = "crates/kyubi-feature-broadcast" }
 kyubi-feature-pins = { path = "crates/kyubi-feature-pins" }
 kyubi-feature-polls = { path = "crates/kyubi-feature-polls" }

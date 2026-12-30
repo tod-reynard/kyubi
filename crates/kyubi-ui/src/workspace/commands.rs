@@ -175,6 +175,9 @@ impl Workspace {
                 let names = shown.map(|r| self.reaction_of(panel.raw(), r).name);
                 names.map(String::from).collect()
             }),
+            buttons: self
+                .focused_message()
+                .map_or_else(Vec::new, |(at, row)| self.button_names(at, row)),
             quick_reactions: match self.messages_at(panel) {
                 Some(at) if row.is_some() => self.quick_offers(at, cx),
                 _ => Vec::new(),

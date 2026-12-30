@@ -171,6 +171,10 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::SendSticker(send) => {
             Asks::Room(Act::Message, Outgoing::Sticker, send.room, LookupFor::of(send.thread.as_ref()))
         }
+        Command::SendToBot(send) => {
+            let target = LookupFor::of(send.thread.as_ref());
+            Asks::Room(Act::Message, Outgoing::Message, send.room, target)
+        }
         Command::Threads(ThreadCommand::Send { room, .. }) => {
             Asks::Room(Act::Message, Outgoing::Message, *room, LookupFor::Thread)
         }
@@ -294,6 +298,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::OlderPhotos(_)
         | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
+        | Command::LoadBotCommands { .. }
         | Command::HeldImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
@@ -773,6 +778,7 @@ fn refuse(command: Command, why: HeldBack) {
         | Command::SendReply { done, .. }
         | Command::React { done, .. } => done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::SendSticker(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
+        Command::SendToBot(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::ChangeMessage(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::Messages(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::Polls(command) => {

@@ -288,10 +288,13 @@ fn the_list_of_sections_follows_the_wheel() {
         seen
     };
     let (first, last) = (all[0], all[all.len() - 1]);
-    there.extend(turn(-40., last, cx));
+    // Less than the shortest section is high, so that none is passed over;
+    // each turn draws the whole view, so not much less either.
+    let step = 80.;
+    there.extend(turn(-step, last, cx));
     there.dedup();
     assert_eq!(there, all, "down");
-    let back = turn(40., first, cx);
+    let back = turn(step, first, cx);
     assert!(back.iter().eq(all.iter().rev()), "up: {back:?}");
     assert_eq!(shown(&workspace, cx).selected(), selected);
     let _removed = std::fs::remove_dir_all(&dir);

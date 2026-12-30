@@ -45,6 +45,7 @@ use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
+use super::bot_commands::BotName;
 use super::drafts::ReplyTo;
 use super::long_message::{self, LongAsk};
 use super::message_tasks::{Begun, OnMessages, ReactAll};
@@ -53,7 +54,9 @@ use super::row_actions::{Act, Pending, TimelineUi};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::stickers::Sticker;
+use super::to_bot::ToBot;
 use super::{PanelKind, Workspace};
+use crate::accounts::Reader;
 
 /// A send from a timeline panel, kept while it waits for the user.
 #[derive(Clone, Debug)]
@@ -113,6 +116,8 @@ pub(super) enum PendingSend {
     },
     /// A sticker from the picker (`stickers.rs`).
     Sticker(Sticker),
+    /// A command to a bot from the composer (`to_bot.rs`).
+    ToBot(ToBot),
     /// A feature module's send, which the module sends again itself.
     Module {
         /// What it is, as the module names it.
@@ -129,6 +134,7 @@ impl PendingSend {
         match self {
             Self::Change { at, .. } => at.panel = now,
             Self::Sticker(sticker) => sticker.move_to(now),
+            Self::ToBot(send) => send.move_to(now),
             _ => {}
         }
     }
@@ -142,6 +148,14 @@ impl PendingSend {
                 ..
             }
         )
+    }
+
+    /// The bot it is for, if it is a command to one.
+    pub(super) const fn bot(&self) -> Option<&BotName> {
+        match self {
+            Self::ToBot(send) => Some(send.bot()),
+            _ => None,
+        }
     }
 
     /// The send's name, as snapshots give it.
@@ -168,6 +182,7 @@ impl PendingSend {
                 ..
             } => "give_up",
             Self::Sticker(_) => "sticker",
+            Self::ToBot(_) => "bot_command",
             Self::Module { kind, .. } => kind,
         }
     }
@@ -176,6 +191,19 @@ impl PendingSend {
 /// The confirmation's text: it names the account the send goes out as.
 pub(super) fn confirm_text(label: &str) -> String {
     format!("Send as {label}? composer.confirm_send asks before this account sends.")
+}
+
+/// The same for `pending`: a command to a bot names the bot too.
+pub(super) fn question(pending: &PendingSend, label: &str, reader: Reader) -> String {
+    pending.bot().map_or_else(
+        || confirm_text(label),
+        |bot| {
+            let bot = bot.said(reader);
+            format!(
+                "Send as {label} to {bot}? composer.confirm_send asks before this account sends."
+            )
+        },
+    )
 }
 
 /// What the status line says of a send refused because another waits
@@ -247,6 +275,10 @@ impl Workspace {
         }
         if let PendingSend::Sticker(sticker) = pending {
             self.send_sticker(sticker, confirmed, window, cx);
+            return;
+        }
+        if let PendingSend::ToBot(send) = pending {
+            self.send_to_bot(send, confirmed, window, cx);
             return;
         }
         // Sending from a preview keeps it (D99).
@@ -337,7 +369,10 @@ impl Workspace {
                 done,
             },
             // Carried out above.
-            PendingSend::Change { .. } | PendingSend::Sticker(_) | PendingSend::Module { .. } => {
+            PendingSend::Change { .. }
+            | PendingSend::Sticker(_)
+            | PendingSend::ToBot(_)
+            | PendingSend::Module { .. } => {
                 return;
             }
             // Its own answers send it (`long_message.rs`).

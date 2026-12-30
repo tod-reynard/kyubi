@@ -6733,6 +6733,40 @@ Backfilled on 2026-12-19 (issue 2).
   accessibility contract forbids in a label.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, a settings test over CI's time limit, slow test
+
+- **Check**: `kyubi-ui`'s
+  `view_tests::settings::the_list_of_sections_follows_the_wheel`, in the
+  `test-ui` job on Linux, job of the landing run 5cbb6748b.
+- **Change under test**: a run of nine features, none of which touches
+  the list of sections.
+- **What failed**: the job stopped the test at 1,200 s, after 35 of its
+  50 repetitions. In the run before, it had taken 705 s.
+- **Cause**: the test turns the wheel in steps of 40 px through every
+  setting and back, and draws the whole view each time, so it grows with
+  the list of settings. The runner was slower this time: in the cloud
+  container a repetition takes as long with those features as without.
+- **Bug**: none.
+- **Follow-up**: it turns in steps of 80 px, which still marks every
+  section in its order.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, eight completion tests, a clash of two waiting features
+
+- **Check**: `kyubi-ui`'s tests, on this feature put together with the
+  twelve that were likely to share its landing run, before it was filed.
+- **Change under test**: a menu of commands with a heading above those
+  of each bot (D920), and a menu that may have no entry selected (D517).
+- **What failed**: eight tests of commands, short codes and custom emoji
+  stopped with "attempt to add with overflow" in `scroll_completion`.
+- **Cause**: D517 marks "none selected" with a place that no entry has,
+  the largest number there is, and `scroll_completion` added one to it.
+  Each feature passes its tests alone, and their texts merge.
+- **Bug**: none on `master`.
+- **Follow-up**: the function takes the entries up to the selected one
+  with `get`, and does nothing where there is none.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, the gui tier on the notification levels, wrong test
 
 - **Check**: `gui-linux` on CI (run 51348021359), in a landing.
@@ -8316,6 +8350,83 @@ Backfilled on 2026-12-19 (issue 2).
   says. The bar measured the whole window, its shadow on Linux included.
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, Clippy of the property test of bot commands, slip
+
+- **Check**: clippy of `kyubi-ui`'s tests, in the cloud container.
+- **Change under test**: `bot_command_property_tests.rs` (D77), before
+  its first commit.
+- **What failed**: `clippy::unwrap_in_result` on an `expect` in a helper
+  that returned a `Result`.
+- **Cause**: written so.
+- **Bug**: none.
+- **Follow-up**: the helper is arranged another way.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, mutation pass over bot commands, wrong check
+
+- **Check**: the independent mutation pass (D84) over component 160.
+- **Change under test**: its third freeze, proved.
+- **What failed**: 23 of 129 mutants were accepted that are misreadings.
+- **Cause**: the clauses of `fit` name the functions a misreading
+  changes, and the lemmas in values name neither an alias, a room nor an
+  event; no value has a mention within a quotation.
+- **Bug**: none: the code has none of the 23.
+- **Follow-up**: the `TODO.md` item "Second statements for the
+  misreadings of bot commands that Verus accepted".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, tests of the buttons of bots, wrong check
+
+- **Check**: the view tests and the tests against a mock homeserver,
+  while they were written, in the cloud container.
+- **Change under test**: the buttons under a bot's message (D921).
+- **What failed**: a test of a press in a thread looked for its row in
+  the room's timeline; one gave a parameter's default another key than
+  MSC4391's; one sent power levels as a timeline event, which count only
+  as state there; one counted rows from 0.
+- **Cause**: the tests.
+- **Bug**: none.
+- **Follow-up**: the four are written another way.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, lists that name every action, slip
+
+- **Check**: `which_key_tests`, `drift_tests` and `palette_tests` of
+  `kyubi-ui`, in the cloud container.
+- **Change under test**: the same.
+- **What failed**: 3 of 1,761: the actions of the form for a button's
+  values, and the palette's title for a press, were on no list.
+- **Cause**: only the tests of the change itself had been run.
+- **Bug**: none.
+- **Follow-up**: the lists name them.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, rustdoc of the buttons of bots, slip
+
+- **Check**: `cargo doc --workspace --no-deps` with warnings denied, in
+  the cloud container.
+- **Change under test**: the same.
+- **What failed**: the module text of `kyubi-matrix`'s `buttons.rs`
+  linked two items that are not public.
+- **Cause**: rustdoc was run only after everything else.
+- **Bug**: none.
+- **Follow-up**: the two are named without a link.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, mutation pass over bot buttons, wrong check
+
+- **Check**: the independent mutation pass (D84) over component 170.
+- **Change under test**: its second freeze, proved.
+- **What failed**: 2 of 129 mutants were accepted that are misreadings,
+  each once the literal second statement is misread in the same way: a
+  button with a picture alone that holds no ID, and a later button with
+  a used ID that does not count for the rule of the rows.
+- **Cause**: no statement in values had either case.
+- **Bug**: none: the code has neither.
+- **Follow-up**: `lemma_bb1_drawn_in_values` and
+  `lemma_bb3_rows_in_values` have them.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, the list of files that write files, slip

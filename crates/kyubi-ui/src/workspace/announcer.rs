@@ -111,7 +111,7 @@ impl AnnouncerUi {
 }
 
 /// The rows a diff carries, in order.
-fn carried(diff: &VectorDiff<TimelineRow>) -> Vec<&TimelineRow> {
+pub(super) fn carried(diff: &VectorDiff<TimelineRow>) -> Vec<&TimelineRow> {
     match diff {
         VectorDiff::Append { values } | VectorDiff::Reset { values } => values.iter().collect(),
         VectorDiff::PushFront { value }

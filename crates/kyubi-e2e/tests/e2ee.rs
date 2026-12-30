@@ -384,6 +384,7 @@ impl Account {
             | AccountEvent::FileFacts { .. }
             | AccountEvent::OlderPhotos(_)
             | AccountEvent::ImagePacks { .. }
+            | AccountEvent::BotCommands { .. }
             | AccountEvent::ReactionUses(_)
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)

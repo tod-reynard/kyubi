@@ -2112,13 +2112,11 @@ an account's settings count as unread.
 
 Component 160 (bot commands) is on it too: BO-10, which command a name
 runs, BO-3 to BO-5, which values it is sent with and what the hint says
-of them, BO-7, what a word is read as, and BO-12, what the menu writes.
-
-Component 170 (bot buttons) is on it too: BB-4 to BB-6, when a press
-sends something, BB-8, which addresses a button opens, and BB-9 and
-BB-10, what a form sends; and BB-12, when what it sent stands in the way
-of the next no more.
-
+of them, BO-7 and BO-15, what a word is read as, BO-12, what the menu
+writes, and BO-13, which names can be typed at all. Component 170 (bot
+buttons) is on it too: BB-4 to BB-6, when a press sends something, BB-8,
+which addresses a button opens, and BB-9 and BB-10, what a form sends;
+and BB-12, when what it sent stands in the way of the next no more.
 Component 143 (previews of rooms not joined) is on it too: RV-1 to RV-5,
 what a preview asks the homeserver. Component 145 (animated pictures) is
 on it with AM-10, when a file is fetched. Component 139 (the message a

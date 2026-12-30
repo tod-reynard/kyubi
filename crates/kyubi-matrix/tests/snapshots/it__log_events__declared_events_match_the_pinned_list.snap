@@ -114,6 +114,8 @@ account.deed info|warn deed:string,stage:string
 account.rerouted info|warn changed:boolean,written:boolean,started:boolean
 account.rested info|warn act:string,written:boolean
 account.rooms_subscribed debug rooms:number
+account.bot_commands debug commands:number
+account.bot_commands_asked debug bots:number,ok:boolean
 account.poll_sent info|warn command:string,ok:boolean,reason:string
 account.poll_backfilled debug|warn ok:boolean,pages:number
 account.poll_backfill_asked debug by:string,run:number

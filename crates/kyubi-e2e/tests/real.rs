@@ -430,6 +430,7 @@ impl Kyubi {
                 | AccountEvent::FileFacts { .. }
                 | AccountEvent::OlderPhotos(_)
                 | AccountEvent::ImagePacks { .. }
+                | AccountEvent::BotCommands { .. }
                 | AccountEvent::ReactionUses(_)
                 | AccountEvent::Mutes(_)
                 | AccountEvent::PutOut(_)

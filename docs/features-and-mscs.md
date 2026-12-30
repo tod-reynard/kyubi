@@ -644,7 +644,8 @@ closed for the context being edited. Built (2026-12-03) for an account's
 editor, by the account-level resolution; the window's and a profile's
 editors have no single context to mark. *Built, 2026-12-13:* the
 settings of a module whose maturity is `Experimental` are listed after
-every other, in a group under "Labs" (D651), and a key a module lists in
+every other, in a group under "Labs" (D651; the bots module, since
+2026-12-25), and a key a module lists in
 `FeatureModule::start_settings`, read when an account's client is built,
 carries the note "Takes effect at the account's next start"; the threads
 module lists `threads.subscriptions`. The panel, its selection and its
@@ -805,6 +806,120 @@ reported like an action name: a debug build refuses, a release build
 keeps the first); the composer's own names, aliases included, go to the
 check first. A command of a module that is inactive in the room is
 refused with "not available in this room", so the user learns why.
+
+### Commands of bots
+
+A bot describes its commands in the room, and the composer offers them
+([D920](architecture.md#decision-records),
+[MSC4391](https://github.com/matrix-org/matrix-spec-proposals/pull/4391);
+built 2026-12-25). The switch is `labs.bots`, off by default while the
+proposal is in review. The module `kyubi-feature-bots` holds the switch
+and the row of a command without a message; reading and sending are
+`kyubi-matrix`'s (`account/bots.rs`), and the composer's part is
+`kyubi-ui`'s (`workspace/bot_commands.rs`, `workspace/to_bot.rs`).
+
+- **In the menu** they stand below Kyubi's own, under the name of their
+  bot with a "Bot" tag. Typing `/` in a room asks the account for them.
+  It answers at once with what its store has, and asks the homeserver at
+  most every ten minutes, or half a minute after a request that failed.
+  Until the whole list was read, an unknown name is refused with the
+  hint that commands are still being read, or could not be. Bots that
+  the user ignores offer nothing, and of one bot at most 100 commands
+  are listed.
+- **Names.** A name that is Kyubi's own, an alias or a switched-off
+  module's included, is always Kyubi's. Such a command of a bot is typed
+  with the bot behind it: `/ban@gate`, or `/ban@gate:example.org` where
+  two bots share both the localpart and the command's name. The menu
+  writes the shortest form that means the command. A name that several
+  bots have is refused without one. `/Ban` alone is Kyubi's `/ban` too,
+  and is refused with a word on its case. A name or a localpart that
+  holds characters nobody sees hides the command.
+- **Parameters.** Optional ones are flags and come first, and required
+  ones follow in the bot's order: `/paint --days 3 red two boats`. A
+  boolean flag takes no value, unless the bot takes true where nothing
+  is given. More words than parameters go to the first list, or else to
+  a last free text. Quotation marks hold words together, and `--` before
+  the values ends the flags. Anything else there that looks like a flag
+  is refused.
+- **The line over the composer** says whom the command is for, marks the
+  parameter at the caret and shows what the bot says of it. The menu
+  offers fixed values, people at `@` and rooms at `#`.
+- **Sending.** The command goes to the bot with its values and, for
+  people, the draft as the message's text. The draft goes once the
+  command is queued. One that its bot asks to have without a message is
+  sent as an event of its own, and the status line says to which bot,
+  and that the room shows no message. A draft that answers a message is
+  refused. If the bot left the room meanwhile, or describes the command
+  in another way, nothing is sent and the draft stays.
+- **White space before a command** is a slip, as with Kyubi's own: the
+  draft is refused and not sent as a message, also while the list is
+  still being read.
+
+`kyubi-core::bot_command`
+([verification.md §160](verification.md#160-bot-commands)) decides which
+commands are offered, which one a name means, which parameter a word is
+for and which kind of value it is.
+
+### Buttons of bots
+
+A message may carry buttons
+([D921](architecture.md#decision-records),
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604);
+built 2026-12-26). They stand under the message where `labs.bots` is on.
+Reading them and answering a press are `kyubi-matrix`'s
+(`account/buttons.rs`); drawing them is `kyubi-ui`'s
+(`workspace/buttons.rs`), and so is the form for values
+(`workspace/button_form.rs`).
+
+- **Where.** In the timeline of a room and of a thread, under anybody's
+  message, up to 50 of them, in the bot's rows. A bot picks one of five
+  styles, which take their colours from the theme.
+- **What a button does** is in its tooltip and its label for screen
+  readers: "Sends /deploy to Helper as a message", the whole address, or
+  that it copies a text. One that does nothing is drawn as disabled, and
+  its tooltip says why: it is for other people, the room is read-only,
+  the last press is still on its way.
+- **A command** goes to whoever wrote the message, as a typed one does,
+  with a message that says which button was pressed. A bot may ask to
+  have it without one; then the status line says that an event was sent.
+  A message that is in a thread, or is shown in one, is answered in the
+  thread, whose settings then hold.
+- **A form** comes first where the command takes values, one field for
+  each. What the bot proposes stands in the fields. The form stays open
+  with what was typed if the command is refused.
+- **A link** is asked about as one in a message is, and only `https`,
+  `http` and Matrix links open. **A text to copy** is shown whole first,
+  each character that is not seen by its name.
+- **What was seen is what is pressed.** If the bot edited the message
+  since it was drawn, or since a menu with its buttons was opened, the
+  press is refused.
+- **A picture** on a button loads as a custom emoji does, by the room's
+  setting for previews ([D923](architecture.md#decision-records)); where
+  it may not load or fails, its emoji or a sign stands for it.
+
+`kyubi-core::bot_button`
+([verification.md §170](verification.md#170-bot-buttons)) decides which
+buttons are drawn and where, what a press does, which addresses open and
+what a form sends.
+
+### Marks of bots
+
+Where `labs.bots` is on, a bot has a "Bot" tag behind its name
+([D922](architecture.md#decision-records); built 2026-12-26,
+`kyubi-ui`'s `workspace/bot_marks.rs`).
+
+- **Who has it.** Whoever describes commands in the room, once Kyubi has
+  read them (when `/` is first typed there), and whoever wrote a message
+  with buttons that Kyubi loaded in the room or one of its threads. The
+  tooltip says so. Kyubi asks nothing for it and forgets it when it
+  quits.
+- **Where.** At the head of a message in a room or a thread, and in the
+  list of members. Screen readers hear "from a bot" with each message.
+- **While a bot types** the line above the composer says "Helper is
+  preparing a reply…". People are named first: "Ann is typing… · Helper
+  is preparing a reply…".
+- **Not built:** a mark that a bot sets itself in its profile, and one
+  for text that was generated, both step 4 of the [plan](plans/bots.md).
 
 ### Account lifecycle hooks
 
@@ -1050,6 +1165,11 @@ a third party is such a reason
 A test over the linked modules (`crates/kyubi/src/features.rs`) holds
 that exactly the `Experimental` ones have a switch, that it is off, and
 the fourth and sixth rule.
+
+Where the bots module's switch, which each room can have its own way, is
+off, the bots' commands are not read, not listed in the menu and not
+sent, and no buttons stand under messages; a command without a message
+is a line that says they are off here.
 
 Each experiment declares its switch with `kyubi-feature-api`'s
 `feature_flag!` macro, which registers a one-setting group with prefix
@@ -1347,7 +1467,7 @@ Examples, taken from the inventory in
 
 | Module | `egress` entries | `transport` |
 |---|---|---|
-| `polls` | (`Homeserver`, `Tcp`) | `HttpOnly` |
+| `polls`, `bots` | (`Homeserver`, `Tcp`) | `HttpOnly` |
 | `location` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`, switch `location.map_tiles`) for the map style and tiles, row 13 | `HttpOnly` |
 | `calls` | (`Homeserver`, `Tcp`) for RTC transport discovery, row 1; (`ThirdParty`, `Tcp`, switch `calls.enabled`) for LiveKit signalling, row 16, and TURN over TCP, row 17; (`ThirdParty`, `Udp`, switch `calls.enabled`) for media through the SFU and TURN, row 17 | `MediaOutsideHttp` |
 | `moderation` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`) for policy-server discovery, row 14, with the switch the module's egress review assigns | `HttpOnly` |
@@ -2711,6 +2831,8 @@ with what each one reveals and how each network policy routes it.
 | 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both . Built 2026-12-03: `kyubi-feature-polls`, with the related events kept by the account actor for both names ([Limits](#limits-of-the-module-path)) |
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms`, `m.sticker`, `data-mx-emoticon` / `im.ponies.room_emotes`, `im.ponies.emote_rooms`, `im.ponies.user_emotes` | `matrix_sdk_ui::image_packs::image_packs`; `Timeline::send` for a sticker | core | core | Built 2026-12-23: custom emoji and stickers are shown and sent, and both forms of the names are read ([D510 to D512](architecture.md#decision-records)). kyubi writes no pack. v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
 | 4027 | Custom images in reactions | open (2026-12-23, [PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4027)) | an `mxc://` address as the `key` of an `m.annotation`; its `shortcode` / `com.beeper.reaction.shortcode` | `Timeline::toggle_reaction`, which takes the key alone | core | core | Built 2026-12-23: shown and sent, by the address alone. The shortcode is neither sent nor read: the SDK's timeline does not give it out |
+| 4391 | Commands of bots | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4391), its diff read 2026-12-25) | `m.bot.command_description` / `org.matrix.msc4391.command_description` (state), `org.matrix.msc4391.command` (in a message), `org.matrix.msc4391.command_invocation` | none | `bots` | first release, off by default | Built 2026-12-25: a room's commands are in the `/` menu, and sent under the unstable names ([Commands of bots](#commands-of-bots), [D920](architecture.md#decision-records)). |
+| 4604 | Buttons in messages | in review ([PR](https://github.com/matrix-org/matrix-spec-proposals/pull/4604), its diff read 2026-12-25) | `com.beeper.msc4604.*` | none | `bots` | first release, off by default | Built 2026-12-26: buttons stand under their message and a press sends MSC4391's command with `com.beeper.msc4604.button_press` ([Buttons of bots](#buttons-of-bots), [D921](architecture.md#decision-records)); pictures are not fetched |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
 | 3765 | Rich text in topics | v1.15 | `m.topic` in `m.room.topic` / `org.matrix.msc3765.topic` | ruma's `RoomTopicEventContent::html`; `Room::topic` gives the plain `topic` alone | core | core | Built 2026-12-25 ([D950](architecture.md#decision-records)): read by the stable name, written in both forms from Markdown |
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
