@@ -1863,7 +1863,8 @@ pub proof fn lemma_ib22_in_values()
 
 /// IB-22, against IB-3: a receipt that takes it back covers every message of
 /// the room outside threads that lies further back than the look went, so none
-/// of those would be unread if it were held.
+/// of those would be unread if it were held. An entry that stands is no message
+/// that a look finds (IB-37).
 pub proof fn lemma_ib22_what_lies_further_back_is_covered(
     note: Note,
     from: u64,
@@ -1874,6 +1875,7 @@ pub proof fn lemma_ib22_what_lies_further_back_is_covered(
         !spec_further_after(true, from, receipt, at),
         note.at <= from,
         note.thread is None,
+        !note.stands,
     ensures
         spec_covered(note, note.account, note.room, receipt, at),
 {

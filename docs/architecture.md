@@ -10109,7 +10109,7 @@ gets a button that does the same.
   (`kyubi_core::status_bar::view_press`,
   [verification.md §109](verification.md#109-the-status-bar)).
 
-### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed)
+### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed; its third tab is there since D1080)
 
 The owner asked on 2026-12-23 for the inbox to be split into the tabs
 "Notifications", "Invites" and "Requests", as another client has them,
@@ -10150,7 +10150,7 @@ to invitations.
   does nothing on another tab, which has neither. The core decides it
   all in one step over the tab, the filter and "Show read".
 
-### D438. Being removed or banned from a room is told, with who and why (accepted; the choices listed as proposed are proposed)
+### D438. Being removed or banned from a room is told, with who and why (accepted; the choices listed as proposed are proposed; the last sentence but one of *What is not told* superseded by D439 on 2026-12-26)
 
 The owner asked on 2026-12-25 that a client say when one has been kicked
 or banned, and why: many say nothing, so the reason a moderator gives is
@@ -10227,6 +10227,81 @@ treated like a mention.
 
 Reason: a room that vanishes without a word leaves the user to guess
 between a fault, a room that was closed, and a decision about them.
+
+### D439. Bans from rooms one was never in are listed quietly (accepted; the choices listed as proposed are proposed)
+
+[D438](#decision-records) left out a ban from a room that the client
+does not know. Asked on 2026-12-26, the owner wanted those bans listed
+all the same, without a notification. This record takes the place of
+that sentence in D438; the rest of D438 stays.
+
+- **Which bans are quiet.** One by somebody else from a room that the
+  client had never heard of, and one from such a room again after its
+  ban was lifted, also where the list below no longer has the first: a
+  room that the account is out of only since a ban was lifted, and of
+  which there is no loud entry, counts as never heard of. A ban from a
+  room the account was in, was invited to, asked to join or left keeps
+  its loud entry (D438). After a new sign-in no room is known yet, so
+  old bans are quiet, too.
+- **One folded line** at the end of the Notifications tab under "All",
+  and under no other filter: "Banned from 12 other rooms"
+  (**proposed**). The number is of those listed, which are the ones not
+  marked read, or all with "Show read". Those of a muted account wait
+  until it is no longer muted, as in D438. The line opens in place by a
+  click, by Enter and by an action of its own, and then lists each room,
+  who, the reason and when, newest first. The user can open the room's
+  panel for the whole text. The line starts folded each time kyubi
+  starts.
+- **It asks for nothing.** No desktop notification, no number on the tab
+  or in the status bar, no mark at a room, no place under "Mentions",
+  and "next unread" passes it by.
+- **It can be put away.** Marking the line read hides it until another
+  such ban comes; "Show read" brings it back. "Mark all read" covers it
+  where it is listed. Nothing is sent. A single entry is marked read by
+  opening it.
+- **A list of its own**, of the latest 100 an account, one a room, so
+  that a bot that bans one from hundreds of rooms pushes out no entry of
+  a room one was in. A room stands in one of the two lists at most.
+- **A ban that is lifted** stays and says so, as in D438. One lifted and
+  made again while kyubi was closed is no new ban to it. Being invited
+  to the room, asking to join it or joining it takes the entry out
+  (**proposed**): from then on the account has to do with the room.
+- **A room without a known name** is shown by its ID, and called "A room
+  without a name" where an ID can't stand (D92). No homeserver is asked
+  for a name.
+- **Opening one asks the homeserver nothing** (**proposed**). It would
+  refuse the messages and the members of a room one was never in, and
+  the question would tell it that the user looked. The panel says who,
+  why and when, and that there are no messages. Views the user opens
+  from there, such as the member list, ask as they do for any room.
+- **An event the SDK can't read** counts by what it says of the
+  membership. Whoever bans the account chooses the event's fields, and
+  with one of the wrong kind matrix-sdk 0.20.1 takes a new room for
+  joined.
+- **What is there already.** Bans that the client's store has from
+  before this version are taken into the quiet list once, at the first
+  start.
+- **Which homeservers say so** (tried on 2026-12-26 with the requests
+  matrix-sdk makes). Synapse 1.167.1 sends such a ban at once and again
+  to each new connection, with the room's name, who and why. Tuwunel
+  2.1.0 sends nothing of it. Only `GET /sync` with `include_leave` finds
+  it there, a second and possibly large sync beside the one kyubi has,
+  which plain matrix-sdk clients do not make ([D23](#decision-records)).
+  So kyubi does not ask, and on such a homeserver the line does not
+  appear (**proposed**).
+- **Kept on this computer** sealed, beside the list of D438, and with
+  the same care: names and reasons are untrusted text, and no log or
+  snapshot carries a room, a person or a reason. The client's store has
+  a change before the lists do, so a kyubi that is killed between the
+  two never tells of it. That holds for D438's list, too, and is
+  accepted: the time between is that of reading the sync's own events.
+
+What is quiet, what both lists hold after a change, and which entries
+the line lists is the core's (`kyubi_core::inbox::other_bans`, IB-30 and
+IB-31).
+
+Reason: such a ban decides nothing for the user now, but they may want
+to know that it happened, who did it and why.
 
 ### D440. The person panel (accepted; the choices listed as proposed are proposed; the name and the role in the room superseded by D443 on 2026-12-23)
 
@@ -15592,6 +15667,177 @@ The owner asked on 2026-12-23 for requests to be answered in the inbox.
 Reason: a request nobody sees is not answered. The person who knocks
 chooses their name and what they write, so neither may reach the desktop
 unasked, nor may their number.
+
+### D1080. The inbox's tab of requests: a row for each person, under the account that may do the most (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The tab that [D437 and D742](#decision-records) announced is
+there. This record says what they left open.
+
+- **One row for each person who asks**, with their picture, name and
+  user ID, over the room and their reason on one line, and when they
+  asked. The rooms stand in the order of the accounts, and in a room the
+  latest is first (**proposed**). Where more ask than a room lists, a
+  last row says how many and opens the room's own list.
+- **A room that several accounts of the profile are in stands once**,
+  under the one that may do the most of three things there: let in, turn
+  down, ban. Among equals it is the first by the accounts' order
+  (**proposed**). An invitation has a row for each account, since each
+  answers for itself; a request asks for one answer from the room. The
+  row shows the account, and the answer goes out as it.
+- **"Let in" and "Turn down" are buttons**, and a ban is in the menu, as
+  in the members view (**proposed**). Turning down and banning ask
+  first, in the inbox, and take a reason. The question begins in the
+  field for the reason: at the buttons its first "y" would agree, and an
+  "a" after that let in the next person (B1412). In the members view the
+  question about people who ask does the same.
+- **A click opens the room's members** at "Asking to join", with the
+  person selected; preview and split open the room itself
+  (**proposed**). One of many is answered in the inbox, and many at once
+  there, where people can be marked.
+- **The number is of all who ask**, whatever is muted, as D742 says. It
+  is no mention.
+- **Seeing the tab is the look** after which a new request may notify
+  again (D742): while it is on screen in the window in front.
+- **Whoever was answered leaves the list at once**, before the
+  homeserver is asked for it again, and an older list that arrives late
+  doesn't bring them back. One who asks again later stands there again.
+- **Nobody is let in who does not ask any more** (MO-24). An invitation
+  asks no question, and the list may be older than a withdrawal or
+  another moderator's answer, so the account reads what the person is
+  now. The status line says so, and the row goes, as it does where
+  another moderator let them in or banned them. The members view does
+  the same for people it lists as asking, and so does the rest of such a
+  command that is tried again from the background tasks, after a new
+  start too.
+- **A press meant for one person lets in nobody else** (IB-34). When
+  somebody was answered, the next row moves up under the same key and
+  the same pointer, and a stranger who asks at the moment of a click
+  stands where another was. For 700 ms after rows have moved, whatever
+  the reason, and after each press of "Let in", the next one does
+  nothing but say why (**proposed**). Moving the selection by key makes
+  the next press count at once. It holds in the members view too.
+- **An account that sends nothing answers last** (**proposed**): one
+  that is stopped, paused, locked or signed out gives way to any other
+  account of the profile in the room.
+
+### D1081. A message of one's own that somebody else deleted stands in the inbox (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The owner wants to know when they are being moderated, and
+why, also where they don't care to see deletions.
+[D1033](#decision-records) has the line in the room's timeline, which
+only a room that is open shows. This record is about the inbox.
+
+- **What is listed.** A message that the account wrote and that somebody
+  else deleted, with who and the reason, or that none was given. Not
+  what the account deleted by itself, from any device, nor what another
+  account of the same profile deleted, since the user knows; nor what
+  was deleted already when somebody else deleted it once more. Only what
+  was a message: no reaction, vote, call or change of the room. In an
+  encrypted room only the reaction can be told from a message once it is
+  deleted, so a vote there counts as one, as in D1033. An edit counts as
+  one in every room: once deleted, nothing on this computer says any
+  more what it edited. So somebody who deletes a message with its two
+  edits is said to have deleted 3 of the user's messages.
+- **It guesses nobody.** Who wrote the deleted message is read from the
+  copy this computer has. A deletion of a message it has no copy of is
+  not listed, and the homeserver is not asked (**proposed**): that would
+  be a request for each of the messages a moderator deletes, whoever
+  wrote them.
+- **An entry stands under its room's heading**: "Kenji deleted your
+  message", and the reason. It is under "All", and under "Direct" where
+  the room is one, but not under "Mentions" or "Threads". It is unread
+  until the user has seen to it, and is in the numbers as an unread
+  message is, not as a mention.
+- **Many at once are one entry**: what one person deleted in a room for
+  one reason, one after another, reads "Kenji deleted 12 of your
+  messages". One that comes after the user read the entry begins a new
+  one, and the two stay apart (**proposed**).
+- **No desktop notification**, whatever the settings: it is over when it
+  is told, and asks for nothing.
+- **A muted room gets the entry too** (**proposed**), as in D438. Its
+  messages stay out. The entries of a muted account wait until it is no
+  longer muted. What a sync cut short left out of a muted room is not
+  asked for (NT-27), so a deletion in it is not heard of.
+- **No read receipt covers it.** Another app that shows no deletion
+  sends receipts all the same. It is read once the user opens it, which
+  goes to the message's line in the room, or marks the room or
+  everything read in the inbox. Nothing is sent for it. Marking a room
+  read from its timeline leaves the entry: who looks at the room has not
+  read it there. Opening it reads it also where the line is not found,
+  since the entry itself says who and why.
+- **It stays until it is read.** The inbox keeps 500 messages in memory
+  and drops the oldest; an entry counts for none of these and is never
+  dropped for a message. Nor does it go when the moderator deletes the
+  deletion.
+- **"Next unread" passes it by** (**proposed**): it goes from room to
+  room by the messages that wait, and opening a room reads no entry, so
+  it would come back to the same room for ever.
+- **A room the user left** shows its entries again when they are back
+  (**proposed**). One they were removed from shows them beside the entry
+  that says so (D438).
+- **The setting is the timeline's**: in a room where
+  `timeline.show_deleted_messages` is `none`, a deletion is not listed.
+  What was listed before stays.
+- **Kept on this computer**, sealed with the account's store key, as the
+  list of D438 is: the room, the two events, who, the reason, when and
+  whether it was read, at most 100 an account, the latest. What the
+  message said is not kept. No log or snapshot carries any of it.
+- **What others wrote is untrusted**: the name and the reason are plain
+  text, cut as an invitation's are (JL-8).
+
+What the list holds after a deletion, which entries are one, and which
+of them marking a room read sees, is the core's
+(`kyubi_core::inbox::deletions`, IB-35, IB-36 and IB-40). So is what the
+inbox shows of them, which room is next, and for which rooms marking
+them read sends a receipt (`kyubi_core::inbox`, IB-10, IB-37 and IB-38),
+and how they stand among the messages (`kyubi_core::inbox::standing`,
+IB-39).
+
+Reason: a moderator who gives a reason wants it read by the person it is
+for, and most of one's rooms are not open when it happens.
+
+### D1082. Marking several rooms read is a task (accepted; the choices listed as proposed are proposed)
+
+The user asked for it (2026-12-26): "Mark all read" over many rooms goes
+on for a while, and nothing showed how far it was or could stop it.
+
+- **One task for one act**, whatever the number of accounts. Its steps
+  are the rooms. It pauses, goes on and is cancelled as every other
+  (D680, D681): each receipt is one request, asks first and goes in the
+  account's turn, and the pause a homeserver asks for holds. While it is
+  paused no account begins its turn.
+- **Listed by what it is worth** (IB-41). From twenty rooms on
+  (**proposed**) it is listed at once and stays there when it has ended,
+  until it is cleared. Fewer are mostly done before a line about them
+  could be read. They come on the list only after five seconds, as an
+  act on one room does, and leave it at their end. What was not marked
+  is still unread in the inbox.
+- **What the receipts name stays what it was at the user's yes** (D431),
+  so a message that arrives during a pause stays unread. Where a receipt
+  goes, publicly, privately or nowhere, is read in the turn it goes in,
+  so a setting that changed while others had their turn, or in a pause,
+  holds for it.
+- **A room that fails keeps no other from its own.** This changes D431,
+  where the first failure ended the run. Only where the homeserver gives
+  no answer to a receipt are that account's other rooms not asked for,
+  since each could wait as long.
+- **One at a time.** While rooms are being marked no other such task
+  begins, neither from the inbox nor by "Try again", so that no two
+  accounts send at once (D11).
+- **The end is said** in the status bar: how many rooms were marked
+  read, or how many could not be. "Try again" marks those that are still
+  unread, without a question, up to the newest message each has at that
+  moment: pressing it is a yes of its own.
+- **Nothing is kept for the next start** (**proposed**), unlike an act
+  on several people (D682). What is unread is still unread then, and the
+  inbox says so.
+- **Every way that marks several rooms read** goes through it
+  (`read_rooms.rs`). One room alone doesn't: its row says that it is
+  being marked, and it waits for no other work of the account.
+
+Reason: a run that takes minutes over many rooms or accounts is work the
+user may want to see or stop. One that is over at once needs no line in
+a list.
 
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 

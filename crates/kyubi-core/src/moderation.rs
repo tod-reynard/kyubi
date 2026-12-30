@@ -6,13 +6,15 @@
 //! Component 115 of [verification.md](../../../docs/verification.md),
 //! "Moderation", for D470 to D473 of
 //! [architecture.md](../../../docs/architecture.md#decision-records),
-//! properties MO-1 to MO-15, MO-21 and MO-22.
+//! properties MO-1 to MO-15, MO-21, MO-22 and MO-24.
 //!
 //! - [`act_step`] says what an act on a person leads to: a refusal, a
 //!   question to the user first, or an [`ActPermit`], which the call that
 //!   sends the request takes by value. An ask about many people, or about one
 //!   person in many rooms, is this step once for each (room, person) pair,
 //!   from the facts just before that pair's request;
+//! - [`answer_step`] says it of an act that answers a request to join, and
+//!   lets in only who asks still;
 //! - [`edit_step`] says the same of an edit of one of the room's settings,
 //!   with an [`EditPermit`];
 //! - [`levels_step`] says it of an edit of the power levels other than a
@@ -129,6 +131,9 @@ pub enum Refusal {
     NotBanned,
     /// The person has that power level already.
     Unchanged,
+    /// The person to let in does not ask to join, or not any more. Only
+    /// [`answer_step`] says so.
+    NotAsking,
 }
 
 /// What the account could not take back itself.
@@ -814,6 +819,102 @@ pub fn act_step(
     ActStep::Do(
         ActPermit { room, user, act, _issued: Ghost(ActFacts { own, needs, person, asked }) },
     )
+}
+
+/// MO-24. What an act leads to that answers somebody's request to join: what it
+/// leads to anyway, but that nobody is invited who does not ask.
+pub closed spec fn spec_answer_step(
+    room: u64,
+    user: u64,
+    act: Act,
+    own: Own,
+    needs: Needs,
+    person: Person,
+    asked: Asked,
+) -> ActStepModel {
+    let step = spec_act_step(room, user, act, own, needs, person, asked);
+    if act is Invite && !(step is Refuse) && person.membership != Some(Membership::Knocked) {
+        ActStepModel::Refuse(Refusal::NotAsking)
+    } else {
+        step
+    }
+}
+
+/// Decides what an act on a person leads to that answers their request to
+/// join a room: letting them in (`Act::Invite`), turning them down
+/// (`Act::Remove`) or banning them. The arguments are [`act_step`]'s, and
+/// `person.membership` is the one read just before the act: the request may be
+/// gone since the user saw it.
+///
+/// - MO-24: it is [`act_step`]'s answer, but that an invitation which that one
+///   would do or ask about is refused with `NotAsking` where the person does
+///   not ask to join: they withdrew, were turned down, or were never known
+///   there. A removal and a ban of somebody who does not ask any more are not
+///   refused for that: they ask first, and the question names the membership.
+/// - MO-21: the function has no precondition and never panics.
+pub fn answer_step(
+    room: u64,
+    user: u64,
+    act: Act,
+    own: Own,
+    needs: Needs,
+    person: Person,
+    asked: Asked,
+) -> (answer: ActStep)
+    ensures
+        answer@ == spec_answer_step(room, user, act, own, needs, person, asked),
+        // MO-24. Whoever is let in asks, and nothing the user agreed to or gave
+        // with the command stands in for it.
+        act is Invite && !(answer is Refuse) ==> person.membership == Some(Membership::Knocked),
+        answer == ActStep::Refuse(Refusal::NotAsking) <==> {
+            &&& own.joined && !person.own && act is Invite
+            &&& person.membership is None || person.membership == Some(Membership::Left)
+            &&& own.power is Creator || own.power->Level_0 >= needs.invite
+        },
+        // Whoever asks is let in without a question, one by one and by name.
+        act is Invite && person.membership == Some(Membership::Knocked) && own.joined && !person.own
+            && (own.power is Creator || own.power->Level_0 >= needs.invite) ==> !(answer is Refuse)
+            && (!asked.many && !asked.pattern ==> answer is Do),
+        // The other reasons not to let somebody in are given as they were.
+        act is Invite ==> {
+            &&& answer == ActStep::Refuse(Refusal::NotInRoom) <==> !own.joined
+            &&& answer == ActStep::Refuse(Refusal::Yourself) <==> own.joined && person.own
+            &&& answer == ActStep::Refuse(Refusal::AlreadyIn) <==> own.joined && !person.own && (
+            person.membership == Some(Membership::Joined) || person.membership == Some(
+                Membership::Invited,
+            ))
+            &&& answer == ActStep::Refuse(Refusal::IsBanned) <==> own.joined && !person.own
+                && person.membership == Some(Membership::Banned)
+            &&& answer == ActStep::Refuse(Refusal::Level(needs.invite)) <==> {
+                &&& own.joined && !person.own
+                &&& own.power is Level && own.power->Level_0 < needs.invite
+                &&& person.membership is None || person.membership == Some(Membership::Left)
+                    || person.membership == Some(Membership::Knocked)
+            }
+        },
+        // Nobody is turned down or banned but by an answer about them as they
+        // are now, or `--yes`, and the question says what they are.
+        !(act is Invite) ==> answer@ == spec_act_step(room, user, act, own, needs, person, asked),
+        answer is Ask ==> spec_is_about(Some(answer->Ask_0), room, user, act, person.membership),
+        answer is Do && (act is Remove || act is Ban) ==> asked.yes || spec_is_about(
+            asked.agreed,
+            room,
+            user,
+            act,
+            person.membership,
+        ),
+        // MO-10.
+        answer matches ActStep::Do(permit) ==> permit@ == (ActModel { room, user, act })
+            && permit.issued_under() == (ActFacts { own, needs, person, asked }),
+{
+    let step = act_step(room, user, act, own, needs, person, asked);
+    if matches!(act, Act::Invite) && !matches!(step, ActStep::Refuse(_)) && !same_membership(
+        person.membership,
+        Some(Membership::Knocked),
+    ) {
+        return ActStep::Refuse(Refusal::NotAsking);
+    }
+    step
 }
 
 /// Who can read a room's earlier messages.
@@ -2568,6 +2669,122 @@ pub proof fn lemma_mo10_what_a_permit_stands_for(facts: ActFacts, act: ActModel)
             ) ==> agreed && warned == Some(Lasting::Equal)
             &&& act.act is Ban && facts.own.power is Level && mine < facts.needs.kick ==> agreed
                 && warned == Some(Lasting::NoUnban)
+        }),
+{
+}
+
+/// MO-24. Somebody whom the account may let in while they ask is not let in once
+/// anything else is so, however the user asks and whatever they agreed to: who
+/// withdrew or was turned down does not ask, who has joined or was invited by
+/// somebody else is in already, and who was banned is banned. An account that
+/// may not let them in hears of its power, whether they ask or not.
+pub proof fn lemma_mo24_who_withdrew_is_not_let_in(
+    room: u64,
+    user: u64,
+    own: Own,
+    needs: Needs,
+    person: Person,
+    asked: Asked,
+    later: Asked,
+)
+    ensures
+        ({
+            let step = |membership: Option<Membership>, asked: Asked|
+                spec_answer_step(
+                    room,
+                    user,
+                    Act::Invite,
+                    own,
+                    needs,
+                    Person { membership, ..person },
+                    asked,
+                );
+            let refused = |refusal: Refusal| ActStepModel::Refuse(refusal);
+            let asking = step(Some(Membership::Knocked), asked);
+            &&& !(asking is Refuse) ==> {
+                &&& step(Some(Membership::Left), later) == refused(Refusal::NotAsking)
+                &&& step(None, later) == refused(Refusal::NotAsking)
+                &&& step(Some(Membership::Joined), later) == refused(Refusal::AlreadyIn)
+                &&& step(Some(Membership::Invited), later) == refused(Refusal::AlreadyIn)
+                &&& step(Some(Membership::Banned), later) == refused(Refusal::IsBanned)
+            }
+            &&& asking is Refuse ==> step(Some(Membership::Left), later) == asking && step(
+                None,
+                later,
+            ) == asking
+        }),
+{
+}
+
+/// MO-24. Beside [`act_step`]: the two answer alike for everybody who asks and
+/// for every act but an invitation; where they differ, `act_step` refuses
+/// nothing and this one says `NotAsking`, which `act_step` never does; and what
+/// this one lets be done, `act_step` does.
+pub proof fn lemma_mo24_beside_the_act_alone(
+    room: u64,
+    user: u64,
+    act: Act,
+    own: Own,
+    needs: Needs,
+    person: Person,
+    asked: Asked,
+)
+    ensures
+        ({
+            let alone = spec_act_step(room, user, act, own, needs, person, asked);
+            let answer = spec_answer_step(room, user, act, own, needs, person, asked);
+            let not_asking = ActStepModel::Refuse(Refusal::NotAsking);
+            &&& person.membership == Some(Membership::Knocked) ==> answer == alone
+            &&& !(act is Invite) ==> answer == alone
+            &&& alone is Refuse ==> answer == alone
+            &&& alone != not_asking
+            &&& answer != alone ==> answer == not_asking && act is Invite
+            &&& answer matches ActStepModel::Do(done) ==> alone == ActStepModel::Do(done)
+        }),
+{
+}
+
+/// MO-24 in values: a moderator with level 50 lets in who asks, and nobody who
+/// left or was never there, one of many or with `--yes` too; a member with
+/// level 0, where 50 may invite, hears of the 50; and turning down or banning
+/// somebody who left meanwhile is what it is without a request.
+pub proof fn lemma_mo24_in_values(room: u64, user: u64)
+    ensures
+        ({
+            let at = |level: i64| Own { joined: true, power: Power::Level(level) };
+            let needs = Needs { invite: 50, kick: 50, ban: 50, power_levels: 100 };
+            let person = |membership: Option<Membership>|
+                Person { own: false, membership, power: Power::Level(0), listed: false };
+            let step = |level: i64, act: Act, membership: Option<Membership>, many: bool, yes: bool|
+
+                spec_answer_step(
+                    room,
+                    user,
+                    act,
+                    at(level),
+                    needs,
+                    person(membership),
+                    Asked { agreed: None, many, pattern: false, yes },
+                );
+            let asks = Some(Membership::Knocked);
+            let left = Some(Membership::Left);
+            let question = |act: Act, membership: Option<Membership>|
+                ActStepModel::Ask(ActQuestion { room, user, act, membership, lasting: None });
+            let refused = |refusal: Refusal| ActStepModel::Refuse(refusal);
+            let done = |act: Act| ActStepModel::Do(ActModel { room, user, act });
+            &&& step(50, Act::Invite, asks, false, false) == done(Act::Invite)
+            &&& step(50, Act::Invite, asks, true, false) == question(Act::Invite, asks)
+            &&& step(50, Act::Invite, asks, true, true) == done(Act::Invite)
+            &&& step(50, Act::Invite, left, false, false) == refused(Refusal::NotAsking)
+            &&& step(50, Act::Invite, left, true, false) == refused(Refusal::NotAsking)
+            &&& step(50, Act::Invite, left, true, true) == refused(Refusal::NotAsking)
+            &&& step(50, Act::Invite, None, false, false) == refused(Refusal::NotAsking)
+            &&& step(0, Act::Invite, asks, false, false) == refused(Refusal::Level(50))
+            &&& step(0, Act::Invite, left, false, false) == refused(Refusal::Level(50))
+            &&& step(50, Act::Remove, asks, false, false) == question(Act::Remove, asks)
+            &&& step(50, Act::Remove, left, false, false) == refused(Refusal::NotThere)
+            &&& step(50, Act::Ban, asks, false, false) == question(Act::Ban, asks)
+            &&& step(50, Act::Ban, left, false, false) == question(Act::Ban, left)
         }),
 {
 }

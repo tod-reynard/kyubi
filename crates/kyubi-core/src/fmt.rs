@@ -7473,7 +7473,8 @@ impl fmt::Debug for crate::person::Field {
 
 debug_variants!(crate::inbox::Tab {
     Notifications,
-    Invites
+    Invites,
+    Requests
 });
 
 impl fmt::Debug for crate::person::Local {
@@ -7620,6 +7621,7 @@ impl fmt::Debug for crate::inbox::Note {
             .field("thread", &self.thread)
             .field("at", &self.at)
             .field("done", &self.done)
+            .field("stands", &self.stands)
             .finish()
     }
 }
@@ -7678,6 +7680,23 @@ impl fmt::Debug for crate::inbox::Waiting {
     }
 }
 
+impl fmt::Debug for crate::inbox::Answers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Answers")
+            .field("lets_in", &self.lets_in)
+            .field("turns_down", &self.turns_down)
+            .field("bans", &self.bans)
+            .field("off", &self.off)
+            .finish()
+    }
+}
+
+debug_variants!(crate::inbox::Settle {
+    Moved,
+    Chosen,
+    Pressed
+});
+
 impl fmt::Debug for crate::inbox::Row {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -7696,6 +7715,12 @@ impl fmt::Debug for crate::inbox::Row {
                 .debug_struct("Older")
                 .field("account", account)
                 .field("room", room)
+                .finish(),
+            Self::Bans => f.write_str("Bans"),
+            Self::Request { room, user } => f
+                .debug_struct("Request")
+                .field("room", room)
+                .field("user", user)
                 .finish(),
         }
     }
@@ -7748,6 +7773,89 @@ impl fmt::Debug for crate::inbox::removal::Stepped {
             .field("list", &self.list)
             .field("told", &self.told)
             .field("notifies", &self.notifies)
+            .finish()
+    }
+}
+
+// The bans from rooms an account was never in (IB-30, IB-31): as above.
+impl fmt::Debug for crate::inbox::other_bans::Sorted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sorted")
+            .field("told", &self.told)
+            .field("quiet", &self.quiet)
+            .field("notifies", &self.notifies)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::other_bans::OtherBan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OtherBan")
+            .field("at", &self.at)
+            .field("seen", &self.seen)
+            .field("muted", &self.muted)
+            .finish()
+    }
+}
+
+// Deletions of the account's own messages (IB-35, IB-36): interned keys,
+// numbers for a person and a reason, flags and times.
+debug_variants!(crate::inbox::deletions::Kind {
+    Message,
+    Unclear,
+    Other,
+});
+
+impl fmt::Debug for crate::inbox::deletions::Deleted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Deleted")
+            .field("room", &self.room)
+            .field("event", &self.event)
+            .field("deletion", &self.deletion)
+            .field("at", &self.at)
+            .field("by", &self.by)
+            .field("own", &self.own)
+            .field("kind", &self.kind)
+            .field("already", &self.already)
+            .field("lists", &self.lists)
+            .field("person", &self.person)
+            .field("reason", &self.reason)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::deletions::Deletion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Deletion")
+            .field("room", &self.room)
+            .field("event", &self.event)
+            .field("deletion", &self.deletion)
+            .field("at", &self.at)
+            .field("person", &self.person)
+            .field("reason", &self.reason)
+            .field("run", &self.run)
+            .field("seen", &self.seen)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::deletions::Told {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Told")
+            .field("list", &self.list)
+            .field("new", &self.new)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::deletions::Run {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Run")
+            .field("places", &self.places)
+            .field("room", &self.room)
+            .field("at", &self.at)
+            .field("key", &self.key)
+            .field("seen", &self.seen)
             .finish()
     }
 }
@@ -9021,6 +9129,7 @@ impl fmt::Debug for crate::moderation::Refusal {
             Self::AlreadyBanned => f.write_str("AlreadyBanned"),
             Self::NotBanned => f.write_str("NotBanned"),
             Self::Unchanged => f.write_str("Unchanged"),
+            Self::NotAsking => f.write_str("NotAsking"),
         }
     }
 }

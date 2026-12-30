@@ -75056,6 +75056,666 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Spec review**: as in the entry of the spec.
 
+### 2026-12-26, The inbox, bans from rooms one was never in, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-30 and IB-31, new,
+  in `kyubi-core::inbox::other_bans` (`hear` and `bans_listed`), for
+  [D439](architecture.md#decision-records); and IB-12, with the row
+  `Row::Bans` in `kyubi-core::inbox`, an arm of `same_row` and
+  `lemma_ib12_the_line_of_bans`. Frozen with bodies and proofs, not with
+  stubs. In `inbox::removal` nothing says anything else than before: 13
+  specification functions are `open(super)` that were closed, and three
+  private functions and a lemma can be called in the whole of `inbox`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, with its bodies and proofs,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds D439 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model. So spec, code and
+  proof are of one mind here, which the second check and the audit have
+  to make up for.
+
+- **Size**: `other_bans.rs` has 860 lines, by `wc`, documentation
+  included, some 170 of them proofs that are no statement of a property.
+
+- **Effort**: one session, with Verus in its container and not on CI.
+  The first run did not compile: Verus reads `!has(..)` after `&&` as
+  its operator `!has`. In the second both bodies verified, and four
+  lemmas with empty bodies failed, three of IB-30 and
+  `lemma_ib31_one_answer`. The third, with their proofs, verified all
+  20. A trim then took out 31 hints. `inbox`, `inbox::removal` and
+  `inbox::other_bans` together: 189 verified, 0 errors. The whole
+  crate with `--no-cheating`: 9,837 verified, 0 errors, in 8 min 37
+  s; after it an `expect` of a clippy lint was added at the head of
+  the file, and the three modules verified again. `cargo check` and
+  clippy of `kyubi-core` and the API scan: no findings. Clippy's
+  first run asked for the `expect`. `kyubi-ui` and `kyubi-matrix`
+  were not compiled.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-30, the literal clauses of `hear`,
+  `lemma_ib30_from_a_ban_to_an_invitation`,
+  `lemma_ib30_a_ban_is_listed_once`,
+  `lemma_ib30_seeing_keeps_them_apart` and `lemma_ib30_in_values`;
+  IB-31, the literal clauses of `bans_listed`, `lemma_ib31_one_answer`
+  and `lemma_ib31_in_values`; IB-12, `lemma_ib12_the_line_of_bans`. All
+  proved.
+
+- **Mutants**: 32, run by the specifier over the module and `removal` in
+  a small crate; Verus refused each.
+
+  Misreadings, in the body and its specification function together:
+  - (1) IB-30, a ban after any leaving is quiet; (2) one after a lifted
+    quiet one is told; (3) one of somebody invited, or asking to join,
+    is quiet; (4) one by nobody named is not; (5) one by another account
+    of the profile is; (6) one that the told list has is;
+  - (7) a quiet ban leaves the told entry of the room; (8) and notifies
+    where it is recent; (14) and is told as well;
+  - (9) joining leaves the quiet entry, (10) so does an invitation, (11)
+    so does asking to join, (12) so does a told ban; (13) the end of a
+    ban takes it out; (21) only a ban marked as lifted is quiet again;
+  - (15) IB-31, "Show read" has no say; (16) the seen ones are always
+    covered; (17) so are those of a muted account; (18) the line stands
+    under any filter; (19) and on the Invites tab; (20) the oldest goes
+    first.
+
+  Each fails at a literal clause of its function, and all but (3) and
+  (5) at a lemma in values too. (3) fails at the clauses alone, (5) at
+  these and `lemma_ib30_a_ban_is_listed_once`.
+
+  Slips, the body alone, each refused in its function: (22) the told
+  list loses nothing; (23) the quiet list stays as it is; (24) `step`
+  gets the ban as it was heard; (25) the told list loses the room at
+  every change; (26) every recent change notifies; (27) the lists change
+  places; (28) the places are not sorted; (29) the oldest goes first;
+  (30) the first is left out; (31) `hear` does nothing; (32)
+  `bans_listed` answers nothing.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with IB-30 and IB-31: not built.
+  Its `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D439 and D438, the
+  rules the session gave with the task, and the shell as it is for D438
+  (`put_out.rs`, `workspace/inbox.rs`), whose calls `hear` takes over.
+  Not read by the owner, and not audited yet (D89). The component is not
+  on the high-stakes list; neither function decides a request.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over (section 110,
+  *Not proved*).
+
+- **Notes**: the planned callers are the shell change for D439. `hear`
+  calls `step` for both lists, so its clauses on the new entry and on
+  what a full list loses are those of `step`, read off its contract.
+
+### 2026-12-26, The inbox, a lifted ban whose entry was lost, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-30 changed, in
+  `kyubi-core::inbox::other_bans` (`hear`), after the audit of the entry
+  above, for the wording that [D439](architecture.md#decision-records)
+  has since. `hear` takes a fourth argument, `freed`. A ban from a room
+  that the client has as left is quiet where the quiet list has the
+  room, as before, and now also where the account is `freed` and the
+  told list has nothing of the room. Frozen with bodies and proofs, as
+  the first text was. IB-31, IB-12 and `inbox::removal` are as they
+  were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the change of the specification, the body and
+  the proofs, `claude-opus-5-6`, as the verus-specifier, a subagent of
+  the session that builds D439 (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. No switch of model.
+
+- **Size**: `other_bans.rs` has 1,040 lines, by `wc`, documentation
+  included, 180 more than before; about half of these are the new lemma
+  and the new cases in values.
+
+- **Effort**: one session, with Verus in its container and not on CI. In
+  the first run `hear` failed at its new literal clause, at both exits:
+  that a list without the room is the same list without the room's
+  entries takes `lemma_without_none`. All lemmas verified. With two
+  calls of that lemma the second run verified the module: 21 verified, 0
+  errors, and so did a last one after the comments were reworded. The
+  whole crate is run by the session, not here.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-30, a new literal clause of `hear`, on a ban
+  from a room that was left and that neither list has, with `freed` and
+  without; `freed` in the clauses that say in one sentence which change
+  is quiet and when a notification is asked for;
+  `lemma_ib30_a_lost_entry_stays_quiet`, new, the audit's example;
+  `lemma_ib30_in_values`, with each case under both values of `freed`,
+  and one more. The two lemmas over time hold for either value.
+
+- **Mutants**: 5, run by the specifier over the module in a copy of the
+  tree; Verus refused each. Misreadings, in the body and `spec_is_quiet`
+  together: (1) `freed` has no say, which is the first freeze; (2) a
+  freed room that the told list has is quiet; (3) `freed` counts for any
+  membership before, not for `Left` alone; (4) every room that was left
+  and that the told list does not have is quiet. Each fails at two
+  literal clauses of `hear` and at `lemma_ib30_in_values`, and all but
+  (3) at `lemma_ib30_a_lost_entry_stays_quiet` too. A slip, the body
+  alone: (5) it does not ask the told list, refused in `is_quiet`.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with `freed`: not built. Its
+  `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: the verus-auditor (D89; Claude Fable 5.2) read the
+  first freeze on 2026-12-26. Its one finding that must be fixed: with
+  100 quiet entries, a room whose quiet entry the cap had pushed out,
+  whose ban was lifted and which bans the account again was not quiet.
+  `hear` told it, notified, and pushed an entry out of a full told list,
+  all of which D439 rules out. No rule over the arguments of then could
+  tell such a room from one that the account had left, so an input was
+  missing. Answered with `freed`, a separate argument, since `step`,
+  which takes `Heard` too, has no use for it. Two notes of the audit are
+  now said in section 110 under *Left as it is*: a ban lifted and made
+  again while the client was closed, and the order in which several bans
+  are heard. IB-31 and the addition to IB-12 had no finding. The changed
+  clause was checked by the specifier against D439; it was not audited
+  again, and not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over, `freed` among it
+  (section 110, *Not proved*).
+
+- **Notes**: the caller, `put_out.rs` in `kyubi-matrix`, does not
+  compile until it passes `freed`; the session adapts it next.
+
+### 2026-12-26, The inbox, which marking of rooms is listed, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-41 added
+  (`kyubi_core::inbox::marks_listed`) for
+  [D1082](architecture.md#decision-records).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, the session that builds
+  D1082, with no specifier of its own: the function is one comparison
+  with a named number.
+- **Effort**: verified in the first run of its module in the container.
+- **Second statements**: the numbers 19 and 20 in the contract, beside
+  the one that names `MANY_ROOMS`.
+- **Exec bugs a failed proof exposed**: none.
+- **Not audited.** Whether twenty is the right number is a matter of
+  taste, which D1082 lists as proposed.
+
+### 2026-12-26, The inbox, own messages that somebody else deleted, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), for
+  [D1081](architecture.md#decision-records): IB-35 and IB-36, new, in
+  the new `kyubi-core::inbox::deletions` (`hear`, `seen`, `runs`);
+  IB-37, new, the field `Note::stands` in `kyubi-core::inbox`, which
+  changes IB-3 to IB-7 and the text beside IB-10; and IB-38, new
+  (`takes_receipt`). Frozen with bodies and proofs, not with stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, with its bodies and proofs,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds D1081 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model. Spec, code and
+  proof are of one mind here, which the second check and the audit have
+  to make up for.
+
+- **Size**: `deletions.rs` has 1,896 lines, by `wc`, documentation
+  included, 667 of them lemmas that are no statement of a property.
+  `inbox.rs` has 384 lines more than before.
+
+- **Effort**: one session, with Verus in its container and not on CI,
+  over the inbox and what it needs in a small crate. Of the failed runs
+  that needed more than a hint: the last step of `runs` did not end in
+  nine minutes, until its clauses came from two lemmas with the
+  specification hidden; and that no order of arrival has a say met the
+  resource limit until it was cut into five lemmas. A lemma of IB-22 in
+  `look` failed since IB-3 has the exception, and is said now of a
+  message that does not stand.
+
+  **A trim that kept each removal after which one run verified left
+  proofs that hold by luck**: under other seeds of the solver two or
+  three functions failed in each of four runs, and mutants were refused
+  in functions they do not touch. The hints of those functions are back,
+  and `lemma_run_in_words` is cut in three. `deletions` then verified
+  under 25 seeds of 25, and `inbox` under ten.
+
+  In `kyubi-core` itself, `inbox` with its submodules: 429 verified, 0
+  errors, in 2 min 59 s. The whole crate, with `--no-cheating`, was left
+  to the session that asked. `cargo check`, clippy and the API scan of
+  `kyubi-core`: no findings but one of clippy
+  ([check-ledger.md](check-ledger.md)). `kyubi-ui` was not compiled,
+  though two places there have the new field.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-35, the literal clauses of `hear` and
+  `seen`, `lemma_ib35_heard_again`, `lemma_ib35_what_went_stays_away`,
+  `lemma_ib35_the_order_of_arrival_has_no_say`, `lemma_ib35_in_values`
+  and `lemma_ib35_a_full_list_in_values`; IB-36, the literal clauses of
+  `runs`, `lemma_ib36_one_answer`,
+  `lemma_ib36_a_newer_deletion_keeps_the_keys`,
+  `lemma_ib36_after_it_is_read_a_new_one_begins`,
+  `lemma_ib36_a_full_list_shortens_one` and `lemma_ib36_in_values`;
+  IB-37, the literal clauses of `receipt_seen`, `note_read` and
+  `inbox_groups`, `lemma_ib37_a_mute_hides_all_but_these`,
+  `lemma_ib37_no_receipt_reads_it`, `lemma_ib37_in_a_full_list`,
+  `lemma_ib37_in_values` and `lemma_ib37_beside_messages_in_values`;
+  IB-38, the literal clause of `takes_receipt`,
+  `lemma_ib38_a_marking_has_something_to_do` and the two lemmas in
+  values of IB-37. All proved.
+
+- **Mutants**: 53, run by the specifier; Verus refused each.
+
+  Misreadings, in the body and its specification function together:
+  - IB-35: (1) a deletion by nobody named is listed; (2) one by another
+    account of the profile is; (3) one of a message without a copy here
+    is; (4) one of what was no message is; (5) the room's setting has no
+    say; (6) what is heard twice is listed twice; (7) the deletion's
+    event tells two apart, not the message; (8) the new one always goes
+    first; (9) of one time it goes behind; (10) a full list takes one of
+    its last entry's time; (11) a full list takes any; (12) what goes in
+    is seen; (13) `seen` goes by the deletion's event; (14) it takes
+    `seen` from the others; (15) the list holds 50.
+  - IB-36: (16) a deletion in another room splits a run; (17) the reason
+    has no say; (18) nor the person; (19) nor `seen`; (20) one between
+    them splits nothing; (21) no reason goes with any; (22) the key is
+    the newest's; (23) it is the deleted message; (24) the time is the
+    oldest's.
+  - IB-37: (25) a receipt reads the entry; (26) a muted room hides it;
+    (27) a room set to mentions alone does; (28) a muted room shows what
+    is loud too; (29) and counts as not looked through; (30) a muted
+    account shows the entry; (31) "next unread" goes to a muted room for
+    it.
+  - IB-38: (32) the entry takes a receipt; (33) a muted room that was
+    not looked through does.
+
+  Each fails at a literal clause, or a lemma that derives it, and at a
+  lemma in values or over time.
+
+  Slips, the body alone, each refused in its function: (34) nothing is
+  cut; (35) the place is one too late among equals; (36) every entry
+  begins a run; (37) a run goes on past another's; (38) `hear` does
+  nothing; (39) nor does `seen`; (40) `seen` sets all; (41) there are no
+  runs; (42) `new` is never said; (43) person and reason are not
+  compared; (44) the newest is cut; (45) a receipt reads the entry; (46)
+  a muted room has no group; (47) its group is `further`; (48)
+  `notifies` as it was before; (49) `takes_receipt` is always `true` for
+  an invitation; (50) it is `false` for a room not looked through; (51)
+  it asks for `done` alone; (52) it is always `true`; (53) or never.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with IB-35 to IB-38: not built. Its
+  `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D1081, D438 and
+  D439, what the session gave with the task, and the shell as it is for
+  D438 (`put_out.rs`, `workspace/inbox.rs`). `takes_receipt` came of
+  reading `mark_rooms`, which sends a receipt for each room of
+  `to_mark`: D1081 says of such an entry "Nothing is sent for it". Not
+  read by the owner, and not audited yet (D89). The component is not on
+  the high-stakes list.
+
+- **Upgrade breakage**: none yet. `inbox_groups` takes about 12 million
+  of the solver's units, four times what it took, of some 30 million: if
+  an upgrade breaks something here, look there first.
+
+- **Left unverified**: what the shell hands over (section 110,
+  *Not proved*).
+
+- **Notes**: the planned callers are the shell change for D1081.
+
+### 2026-12-26, The inbox, own messages that somebody else deleted, after the audit, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), for
+  [D1081](architecture.md#decision-records) as it reads since the audit
+  of the entry before this one: IB-35 to IB-37 and IB-10 changed; IB-38
+  as it was, with one more lemma; IB-39, new, in the new
+  `kyubi-core::inbox::standing` (`notes_of`, `merged`); and IB-40, new,
+  in `inbox::deletions` (`unseen_in`). Frozen with bodies and proofs,
+  not with stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, with its bodies and proofs,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds D1081 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model. Spec, code and
+  proof are of one mind here, which the second check and an audit have
+  to make up for.
+
+- **Size**: by `wc`, documentation included, `deletions.rs` has 2242
+  lines and `standing.rs` 814.
+
+- **Effort**: one session, with Verus in its container and not on CI,
+  over `deletions` alone and over the inbox in a small crate. `hear`,
+  `notes_of`, the lemma of a run that begins after the last was read,
+  the values of IB-36 and the literal clauses of `notes_of` and `merged`
+  met the resource limit, and were cut into helpers with the
+  specification hidden.
+
+  **`hear` held by luck once more**: when all was verified, 3 seeds of
+  12 took it past the limit. Its clause on the run and those on what
+  stays so of the list are lemmas of their own now, and it takes less
+  than a tenth of the limit. `deletions` then verified under 25 seeds of
+  25, and `inbox`, `scan` and `standing` under five of five.
+
+  In `kyubi-core` itself, `inbox` with all its submodules: 481 verified,
+  0 errors, in 3 min. The whole crate, with `--no-cheating`, was left to
+  the session that asked. `cargo check`, clippy and the API scan of
+  `kyubi-core`: no findings but two of clippy
+  ([check-ledger.md](check-ledger.md)). `kyubi-ui` was not compiled: it
+  has `Note::stands` in two places and nothing of `deletions` yet.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-35, the literal clauses of `hear` and
+  `seen`, `lemma_ib35_heard_again`, `lemma_ib35_what_went_stays_away`,
+  `lemma_ib35_no_entry_is_of_the_future`,
+  `lemma_ib35_the_order_of_arrival_has_no_say`, `lemma_ib35_in_values`
+  and `lemma_ib35_a_full_list_in_values`; IB-36, the literal clauses of
+  `hear` and `runs`, `lemma_ib36_one_answer`,
+  `lemma_ib36_a_run_keeps_its_key`,
+  `lemma_ib36_a_run_that_was_read_is_over`,
+  `lemma_ib36_after_it_is_read_a_new_one_begins`,
+  `lemma_ib36_step_by_step` and `lemma_ib36_in_values`; IB-37 and IB-10,
+  the literal clauses of `next_unread`,
+  `lemma_ib37_no_entry_has_a_say_in_what_is_next`,
+  `lemma_ib10_what_is_listed_is_not_passed_over` and
+  `lemma_ib37_beside_messages_in_values`; IB-38,
+  `lemma_ib38_no_entry_has_a_say`; IB-39, the literal clauses of
+  `notes_of` and `merged`, `lemma_ib39_one_answer`,
+  `lemma_ib39_messages_stay_messages`,
+  `lemma_ib39_nothing_that_messages_do_touches_an_entry`,
+  `lemma_ib39_an_entry_waits_among_the_messages`,
+  `lemma_ib39_beside_a_full_list`, `lemma_ib39_in_values` and
+  `lemma_ib39_among_messages_in_values`; IB-40, the literal clause of
+  `unseen_in`, `lemma_ib40_a_marking_sees_the_room_and_no_other` and the
+  last clauses of `lemma_ib36_in_values`. All proved.
+
+- **Mutants**: 42, run by the specifier; Verus refused each.
+
+  Misreadings, in the body and its specification function together:
+  - IB-35: (1) what is `Unclear` is not listed; (2) whatever it was is;
+    (3) what was deleted already is; (4) the entry has the deletion's
+    own time, also one yet to come; (5) it has the time it is heard; (6)
+    the later of the two.
+  - IB-36: (7) a deletion joins a run that was read; (8) the person has
+    no say; (9) nor the reason; (10) the newest entry of any room is
+    asked; (11) a run is named by the deleted message; (12) a deletion
+    joins the event of the newest entry, not its run; (16) a run is seen
+    where one of it is.
+  - IB-40: (13) marking a room names what is seen too; (14) it names
+    every room's; (15) it names the deletions, not the messages.
+  - IB-37: (28) next unread goes to a room for an entry; (29) an entry
+    gives the room its time; (42) an entry that is a mention calls.
+  - IB-39: (30) an entry is a mention; (31) it is loud; (32) it does not
+    stand; (33) it is never done; (34) the messages are cut at 500 with
+    the entries; (35) of one time the older entry stands first; (36) the
+    entries stand above all messages.
+
+  All but one fail at a lemma in values or over time, or at the literal
+  clauses as well as there. (16) fails in the lemma that derives the
+  literal clause of `runs` alone, since no list in values has a run that
+  is seen in part.
+
+  Slips, the body alone, each refused in its function: (17) every
+  deletion begins a run; (18) the run goes with the first entry of the
+  list; (19) the clock is not asked; (20) `already` is not; (21) `hear`
+  does nothing; (22) `unseen_in` answers none; (23) a run is without its
+  last; (24) it is seen by its newest alone; (25) `runs` answers none;
+  (26) `seen` changes the run; (27) the key is the newest's; (37) no
+  entry is put in; (38) one is left out; (39) there are no entries; (40)
+  an entry is known by its room; (41) next unread asks nothing of an
+  entry.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with IB-35 to IB-40: not built. Its
+  `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: the verus-auditor (D89, `claude-fable-5-2`) read the
+  frozen text of the entry before this one. Its gaps were settled in
+  D1081 and answered here: an entry was cut with the messages of a full
+  list, and went with what is taken out of it (IB-39); "Next unread"
+  came back to the same room (IB-37); encrypted messages had no kind to
+  be told by, and a second deletion of one message none at all (IB-35);
+  a time yet to come was left to the shell (IB-35); a run's key moved in
+  a full list, and runs that were read became one (IB-36); what marking
+  a room sees was left to the shell (IB-40); and the texts now say that
+  `takes_receipt` does not speak for a room the account is out of, and
+  that people are told apart by their IDs. Checked by the specifier
+  against D1081 as it reads now. Not read by the owner, and not audited
+  again. The component is not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over (section 110,
+  *Not proved*), and that one event deletes one message, of which
+  `spec_fits` speaks.
+
+- **Notes**: called by `kyubi_matrix::account::own_deleted` and by
+  `kyubi-ui`'s `workspace/own_deleted.rs` and `workspace/inbox.rs`. A
+  deletion with a time yet to come, which a full list let go, can be
+  listed again (*Left as it is*).
+
+### 2026-12-26, The inbox's tab of requests, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), in
+  `kyubi-core::inbox`, for the tab "Requests" of
+  [D437 and D742](architecture.md#decision-records). New: IB-32
+  (`requests_waiting`). Changed: IB-23 (`Tab::Requests`, `turned`),
+  IB-25 (`listed_by` answers an `Option`, `None` for that tab), IB-12
+  (the row `Row::Request`, an arm of `same_row`) and IB-24 (clauses of
+  `waiting_in_all` for three tabs; its rule and body are as they were).
+  In `inbox::other_bans` the clause of `bans_listed` that says where
+  there is no line names the Notifications tab in place of the Invites
+  tab, and the case in values has the third tab; IB-31, its
+  specification function and its body say what they did. Specified with
+  bodies and proofs, not with stubs. After the audit, the same day:
+  IB-33 (`who_answers`, with `Answers`), new, and IB-12 changed again:
+  `Row::Request` has no account, and the profile's numbers for the room
+  and the person.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, with its bodies and proofs,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds the tab (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model. The repair after
+  the audit is by another subagent in the same role, of the same model
+  at the same setting. So spec, code and proof are of one mind here.
+
+- **Size**: `inbox.rs` had 4,519 lines, by `wc`, documentation included;
+  the change added 257 and took out 50 (`git diff --numstat`). With the
+  repair it has 4,743, which adds 260 and takes out 36.
+
+- **Effort**: one session, with Verus in its container and not on CI.
+  Every body and lemma verified in the first run, and nothing was
+  changed after it. `inbox` and `inbox::other_bans`, focused, without
+  `--no-cheating`: 151 verified, 0 errors. The whole crate, the plain
+  build and clippy are run by the session, not here. `kyubi-ui` was not
+  compiled, and does not compile until it has the third tab and takes
+  the `Option`.
+
+  The repair, one more session: in its first run all verified but
+  `lemma_ib33_one_answer`, whose body was empty; one assertion mended
+  it. A trim then took out nine groups of assertions of eleven tried in
+  the new and changed lemmas. The two modules, focused, without
+  `--no-cheating`: 159 verified, 0 errors. Clippy, with warnings denied,
+  asked for `is_empty` in place of a length of 0 in `who_answers`, and
+  passes since on `kyubi-core`, as does the plain check and
+  `verus-api-check.py`. The whole crate was not run with
+  `--no-cheating`, and neither `kyubi-ui` nor any test was built.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-32, the literal clauses of
+  `requests_waiting`, `lemma_ib32_the_number_is_a_sum` and
+  `lemma_ib32_in_values`; IB-23, the six literal clauses of `turned` on
+  the steps, `lemma_ib23_each_tab_stands_once` and
+  `lemma_ib23_a_step_back_undoes_one_on`; IB-25, the literal clauses of
+  `listed_by`, `lemma_ib25_a_tab_lists_its_own` and
+  `lemma_ib25_the_filter_named_is_listed`; IB-12,
+  `lemma_ib12_the_rows_of_requests`; IB-24, the clauses for three tabs
+  and `lemma_ib24_the_button_in_values`, which had a third tab already.
+  Since the repair also, IB-12, `lemma_ib12_the_person_stays`; and
+  IB-33, the literal clauses of `who_answers`,
+  `lemma_ib33_who_takes_over` and `lemma_ib33_in_values`, with
+  `lemma_ib33_one_answer`, that no other answer meets the contract. All
+  proved.
+
+- **Mutants**: 20, run by the specifier over the two modules in a small
+  crate; Verus refused each.
+
+  Misreadings, in the body and its specification function together, with
+  the private lemma that says where a step leads:
+  - (1) IB-23, `Requests` stands before `Invites`: refused at the
+    literal clauses of `turned`; (2) it is not in the round: at these,
+    at `lemma_ib23_each_tab_stands_once` and at
+    `lemma_ib23_a_step_back_undoes_one_on`;
+  - (3) IB-25, the Requests tab lists the invitations; (4) or what the
+    filter wants: at the literal clause of `listed_by`, and
+    `lemma_ib25_a_tab_lists_its_own` runs out of its resource limit;
+  - (5) IB-32, only the 500 listed count; (6) rooms count and not
+    people; (7) the room with the most alone: at the literal clauses and
+    at `lemma_ib32_in_values`, (7) at `lemma_ib32_the_number_is_a_sum`
+    too; (8) a request is a mention: at its clause;
+  - (9) IB-31, the bans' line stands on the Requests tab: at the literal
+    clause of `bans_listed` and at `lemma_ib31_in_values`.
+
+  Slips, the body alone, each refused in its function: (10) a step on
+  from `Invites` leads to `Notifications`; (11) a step back from
+  `Notifications` to `Invites`, as with two tabs; (12) the person, (13)
+  the room, (14) the account of a request has no say in `same_row`; (15)
+  a request is never the same row; (16) the sum wraps; (17) it leaves
+  the first room out; (18) `requests_waiting` counts nobody; (19) the
+  button leaves the third tab out; (20) `listed_by` always answers
+  `None`. Of these (14) fell away with the repair: a request's row has
+  no account.
+
+  For the repair 18 more, run over `inbox` alone in a small crate of the
+  modules it needs; Verus refused each. They ran before the trim and
+  before `is_empty`, which change no clause of `who_answers`.
+
+  Misreadings of IB-33, in the body and its specification functions
+  together: (21) the last of equals; (22) the account that may do the
+  least; (23) only letting in counts; (24) a ban counts before turning
+  down, and that before letting in; (25) the first account that may do
+  anything; (26) turning down and banning are one thing; (27) nobody
+  where no account may do anything: each at the literal clauses of
+  `who_answers` and at `lemma_ib33_in_values`, and all but (24) and (27)
+  at `lemma_ib33_who_takes_over` too.
+
+  Slips, the body alone, each refused in its function: (28) the last of
+  equals; (29) always the first; (30) the most is not kept; (31) bans
+  are forgotten; (32) the last account is left out; (33) nobody, always;
+  (34) nobody for one account; (35) turning down is forgotten where the
+  account may ban; and in `same_row`, (36) the person or (37) the room
+  has no say, and (38) a request is never the same row.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with IB-32, IB-33 and the third
+  tab: not built. Its `TODO.md` item is the last point of "The inbox:
+  what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D437, D742, D340 and
+  D504, and against the shell as it is, read before the properties were
+  written: `Workspace::requests` in `workspace/requests.rs`, and
+  `refresh_inbox`, `waiting` and `waits_on` in `workspace/inbox.rs`. One
+  reading goes past the words of D742: requests of a muted account
+  count, as those for a muted room do, and unlike invitations (section
+  110, *Readings chosen*). Not read by the owner. The component is not
+  on the high-stakes list.
+
+  *Audited* the same day, after its proof, by the verus-auditor (D89),
+  Claude Fable 5.2, on commit `f1d4c2db2`: no contract is wrong or too
+  weak. It had three doubts:
+  - A request's row named the account that answers, and its room and
+    person were that account's keys, so when another account came to
+    answer, every row of the room was new and the selection left the
+    person. The specifier had listed this under *Left as it is*.
+    Repaired: the row has the profile's numbers and no account (IB-12).
+  - Which account answers a room was decided in the shell, by the sum of
+    what it may do to each person it lists. So it measured the length of
+    the list as much as the rights: an account that may only let people
+    in won over a moderator whose list was read earlier and is shorter.
+    Repaired: IB-33, in the core, which is not told how many are listed.
+  - The requests of a muted account count. Kept: D742 has it that "the
+    count stays".
+
+  The repair was checked by its specifier against these findings, D742
+  and `RoomRequests::shared` and `Request::shared` as they are, and was
+  not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over and draws (section 110,
+  *Not proved*).
+
+- **Notes**: the planned caller of `requests_waiting` is
+  `refresh_inbox`, and that of `who_answers` is `Workspace::requests`,
+  which still decides by itself until the session has it ask the core.
+  That a mute has no say in the one, and the length of a list none in
+  the other, is in the signatures, which take neither, so no mutant of
+  it can be written.
+
 ### 2026-12-25, What an address says, verified
 
 - **Component and properties**:
@@ -77578,6 +78238,239 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   4. The window also grows when single records are written one after
      another. *Kept*: it is what quiets a report that comes every few
      minutes. D774 says so now.
+
+### 2026-12-26, Answers to requests to join, verified
+
+- **Component and properties**:
+  [115. Moderation](verification.md#115-moderation), the new property
+  MO-24 (`answer_step`, with `Refusal::NotAsking`), in
+  `kyubi-core::moderation`; and
+  [110. The inbox](verification.md#110-the-inbox), the new property
+  IB-34 (`takes_answer`, with `SETTLE_MS`), in `kyubi-core::inbox`. Both
+  for the tab of requests to join
+  ([D1080](architecture.md#decision-records)), after a code review found
+  that "Let in" could invite somebody who no longer asks, and let in the
+  next person at a second press. Specified with bodies and proofs, not
+  with stubs, and all proved. The contract of `act_step` is unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: Claude Opus 5.6 (`claude-opus-5-6`), as the
+  verus-specifier, a subagent of the session that builds the tab (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model. The same subagent wrote spec, code and proof, so they
+  are of one mind here.
+
+- **Size**: by `git diff --numstat`, documentation and blank lines
+  included, `moderation.rs` 218 lines added and one taken out,
+  `inbox.rs` 133 and two, `fmt.rs` one. Two exec functions with 12 lines
+  of body; three specification functions; five public lemmas and a
+  private one, of which the three of MO-24 have empty bodies.
+
+- **Effort**: one session, with Verus in its container and not on CI.
+  Everything verified in the first run, and nothing was changed after
+  it. `moderation` and `inbox`, focused, without `--no-cheating`: 234
+  verified, 0 errors, in about three minutes, nearly all of it outside
+  the solver. Clippy on `kyubi-core` with warnings denied and
+  `scripts/verus-api-check.py` pass. The whole crate was not run, nor
+  anything with `--no-cheating`, and no other crate was built:
+  `kyubi-matrix` and `kyubi-ui` do not compile until two matches over
+  `Refusal` have the new variant.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: MO-24, the literal clauses of `answer_step`,
+  `lemma_mo24_who_withdrew_is_not_let_in`,
+  `lemma_mo24_beside_the_act_alone` and `lemma_mo24_in_values`. IB-34,
+  the clauses of `takes_answer` in numbers,
+  `lemma_ib34_a_held_key_lets_nobody_in` and `lemma_ib34_in_values`. All
+  proved.
+
+- **Mutants**: 26, run by the specifier over `moderation` and the text
+  of IB-34 in a small crate; Verus refused each.
+
+  Misreadings of MO-24, in the body and `spec_answer_step` together: (1)
+  a removal and a ban of somebody who does not ask are refused too; (2)
+  who left is let in, and only who was never known is not; (3) the other
+  way round; (4) `NotAsking` comes before every reason of `act_step`;
+  (5) an agreement or (6) `--yes` stands in for the request; (7) only
+  what would be done at once is refused, and what asks still asks; (8)
+  `NotAsking` comes before `Level`; (9) a creator lets in who does not
+  ask. Each is refused at the literal clauses of `answer_step`; (2) to
+  (9) at `lemma_mo24_who_withdrew_is_not_let_in`; (1), (4) and (8) at
+  `lemma_mo24_beside_the_act_alone`; and all but (5) and (9) at
+  `lemma_mo24_in_values`.
+
+  Slips in `answer_step`, the body alone, each refused there: (10) no
+  check; (11) the check the wrong way round; (12) always `NotAsking`;
+  (13) room and person swapped; (14) `many` not handed on; (15)
+  `NotThere` for `NotAsking`; (16) `Invited` for `Knocked`.
+
+  Misreadings of IB-34, in the body and `spec_takes` together: (17) 700
+  ms is too early still; (18) a list that never moved takes nothing;
+  (19) before the 700 ms and not after; (20) 500 ms; (21) 0 is as good
+  as never: each at the clauses of `takes_answer`, (18) at
+  `lemma_ib34_in_values` and the others at
+  `lemma_ib34_a_held_key_lets_nobody_in`. (22) the shell counts from the
+  move alone, in `spec_counted_from`: at the private lemma under
+  `lemma_ib34_a_held_key_lets_nobody_in`.
+
+  Slips in `takes_answer`, the body alone, each refused there: (23) 700
+  ms is too early still; (24) every press after a move is taken; (25)
+  none ever is; (26) a list that never moved takes nothing.
+
+- **Second check**: the rows "The inbox" and "Moderation" of
+  *Property tests in the shell*, now with IB-34 and MO-24: neither is
+  built. Their `TODO.md` items are the last point of "The inbox: what is
+  left" and "The tests of moderation".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D742, D1080, D470
+  and MO-1 to MO-9, against the callers as they are (`Run::judge` in
+  `kyubi-matrix`'s `account/moderation.rs`, and `answer_in_inbox` and
+  `requests_answered` in `kyubi-ui`), and against how gpui 0.3 delivers
+  a held key. That last look found a limit of IB-34: a first repeat that
+  comes 700 ms or more after the list moved is taken, since the core is
+  not told that the key is held (section 110, *Readings chosen*). Not
+  audited (D89). Component 115 is on the high-stakes list; the owner has
+  not read the clauses of `answer_step`.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell asks `answer_step` for every
+  answer to a request and `takes_answer` before every one that asks no
+  question, and gives them what sections 110 and 115 say (*Not proved*
+  there).
+
+- **Notes**: none.
+
+### 2026-12-26, Answers to requests to join, the shell's part of them, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), in
+  `kyubi-core::inbox`, for the tab of requests to join
+  ([D1080](architecture.md#decision-records)). IB-34 changed: `settles`,
+  one step over the turns `Moved`, `Chosen` and `Pressed` (`Settle`), in
+  place of `takes_answer`, which is gone. IB-33 changed: `Answers::off`,
+  and `who_answers` prefers accounts that are not off. Specified with
+  bodies and proofs, not with stubs, and all proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: Claude Opus 5.6 (`claude-opus-5-6`), as the
+  verus-specifier, a subagent of the session that builds the tab (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model. The same subagent wrote spec, code and proof, so they
+  are of one mind here. The signature of `settles`, its three turns and
+  the order of IB-33 were given by the session.
+
+- **Size**: by `git diff --numstat`, documentation and blank lines
+  included, `inbox.rs` 244 lines added and 138 taken out, `fmt.rs` seven
+  added. Two public exec functions and a private one changed or new,
+  with 28 lines of body; five specification functions; six public lemmas
+  changed or new, of which three have empty bodies.
+
+- **Effort**: one session, with Verus in its container and not on CI.
+  Two runs of the module `inbox`, focused, without `--no-cheating`. In
+  the first all verified but `lemma_ib33_all_off_as_none_off`, whose
+  `requires` had a trigger on one of its two lists alone; a second
+  trigger mended it. In the second: 147 verified, 0 errors. Clippy on
+  `kyubi-core` with all targets and warnings denied, `verusfmt --check`
+  and `scripts/verus-api-check.py` pass. The submodules of `inbox` and
+  the whole crate were not run, nor anything with `--no-cheating`.
+  `kyubi-ui`, the one caller, does not compile until the session has it
+  call `settles` and give `off`; no other crate and no test was built.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-33, the literal clauses of `who_answers`,
+  `lemma_ib33_who_takes_over`, `lemma_ib33_all_off_as_none_off` (new)
+  and `lemma_ib33_in_values`, with `lemma_ib33_one_answer`, that no
+  other answer meets the contract. IB-34, the clauses of `settles` in
+  numbers, `lemma_ib34_the_turn_before_counts`,
+  `lemma_ib34_a_held_key_gets_through_once` and `lemma_ib34_in_values`.
+  All proved.
+
+- **Mutants**: 20, run by the specifier over the text of IB-33 and IB-34
+  in a file of its own; Verus refused each.
+
+  Misreadings of IB-33, in the body and `spec_goes_before` together: (1)
+  `off` has no say; (2) the rights come first, and `off` decides among
+  equals; (3) an account that is off counts as one that may do nothing,
+  as the shell had it; (4) one that is off goes first; (5) among those
+  that are off the first has the room: each at the literal clauses of
+  `who_answers`, at `lemma_ib33_who_takes_over` and at
+  `lemma_ib33_in_values`, and (3) and (5) at
+  `lemma_ib33_all_off_as_none_off` too. Slips in the private
+  `goes_before`, the body alone, each refused there: (6) an account that
+  is off never gives way; (7) the rights alone.
+
+  Misreadings of IB-34, in the body and `spec_settles` together: (8) a
+  move of the rows leaves the count as it is; (9) it starts one only
+  where one runs; (10) the count starts anew only at a press that is not
+  taken, as the frozen text had it; (11) at no press; (12) a press that
+  is taken holds nothing back; (13) a choice starts the count anew; (14)
+  a clock that went back lets a press through; (15) 700 ms is too early
+  still; (16) 500 ms: each at the clauses of `settles` and at
+  `lemma_ib34_the_turn_before_counts`; all but (13) at
+  `lemma_ib34_a_held_key_gets_through_once`, and all but (9) and (14) at
+  `lemma_ib34_in_values`. Slips in `settles`, the body alone, each
+  refused there: (17) a move clears the count; (18) the difference is
+  taken the wrong way round; (19) a choice keeps the count; (20) every
+  press is taken.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, changed to `settles` and `off`: not
+  built. Its `TODO.md` item is the last point of "The inbox: what is
+  left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: this attempt answers the audit (D89) by the
+  verus-auditor, Claude Fable 5.2, on ae23457c0, of IB-34 and of the use
+  the tab makes of IB-33. Its findings, as the session handed them on:
+  - The contracts are right, but too small: the shell still decides
+    plain data. From when the time counts, what ends the count, and
+    which moves of the rows start it were in `kyubi-ui`'s
+    `workspace/requests.rs`, and so was that an account which is stopped
+    answers last. Repaired: both are the core's.
+  - The text of IB-34 had the count start anew only at presses that are
+    not taken. Repaired: at each press, so that a held key gets through
+    at most once.
+  - "The shell gives no such account", of one that may do nothing, was
+    not so. Repaired in *Readings chosen*.
+
+  Checked by the specifier against D1080 and against the shell as it is:
+  `requests`, `requests_told`, `requests_answered` and `asker_chosen` in
+  `workspace/requests.rs`, and the press in `workspace/acting.rs`. That
+  look found two things for the shell, which section 110 names: a press
+  that is refused because an answer is under way is not told, and a held
+  key can then get through once more; and `account_is_off` leaves out
+  `AccountState::Paused`, of which `account_state` says that the account
+  sends nothing. The change was not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell tells `settles` of every move of
+  the rows, every choice and every press, and which states of an account
+  count as `off` (section 110, *Not proved*).
+
+- **Notes**: none.
 
 ### 2026-12-25, Workspace and layout tree (threads open in the split that is there), verified
 

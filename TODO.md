@@ -851,7 +851,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `declining_twice_does_not_break_the_sync` still passes.
 
 - [ ] The inbox: what is left
-  ([D430 to D438](docs/architecture.md#decision-records), built
+  ([D430 to D439](docs/architecture.md#decision-records), built
   2026-12-22 and 2026-12-23). Each of these is missing, not broken; done
   when each is built or refused with its reason in the design documents.
   - An unread reply in a thread from before the start, a mention too, in
@@ -864,13 +864,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     lists a room's threads only after a request.
   - A message edited after it arrived keeps its first text in the inbox.
   - "Next unread" opens the room, not its first unread message.
-  - People who ask to join a room the user moderates have no tab. The
-    list, its count and its acts are there (`Workspace::requests`,
-    `answer_requests` and `looked_at_requests` in `kyubi-ui`'s
-    `workspace/requests.rs`,
-    [D742](docs/architecture.md#decision-records)), and wait for the tab
-    "Requests" ([D437](docs/architecture.md#decision-records)) to use
-    them; the two `expect(dead_code)` go then.
+  - The tab of requests to join has no ticks: several people are
+    answered at once in the members view of their room alone
+    ([D1080](docs/architecture.md#decision-records)).
   - "Did this notify?" (D342) does not answer for a message selected in
     the inbox.
   - A ban that is lifted while kyubi is closed is not heard of where the
@@ -878,6 +874,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     the entry still says banned, and "Join again" stays away. An
     invitation, or a join by address, gets the user back in
     ([D438](docs/architecture.md#decision-records)).
+  - A ban from a room one was never in is not listed on Tuwunel, which
+    says nothing of it in the sync kyubi has (2.1.0, tried 2026-12-26;
+    [D439](docs/architecture.md#decision-records)).
+  - A message of the user's own that somebody else deleted is not listed
+    where this computer has no copy of the message, nor one that was
+    deleted while kyubi was closed further back than the look through
+    its room goes. A deleted edit counts as a message, and a deleted
+    reply in a thread is looked for in its room, since the copy that is
+    left says neither. Deletions for one reason that are found after a
+    later one for another stand one by one, since each is compared with
+    the room's newest entry alone (IB-36; seen in the running app on
+    2026-12-27, for what was deleted before the start)
+    ([D1081](docs/architecture.md#decision-records)).
   - Being removed or banned is told in whichever words the homeserver
     gives. Rooms left from another device while kyubi was closed are
     told as "no longer in this room" by a homeserver that does not know
@@ -888,7 +897,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     ([D77](docs/architecture.md#decision-records)); what it covers is in
     [verification.md](docs/verification.md#property-tests-in-the-shell),
     the row "The inbox", which since 2026-12-26 also asks for IB-26 to
-    IB-29 ([D438](docs/architecture.md#decision-records)).
+    IB-40 and the third tab
+    ([D438, D439, D742, D1080, D1081](docs/architecture.md#decision-records)).
 
 ## Accessibility
 
@@ -1487,7 +1497,7 @@ What M6 built is under Done. What is left of the rules in
       of every join rule, the sender in them or not, of none to more
       than five of each kind, against a plain filter and sort.
 
-- [ ] The tests of moderation (MO-1 to MO-23;
+- [ ] The tests of moderation (MO-1 to MO-24;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), written from
       [D470 to D473](docs/architecture.md#decision-records) and the

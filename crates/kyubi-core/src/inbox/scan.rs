@@ -115,7 +115,7 @@ fn notifies(room: InboxRoom, note: Note) -> (answer: bool)
     ensures
         answer == spec_notifies(room, note),
 {
-    !room.silenced && (note.loud || !room.mentions_only)
+    note.stands || !room.silenced && (note.loud || !room.mentions_only)
 }
 
 /// Whether the message at place `at`, whose room counts at place `home`, is
@@ -453,7 +453,7 @@ pub(super) fn group_of(
         }
         at += 1;
     }
-    let further = !room.invited && room.further;
+    let further = !room.invited && !room.silenced && room.further;
     let opens = if called.is_some() {
         called
     } else if list.is_empty() {
@@ -501,7 +501,7 @@ pub(super) fn is_grouped(
 {
     let room = rooms[group.room];
     let some = !group.notes.is_empty();
-    let heard = !room.muted && !room.silenced;
+    let heard = !room.muted;
     match filter {
         Filter::All | Filter::Mentions => heard && (some || group.further),
         Filter::Direct => heard && room.direct && (some || group.further),
@@ -586,7 +586,8 @@ pub(super) struct Held {
     pub time: u64,
 }
 
-/// What is held of the room at place `r` that is unread.
+/// What is held of the room at place `r` that is unread, but for entries that
+/// stand.
 pub(super) fn held_of(rooms: &[InboxRoom], notes: &[Note], found: &[Found], r: usize) -> (held:
     Held)
     requires
@@ -596,10 +597,11 @@ pub(super) fn held_of(rooms: &[InboxRoom], notes: &[Note], found: &[Found], r: u
         spec_found(rooms@, notes@, found@),
     ensures
         held.some <==> exists|i: int| #[trigger]
-            spec_of_room(rooms@, notes@, r as int, i) && spec_unread(rooms@, notes@, i),
+            spec_of_room(rooms@, notes@, r as int, i) && spec_unread(rooms@, notes@, i)
+                && !notes@[i].stands,
         held.mention <==> exists|i: int| #[trigger]
             spec_of_room(rooms@, notes@, r as int, i) && spec_unread(rooms@, notes@, i)
-                && notes@[i].mention,
+                && notes@[i].mention && !notes@[i].stands,
         held.time == spec_unread_time(rooms@, notes@, r as int, notes@.len()),
 {
     let room = rooms[r];
@@ -620,20 +622,20 @@ pub(super) fn held_of(rooms: &[InboxRoom], notes: &[Note], found: &[Found], r: u
                     rooms@,
                     notes@,
                     i,
-                ),
+                ) && !notes@[i].stands,
             mention <==> exists|i: int|
                 0 <= i < at && #[trigger] spec_of_room(rooms@, notes@, r as int, i) && spec_unread(
                     rooms@,
                     notes@,
                     i,
-                ) && notes@[i].mention,
+                ) && notes@[i].mention && !notes@[i].stands,
             time == spec_unread_time(rooms@, notes@, r as int, at as nat),
         decreases notes@.len() - at,
     {
         proof {
             lemma_home(rooms@, notes@, found@, r as int, at as int);
         }
-        if !room.invited && found[at].home == r && found[at].unread {
+        if !room.invited && found[at].home == r && found[at].unread && !notes[at].stands {
             let note = notes[at];
             assert(spec_of_room(rooms@, notes@, r as int, at as int));
             some = true;

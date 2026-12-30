@@ -457,7 +457,8 @@ pub(super) open spec fn spec_lists_right(
             &&& notes[i].account == room.account
             &&& notes[i].room == room.room
             &&& a > 0 ==> list[a - 1] < i
-            &&& room.mentions_only ==> notes[i].loud
+            &&& room.mentions_only ==> notes[i].loud || notes[i].stands
+            &&& room.silenced ==> notes[i].stands
             &&& !show_read ==> !notes[i].done
             &&& filter is Mentions ==> notes[i].mention
             &&& filter is Threads ==> notes[i].thread is Some
@@ -528,7 +529,8 @@ pub(super) proof fn lemma_lists_right(
         &&& notes[i].account == room.account
         &&& notes[i].room == room.room
         &&& a > 0 ==> list[a - 1] < i
-        &&& room.mentions_only ==> notes[i].loud
+        &&& room.mentions_only ==> notes[i].loud || notes[i].stands
+        &&& room.silenced ==> notes[i].stands
         &&& !show_read ==> !notes[i].done
         &&& filter is Mentions ==> notes[i].mention
         &&& filter is Threads ==> notes[i].thread is Some
@@ -545,12 +547,11 @@ pub(super) proof fn lemma_lists_right(
 pub(super) open spec fn spec_some_unread(room: InboxRoom, notes: Seq<Note>, mention: bool) -> bool {
     !room.invited && exists|i: int|
         0 <= i < notes.len() && (#[trigger] notes[i]).account == room.account && notes[i].room
-            == room.room && !notes[i].done && (mention ==> notes[i].mention) && (notes[i].loud
-            || !room.mentions_only)
+            == room.room && !notes[i].done && (mention ==> notes[i].mention) && (notes[i].stands
+            || !room.silenced && (notes[i].loud || !room.mentions_only))
 }
 
-/// What marks a room that is not muted, or an invitation, in literal terms
-/// (IB-6).
+/// What marks a room, or an invitation, in literal terms (IB-6).
 pub(super) proof fn lemma_some_unread(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -559,7 +560,6 @@ pub(super) proof fn lemma_some_unread(
 )
     requires
         spec_place_of(rooms, rooms[r].account, rooms[r].room, r),
-        !rooms[r].silenced || rooms[r].invited,
     ensures
         spec_some_unread(rooms[r], notes, mention) <==> exists|i: int| #[trigger]
             spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && (mention
@@ -569,8 +569,8 @@ pub(super) proof fn lemma_some_unread(
     if spec_some_unread(room, notes, mention) {
         let i = choose|i: int|
             0 <= i < notes.len() && (#[trigger] notes[i]).account == room.account && notes[i].room
-                == room.room && !notes[i].done && (mention ==> notes[i].mention) && (notes[i].loud
-                || !room.mentions_only);
+                == room.room && !notes[i].done && (mention ==> notes[i].mention) && (notes[i].stands
+                || !room.silenced && (notes[i].loud || !room.mentions_only));
         lemma_unread_at(rooms, notes, i, r);
         assert(spec_of_room(rooms, notes, r, i));
     }
@@ -596,12 +596,13 @@ pub(super) open spec fn spec_headed_right(
 ) -> bool {
     let room = rooms[group.room as int];
     let list = group.notes@;
-    &&& group.further <==> room.further && !room.invited
+    &&& group.further <==> room.further && !room.invited && !room.silenced
     &&& group.unread <==> group.further || spec_some_unread(room, notes, false)
     &&& group.mention <==> group.further && room.mentions > 0 || spec_some_unread(room, notes, true)
     &&& room.invited <==> filter is Invites
-    &&& !room.invited ==> !room.muted && !room.silenced
+    &&& !room.invited ==> !room.muted
     &&& !room.invited ==> list.len() > 0 || group.further
+    &&& !room.invited && room.silenced ==> list.len() > 0 && !group.further
     &&& filter is Direct ==> room.direct
     &&& filter is Threads ==> list.len() > 0
     &&& !show_read && !room.invited ==> group.unread
@@ -654,7 +655,7 @@ pub(super) open spec fn spec_opens_right(
             ({
                 &&& !room.invited && note.account == room.account && note.room == room.room
                 &&& note.mention && !note.done
-                &&& !room.mentions_only || note.loud
+                &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
                 &&& filter is Threads ==> note.thread is Some
             }) ==> (group.opens matches Some(o) && o <= i && notes[o as int].mention
                 && !notes[o as int].done)
@@ -758,13 +759,12 @@ proof fn lemma_called(
     requires
         0 <= i < notes.len(),
         spec_place_of(rooms, rooms[r].account, rooms[r].room, r),
-        !rooms[r].silenced || rooms[r].invited,
     ensures
         spec_called(rooms, notes, filter, show_read, r, i) <==> {
             &&& !rooms[r].invited && notes[i].account == rooms[r].account && notes[i].room
                 == rooms[r].room
             &&& notes[i].mention && !notes[i].done
-            &&& !rooms[r].mentions_only || notes[i].loud
+            &&& notes[i].stands || !rooms[r].silenced && (!rooms[r].mentions_only || notes[i].loud)
             &&& filter is Threads ==> notes[i].thread is Some
         },
 {
@@ -801,7 +801,7 @@ pub(super) proof fn lemma_opens_right(
         spec_called(rooms, notes, filter, show_read, r, i) <==> {
             &&& !room.invited && note.account == room.account && note.room == room.room
             &&& note.mention && !note.done
-            &&& !room.mentions_only || note.loud
+            &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
             &&& filter is Threads ==> note.thread is Some
         }
     } by {
@@ -1016,7 +1016,7 @@ pub(super) proof fn lemma_all_are_listed(
                 let note = #[trigger] notes[i];
                 ({
                     &&& !room.invited && note.account == room.account && note.room == room.room
-                    &&& !room.mentions_only || note.loud
+                    &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
                     &&& show_read || !note.done
                     &&& filter is Mentions ==> note.mention
                     &&& filter is Threads ==> note.thread is Some
@@ -1029,7 +1029,7 @@ pub(super) proof fn lemma_all_are_listed(
             let room = rooms[(#[trigger] groups[k]).room as int];
             let note = #[trigger] notes[i];
             &&& !room.invited && note.account == room.account && note.room == room.room
-            &&& !room.mentions_only || note.loud
+            &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
             &&& show_read || !note.done
             &&& filter is Mentions ==> note.mention
             &&& filter is Threads ==> note.thread is Some
@@ -1075,8 +1075,8 @@ pub(super) proof fn lemma_all_are_grouped(
             ) && {
                 let room = rooms[r];
                 let note = notes[i];
-                &&& !room.muted && !room.silenced && !room.invited
-                &&& !room.mentions_only || note.loud
+                &&& !room.muted && !room.invited
+                &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
                 &&& show_read || !note.done
                 &&& match filter {
                     Filter::All => true,
@@ -1106,8 +1106,8 @@ pub(super) proof fn lemma_all_are_grouped(
             && {
             let room = rooms[r];
             let note = notes[i];
-            &&& !room.muted && !room.silenced && !room.invited
-            &&& !room.mentions_only || note.loud
+            &&& !room.muted && !room.invited
+            &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
             &&& show_read || !note.done
             &&& match filter {
                 Filter::All => true,

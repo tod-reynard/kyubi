@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The inbox: the messages that would have notified, by room, on one tab, and
-//! the invitations on another, over every account of a window's profile (D430,
-//! D431, D433, D437), with the rooms an account was put out of (D438).
+//! The inbox: the messages that would have notified, by room, on one tab, the
+//! invitations on another, and the requests to join on a third, over every
+//! account of a window's profile (D430, D431, D433, D437, D742), with the rooms
+//! an account was put out of (D438), those it was banned from without ever
+//! having been in them (D439), and its own messages that somebody else deleted
+//! (D1081).
 //!
 //! Component 110 of [verification.md](../../../docs/verification.md),
-//! properties IB-1 to IB-29. The shell keeps the messages in memory and hands
+//! properties IB-1 to IB-40. The shell keeps the messages in memory and hands
 //! them over with the rooms of the accounts' room lists; the core decides:
 //!
 //! - whether a message is listed at all ([`listed`]) and what the list holds
@@ -16,17 +19,29 @@
 //!   their order ([`inbox_groups`]); the tab, the filter and "Show read" after
 //!   a key or a click ([`turned`]), and what is listed then ([`listed_by`]);
 //! - how many messages wait ([`waiting`]), how many invitations
-//!   ([`invites_waiting`]), and what the status bar's button makes of the tabs
-//!   ([`waiting_in_all`]);
-//! - which rooms "Mark all read" covers ([`to_mark`]) and which unread room
-//!   is next ([`next_unread`]);
+//!   ([`invites_waiting`]), how many requests to join ([`requests_waiting`]),
+//!   and what the status bar's button makes of the tabs ([`waiting_in_all`]);
+//! - under which of the profile's accounts a room's requests stand
+//!   ([`who_answers`]), and whether a press that lets somebody in is taken so
+//!   soon after the rows moved or the press before ([`settles`]);
+//! - which marking of rooms is listed among the tasks at once
+//!   ([`marks_listed`]);
+//! - which rooms "Mark all read" covers ([`to_mark`]), for which of them a
+//!   receipt is sent ([`takes_receipt`]), and which unread room is next
+//!   ([`next_unread`]);
 //! - where the selection stands once the rows have changed ([`reselect`]);
 //! - after a start, which rooms are looked through for messages that wait,
 //!   how far, what is unread there, and when a room no longer says that older
 //!   messages may wait ([`look`], D434);
 //! - which change of an account's own membership is told as a removal or a ban,
 //!   what the list of these holds, what a panel of the room says of it, and
-//!   what the homeserver is asked after connecting ([`removal`], D438).
+//!   what the homeserver is asked after connecting ([`removal`], D438);
+//! - which bans are listed quietly instead, and which of these the folded line
+//!   at the end of the Notifications tab covers ([`other_bans`], D439);
+//! - which deletion of one's own message is listed, what the list of them holds,
+//!   and which of them make one entry together ([`deletions`], D1081), and how
+//!   these entries stand among the messages, of whose list they are no part
+//!   ([`standing`]).
 //!
 //! Accounts, rooms and events are interned keys, as [`crate::notify`] has
 //! them: an event is one number for the whole profile, and a room is one only
@@ -65,13 +80,19 @@ mod arrivals;
 
 mod cases;
 
+pub mod deletions;
+
 pub mod look;
+
+pub mod other_bans;
 
 pub mod removal;
 
 mod scan;
 
 mod sorting;
+
+pub mod standing;
 
 /// IB-1. Whether the inbox lists an event: the notification decision (NT-1 to
 /// NT-9) would show it as a new notification, were `notifications.enabled` on
@@ -189,7 +210,7 @@ pub closed spec fn spec_marked(note: Note, which: bool) -> Note {
 
 /// IB-3. Whether a receipt for a message of the time `at` in a room of an
 /// account covers a message: it is of that room, no later, and in the part of
-/// the room the receipt is for.
+/// the room the receipt is for. It covers no entry that stands (IB-37).
 pub closed spec fn spec_covered(
     note: Note,
     account: AcctRef,
@@ -199,6 +220,7 @@ pub closed spec fn spec_covered(
 ) -> bool {
     &&& note.account == account && note.room == room
     &&& note.at <= at
+    &&& !note.stands
     &&& match receipt {
         Receipt::Whole => true,
         Receipt::Main => note.thread is None,
@@ -228,9 +250,9 @@ pub closed spec fn spec_counts(room: InboxRoom) -> bool {
 
 /// IB-4. Whether a message is one that its room is set to notify of: a muted
 /// room does so of nothing, and one that is set to mentions alone of what is
-/// loud.
+/// loud. IB-37: every room lets an entry through that stands.
 pub closed spec fn spec_notifies(room: InboxRoom, note: Note) -> bool {
-    !room.silenced && (note.loud || !room.mentions_only)
+    note.stands || !room.silenced && (note.loud || !room.mentions_only)
 }
 
 /// IB-4. Whether the message at place `i` is unread: it is not done, and its
@@ -343,9 +365,9 @@ pub closed spec fn spec_more(
 
 /// IB-6. Whether the room at place `r` may hold older unread messages that
 /// were not looked for: the shell says that it was not looked through, and it
-/// is no invitation.
+/// is no invitation and not muted itself.
 pub closed spec fn spec_further(rooms: Seq<InboxRoom>, r: int) -> bool {
-    !rooms[r].invited && rooms[r].further
+    !rooms[r].invited && !rooms[r].silenced && rooms[r].further
 }
 
 /// IB-6. Whether the group of the room at place `r` is unread: a message of
@@ -434,8 +456,8 @@ pub closed spec fn spec_mentions(
 /// counts for its room, and the filter lists it. `Invites` lists each room that
 /// its account is invited to, muted or not. Every other filter lists a room for
 /// a message or for older messages that were not looked for, which an invited
-/// room has none of, and only where neither its account nor the room itself is
-/// muted.
+/// room has none of, and only where its account is not muted. Of a room that is
+/// muted itself only an entry that stands is such a message (IB-37).
 pub closed spec fn spec_grouped(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -446,7 +468,7 @@ pub closed spec fn spec_grouped(
     let room = rooms[r];
     let some = spec_notes(rooms, notes, filter, show_read, r).len() > 0;
     &&& spec_place_of(rooms, room.account, room.room, r)
-    &&& filter is Invites || !room.muted && !room.silenced
+    &&& filter is Invites || !room.muted
     &&& match filter {
         Filter::All => some || spec_further(rooms, r),
         Filter::Mentions => some || spec_further(rooms, r),
@@ -580,11 +602,21 @@ pub closed spec fn spec_to_mark(rooms: Seq<InboxRoom>, groups: Seq<Group>, n: na
     }
 }
 
+/// IB-38. Whether something of the room at place `r` waits that a read receipt
+/// reads: an unread message of it that is no entry that stands, or older ones
+/// that were not looked for.
+pub closed spec fn spec_takes_receipt(rooms: Seq<InboxRoom>, notes: Seq<Note>, r: int) -> bool {
+    &&& 0 <= r < rooms.len()
+    &&& spec_further(rooms, r) || exists|i: int| #[trigger]
+        spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && !notes[i].stands
+}
+
 /// IB-10. Whether the room at place `r` can be the next unread one: it is the
 /// place that counts for its room, it is not muted, no invitation and not the
 /// focused one, and its account counts something unread in it, notifying or
-/// not, or a message of it is unread. It need not have a group, and a room that
-/// was merely not looked through is none.
+/// not, or a message of it is unread. An entry that stands is no message (IB-37).
+/// The room need not have a group, and one that was merely not looked through is
+/// none.
 pub closed spec fn spec_awaits(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -596,7 +628,7 @@ pub closed spec fn spec_awaits(
     &&& !room.muted && !room.silenced && !room.invited
     &&& focused != Some((room.account, room.room))
     &&& spec_counts(room) || exists|i: int| #[trigger]
-        spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i)
+        spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && !notes[i].stands
 }
 
 /// IB-10. Whether a mention waits in the room at place `r`: its account counts
@@ -604,10 +636,12 @@ pub closed spec fn spec_awaits(
 pub closed spec fn spec_calls(rooms: Seq<InboxRoom>, notes: Seq<Note>, r: int) -> bool {
     rooms[r].mentions > 0 || exists|i: int| #[trigger]
         spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && notes[i].mention
+            && !notes[i].stands
 }
 
 /// IB-10. The later of the own time of the room at place `r` and the times of
-/// its unread messages among the first `n`.
+/// its unread messages among the first `n`, of which an entry that stands is
+/// none.
 pub closed spec fn spec_unread_time(rooms: Seq<InboxRoom>, notes: Seq<Note>, r: int, n: nat) -> u64
     decreases n,
 {
@@ -615,8 +649,8 @@ pub closed spec fn spec_unread_time(rooms: Seq<InboxRoom>, notes: Seq<Note>, r: 
         rooms[r].at
     } else {
         let before = spec_unread_time(rooms, notes, r, (n - 1) as nat);
-        if spec_of_room(rooms, notes, r, n - 1) && spec_unread(rooms, notes, n - 1) && notes[n
-            - 1].at > before {
+        if spec_of_room(rooms, notes, r, n - 1) && spec_unread(rooms, notes, n - 1) && !notes[n
+            - 1].stands && notes[n - 1].at > before {
             notes[n - 1].at
         } else {
             before
@@ -669,7 +703,7 @@ pub closed spec fn spec_filters() -> Seq<Filter> {
 /// IB-23. The tabs, in the order they are shown. A new tab goes in here at its
 /// place, and [`spec_turned`] then says of it what it says of these.
 pub closed spec fn spec_tabs() -> Seq<Tab> {
-    seq![Tab::Notifications, Tab::Invites]
+    seq![Tab::Notifications, Tab::Invites, Tab::Requests]
 }
 
 /// IB-11, IB-23. What stands after `held` in `round`, or, `back`, before it:
@@ -718,11 +752,13 @@ pub closed spec fn spec_turned(view: View, turn: Turn) -> View {
     }
 }
 
-/// IB-25. The filter and "Show read" that the list of a view is made with.
-pub closed spec fn spec_listed_by(view: View) -> (Filter, bool) {
+/// IB-25. The filter and "Show read" that the list of a view is made with, or
+/// `None` where it is made of no groups at all.
+pub closed spec fn spec_listed_by(view: View) -> Option<(Filter, bool)> {
     match view.tab {
-        Tab::Notifications => (view.filter, view.show_read),
-        Tab::Invites => (Filter::Invites, false),
+        Tab::Notifications => Some((view.filter, view.show_read)),
+        Tab::Invites => Some((Filter::Invites, false)),
+        Tab::Requests => None,
     }
 }
 
@@ -839,6 +875,99 @@ pub closed spec fn spec_sum(tabs: Seq<Waiting>, n: nat) -> nat
     }
 }
 
+/// IB-32. How many ask to join the first `n` rooms, listed or not.
+pub closed spec fn spec_asking(totals: Seq<usize>, n: nat) -> nat
+    decreases n,
+{
+    if n == 0 || n > totals.len() {
+        0
+    } else {
+        spec_asking(totals, (n - 1) as nat) + totals[n - 1] as nat
+    }
+}
+
+/// IB-33. How many of the three answers to a request an account may give.
+pub closed spec fn spec_ways(may: Answers) -> nat {
+    (if may.lets_in {
+        1nat
+    } else {
+        0
+    }) + (if may.turns_down {
+        1nat
+    } else {
+        0
+    }) + (if may.bans {
+        1nat
+    } else {
+        0
+    })
+}
+
+/// IB-33. Whether one account goes before another whatever their places are: it
+/// is not off and the other is, or both are or neither is and it may give more
+/// of the answers.
+pub closed spec fn spec_goes_before(one: Answers, other: Answers) -> bool {
+    ||| !one.off && other.off
+    ||| one.off == other.off && spec_ways(one) > spec_ways(other)
+}
+
+/// IB-33. Whether a room's requests stand under the account at place `who`: it
+/// goes before every account that stands before it in the accounts' order, and
+/// none that stands after it goes before it. Under none exactly where there is
+/// no account.
+pub closed spec fn spec_answers(may: Seq<Answers>, who: Option<usize>) -> bool {
+    match who {
+        Some(p) => {
+            &&& p < may.len()
+            &&& forall|q: int| 0 <= q < p ==> spec_goes_before(may[p as int], #[trigger] may[q])
+            &&& forall|q: int|
+                p < q < may.len() ==> !spec_goes_before(#[trigger] may[q], may[p as int])
+        },
+        None => may.len() == 0,
+    }
+}
+
+/// IB-34. From when a press that lets somebody in is counted after a turn, and
+/// whether the turn is such a press and is taken.
+pub closed spec fn spec_settles(from: Option<u64>, turn: Settle, now: u64) -> (Option<u64>, bool) {
+    match turn {
+        Settle::Moved => (Some(now), false),
+        Settle::Chosen => (None, false),
+        Settle::Pressed => (
+            Some(now),
+            match from {
+                None => true,
+                Some(from) => now - from >= SETTLE_MS,
+            },
+        ),
+    }
+}
+
+/// IB-34. From when a press is counted after the first `n` turns of a run, each
+/// with its time, that begins at `from`.
+pub closed spec fn spec_settled(from: Option<u64>, run: Seq<(Settle, u64)>, n: nat) -> Option<u64>
+    decreases n,
+{
+    if n == 0 || n > run.len() {
+        from
+    } else {
+        spec_settles(spec_settled(from, run, (n - 1) as nat), run[n - 1].0, run[n - 1].1).0
+    }
+}
+
+/// IB-34. Whether the turn at place `i` of such a run is a press that is taken.
+pub closed spec fn spec_taken_at(from: Option<u64>, run: Seq<(Settle, u64)>, i: int) -> bool {
+    spec_settles(spec_settled(from, run, i as nat), run[i].0, run[i].1).1
+}
+
+/// How many milliseconds have to pass after the rows of the requests to join
+/// moved, and after each press that lets somebody in, before such a press is
+/// taken.
+pub const SETTLE_MS: u64 = 700;
+
+/// From how many rooms on marking them read is listed among the tasks at once.
+pub const MANY_ROOMS: usize = 20;
+
 /// The most messages the inbox holds.
 pub const MAX_NOTES: usize = 500;
 
@@ -868,8 +997,17 @@ pub struct Note {
     pub thread: Option<u64>,
     /// Its time, in milliseconds.
     pub at: u64,
-    /// Whether the user is done with it: a read receipt covers it.
+    /// Whether the user is done with it: a read receipt covers it, or, where it
+    /// `stands`, the user has seen to it.
     pub done: bool,
+    /// Whether it is an entry about the user themself that stands until they
+    /// have seen to it (D1081): no read receipt covers it, neither a room that is
+    /// muted itself nor one that is set to mentions alone hides it, and
+    /// [`next_unread`] does not go to a room for it. It is `false` for every
+    /// message, and so for all that the shell holds: [`standing::notes_of`] alone
+    /// makes an entry of which it is `true`, and [`standing::merged`] puts it
+    /// among the messages where they are drawn.
+    pub stands: bool,
 }
 
 /// One (account, room) of the room lists, in the order given, each account's
@@ -887,10 +1025,12 @@ pub struct InboxRoom {
     /// Whether the account is muted, for good or for a while (D340).
     pub muted: bool,
     /// Whether the room itself is, by its level (D500) or for a while (D340).
+    /// Nothing of it is in the inbox then but what [`Note::stands`].
     pub silenced: bool,
     /// Whether the room is set to notify of mentions alone, by its level
-    /// (`Mentions` or `Quiet`). What is held of it and is not [`Note::loud`] is
-    /// then out of the inbox, read or not.
+    /// (`Mentions` or `Quiet`). What is held of it and is neither
+    /// [`Note::loud`] nor [`Note::stands`] is then out of the inbox, read or
+    /// not.
     pub mentions_only: bool,
     /// Whether the user asked to see all of its messages.
     pub whole: bool,
@@ -926,13 +1066,16 @@ pub enum Receipt {
     Thread(u64),
 }
 
-/// A tab of the inbox (D437).
+/// A tab of the inbox (D437, D742).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     /// The messages that would have notified, under one of the head's filters.
     Notifications,
     /// The invitations: the groups under [`Filter::Invites`].
     Invites,
+    /// The requests to join a room that an account of the profile may answer.
+    /// It lists no groups: its rows are the shell's lists of who asks.
+    Requests,
 }
 
 /// What the inbox lists.
@@ -1015,16 +1158,18 @@ pub struct Group {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Waiting {
     /// How many wait: unread messages on the Notifications tab, invitations on
-    /// the Invites tab.
+    /// the Invites tab, and people who ask to join on the Requests tab.
     pub count: usize,
-    /// Whether an unread mention is among them. An invitation is none.
+    /// Whether an unread mention is among them. An invitation is none, and
+    /// neither is a request.
     pub mention: bool,
 }
 
 /// A row of the inbox, as the selection follows it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Row {
-    /// A group's heading, or an invitation.
+    /// A group's heading, or an invitation; or, below the open line of
+    /// [`Row::Bans`], a room that the account was banned from.
     Room {
         /// The account.
         account: AcctRef,
@@ -1036,7 +1181,9 @@ pub enum Row {
         /// The event.
         event: u64,
     },
-    /// The row that shows a room's further messages, or five again.
+    /// The row that shows a room's further messages, or five again; or, on the
+    /// Requests tab, below a room's people, what stands for those who are not
+    /// listed.
     More {
         /// The account.
         account: AcctRef,
@@ -1050,6 +1197,49 @@ pub enum Row {
         /// The room as that account's interned key.
         room: u64,
     },
+    /// The folded line of the bans from rooms the accounts were never in
+    /// ([`other_bans`]), open or not. There is one at most, for all accounts.
+    Bans,
+    /// Somebody who asks to join a room, on the Requests tab. It names no
+    /// account: whichever of the profile's accounts answers ([`who_answers`]),
+    /// it is this row.
+    Request {
+        /// The room as the profile's number for it, which is the same for each
+        /// of its accounts. It is no account's interned key.
+        room: u64,
+        /// Who asks, as the profile's number for them, likewise.
+        user: u64,
+    },
+}
+
+/// What one account may do about the requests to join a room, each `true` where
+/// it may do so to anybody who is listed there, and whether it can do anything
+/// now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Answers {
+    /// It may let somebody in.
+    pub lets_in: bool,
+    /// It may turn somebody down.
+    pub turns_down: bool,
+    /// It may ban somebody.
+    pub bans: bool,
+    /// Nothing goes out as this account until the user starts it or signs it
+    /// in. What it may do is said all the same.
+    pub off: bool,
+}
+
+/// What happens to the list of requests to join, for [`settles`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Settle {
+    /// The rows under the pointer or the selection changed, for whatever
+    /// reason but the user's own choice: somebody was answered, a stranger
+    /// asked and stands on top, one withdrew, or another account answers.
+    Moved,
+    /// The user moved the selection by hand.
+    Chosen,
+    /// The user pressed what lets somebody in without a question: a key, a
+    /// button or a menu entry.
+    Pressed,
 }
 
 /// Decides whether the inbox lists an event one account received. `settings`
@@ -1256,7 +1446,8 @@ fn covered(note: Note, account: AcctRef, room: u64, receipt: Receipt, at: u64) -
     ensures
         covers == spec_covered(note, account, room, receipt, at),
 {
-    note.room == room && note.at <= at && note.account.same(account) && match receipt {
+    !note.stands && note.room == room && note.at <= at && note.account.same(account)
+        && match receipt {
         Receipt::Whole => true,
         Receipt::Main => note.thread.is_none(),
         Receipt::Thread(root) => match note.thread {
@@ -1271,7 +1462,8 @@ fn covered(note: Note, account: AcctRef, room: u64, receipt: Receipt, at: u64) -
 ///
 /// IB-3: the messages it covers are done, and nothing else changes: those of
 /// that room of that account, no later than `at`, in the thread it names, or
-/// outside every thread, or all where it names neither.
+/// outside every thread, or all where it names neither. IB-37: none of them
+/// covers an entry that stands.
 ///
 /// A receipt is handed over once, when it comes, after the messages that came
 /// before it or with it, and never again after an arrival: the times are those
@@ -1295,9 +1487,12 @@ pub fn receipt_seen(
                 &&& Note { done: notes@[i].done, ..#[trigger] list@[i] } == notes@[i]
                 &&& notes@[i].done ==> list@[i].done
                 &&& list@[i].done && !notes@[i].done ==> notes@[i].account == account
-                    && notes@[i].room == room && notes@[i].at <= at
+                    && notes@[i].room == room && notes@[i].at
+                    <= at
+                // IB-37: an entry that stands is as it was, whatever came.
+                &&& notes@[i].stands ==> list@[i] == notes@[i]
                 &&& notes@[i].account == account && notes@[i].room == room && notes@[i].at <= at
-                    ==> match (receipt, notes@[i].thread) {
+                    && !notes@[i].stands ==> match (receipt, notes@[i].thread) {
                     (Receipt::Whole, _) => list@[i].done,
                     (Receipt::Main, None) => list@[i].done,
                     (Receipt::Main, Some(_)) => list@[i].done == notes@[i].done,
@@ -1430,7 +1625,8 @@ pub fn account_removed(notes: Vec<Note>, account: AcctRef) -> (list: Vec<Note>)
 /// Whether the message at place `at` counts as read.
 ///
 /// IB-4: it is done; or its room is not in `rooms`; or it is one that its room
-/// does not notify of. Neither another message nor what the account counts in
+/// does not notify of, which an entry that stands never is (IB-37). Neither
+/// another message nor what the account counts in
 /// the room has a say. A place that is no message's is read.
 pub fn note_read(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (read: bool)
     ensures
@@ -1450,10 +1646,11 @@ pub fn note_read(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (read: bool)
             ) ==> {
                 let room = rooms@[r];
                 let note = notes@[at as int];
-                &&& room.silenced ==> read
+                &&& note.stands ==> !read
+                &&& !note.stands && room.silenced ==> read
                 &&& !room.silenced && note.loud ==> !read
                 &&& !room.silenced && !room.mentions_only ==> !read
-                &&& !note.loud && room.mentions_only ==> read
+                &&& !note.stands && !note.loud && room.mentions_only ==> read
             },
 {
     if at >= notes.len() {
@@ -1474,7 +1671,10 @@ pub fn note_read(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (read: bool)
 ///   filter.
 /// - IB-7: a room has at most one group, and the filter says which have one:
 ///   under `Invites` those that the account is invited to, muted or not, and
-///   under every other filter none of these and none that is muted.
+///   under every other filter none of these and none of a muted account.
+/// - IB-37: a room that is muted itself has a group exactly where the filter and
+///   `show_read` want an entry of it that stands, and lists such entries alone.
+///   That it was not looked through, and what it counts, says nothing there.
 /// - IB-8: rooms with an unread mention, then the other unread rooms, then the
 ///   rest; in each the latest first, by the messages listed, or by the room's
 ///   own time where none is. So invitations stand the latest first.
@@ -1515,7 +1715,8 @@ pub fn inbox_groups(
                 &&& notes@[i].account == room.account
                 &&& notes@[i].room == room.room
                 &&& a > 0 ==> groups@[k].notes@[a - 1] < i
-                &&& room.mentions_only ==> notes@[i].loud
+                &&& room.mentions_only ==> notes@[i].loud || notes@[i].stands
+                &&& room.silenced ==> notes@[i].stands
                 &&& !show_read ==> !notes@[i].done
                 &&& filter is Mentions ==> notes@[i].mention
                 &&& filter is Threads ==> notes@[i].thread is Some
@@ -1528,7 +1729,7 @@ pub fn inbox_groups(
                 let note = #[trigger] notes@[i];
                 ({
                     &&& !room.invited && note.account == room.account && note.room == room.room
-                    &&& !room.mentions_only || note.loud
+                    &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
                     &&& show_read || !note.done
                     &&& filter is Mentions ==> note.mention
                     &&& filter is Threads ==> note.thread is Some
@@ -1541,16 +1742,16 @@ pub fn inbox_groups(
             0 <= k < groups@.len() ==> {
                 let group = #[trigger] groups@[k];
                 let room = rooms@[group.room as int];
-                &&& group.further <==> room.further && !room.invited
+                &&& group.further <==> room.further && !room.invited && !room.silenced
                 &&& group.unread <==> group.further || !room.invited && exists|i: int|
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
-                        && notes@[i].room == room.room && !notes@[i].done && (notes@[i].loud
-                        || !room.mentions_only)
+                        && notes@[i].room == room.room && !notes@[i].done && (notes@[i].stands
+                        || !room.silenced && (notes@[i].loud || !room.mentions_only))
                 &&& group.mention <==> group.further && room.mentions > 0 || !room.invited
                     && exists|i: int|
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
                         && notes@[i].room == room.room && !notes@[i].done && notes@[i].mention && (
-                    notes@[i].loud || !room.mentions_only)
+                    notes@[i].stands || !room.silenced && (notes@[i].loud || !room.mentions_only))
             },
         // IB-19. A heading opens something exactly where a message is listed:
         // the first of these, or a mention that is not done, and never one
@@ -1574,7 +1775,7 @@ pub fn inbox_groups(
                 ({
                     &&& !room.invited && note.account == room.account && note.room == room.room
                     &&& note.mention && !note.done
-                    &&& !room.mentions_only || note.loud
+                    &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
                     &&& filter is Threads ==> note.thread is Some
                 }) ==> (groups@[k].opens matches Some(o) && o <= i && notes@[o as int].mention
                     && !notes@[o as int].done)
@@ -1595,14 +1796,16 @@ pub fn inbox_groups(
             },
         // IB-7. What a group is of, under each filter: an invitation under
         // `Invites` and under no other, and else a message, or older messages
-        // not looked for, of a room that is not muted.
+        // not looked for, of an account that is not muted. IB-37: of a room
+        // that is muted itself, a message, which is one that stands.
         forall|k: int|
             0 <= k < groups@.len() ==> {
                 let group = #[trigger] groups@[k];
                 let room = rooms@[group.room as int];
                 &&& room.invited <==> filter is Invites
-                &&& !room.invited ==> !room.muted && !room.silenced
+                &&& !room.invited ==> !room.muted
                 &&& !room.invited ==> group.notes@.len() > 0 || group.further
+                &&& !room.invited && room.silenced ==> group.notes@.len() > 0 && !group.further
                 &&& filter is Direct ==> room.direct
                 &&& filter is Threads ==> group.notes@.len() > 0
                 &&& !show_read && !room.invited ==> group.unread
@@ -1637,8 +1840,8 @@ pub fn inbox_groups(
             ) && {
                 let room = rooms@[r];
                 let note = notes@[i];
-                &&& !room.muted && !room.silenced && !room.invited
-                &&& !room.mentions_only || note.loud
+                &&& !room.muted && !room.invited
+                &&& note.stands || !room.silenced && (!room.mentions_only || note.loud)
                 &&& show_read || !note.done
                 &&& match filter {
                     Filter::All => true,
@@ -1809,8 +2012,235 @@ pub fn invites_waiting(rooms: &[InboxRoom], groups: &[Group]) -> (answer: Waitin
     Waiting { count, mention: false }
 }
 
+/// What the Requests tab says. `totals` holds one number for each room in which
+/// an account of the profile may answer requests to join: how many ask there,
+/// those that are not listed included.
+///
+/// - IB-32: the sum of these numbers, or the largest number where the sum is
+///   past it. No mute, no quiet hours and no "do not disturb" take a request
+///   out of it: they drop its notification alone (D742). A request is no
+///   mention.
+/// - IB-13: the function has no precondition and never panics.
+pub fn requests_waiting(totals: &[usize]) -> (answer: Waiting)
+    ensures
+        answer.count == if spec_asking(totals@, totals@.len()) <= usize::MAX {
+            spec_asking(totals@, totals@.len()) as int
+        } else {
+            usize::MAX as int
+        },
+        !answer.mention,
+        // IB-32. Nothing exactly where nobody asks, no fewer than ask to join
+        // any one room, and the numbers together for one room and for two.
+        answer.count == 0 <==> forall|k: int| 0 <= k < totals@.len() ==> #[trigger] totals@[k] == 0,
+        forall|k: int| 0 <= k < totals@.len() ==> answer.count >= #[trigger] totals@[k],
+        totals@.len() == 1 ==> answer.count == totals@[0],
+        totals@.len() == 2 && totals@[0] + totals@[1] <= usize::MAX ==> answer.count == totals@[0]
+            + totals@[1],
+        totals@.len() == 2 && totals@[0] + totals@[1] > usize::MAX ==> answer.count == usize::MAX,
+{
+    let mut count: usize = 0;
+    let mut at: usize = 0;
+    while at < totals.len()
+        invariant
+            at <= totals@.len(),
+            count == if spec_asking(totals@, at as nat) <= usize::MAX {
+                spec_asking(totals@, at as nat) as int
+            } else {
+                usize::MAX as int
+            },
+        decreases totals@.len() - at,
+    {
+        count = count.saturating_add(totals[at]);
+        at += 1;
+    }
+    proof {
+        lemma_asking_in_words(totals@, totals@.len());
+        if totals@.len() == 1 || totals@.len() == 2 {
+            assert(spec_asking(totals@, 0) == 0);
+            assert(spec_asking(totals@, 1) == totals@[0]);
+        }
+    }
+    Waiting { count, mention: false }
+}
+
+/// How many of the three answers to a request an account may give.
+fn ways(may: Answers) -> (n: u8)
+    ensures
+        n == spec_ways(may),
+{
+    let mut n: u8 = 0;
+    if may.lets_in {
+        n += 1;
+    }
+    if may.turns_down {
+        n += 1;
+    }
+    if may.bans {
+        n += 1;
+    }
+    n
+}
+
+/// Whether one account goes before another whatever their places are.
+fn goes_before(one: Answers, other: Answers) -> (before: bool)
+    ensures
+        before == spec_goes_before(one, other),
+{
+    if one.off == other.off {
+        ways(one) > ways(other)
+    } else {
+        other.off
+    }
+}
+
+/// Under which account of the profile the requests to join a room stand, and so
+/// which one answers them, as a place in `may`: one entry for each account that
+/// has a list of them, in the accounts' order.
+///
+/// - IB-33: under an account that is not off, where there is one; among those
+///   that are equally on or off under the one that may give the most of the
+///   three answers, and among equals the first; under none exactly where no
+///   account is given. How many people an account lists is no argument, on
+///   purpose: a list that was read later, and is longer, says nothing about
+///   what its account may do.
+/// - IB-13: the function has no precondition and never panics.
+pub fn who_answers(may: &[Answers]) -> (who: Option<usize>)
+    ensures
+        spec_answers(may@, who),
+        who is None <==> may@.len() == 0,
+        who matches Some(p) ==> p < may@.len(),
+        // IB-33. One that is off answers only where all are.
+        forall|q: int|
+            0 <= q < may@.len() && !(#[trigger] may@[q]).off ==> !may@[who->0 as int].off,
+        // Of those equally on or off, none that may do all three is passed over
+        // for one that may not, none that may do two of them for one that may do
+        // one, and none that may do any for one that may do nothing.
+        forall|q: int|
+            0 <= q < may@.len() && (#[trigger] may@[q]).off == may@[who->0 as int].off ==> {
+                let best = may@[who->0 as int];
+                let other = may@[q];
+                &&& other.lets_in && other.turns_down && other.bans ==> best.lets_in
+                    && best.turns_down && best.bans
+                &&& other.lets_in && other.turns_down || other.lets_in && other.bans
+                    || other.turns_down && other.bans ==> best.lets_in && best.turns_down
+                    || best.lets_in && best.bans || best.turns_down && best.bans
+                &&& other.lets_in || other.turns_down || other.bans ==> best.lets_in
+                    || best.turns_down || best.bans
+            },
+        // The first of equals: each one before it that is equally on or off may
+        // do fewer of the three.
+        forall|q: int|
+            0 <= q < may@.len() && q < who->0 && (#[trigger] may@[q]).off == may@[who->0 as int].off
+                ==> {
+                let best = may@[who->0 as int];
+                let other = may@[q];
+                &&& best.lets_in || best.turns_down || best.bans
+                &&& other.lets_in || other.turns_down || other.bans ==> best.lets_in
+                    && best.turns_down || best.lets_in && best.bans || best.turns_down && best.bans
+                &&& other.lets_in && other.turns_down || other.lets_in && other.bans
+                    || other.turns_down && other.bans ==> best.lets_in && best.turns_down
+                    && best.bans && !(other.lets_in && other.turns_down && other.bans)
+            },
+        // One account answers, whatever it may do and be it off. Of two the one
+        // that is not off does. Where that does not tell them apart, the second
+        // does only where the first may not do all that it may, and always where
+        // it may do that and more.
+        may@.len() == 1 ==> who == Some(0usize),
+        may@.len() == 2 && !may@[0].off && may@[1].off ==> who == Some(0usize),
+        may@.len() == 2 && may@[0].off && !may@[1].off ==> who == Some(1usize),
+        may@.len() == 2 && may@[0].off == may@[1].off && (may@[1].lets_in ==> may@[0].lets_in) && (
+        may@[1].turns_down ==> may@[0].turns_down) && (may@[1].bans ==> may@[0].bans) ==> who
+            == Some(0usize),
+        may@.len() == 2 && may@[0].off == may@[1].off && may@[0] != may@[1] && (may@[0].lets_in
+            ==> may@[1].lets_in) && (may@[0].turns_down ==> may@[1].turns_down) && (may@[0].bans
+            ==> may@[1].bans) ==> who == Some(1usize),
+{
+    if may.is_empty() {
+        return None;
+    }
+    let mut who: usize = 0;
+    let mut at: usize = 1;
+    while at < may.len()
+        invariant
+            who < at <= may@.len(),
+            forall|q: int| 0 <= q < who ==> spec_goes_before(may@[who as int], #[trigger] may@[q]),
+            forall|q: int| who < q < at ==> !spec_goes_before(#[trigger] may@[q], may@[who as int]),
+        decreases may@.len() - at,
+    {
+        if goes_before(may[at], may[who]) {
+            who = at;
+        }
+        at += 1;
+    }
+    Some(who)
+}
+
+/// One step of what holds back an answer to a request that asks no question,
+/// "Let in". When the rows change, another person stands under the selection or
+/// the pointer, so a press that was meant for the one before, the other half of
+/// a double click or a key held down would let in somebody the user has not
+/// looked at.
+///
+/// `from` is the time from which such a press is counted, `None` where nothing
+/// holds it back, as in the beginning. `now` is the time of the turn. Both are
+/// milliseconds of one clock of the shell. The answer is `from` after the turn,
+/// and whether the turn is a press that is taken.
+///
+/// - IB-34: a press is taken exactly where nothing holds it back or it comes
+///   [`SETTLE_MS`] or more after `from`; one at a time before `from` is not.
+///   After each press, taken or not, and each time the rows moved, the count
+///   starts anew. Where the user moved the selection by hand, nothing holds the
+///   next press back.
+/// - IB-13: the function has no precondition and never panics.
+pub fn settles(from: Option<u64>, turn: Settle, now: u64) -> (next: (Option<u64>, bool))
+    ensures
+        next == spec_settles(from, turn, now),
+        // IB-34. What a turn leaves behind.
+        next.0 is None <==> turn == Settle::Chosen,
+        next.0 is Some ==> next.0->0 == now,
+        // Nothing but a press is ever taken, and which one is, in numbers.
+        next.1 <==> turn == Settle::Pressed && (from is None || from->0 + 700 <= now),
+        turn == Settle::Pressed ==> {
+            &&& from is None ==> next.1
+            &&& from == Some(now) ==> !next.1
+            &&& from == Some(0u64) && now == 699 ==> !next.1
+            &&& from == Some(0u64) && now == 700 ==> next.1
+            &&& from == Some(0u64) && now == u64::MAX ==> next.1
+            &&& from == Some(1000u64) && now == 100 ==> !next.1
+            &&& from == Some(u64::MAX) ==> !next.1
+        },
+{
+    match turn {
+        Settle::Moved => (Some(now), false),
+        Settle::Chosen => (None, false),
+        Settle::Pressed => {
+            let taken = match from {
+                None => true,
+                Some(from) => now.saturating_sub(from) >= SETTLE_MS,
+            };
+            (Some(now), taken)
+        },
+    }
+}
+
+/// Whether marking so many rooms read is listed among the tasks at once, and
+/// stays there when it has ended until the user clears it. Fewer are listed only
+/// if they take long, and are gone from there once they are done.
+///
+/// - IB-41: exactly from [`MANY_ROOMS`] rooms on.
+/// - IB-13: the function has no precondition and never panics.
+pub fn marks_listed(rooms: usize) -> (listed: bool)
+    ensures
+        listed <==> rooms >= MANY_ROOMS,
+        // IB-41 in numbers.
+        rooms <= 19 ==> !listed,
+        rooms >= 20 ==> listed,
+{
+    rooms >= MANY_ROOMS
+}
+
 /// What the inbox's button in the status bar says, for what each of the tabs
-/// says ([`waiting`], [`invites_waiting`]), in any order.
+/// says ([`waiting`], [`invites_waiting`], [`requests_waiting`]), in any order.
 ///
 /// - IB-24: the sum of their numbers, or the largest number where the sum is
 ///   past it, and a mention where one of them has one.
@@ -1824,7 +2254,8 @@ pub fn waiting_in_all(tabs: &[Waiting]) -> (answer: Waiting)
         },
         answer.mention <==> exists|k: int| 0 <= k < tabs@.len() && (#[trigger] tabs@[k]).mention,
         // IB-24. Nothing exactly where nothing waits on any tab, no fewer than
-        // on any one of them, and the two numbers together where there are two.
+        // on any one of them, and the numbers together where there are two tabs
+        // or three.
         answer.count == 0 <==> forall|k: int|
             0 <= k < tabs@.len() ==> (#[trigger] tabs@[k]).count == 0,
         forall|k: int| 0 <= k < tabs@.len() ==> answer.count >= (#[trigger] tabs@[k]).count,
@@ -1833,6 +2264,12 @@ pub fn waiting_in_all(tabs: &[Waiting]) -> (answer: Waiting)
         tabs@.len() == 2 && tabs@[0].count + tabs@[1].count > usize::MAX ==> answer.count
             == usize::MAX,
         tabs@.len() == 2 ==> answer.mention == (tabs@[0].mention || tabs@[1].mention),
+        tabs@.len() == 3 && tabs@[0].count + tabs@[1].count + tabs@[2].count <= usize::MAX
+            ==> answer.count == tabs@[0].count + tabs@[1].count + tabs@[2].count,
+        tabs@.len() == 3 && tabs@[0].count + tabs@[1].count + tabs@[2].count > usize::MAX
+            ==> answer.count == usize::MAX,
+        tabs@.len() == 3 ==> answer.mention == (tabs@[0].mention || tabs@[1].mention
+            || tabs@[2].mention),
 {
     let mut count: usize = 0;
     let mut mention = false;
@@ -1854,9 +2291,10 @@ pub fn waiting_in_all(tabs: &[Waiting]) -> (answer: Waiting)
     }
     proof {
         lemma_sum_in_words(tabs@, tabs@.len());
-        if tabs@.len() == 2 {
+        if tabs@.len() == 2 || tabs@.len() == 3 {
             assert(spec_sum(tabs@, 0) == 0);
             assert(spec_sum(tabs@, 1) == tabs@[0].count);
+            assert(spec_sum(tabs@, 2) == tabs@[0].count + tabs@[1].count);
         }
     }
     Waiting { count, mention }
@@ -1904,6 +2342,91 @@ pub fn to_mark(rooms: &[InboxRoom], groups: &[Group]) -> (places: Vec<usize>)
     places
 }
 
+/// Whether marking the room at place `at` of `rooms` read, by itself or with all
+/// others, sends receipts for it. Its entries that stand ([`Note::stands`]) are
+/// seen by the marking either way, which the shell notes by itself.
+///
+/// - IB-38: where something waits there that a receipt reads: an unread message
+///   that is no such entry, or older ones that were not looked for. So a room
+///   that is listed for its entries alone, muted or not, is marked read and
+///   nothing is sent. A place that is no room's takes none.
+/// - The exception that the caller knows and this function does not: a room that
+///   the account is out of, by its own leaving, a removal or a ban, takes no
+///   receipt whatever is answered here, since the homeserver takes none for it.
+///   Nothing in [`InboxRoom`] says so. The caller leaves these rooms out first.
+/// - IB-13: the function has no precondition and never panics.
+pub fn takes_receipt(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (takes: bool)
+    ensures
+        takes == spec_takes_receipt(rooms@, notes@, at as int),
+        // IB-38, in the rooms' and messages' own terms.
+        at >= rooms@.len() ==> !takes,
+        at < rooms@.len() && spec_place_of(
+            rooms@,
+            rooms@[at as int].account,
+            rooms@[at as int].room,
+            at as int,
+        ) ==> {
+            let room = rooms@[at as int];
+            takes <==> !room.invited && !room.silenced && (room.further || exists|i: int|
+                0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
+                    && notes@[i].room == room.room && !notes@[i].done && !notes@[i].stands && (
+                notes@[i].loud || !room.mentions_only))
+        },
+{
+    if at >= rooms.len() || rooms[at].invited {
+        return false;
+    }
+    let room = rooms[at];
+    if room.further && !room.silenced {
+        return true;
+    }
+    let home = place_of(rooms, room.account, room.room);
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            at < rooms@.len(),
+            room == rooms@[at as int],
+            !room.invited,
+            home < rooms@.len(),
+            spec_place_of(rooms@, room.account, room.room, home as int),
+            !spec_further(rooms@, at as int),
+            spec_place_of(rooms@, room.account, room.room, at as int) ==> home == at,
+            forall|k: int|
+                0 <= k < i && #[trigger] spec_of_room(rooms@, notes@, at as int, k)
+                    ==> notes@[k].stands || !spec_unread(rooms@, notes@, k),
+        decreases notes@.len() - i,
+    {
+        let note = notes[i];
+        if !note.stands && note.room == room.room && note.account.same(room.account) && is_unread(
+            rooms,
+            notes,
+            i,
+            home,
+        ) {
+            proof {
+                assert(spec_of_room(rooms@, notes@, at as int, i as int));
+                lemma_unread_at(rooms@, notes@, i as int, home as int);
+            }
+            return true;
+        }
+        i += 1;
+    }
+    proof {
+        if spec_place_of(rooms@, room.account, room.room, at as int) {
+            assert forall|k: int|
+                0 <= k < notes@.len() && (#[trigger] notes@[k]).account == room.account
+                    && notes@[k].room == room.room && !notes@[k].done
+                    && !notes@[k].stands implies room.silenced || room.mentions_only
+                && !notes@[k].loud by {
+                assert(spec_of_room(rooms@, notes@, at as int, k));
+                lemma_unread_at(rooms@, notes@, k, at as int);
+            }
+        }
+    }
+    false
+}
+
 /// The room to open next, as a place in `rooms`: an unread one of any account
 /// that is not the focused one, whether or not the inbox lists it.
 ///
@@ -1913,6 +2436,11 @@ pub fn to_mark(rooms: &[InboxRoom], groups: &[Group]) -> (places: Vec<usize>)
 /// (`further`) alone does not make it next. Those where a mention waits go
 /// first, then the latest, by the room's time and its unread messages', then
 /// the one given first. None where there is none.
+///
+/// IB-37: an entry that stands has no say here, neither in which rooms can be
+/// next nor in their order: opening the room does not read it, so it would come
+/// back for ever. The answer is the same whether `notes` holds such entries or
+/// the messages alone.
 pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef, u64)>) -> (next:
     Option<usize>)
     ensures
@@ -1926,8 +2454,8 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
             &&& focused matches Some(at) ==> at.0 != room.account || at.1 != room.room
             &&& room.unread > 0 || room.notifying > 0 || room.mentions > 0 || exists|i: int|
                 0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
-                    && notes@[i].room == room.room && !notes@[i].done && (notes@[i].loud
-                    || !room.mentions_only)
+                    && notes@[i].room == room.room && !notes@[i].done && !notes@[i].stands && (
+                notes@[i].loud || !room.mentions_only)
         },
         // Nothing that its account counts is passed over: there is a next
         // room; a mention that is counted is passed over only for another;
@@ -1945,12 +2473,13 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account
                         == rooms@[next->0 as int].account && notes@[i].room
                         == rooms@[next->0 as int].room && notes@[i].mention && !notes@[i].done
+                        && !notes@[i].stands
                 &&& rooms@[next->0 as int].mentions > 0 || rooms@[next->0 as int].at >= rooms@[q].at
                     || exists|i: int|
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account
                         == rooms@[next->0 as int].account && notes@[i].room
-                        == rooms@[next->0 as int].room && !notes@[i].done && (notes@[i].mention
-                        || notes@[i].at >= rooms@[q].at)
+                        == rooms@[next->0 as int].room && !notes@[i].done && !notes@[i].stands && (
+                    notes@[i].mention || notes@[i].at >= rooms@[q].at)
             },
 {
     let found = read_notes(rooms, notes);
@@ -2036,8 +2565,8 @@ pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef
 /// What the inbox shows after a turn: a tab or a filter by name, a step through
 /// either, or "Show read".
 ///
-/// - IB-23: the tabs go round, `Notifications`, `Invites`, one step on or back.
-///   A tab, by name or by a step, changes the tab alone.
+/// - IB-23: the tabs go round, `Notifications`, `Invites`, `Requests`, one step
+///   on or back. A tab, by name or by a step, changes the tab alone.
 /// - IB-11: the filters go round, `All`, `Mentions`, `Direct`, `Threads`. A
 ///   filter by name shows the Notifications tab with it, and `Invites` by name
 ///   the Invites tab. A step through the filters and "Show read" change the
@@ -2048,8 +2577,10 @@ pub fn turned(view: View, turn: Turn) -> (next: View)
         // IB-23. A tab by name, and the steps, one by one.
         turn matches Turn::Tab(tab) ==> next.tab == tab,
         turn is NextTab && view.tab is Notifications ==> next.tab is Invites,
-        turn is NextTab && view.tab is Invites ==> next.tab is Notifications,
-        turn is PrevTab && view.tab is Notifications ==> next.tab is Invites,
+        turn is NextTab && view.tab is Invites ==> next.tab is Requests,
+        turn is NextTab && view.tab is Requests ==> next.tab is Notifications,
+        turn is PrevTab && view.tab is Notifications ==> next.tab is Requests,
+        turn is PrevTab && view.tab is Requests ==> next.tab is Invites,
         turn is PrevTab && view.tab is Invites ==> next.tab is Notifications,
         // IB-11. A filter by name.
         turn matches Turn::Filter(filter) ==> if filter is Invites {
@@ -2091,11 +2622,20 @@ pub fn turned(view: View, turn: Turn) -> (next: View)
     let shown = matches!(tab, Tab::Notifications);
     match turn {
         Turn::Tab(tab) => View { tab, filter, show_read },
-        // Of two tabs each step, on or back, leads to the other.
-        Turn::NextTab | Turn::PrevTab => View {
+        Turn::NextTab => View {
             tab: match tab {
                 Tab::Notifications => Tab::Invites,
+                Tab::Invites => Tab::Requests,
+                Tab::Requests => Tab::Notifications,
+            },
+            filter,
+            show_read,
+        },
+        Turn::PrevTab => View {
+            tab: match tab {
+                Tab::Notifications => Tab::Requests,
                 Tab::Invites => Tab::Notifications,
+                Tab::Requests => Tab::Invites,
             },
             filter,
             show_read,
@@ -2128,19 +2668,22 @@ pub fn turned(view: View, turn: Turn) -> (next: View)
 }
 
 /// What [`inbox_groups`] is to be asked for a view: the filter, and whether the
-/// read messages are listed too.
+/// read messages are listed too. `None` where it is not to be asked, since the
+/// tab lists no groups.
 ///
-/// IB-25: the Invites tab lists the invitations, and the Notifications tab what
-/// its own filter and "Show read" say.
-pub fn listed_by(view: View) -> (by: (Filter, bool))
+/// IB-25: the Invites tab lists the invitations, the Notifications tab what its
+/// own filter and "Show read" say, and the Requests tab no group.
+pub fn listed_by(view: View) -> (by: Option<(Filter, bool)>)
     ensures
         by == spec_listed_by(view),
-        view.tab is Invites ==> by.0 is Invites && !by.1,
-        view.tab is Notifications ==> by.0 == view.filter && by.1 == view.show_read,
+        by is None <==> view.tab is Requests,
+        view.tab is Invites ==> by == Some((Filter::Invites, false)),
+        view.tab is Notifications ==> by == Some((view.filter, view.show_read)),
 {
     match view.tab {
-        Tab::Notifications => (view.filter, view.show_read),
-        Tab::Invites => (Filter::Invites, false),
+        Tab::Notifications => Some((view.filter, view.show_read)),
+        Tab::Invites => Some((Filter::Invites, false)),
+        Tab::Requests => None,
     }
 }
 
@@ -2177,6 +2720,9 @@ fn same_row(a: Row, b: Row) -> (same: bool)
         | (Row::More { account, room }, Row::More { account: other, room: of })
         | (Row::Older { account, room }, Row::Older { account: other, room: of }) => room == of
             && account.same(other),
+        (Row::Request { room, user }, Row::Request { room: of, user: who }) => user == who && room
+            == of,
+        (Row::Bans, Row::Bans) => true,
         _ => false,
     }
 }
@@ -2729,9 +3275,17 @@ proof fn lemma_next_in_words(
     requires
         spec_awaits(rooms, notes, focused, n),
     ensures
-        spec_counts(rooms[n]) || spec_some_unread(rooms[n], notes, false),
+        spec_counts(rooms[n]) || exists|i: int|
+            0 <= i < notes.len() && (#[trigger] notes[i]).account == rooms[n].account
+                && notes[i].room == rooms[n].room && !notes[i].done && !notes[i].stands && (
+            notes[i].loud || !rooms[n].mentions_only),
 {
-    lemma_some_unread(rooms, notes, n, false);
+    if !spec_counts(rooms[n]) {
+        let i = choose|i: int| #[trigger]
+            spec_of_room(rooms, notes, n, i) && spec_unread(rooms, notes, i) && !notes[i].stands;
+        lemma_unread_at(rooms, notes, i, n);
+        assert(notes[i].account == rooms[n].account);
+    }
 }
 
 /// What the next room `n` has before another that its account counts something
@@ -2739,10 +3293,11 @@ proof fn lemma_next_in_words(
 spec fn spec_goes_first(rooms: Seq<InboxRoom>, notes: Seq<Note>, n: int, q: int) -> bool {
     &&& rooms[q].mentions > 0 && rooms[n].mentions == 0 ==> exists|i: int|
         0 <= i < notes.len() && (#[trigger] notes[i]).account == rooms[n].account && notes[i].room
-            == rooms[n].room && notes[i].mention && !notes[i].done
+            == rooms[n].room && notes[i].mention && !notes[i].done && !notes[i].stands
     &&& rooms[n].mentions > 0 || rooms[n].at >= rooms[q].at || exists|i: int|
         0 <= i < notes.len() && (#[trigger] notes[i]).account == rooms[n].account && notes[i].room
-            == rooms[n].room && !notes[i].done && (notes[i].mention || notes[i].at >= rooms[q].at)
+            == rooms[n].room && !notes[i].done && !notes[i].stands && (notes[i].mention
+            || notes[i].at >= rooms[q].at)
 }
 
 /// A room that is opened before another has what [`spec_goes_first`] says.
@@ -2765,24 +3320,25 @@ proof fn lemma_sooner_in_words(
         let time = spec_unread_time(rooms, notes, n, notes.len());
         if spec_calls(rooms, notes, n) && rooms[n].mentions == 0 {
             let i = choose|i: int| #[trigger]
-                spec_of_room(rooms, notes, n, i) && spec_unread(rooms, notes, i)
-                    && notes[i].mention;
+                spec_of_room(rooms, notes, n, i) && spec_unread(rooms, notes, i) && notes[i].mention
+                    && !notes[i].stands;
             assert(notes[i].account == rooms[n].account);
         }
         if time >= rooms[q].at && time != rooms[n].at {
             let i = choose|i: int| #[trigger]
-                spec_of_room(rooms, notes, n, i) && spec_unread(rooms, notes, i) && time
-                    == notes[i].at;
+                spec_of_room(rooms, notes, n, i) && spec_unread(rooms, notes, i) && !notes[i].stands
+                    && time == notes[i].at;
             assert(notes[i].account == rooms[n].account);
         }
     }
 }
 
 /// IB-10, beside the inbox. A group under `All` without the read messages, not
-/// the focused room, is passed over only for another where a message is listed
-/// under it or its account counts something in its room, and one with a mention
-/// only for another where one waits. A room that is there because it was not
-/// looked through, and for nothing else, is never next.
+/// the focused room and not muted itself, is passed over only for another where
+/// a message waits in it that is no entry that stands, or its account counts
+/// something in its room; and one with a mention only for another where one waits.
+/// One that is there for such entries alone, or because it was not looked through,
+/// is never next.
 pub proof fn lemma_ib10_what_is_listed_is_not_passed_over(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -2796,31 +3352,45 @@ pub proof fn lemma_ib10_what_is_listed_is_not_passed_over(
         spec_next_unread(rooms, notes, focused, next),
         0 <= k < groups.len(),
         focused != Some((rooms[groups[k].room as int].account, rooms[groups[k].room as int].room)),
+        forall|i: int| 0 <= i < notes.len() && (#[trigger] notes[i]).stands ==> !notes[i].mention,
     ensures
-        groups[k].notes@.len() > 0 || spec_counts(rooms[groups[k].room as int]) ==> next is Some,
-        groups[k].mention ==> next is Some && spec_calls(rooms, notes, next->0 as int),
-        groups[k].notes@.len() == 0 && !spec_counts(rooms[groups[k].room as int]) ==> next != Some(
-            groups[k].room,
-        ),
+        ({
+            let room = rooms[groups[k].room as int];
+            let some = exists|i: int|
+                0 <= i < notes.len() && (#[trigger] notes[i]).account == room.account
+                    && notes[i].room == room.room && !notes[i].done && !notes[i].stands && (
+                notes[i].loud || !room.mentions_only);
+            &&& !room.silenced && !room.invited && (some || spec_counts(room)) ==> next is Some
+            &&& !room.silenced && groups[k].mention ==> next is Some && spec_calls(
+                rooms,
+                notes,
+                next->0 as int,
+            )
+            &&& room.silenced ==> next != Some(groups[k].room)
+            &&& !some && !spec_counts(room) ==> next != Some(groups[k].room)
+        }),
 {
     let r = groups[k].room as int;
-    lemma_some_wanted(rooms, notes, Filter::All, false, r, notes.len());
-    if groups[k].notes@.len() > 0 {
-        let i = choose|i: int|
-            0 <= i < notes.len() && #[trigger] spec_wanted(rooms, notes, Filter::All, false, r, i);
-        assert(spec_of_room(rooms, notes, r, i));
-        assert(spec_awaits(rooms, notes, focused, r));
+    let room = rooms[r];
+    if !room.silenced && !room.invited {
+        if exists|i: int|
+            0 <= i < notes.len() && (#[trigger] notes[i]).account == room.account && notes[i].room
+                == room.room && !notes[i].done && !notes[i].stands && (notes[i].loud
+                || !room.mentions_only) {
+            let i = choose|i: int|
+                0 <= i < notes.len() && (#[trigger] notes[i]).account == room.account
+                    && notes[i].room == room.room && !notes[i].done && !notes[i].stands && (
+                notes[i].loud || !room.mentions_only);
+            lemma_unread_at(rooms, notes, i, r);
+            assert(spec_of_room(rooms, notes, r, i));
+            assert(spec_awaits(rooms, notes, focused, r));
+        }
+        if spec_counts(room) || groups[k].mention {
+            assert(spec_awaits(rooms, notes, focused, r));
+        }
     }
-    if spec_counts(rooms[r]) || groups[k].mention {
-        assert(spec_awaits(rooms, notes, focused, r));
-    }
-    if groups[k].notes@.len() == 0 && spec_awaits(rooms, notes, focused, r) && !spec_counts(
-        rooms[r],
-    ) {
-        let i = choose|i: int| #[trigger]
-            spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i);
-        lemma_unread_at(rooms, notes, i, r);
-        assert(spec_wanted(rooms, notes, Filter::All, false, r, i));
+    if spec_awaits(rooms, notes, focused, r) {
+        lemma_next_in_words(rooms, notes, focused, r);
     }
 }
 
@@ -2834,10 +3404,10 @@ proof fn lemma_unread_time(rooms: Seq<InboxRoom>, notes: Seq<Note>, r: int, n: n
             &&& time >= rooms[r].at
             &&& forall|i: int|
                 i < n && #[trigger] spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i)
-                    ==> time >= notes[i].at
+                    && !notes[i].stands ==> time >= notes[i].at
             &&& time == rooms[r].at || exists|i: int|
                 i < n && #[trigger] spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i)
-                    && time == notes[i].at
+                    && !notes[i].stands && time == notes[i].at
         }),
     decreases n,
 {
@@ -2854,14 +3424,122 @@ pub proof fn lemma_ib10_the_latest_time(rooms: Seq<InboxRoom>, notes: Seq<Note>,
             let time = spec_unread_time(rooms, notes, r, notes.len());
             &&& time >= rooms[r].at
             &&& forall|i: int| #[trigger]
-                spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) ==> time
-                    >= notes[i].at
+                spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && !notes[i].stands
+                    ==> time >= notes[i].at
             &&& time == rooms[r].at || exists|i: int| #[trigger]
-                spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && time
-                    == notes[i].at
+                spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && !notes[i].stands
+                    && time == notes[i].at
         }),
 {
     lemma_unread_time(rooms, notes, r, notes.len());
+}
+
+/// IB-10 and IB-37, as a relation: what is next is the same for two lists that
+/// hold the same messages, whatever entries that stand are in either. So the
+/// shell may ask with the messages alone or with the entries among them.
+pub proof fn lemma_ib37_no_entry_has_a_say_in_what_is_next(
+    rooms: Seq<InboxRoom>,
+    notes: Seq<Note>,
+    other: Seq<Note>,
+    focused: Option<(AcctRef, u64)>,
+    next: Option<usize>,
+)
+    requires
+        spec_same_messages(notes, other),
+        spec_next_unread(rooms, notes, focused, next),
+    ensures
+        spec_next_unread(rooms, other, focused, next),
+{
+    assert forall|r: int| #[trigger]
+        spec_awaits(rooms, other, focused, r) == spec_awaits(rooms, notes, focused, r) by {
+        lemma_same_messages(rooms, notes, other, r);
+    }
+    if let Some(r) = next {
+        lemma_same_messages(rooms, notes, other, r as int);
+        assert forall|q: int| #[trigger]
+            spec_awaits(rooms, other, focused, q) && q != r implies spec_sooner(
+            rooms,
+            other,
+            r as int,
+            q,
+        ) by {
+            assert(spec_awaits(rooms, notes, focused, q));
+            lemma_same_messages(rooms, notes, other, q);
+        }
+    }
+}
+
+/// IB-37. Whether two lists hold the same messages, but for entries that stand.
+pub closed spec fn spec_same_messages(notes: Seq<Note>, other: Seq<Note>) -> bool {
+    &&& forall|i: int|
+        0 <= i < notes.len() && !(#[trigger] notes[i]).stands ==> other.contains(notes[i])
+    &&& forall|i: int|
+        0 <= i < other.len() && !(#[trigger] other[i]).stands ==> notes.contains(other[i])
+}
+
+/// What waits in a room is the same in two lists of the same messages.
+proof fn lemma_same_messages(rooms: Seq<InboxRoom>, notes: Seq<Note>, other: Seq<Note>, r: int)
+    requires
+        spec_same_messages(notes, other),
+    ensures
+        forall|focused: Option<(AcctRef, u64)>|
+            spec_awaits(rooms, notes, focused, r) == #[trigger] spec_awaits(
+                rooms,
+                other,
+                focused,
+                r,
+            ),
+        spec_calls(rooms, notes, r) == spec_calls(rooms, other, r),
+        spec_takes_receipt(rooms, notes, r) == spec_takes_receipt(rooms, other, r),
+        spec_unread_time(rooms, notes, r, notes.len()) == spec_unread_time(
+            rooms,
+            other,
+            r,
+            other.len(),
+        ),
+{
+    lemma_held_there(rooms, notes, other, r);
+    lemma_held_there(rooms, other, notes, r);
+    lemma_unread_time(rooms, notes, r, notes.len());
+    lemma_unread_time(rooms, other, r, other.len());
+}
+
+/// A message that waits in a room does so in every list that holds it.
+proof fn lemma_held_there(rooms: Seq<InboxRoom>, notes: Seq<Note>, other: Seq<Note>, r: int)
+    requires
+        forall|i: int|
+            0 <= i < notes.len() && !(#[trigger] notes[i]).stands ==> other.contains(notes[i]),
+    ensures
+        forall|i: int| #[trigger]
+            spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i) && !notes[i].stands
+                ==> exists|j: int| #[trigger]
+                spec_of_room(rooms, other, r, j) && spec_unread(rooms, other, j) && other[j]
+                    == notes[i],
+{
+    assert forall|i: int| #[trigger]
+        spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i)
+            && !notes[i].stands implies exists|j: int| #[trigger]
+        spec_of_room(rooms, other, r, j) && spec_unread(rooms, other, j) && other[j]
+            == notes[i] by {
+        let j = choose|j: int| 0 <= j < other.len() && other[j] == notes[i];
+        assert(spec_of_room(rooms, other, r, j));
+    }
+}
+
+/// IB-38, as a relation: whether a receipt is sent is the same for two lists that
+/// hold the same messages, whatever entries that stand are in either.
+pub proof fn lemma_ib38_no_entry_has_a_say(
+    rooms: Seq<InboxRoom>,
+    notes: Seq<Note>,
+    other: Seq<Note>,
+    r: int,
+)
+    requires
+        spec_same_messages(notes, other),
+    ensures
+        spec_takes_receipt(rooms, notes, r) == spec_takes_receipt(rooms, other, r),
+{
+    lemma_same_messages(rooms, notes, other, r);
 }
 
 /// IB-13. One answer: two inboxes of the same rooms and messages under the
@@ -3042,22 +3720,23 @@ pub proof fn lemma_ib23_each_tab_stands_once(tab: Tab)
             0 <= i < j < spec_tabs().len() ==> #[trigger] spec_tabs()[i]
                 != #[trigger] spec_tabs()[j],
 {
-    assert(spec_tabs()[0] is Notifications && spec_tabs()[1] is Invites);
+    assert(spec_tabs()[0] is Notifications && spec_tabs()[1] is Invites
+        && spec_tabs()[2] is Requests);
 }
 
 /// Where each step leads from the tab and from the filter of a view (IB-11,
 /// IB-23).
 proof fn lemma_stepped_in_words(view: View)
     ensures
-        spec_stepped(spec_tabs(), view.tab, false) == if view.tab is Notifications {
-            Tab::Invites
-        } else {
-            Tab::Notifications
+        spec_stepped(spec_tabs(), view.tab, false) == match view.tab {
+            Tab::Notifications => Tab::Invites,
+            Tab::Invites => Tab::Requests,
+            Tab::Requests => Tab::Notifications,
         },
-        spec_stepped(spec_tabs(), view.tab, true) == if view.tab is Notifications {
-            Tab::Invites
-        } else {
-            Tab::Notifications
+        spec_stepped(spec_tabs(), view.tab, true) == match view.tab {
+            Tab::Notifications => Tab::Requests,
+            Tab::Invites => Tab::Notifications,
+            Tab::Requests => Tab::Invites,
         },
         spec_stepped(spec_filters(), view.filter, false) == match view.filter {
             Filter::All => Filter::Mentions,
@@ -3074,13 +3753,13 @@ proof fn lemma_stepped_in_words(view: View)
 {
     let tabs = spec_tabs();
     let filters = spec_filters();
-    assert(tabs[0] is Notifications && tabs[1] is Invites);
+    assert(tabs[0] is Notifications && tabs[1] is Invites && tabs[2] is Requests);
     assert(filters[0] is All && filters[1] is Mentions && filters[2] is Direct
         && filters[3] is Threads);
 }
 
 /// IB-11, IB-23. A step back undoes a step on, and a step on a step back,
-/// through the tabs and through the filters, on either tab.
+/// through the tabs and through the filters, on any tab.
 pub proof fn lemma_ib23_a_step_back_undoes_one_on(view: View)
     requires
         !(view.filter is Invites),
@@ -3102,14 +3781,15 @@ pub proof fn lemma_ib23_a_step_back_undoes_one_on(view: View)
 /// whichever tab was shown, and `Invites` is too.
 pub proof fn lemma_ib25_the_filter_named_is_listed(view: View, filter: Filter)
     ensures
-        spec_listed_by(spec_turned(view, Turn::Filter(filter))).0 == filter,
-        spec_listed_by(spec_turned(view, Turn::Filter(filter))).1 == (view.show_read && !(
-        filter is Invites)),
+        spec_listed_by(spec_turned(view, Turn::Filter(filter))) == Some(
+            (filter, view.show_read && !(filter is Invites)),
+        ),
 {
 }
 
-/// IB-25. What is listed under a tab is that tab's: invitations and nothing
-/// else on the Invites tab, and none on the Notifications tab.
+/// IB-25. The groups listed under a tab are that tab's: invitations and nothing
+/// else on the Invites tab, and none on the Notifications tab. The Requests tab
+/// lists no groups.
 pub proof fn lemma_ib25_a_tab_lists_its_own(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -3120,13 +3800,14 @@ pub proof fn lemma_ib25_a_tab_lists_its_own(
     requires
         notes.len() <= usize::MAX,
         !(view.filter is Invites),
-        spec_inbox(rooms, notes, spec_listed_by(view).0, spec_listed_by(view).1, groups),
+        spec_listed_by(view) matches Some(by) && spec_inbox(rooms, notes, by.0, by.1, groups),
         0 <= k < groups.len(),
     ensures
+        !(view.tab is Requests),
         groups[k].room < rooms.len(),
         rooms[groups[k].room as int].invited <==> view.tab is Invites,
 {
-    let by = spec_listed_by(view);
+    let by = spec_listed_by(view)->0;
     lemma_inbox_in_words(rooms, notes, by.0, by.1, groups);
     assert(spec_grouped(rooms, notes, by.0, by.1, groups[k].room as int));
 }
@@ -3339,6 +4020,60 @@ pub proof fn lemma_ib24_the_button_is_a_sum(one: Seq<Waiting>, other: Seq<Waitin
     }
 }
 
+/// How many ask to join the first rooms, in literal terms (IB-32).
+proof fn lemma_asking_in_words(totals: Seq<usize>, n: nat)
+    requires
+        n <= totals.len(),
+    ensures
+        spec_asking(totals, n) == 0 <==> forall|k: int| 0 <= k < n ==> #[trigger] totals[k] == 0,
+        forall|k: int| 0 <= k < n ==> spec_asking(totals, n) >= #[trigger] totals[k],
+    decreases n,
+{
+    if n > 0 {
+        lemma_asking_in_words(totals, (n - 1) as nat);
+        assert(totals[n - 1] >= 0);
+    }
+}
+
+/// Rooms that begin alike come to the same up to there (IB-32).
+proof fn lemma_asking_prefix(one: Seq<usize>, other: Seq<usize>, n: nat)
+    requires
+        n <= one.len(),
+        n <= other.len(),
+        forall|k: int| 0 <= k < n ==> #[trigger] one[k] == other[k],
+    ensures
+        spec_asking(one, n) == spec_asking(other, n),
+    decreases n,
+{
+    if n > 0 {
+        lemma_asking_prefix(one, other, (n - 1) as nat);
+        assert(one[n - 1] == other[n - 1]);
+    }
+}
+
+/// IB-32. The number is a sum over the rooms: that of two lists of rooms, one
+/// after the other, is the sum of theirs. So the order of the rooms has no say,
+/// and one that is added adds those who ask there.
+pub proof fn lemma_ib32_the_number_is_a_sum(one: Seq<usize>, other: Seq<usize>)
+    ensures
+        spec_asking(one + other, (one + other).len()) == spec_asking(one, one.len()) + spec_asking(
+            other,
+            other.len(),
+        ),
+    decreases other.len(),
+{
+    let both = one + other;
+    if other.len() == 0 {
+        assert(both =~= one);
+    } else {
+        let front = other.drop_last();
+        lemma_ib32_the_number_is_a_sum(one, front);
+        lemma_asking_prefix(both, one + front, (both.len() - 1) as nat);
+        lemma_asking_prefix(other, front, front.len());
+        assert(both[both.len() - 1] == other[other.len() - 1]);
+    }
+}
+
 /// A room without marks, all of whose messages notify, for the examples below.
 pub closed spec fn spec_plain(account: AcctRef, room: u64, unread: u64, at: u64) -> InboxRoom {
     InboxRoom {
@@ -3360,7 +4095,17 @@ pub closed spec fn spec_plain(account: AcctRef, room: u64, unread: u64, at: u64)
 
 /// A message without marks, for the examples below.
 pub closed spec fn spec_said(event: u64, account: AcctRef, room: u64, at: u64) -> Note {
-    Note { event, account, room, mention: false, loud: false, thread: None, at, done: false }
+    Note {
+        event,
+        account,
+        room,
+        mention: false,
+        loud: false,
+        thread: None,
+        at,
+        done: false,
+        stands: false,
+    }
 }
 
 /// The rooms of the example: a direct room with two unread messages; one with
@@ -3623,6 +4368,250 @@ pub proof fn lemma_ib4_mentions_alone(ana: AcctRef)
     assert(spec_notes(rooms, notes, Filter::Threads, true, 0) =~= seq![3usize]);
     assert(spec_notes(plain, notes, Filter::All, false, 0) =~= seq![0usize, 1, 2, 3, 4]);
     assert(spec_notes(muted, notes, Filter::All, true, 0) =~= Seq::<usize>::empty());
+}
+
+/// IB-37, as a relation: how the room of an entry that stands is set has no say
+/// in whether it is unread, and neither has whether it is loud. And in a room
+/// that is muted itself nothing else is wanted, under any filter.
+pub proof fn lemma_ib37_a_mute_hides_all_but_these(
+    rooms: Seq<InboxRoom>,
+    notes: Seq<Note>,
+    filter: Filter,
+    show_read: bool,
+    r: int,
+    i: int,
+    silenced: bool,
+    mentions_only: bool,
+)
+    requires
+        0 <= r < rooms.len(),
+    ensures
+        ({
+            let other = rooms.update(r, InboxRoom { silenced, mentions_only, ..rooms[r] });
+            &&& 0 <= i < notes.len() && notes[i].stands ==> spec_unread(other, notes, i)
+                == spec_unread(rooms, notes, i)
+            &&& silenced && spec_wanted(other, notes, filter, show_read, r, i) ==> notes[i].stands
+        }),
+{
+    let other = rooms.update(r, InboxRoom { silenced, mentions_only, ..rooms[r] });
+    if 0 <= i < notes.len() && notes[i].stands {
+        let (account, room) = (notes[i].account, notes[i].room);
+        assert forall|q: int| #[trigger] spec_place_of(rooms, account, room, q) implies {
+            spec_place_of(other, account, room, q)
+        } by {
+            assert forall|p: int| 0 <= p < q implies !((#[trigger] other[p]).account == account
+                && other[p].room == room) by {
+                assert(!(rooms[p].account == account && rooms[p].room == room));
+            }
+        }
+        assert forall|q: int| #[trigger] spec_place_of(other, account, room, q) implies {
+            spec_place_of(rooms, account, room, q)
+        } by {
+            assert forall|p: int| 0 <= p < q implies !((#[trigger] rooms[p]).account == account
+                && rooms[p].room == room) by {
+                assert(!(other[p].account == account && other[p].room == room));
+            }
+        }
+    }
+}
+
+/// IB-37, over time: whatever receipt comes, an entry that stands is as it was.
+/// It is unread until it is given as done.
+pub proof fn lemma_ib37_no_receipt_reads_it(
+    rooms: Seq<InboxRoom>,
+    notes: Seq<Note>,
+    i: int,
+    account: AcctRef,
+    room: u64,
+    receipt: Receipt,
+    at: u64,
+)
+    requires
+        0 <= i < notes.len(),
+        notes[i].stands,
+    ensures
+        ({
+            let read = notes.map_values(
+                |note: Note| spec_marked(note, spec_covered(note, account, room, receipt, at)),
+            );
+            read[i] == notes[i] && spec_unread(rooms, read, i) == spec_unread(rooms, notes, i)
+        }),
+{
+}
+
+/// The messages of the example of IB-37, the newest first, all of one room: an
+/// ordinary one, a mention, an entry that stands, such an entry that the user
+/// has seen to, and an ordinary one that is read.
+pub closed spec fn spec_example_standing(ana: AcctRef) -> Seq<Note> {
+    seq![
+        spec_said(5, ana, 1, 9),
+        Note { mention: true, loud: true, ..spec_said(4, ana, 1, 8) },
+        Note { stands: true, ..spec_said(3, ana, 1, 7) },
+        Note { stands: true, done: true, ..spec_said(2, ana, 1, 6) },
+        Note { done: true, ..spec_said(1, ana, 1, 5) },
+    ]
+}
+
+/// IB-37 and IB-38 in values, a direct room that is muted itself and was not
+/// looked through, and in which two mentions are counted. The one entry that
+/// stands unread is listed under `All` and `Direct`, with "Show read" the one
+/// seen to as well, and nothing under `Mentions` and `Threads`. The room is
+/// unread and has no mention, offers no older messages, is not next, and is
+/// marked read without a receipt. Without the entries it has no group, and
+/// neither has it where its account is muted.
+pub proof fn lemma_ib37_in_values(ana: AcctRef)
+    ensures
+        ({
+            let room = InboxRoom {
+                direct: true,
+                further: true,
+                mentions: 2,
+                silenced: true,
+                ..spec_plain(ana, 1, 3, 10)
+            };
+            let muted = seq![room];
+            let notes = spec_example_standing(ana);
+            let without = seq![notes[0], notes[1], notes[4]];
+            let off = seq![InboxRoom { muted: true, ..room }];
+            &&& spec_notes(muted, notes, Filter::All, false, 0) == seq![2usize]
+            &&& spec_notes(muted, notes, Filter::Direct, false, 0) == seq![2usize]
+            &&& spec_notes(muted, notes, Filter::All, true, 0) == seq![2usize, 3]
+            &&& spec_grouped(muted, notes, Filter::All, false, 0)
+            &&& spec_grouped(muted, notes, Filter::Direct, false, 0)
+            &&& !spec_grouped(muted, notes, Filter::Mentions, true, 0)
+            &&& !spec_grouped(muted, notes, Filter::Threads, true, 0)
+            &&& !spec_grouped(muted, notes, Filter::Invites, true, 0)
+            &&& spec_room_unread(muted, notes, 0) && !spec_room_mention(muted, notes, 0)
+            &&& !spec_further(muted, 0)
+            &&& !spec_awaits(muted, notes, None, 0)
+            &&& !spec_takes_receipt(muted, notes, 0)
+            &&& !spec_grouped(muted, without, Filter::All, true, 0)
+            &&& !spec_grouped(muted, without, Filter::Mentions, true, 0)
+            &&& !spec_room_unread(muted, without, 0)
+            &&& !spec_grouped(off, notes, Filter::All, true, 0)
+        }),
+{
+    let room = InboxRoom {
+        direct: true,
+        further: true,
+        mentions: 2,
+        silenced: true,
+        ..spec_plain(ana, 1, 3, 10)
+    };
+    let muted = seq![room];
+    let off = seq![InboxRoom { muted: true, ..room }];
+    let notes = spec_example_standing(ana);
+    let without = seq![notes[0], notes[1], notes[4]];
+    assert(spec_place_of(muted, ana, 1, 0));
+    assert forall|i: int| 0 <= i < 5 implies notes[i].account == ana && #[trigger] notes[i].room
+        == 1 && spec_unread(muted, notes, i) == (i == 2) by {
+        lemma_unread_at(muted, notes, i, 0);
+    }
+    assert(notes[0].room == 1 && notes[1].room == 1 && notes[2].room == 1 && notes[3].room == 1
+        && notes[4].room == 1);
+    assert(spec_of_room(muted, notes, 0, 2));
+    reveal_with_fuel(spec_wanted_upto, 6);
+    assert(spec_notes(muted, notes, Filter::All, false, 0) =~= seq![2usize]);
+    assert(spec_notes(muted, notes, Filter::Direct, false, 0) =~= seq![2usize]);
+    assert(spec_notes(muted, notes, Filter::All, true, 0) =~= seq![2usize, 3]);
+    assert(spec_notes(muted, notes, Filter::Mentions, true, 0) =~= Seq::<usize>::empty());
+    assert(spec_notes(muted, notes, Filter::Threads, true, 0) =~= Seq::<usize>::empty());
+    assert(spec_notes(muted, without, Filter::All, true, 0) =~= Seq::<usize>::empty());
+    assert(spec_notes(muted, without, Filter::Mentions, true, 0) =~= Seq::<usize>::empty());
+}
+
+/// IB-37 and IB-38 in values, the same messages in a room set to mentions
+/// alone: the mention and the entry are listed, the ordinary message is not.
+/// The mention takes a receipt, and once it is read nothing does, though the
+/// entry is unread still. In a room set to every message nothing is left out.
+/// The room is next for the mention, and by its time, not for the entry; and with
+/// the messages read the entry leaves no room next, though its group is unread.
+pub proof fn lemma_ib37_beside_messages_in_values(ana: AcctRef)
+    ensures
+        ({
+            let room = spec_plain(ana, 1, 3, 10);
+            let rooms = seq![InboxRoom { mentions_only: true, ..room }];
+            let quiet = seq![spec_plain(ana, 1, 0, 1)];
+            let notes = spec_example_standing(ana);
+            let read = notes.map_values(
+                |note: Note| spec_marked(note, spec_covered(note, ana, 1, Receipt::Whole, 20)),
+            );
+            &&& spec_notes(rooms, notes, Filter::All, false, 0) == seq![1usize, 2]
+            &&& spec_notes(rooms, notes, Filter::Mentions, false, 0) == seq![1usize]
+            &&& spec_notes(seq![room], notes, Filter::All, false, 0) == seq![0usize, 1, 2]
+            &&& spec_takes_receipt(rooms, notes, 0)
+            &&& spec_notes(rooms, read, Filter::All, false, 0) == seq![2usize]
+            &&& spec_room_unread(rooms, read, 0) && !spec_room_mention(rooms, read, 0)
+            &&& !spec_takes_receipt(rooms, read, 0)
+            &&& spec_next_unread(quiet, notes, None, Some(0))
+            &&& spec_unread_time(quiet, notes.subrange(2, 3), 0, 1) == 1
+            &&& spec_room_unread(quiet, read, 0) && spec_next_unread(quiet, read, None, None)
+        }),
+{
+    let room = spec_plain(ana, 1, 3, 10);
+    let plain = seq![room];
+    let rooms = seq![InboxRoom { mentions_only: true, ..room }];
+    let quiet = seq![spec_plain(ana, 1, 0, 1)];
+    let notes = spec_example_standing(ana);
+    let read = notes.map_values(
+        |note: Note| spec_marked(note, spec_covered(note, ana, 1, Receipt::Whole, 20)),
+    );
+    assert(spec_place_of(rooms, ana, 1, 0));
+    assert(spec_place_of(plain, ana, 1, 0));
+    assert(spec_place_of(quiet, ana, 1, 0));
+    assert forall|i: int| 0 <= i < 5 implies notes[i].account == ana && #[trigger] notes[i].room
+        == 1 && read[i].account == ana && read[i].room == 1 && spec_unread(rooms, notes, i) == (i
+        == 1 || i == 2) && spec_unread(plain, notes, i) == (i <= 2) && spec_unread(rooms, read, i)
+        == (i == 2) && spec_unread(quiet, notes, i) == (i <= 2) && spec_unread(quiet, read, i) == (i
+        == 2) by {
+        lemma_unread_at(quiet, notes, i, 0);
+        lemma_unread_at(quiet, read, i, 0);
+        lemma_unread_at(rooms, notes, i, 0);
+        lemma_unread_at(plain, notes, i, 0);
+        lemma_unread_at(rooms, read, i, 0);
+    }
+    assert(notes[0].room == 1 && notes[1].room == 1 && notes[2].room == 1 && notes[3].room == 1
+        && notes[4].room == 1);
+    assert(spec_of_room(rooms, notes, 0, 1));
+    assert(spec_of_room(rooms, read, 0, 2));
+    assert(spec_of_room(quiet, notes, 0, 1));
+    assert(spec_of_room(quiet, read, 0, 2));
+    reveal_with_fuel(spec_unread_time, 2);
+    reveal_with_fuel(spec_wanted_upto, 6);
+    assert(spec_notes(rooms, notes, Filter::All, false, 0) =~= seq![1usize, 2]);
+    assert(spec_notes(rooms, notes, Filter::Mentions, false, 0) =~= seq![1usize]);
+    assert(spec_notes(plain, notes, Filter::All, false, 0) =~= seq![0usize, 1, 2]);
+    assert(spec_notes(rooms, read, Filter::All, false, 0) =~= seq![2usize]);
+}
+
+/// IB-38, beside IB-9: a room that "Mark all read" covers takes a receipt, or
+/// holds an entry that stands unread. So a marking that sends nothing for a room
+/// still has something to do there.
+pub proof fn lemma_ib38_a_marking_has_something_to_do(
+    rooms: Seq<InboxRoom>,
+    notes: Seq<Note>,
+    filter: Filter,
+    show_read: bool,
+    groups: Seq<Group>,
+    k: int,
+)
+    requires
+        spec_inbox(rooms, notes, filter, show_read, groups),
+        0 <= k < groups.len(),
+        groups[k].unread,
+    ensures
+        spec_takes_receipt(rooms, notes, groups[k].room as int) || exists|i: int|
+            0 <= i < notes.len() && (#[trigger] notes[i]).stands && !notes[i].done
+                && notes[i].account == rooms[groups[k].room as int].account && notes[i].room
+                == rooms[groups[k].room as int].room,
+{
+    let r = groups[k].room as int;
+    assert(spec_grouped(rooms, notes, filter, show_read, r));
+    if !spec_further(rooms, r) {
+        let i = choose|i: int| #[trigger]
+            spec_of_room(rooms, notes, r, i) && spec_unread(rooms, notes, i);
+        assert(notes[i].account == rooms[r].account);
+    }
 }
 
 /// IB-3 in values, one message outside threads and one in the thread of 9,
@@ -4219,6 +5208,84 @@ pub proof fn lemma_ib12_the_rows_of_a_room(ana: AcctRef)
     assert(seq![room, note, more][2] == more);
 }
 
+/// IB-12 in values, the folded line of the bans, which is one row, also where
+/// its count has changed, and no room's. Below a room stands the line, open, with
+/// two rooms under it. When it is folded while the selection is on either, or
+/// the first of them leaves with the second, the selection goes to the line;
+/// when only the first leaves, to the second; and when the line leaves with
+/// both, to the room before it.
+pub proof fn lemma_ib12_the_line_of_bans(ana: AcctRef)
+    ensures
+        ({
+            let of = |room: u64| Row::Room { account: ana, room };
+            let before = seq![of(1), Row::Bans, of(2), of(3)];
+            &&& spec_reselected(before, 1, seq![of(4), of(1), Row::Bans, of(3)], Some(2))
+            &&& spec_reselected(before, 2, seq![of(1), Row::Bans], Some(1))
+            &&& spec_reselected(before, 3, seq![of(1), Row::Bans], Some(1))
+            &&& spec_reselected(before, 2, seq![of(1), Row::Bans, of(3)], Some(2))
+            &&& spec_reselected(before, 1, seq![of(1)], Some(0))
+        }),
+{
+    let of = |room: u64| Row::Room { account: ana, room };
+    let before = seq![of(1), Row::Bans, of(2), of(3)];
+    reveal_with_fuel(spec_kept_from, 4);
+    reveal_with_fuel(spec_kept_before, 4);
+    assert(seq![of(4), of(1), Row::Bans, of(3)][2] == before[1]);
+    assert(seq![of(1), Row::Bans][1] == before[1]);
+    assert(seq![of(1), Row::Bans, of(3)][2] == before[3]);
+    assert(seq![of(1)][0] == before[0]);
+}
+
+/// IB-12 in values, who asks to join, by the profile's numbers for room and
+/// person: 5 and 6 ask to join room 1, and 5 room 2 too. Whoever is answered
+/// gives way to the next, also in another room; the last to the one before; a
+/// row stays selected when others come above it or the rooms change places; and
+/// one person in two rooms is two rows. A room's own line is none of them, also
+/// where its key is the room's number.
+pub proof fn lemma_ib12_the_rows_of_requests(ana: AcctRef)
+    ensures
+        ({
+            let of = |room: u64, user: u64| Row::Request { room, user };
+            let before = seq![of(1, 5), of(1, 6), of(2, 5)];
+            let line = Row::Room { account: ana, room: 1 };
+            &&& spec_reselected(before, 0, seq![before[2], before[1]], Some(1))
+            &&& spec_reselected(before, 1, seq![before[0], before[2]], Some(1))
+            &&& spec_reselected(before, 2, seq![before[0], before[1]], Some(1))
+            &&& spec_reselected(before, 0, seq![of(1, 7), before[2], before[0]], Some(2))
+            &&& spec_reselected(before, 0, seq![line, before[2]], Some(1))
+        }),
+{
+    reveal_with_fuel(spec_kept_from, 4);
+    reveal_with_fuel(spec_kept_before, 4);
+}
+
+/// IB-12 in values, the account that answers changes: room 1, which has 5 and 6,
+/// with its line above them and "more" below, stands under another account
+/// afterwards, for which the room and its two lines have another key. The
+/// selection stays on the person. From the line it goes to the first person, and
+/// from "more" to the last, since both are the account's own.
+pub proof fn lemma_ib12_the_person_stays(ana: AcctRef, ben: AcctRef)
+    requires
+        ana != ben,
+    ensures
+        ({
+            let rows = |account: AcctRef, room: u64|
+                seq![
+                    Row::Room { account, room },
+                    Row::Request { room: 1, user: 5 },
+                    Row::Request { room: 1, user: 6 },
+                    Row::More { account, room },
+                ];
+            &&& spec_reselected(rows(ana, 3), 1, rows(ben, 8), Some(1))
+            &&& spec_reselected(rows(ana, 3), 2, rows(ben, 8), Some(2))
+            &&& spec_reselected(rows(ana, 3), 0, rows(ben, 8), Some(1))
+            &&& spec_reselected(rows(ana, 3), 3, rows(ben, 8), Some(2))
+        }),
+{
+    reveal_with_fuel(spec_kept_from, 3);
+    reveal_with_fuel(spec_kept_before, 3);
+}
+
 /// IB-20 in values: a room with one message, one with five messages listed and
 /// seven more, one of which only older messages may wait, and one with five and
 /// perhaps older ones make 18.
@@ -4269,6 +5336,190 @@ pub proof fn lemma_ib24_the_button_in_values()
         }),
 {
     reveal_with_fuel(spec_sum, 4);
+}
+
+/// IB-32 in values: 700 who ask to join one room, of whom 500 are listed, one
+/// in another and three in a third make 704, whatever order the rooms have; a
+/// room nobody asks to join adds nothing; and no room is nothing.
+pub proof fn lemma_ib32_in_values()
+    ensures
+        spec_asking(seq![700usize, 1, 3], 3) == 704,
+        spec_asking(seq![3usize, 700, 1], 3) == 704,
+        spec_asking(seq![0usize, 1], 2) == 1,
+        spec_asking(Seq::empty(), 0) == 0,
+{
+    reveal_with_fuel(spec_asking, 4);
+}
+
+/// IB-33. No other account meets the contract of [`who_answers`].
+pub proof fn lemma_ib33_one_answer(may: Seq<Answers>, one: Option<usize>, other: Option<usize>)
+    requires
+        spec_answers(may, one),
+        spec_answers(may, other),
+    ensures
+        one == other,
+{
+    if let (Some(p), Some(q)) = (one, other) {
+        assert(spec_ways(may[p as int]) == spec_ways(may[q as int]));
+    }
+}
+
+/// IB-33. An account that comes last in the order takes a room's requests over
+/// from the one that has them, or they stay there. It never does where it is off
+/// and that one is not, and always the other way round. Where that does not tell
+/// them apart, it never does where that one may do all that it may, and always
+/// where it may do that and more.
+pub proof fn lemma_ib33_who_takes_over(
+    may: Seq<Answers>,
+    held: usize,
+    new: Answers,
+    next: Option<usize>,
+)
+    requires
+        spec_answers(may, Some(held)),
+        spec_answers(may.push(new), next),
+    ensures
+        next is Some,
+        next->0 == held || next->0 == may.len(),
+        new.off && !may[held as int].off ==> next == Some(held),
+        !new.off && may[held as int].off ==> next->0 == may.len(),
+        new.off == may[held as int].off && (new.lets_in ==> may[held as int].lets_in) && (
+        new.turns_down ==> may[held as int].turns_down) && (new.bans ==> may[held as int].bans)
+            ==> next == Some(held),
+        new.off == may[held as int].off && new != may[held as int] && (may[held as int].lets_in
+            ==> new.lets_in) && (may[held as int].turns_down ==> new.turns_down) && (
+        may[held as int].bans ==> new.bans) ==> next->0 == may.len(),
+{
+    let all = may.push(new);
+    assert(all[may.len() as int] == new);
+    assert(all[held as int] == may[held as int]);
+}
+
+/// IB-33. Where every account is off, the requests stand under the one that
+/// would have them were none of them off.
+pub proof fn lemma_ib33_all_off_as_none_off(off: Seq<Answers>, on: Seq<Answers>, who: Option<usize>)
+    requires
+        off.len() == on.len(),
+        forall|q: int|
+            #![trigger off[q]]
+            #![trigger on[q]]
+            0 <= q < off.len() ==> off[q].off && on[q] == (Answers { off: false, ..off[q] }),
+    ensures
+        spec_answers(off, who) <==> spec_answers(on, who),
+{
+}
+
+/// IB-33 in values: a moderator, who may let in, turn down and ban, has a room's
+/// requests before a member who may only let people in, whichever stands first;
+/// so has one who may turn down and ban, or let in and turn down, before one who
+/// may only do one thing, a ban too; of two moderators the first; and one who
+/// may do nothing has them where there is nobody else. A moderator whose account
+/// is off gives way to a member whose account is not, and to another moderator;
+/// where both are off, the moderator has them again, and one alone keeps them.
+pub proof fn lemma_ib33_in_values()
+    ensures
+        ({
+            let of = |lets_in: bool, turns_down: bool, bans: bool|
+                Answers { lets_in, turns_down, bans, off: false };
+            let moderator = of(true, true, true);
+            let member = of(true, false, false);
+            let nobody = of(false, false, false);
+            let moderator_off = Answers { off: true, ..moderator };
+            let member_off = Answers { off: true, ..member };
+            &&& spec_answers(seq![member, moderator], Some(1))
+            &&& spec_answers(seq![moderator, member], Some(0))
+            &&& spec_answers(seq![member, of(false, true, true)], Some(1))
+            &&& spec_answers(seq![of(false, false, true), of(true, true, false)], Some(1))
+            &&& spec_answers(seq![member, of(false, false, true)], Some(0))
+            &&& spec_answers(seq![member, moderator, member, moderator], Some(1))
+            &&& spec_answers(seq![nobody, member], Some(1))
+            &&& spec_answers(seq![nobody], Some(0))
+            &&& spec_answers(Seq::empty(), None)
+            &&& spec_answers(seq![moderator_off, member], Some(1))
+            &&& spec_answers(seq![member, moderator_off], Some(0))
+            &&& spec_answers(seq![moderator_off, member, moderator], Some(2))
+            &&& spec_answers(seq![member_off, moderator_off], Some(1))
+            &&& spec_answers(seq![moderator_off, member_off, moderator_off], Some(0))
+            &&& spec_answers(seq![moderator_off], Some(0))
+        }),
+{
+}
+
+/// IB-34. After the first turn of a run nothing but the turn before counts: a
+/// press is taken exactly where the user had just moved the selection by hand,
+/// or 700 ms or more after that turn, whatever it was.
+pub proof fn lemma_ib34_the_turn_before_counts(from: Option<u64>, run: Seq<(Settle, u64)>, i: int)
+    requires
+        0 < i < run.len(),
+    ensures
+        spec_taken_at(from, run, i) <==> run[i].0 == Settle::Pressed && (run[i - 1].0
+            == Settle::Chosen || run[i].1 >= run[i - 1].1 + 700),
+{
+}
+
+/// IB-34. A key that is held, or pressed again and again, gets through at most
+/// once, and not at all after the rows moved. Of any run in which the user
+/// chooses no row by hand and each press comes less than 700 ms after the turn
+/// before, a press or a move of the rows, however many there are and whenever
+/// the rows move, no turn after the first is taken. The first is taken only if
+/// it is itself a press that was due. The next press after the run is taken
+/// exactly where it comes 700 ms or more after the last turn.
+pub proof fn lemma_ib34_a_held_key_gets_through_once(from: Option<u64>, run: Seq<(Settle, u64)>)
+    requires
+        run.len() > 0,
+        run[0].0 != Settle::Chosen,
+        forall|i: int|
+            0 < i < run.len() ==> (#[trigger] run[i]).0 != Settle::Chosen && (run[i].0
+                == Settle::Pressed ==> run[i].1 < run[i - 1].1 + 700),
+    ensures
+        forall|i: int| 0 < i < run.len() ==> !#[trigger] spec_taken_at(from, run, i),
+        run[0].0 == Settle::Moved ==> !spec_taken_at(from, run, 0),
+        run[0].0 == Settle::Pressed ==> (spec_taken_at(from, run, 0) <==> from is None || run[0].1
+            >= from->0 + 700),
+        forall|next: u64|
+            (#[trigger] spec_settles(spec_settled(from, run, run.len()), Settle::Pressed, next)).1
+                <==> next >= run.last().1 + 700,
+{
+    assert forall|i: int| 0 < i < run.len() implies !#[trigger] spec_taken_at(from, run, i) by {
+        lemma_ib34_the_turn_before_counts(from, run, i);
+    }
+}
+
+/// IB-34 in values, over one run that nothing holds back in the beginning, with
+/// the times in milliseconds. A press at 1000 is taken. The person goes at 1010,
+/// so the second half of a double click at 1200 is not. A stranger asks at 1890
+/// and stands on top: a press at 1900, 700 ms after the one before, is not taken,
+/// nor is one 699 ms later, and one 700 ms after that is. The key is still held
+/// at 3310, before any row has moved: not taken. The user chooses a row at 3311,
+/// and a press in that millisecond is taken.
+pub proof fn lemma_ib34_in_values()
+    ensures
+        ({
+            let run = seq![
+                (Settle::Pressed, 1000u64),
+                (Settle::Moved, 1010),
+                (Settle::Pressed, 1200),
+                (Settle::Moved, 1890),
+                (Settle::Pressed, 1900),
+                (Settle::Pressed, 2599),
+                (Settle::Pressed, 3299),
+                (Settle::Pressed, 3310),
+                (Settle::Chosen, 3311),
+                (Settle::Pressed, 3311),
+            ];
+            &&& spec_taken_at(None, run, 0)
+            &&& !spec_taken_at(None, run, 1)
+            &&& !spec_taken_at(None, run, 2)
+            &&& !spec_taken_at(None, run, 3)
+            &&& !spec_taken_at(None, run, 4)
+            &&& !spec_taken_at(None, run, 5)
+            &&& spec_taken_at(None, run, 6)
+            &&& !spec_taken_at(None, run, 7)
+            &&& !spec_taken_at(None, run, 8)
+            &&& spec_taken_at(None, run, 9)
+        }),
+{
+    reveal_with_fuel(spec_settled, 10);
 }
 
 } // verus!
