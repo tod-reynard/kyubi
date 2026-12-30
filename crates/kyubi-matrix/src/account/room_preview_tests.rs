@@ -487,8 +487,9 @@ async fn ignored_people_are_not_shown() {
     assert_eq!(rig.said(), ["Hana: yes"]);
 }
 
-/// What a reply answers is said by its kind: a poll by its question, and
-/// only an encrypted message as one that cannot be read.
+/// What a reply answers is said by its kind: a poll by its question, a
+/// formatted message by its line (D696), and only an encrypted message as
+/// one that cannot be read.
 #[tokio::test]
 async fn a_quote_says_what_kind_of_message_it_answers() {
     let reply = |id: &str, of: &str| {
@@ -512,12 +513,19 @@ async fn a_quote_says_what_kind_of_message_it_answers() {
     let sealed = json!({
         "algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "", "session_id": "s",
     });
+    let formatted = json!({
+        "msgtype": "m.text", "body": "**Green** tea",
+        "format": "org.matrix.custom.html",
+        "formatted_body": "<b>Green</b> tea",
+    });
     let mut rig = Rig::new().await;
     rig.summary(ok(summary_of(ROOM, true)), 1).await;
     let page = page_of(
         &[
+            reply("$6", "$5"),
             reply("$4", "$2"),
             reply("$3", "$1"),
+            event("$5", KEN, "m.room.message", &formatted),
             event("$2", KEN, "m.room.encrypted", &sealed),
             event("$1", KEN, "org.matrix.msc3381.poll.start", &poll),
         ],
@@ -532,10 +540,15 @@ async fn a_quote_says_what_kind_of_message_it_answers() {
         .filter_map(|row| row.reply.as_ref())
         .map(|quote| (quote.shown, quote.text.clone()))
         .collect();
-    assert_eq!(quotes.len(), 2);
+    assert_eq!(quotes.len(), 3);
     assert_eq!(
         quotes[0],
         (QuoteShown::Own, Some(QuoteText::Said("Tea?".to_owned())))
     );
     assert_eq!(quotes[1], (QuoteShown::Undecryptable, None));
+    let Some(QuoteText::Line(runs)) = &quotes[2].1 else {
+        panic!("the quote is not the formatted line");
+    };
+    let runs: Vec<_> = runs.iter().map(|r| (&*r.text, r.style.bold)).collect();
+    assert_eq!(runs, [("Green", true), (" tea", false)]);
 }

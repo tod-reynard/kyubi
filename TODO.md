@@ -3346,6 +3346,26 @@ What M6 built is under Done. What is left of the rules in
       and passes on the proved bodies, and the shell's part stands
       beside the callers.
 
+- [ ] A second `summary` in a `details` folds away with the rest, as in
+      browsers and on the line over a reply (OL-3, D696). Today
+      `rich_rows.rs` draws each `summary` of a `details` as one that
+      opens it (D139). Done when only the first that is its child does,
+      with a test beside `a_details_in_a_summary_folds_its_own`.
+
+- [ ] The room list's and the inbox's latest-message lines show the
+      plain text, with a custom emoji as its short code, and a link's
+      tooltip has a formatted message's words without their styles.
+      `one_line` in `kyubi-matrix` gives a message's formatted text on
+      one line and `Workspace::draw_line` draws it (D696). Done when all
+      three use them, under the media rules of their room.
+
+- [ ] The window parses the HTML of a message it draws with no limit
+      (`rich_rows.rs`, `prepare`), on a background thread: a message of
+      64 KiB can take hundreds of megabytes for a moment (B1250). Done
+      when it goes through `html::tokens_within` and a message past the
+      limits is drawn from its plain body, with a notice as for a
+      shortened one.
+
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
       OL-1 to OL-8 of component 184, D696), by neither Verus role and by
@@ -3354,15 +3374,17 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "A message on one line". Done when
       it stands in `kyubi-matrix` and passes.
 
-- [ ] Prove and mutate the spec of a message on one line, component 184
-      ([verification.md](docs/verification.md#184-a-message-on-one-line)).
-      It is specified, audited (D89) and revised (2026-12-26, ledger
-      entry "A message on one line, not verified") with its bodies and
-      without its proofs. Done when `kyubi-core` verifies with it, the
-      mutation pass (D84) has run with each survivor fixed or explained,
-      and the owner has read its top-level statements, since it is on
-      the high-stakes list of
-      [the companion](docs/implementation/verus.md).
+- [ ] Mutate the spec of a message on one line, component 184
+      ([verification.md](docs/verification.md#184-a-message-on-one-line),
+      OL-1 to OL-8). It was audited
+      ([D89](docs/architecture.md#decision-records)), revised and proved
+      on 2026-12-26, ledger entry "A message on one line, verified"; the
+      entry before it, "not verified", holds the plan of mutants. What
+      remains is the independent mutation pass (D84), and the property
+      test, the item above. Done when the pass has run with each
+      survivor fixed or explained, and the owner has read the
+      component's top-level statements, since it is on the high-stakes
+      list of [the companion](docs/implementation/verus.md).
 
 - [ ] Mutate the spec of the message a reply answers, component 139
       ([verification.md](docs/verification.md#139-the-message-a-reply-answers),

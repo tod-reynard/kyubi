@@ -78,6 +78,7 @@ pub mod moderation;
 pub mod network_map;
 pub mod new_room;
 pub mod notify;
+pub mod one_line;
 pub mod own_deleted;
 pub mod own_member;
 pub mod own_reads;

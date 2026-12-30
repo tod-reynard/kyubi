@@ -203,13 +203,61 @@ pub(super) struct PreviewsUi {
     motions: Rc<Motions>,
     /// What was asked for and is not asked for again. Drawing only reads
     /// the workspace, so it is behind a cell.
-    asked: RefCell<HashMap<Place, Asked>>,
+    asked: Rc<RefCell<HashMap<Place, Asked>>>,
     /// What each room of a connected account waits for, and whether one of
     /// those that came meanwhile could not be loaded.
     on_way: HashMap<(usize, RoomKey), (HashSet<PreviewKey>, bool)>,
     /// The theme's colours now.
     palette: Palette,
     wants: mpsc::UnboundedSender<(usize, Ask)>,
+}
+
+/// Asks for previews that are drawn ([`PreviewsUi::asker`]).
+pub(super) struct Asker {
+    asked: Rc<RefCell<HashMap<Place, Asked>>>,
+    palette: Palette,
+    wants: mpsc::UnboundedSender<(usize, Ask)>,
+}
+
+impl Asker {
+    /// Asks for the preview at `place`, if nothing did yet.
+    pub(super) fn ask(&self, place: Place) {
+        let asked = self.asked.borrow().contains_key(&place);
+        if !asked {
+            self.want(place, None, Wish::Nobodys);
+        }
+    }
+
+    /// Asks as [`PreviewsUi::ask`] does.
+    fn want(&self, place: Place, code: Option<(&Arc<str>, Option<Weak<str>>)>, wish: Wish) {
+        let (account, room, preview) = place;
+        let want = PreviewWant {
+            preview,
+            room,
+            clicked: wish == Wish::Readers,
+            shown: wish == Wish::NewColours,
+            palette: self.palette,
+        };
+        let (ask, pooled) = match code {
+            Some((text, pooled)) => {
+                let code = CodeWant {
+                    want,
+                    text: CodeText(Arc::clone(text)),
+                    pooled: pooled.clone(),
+                };
+                (Ask::Code(code), pooled)
+            }
+            None => (Ask::Preview(want), None),
+        };
+        let asked = Asked {
+            colours: Some(self.palette),
+            waits: true,
+            pooled,
+        };
+        self.asked.borrow_mut().insert(place, asked);
+        // The task ends only with the workspace.
+        let _closed = self.wants.send((account, ask));
+    }
 }
 
 impl PreviewsUi {
@@ -268,7 +316,7 @@ impl PreviewsUi {
         Self {
             answers: HashMap::new(),
             motions,
-            asked: RefCell::default(),
+            asked: Rc::default(),
             on_way: HashMap::new(),
             palette: Palette::PAPER,
             wants,
@@ -289,22 +337,39 @@ impl PreviewsUi {
     /// What a row shows for the preview at `place`, having asked for it if
     /// nothing did yet. `frame` counts the window's frames.
     pub(super) fn draw(&self, place: Place, frame: u64) -> Shown {
-        if let Some(entry) = self.answers.get(&place) {
-            entry.drawn.set(frame);
-            let facts = BlockFacts {
-                masked: false,
-                state: entry.state(),
-                code_asked: false,
-            };
-            if entry.drawn_as.is_some() && asks_for_colours(facts, self.asked_in_these(place)) {
-                self.ask(place, None, Wish::NewColours);
-            }
-            return entry.shown.clone();
+        let shown = self.known(place, frame);
+        if !self.answers.contains_key(&place) {
+            self.asker().ask(place);
         }
-        if !self.asked.borrow().contains_key(&place) {
-            self.ask(place, None, Wish::Nobodys);
+        shown
+    }
+
+    /// As [`Self::draw`], but one that nothing asked for yet is not asked for:
+    /// for a preview that may turn out to have no room, and is asked for by
+    /// [`Self::asker`] once it has.
+    pub(super) fn known(&self, place: Place, frame: u64) -> Shown {
+        let Some(entry) = self.answers.get(&place) else {
+            return Shown::Loading;
+        };
+        entry.drawn.set(frame);
+        let facts = BlockFacts {
+            masked: false,
+            state: entry.state(),
+            code_asked: false,
+        };
+        if entry.drawn_as.is_some() && asks_for_colours(facts, self.asked_in_these(place)) {
+            self.ask(place, None, Wish::NewColours);
         }
-        Shown::Loading
+        entry.shown.clone()
+    }
+
+    /// What asks for previews while the window is painted.
+    pub(super) fn asker(&self) -> Asker {
+        Asker {
+            asked: Rc::clone(&self.asked),
+            palette: self.palette,
+            wants: self.wants.clone(),
+        }
     }
 
     /// Whether nothing is gained by asking for the drawing at `place` in the
@@ -397,33 +462,7 @@ impl PreviewsUi {
     /// there: its text, and its message where another account's key opened
     /// that.
     fn ask(&self, place: Place, code: Option<(&Arc<str>, Option<Weak<str>>)>, wish: Wish) {
-        let (account, room, preview) = place;
-        let want = PreviewWant {
-            preview,
-            room,
-            clicked: wish == Wish::Readers,
-            shown: wish == Wish::NewColours,
-            palette: self.palette,
-        };
-        let (ask, pooled) = match code {
-            Some((text, pooled)) => {
-                let code = CodeWant {
-                    want,
-                    text: CodeText(Arc::clone(text)),
-                    pooled: pooled.clone(),
-                };
-                (Ask::Code(code), pooled)
-            }
-            None => (Ask::Preview(want), None),
-        };
-        let asked = Asked {
-            colours: Some(self.palette),
-            waits: true,
-            pooled,
-        };
-        self.asked.borrow_mut().insert(place, asked);
-        // The task ends only with the workspace.
-        let _closed = self.wants.send((account, ask));
+        self.asker().want(place, code, wish);
     }
 
     /// Whether [`Self::insist`] would ask for the preview at `place`.

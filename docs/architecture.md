@@ -12011,7 +12011,7 @@ counted for their quote alone, are `kyubi-core`'s
 Reason: the quoted lines are what somebody said earlier to somebody
 else, and the reader sees them as such.
 
-### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
+### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed; a quote's short codes superseded by D696 on 2026-12-26)
 
 The owner asked on 2026-12-23 for stickers and custom emoji, reactions
 included. Until then a sticker was a line of text, a custom emoji in a
@@ -15434,12 +15434,21 @@ links in full, and a message that may hold a spoiler said that alone.
   which would show what a `details` folds away.
 - **An emoji's picture is fetched as the message's own is**, by the
   account that shows it and under the same setting for the room, only
-  when it is on screen and never while a spoiler covers it. Where it may
-  not be fetched or could not be, its short code stands.
+  when it is on screen with room for it on the line, and never while a
+  spoiler covers it. Where it may not be fetched or could not be, its
+  short code stands. It stands still on the line, also where it moves in
+  the message ([D750](#decision-records)): to play one its whole file
+  would be fetched. This takes the place of what D510 says of a quote.
+  In a message that another account's keys read there are no pictures,
+  as in its own row.
 - **A line is small** (**proposed**): at most 512 bytes of text and 128
   parts, made by the account while it makes the row, so that the window
   neither parses anything nor holds the HTML for it. The window cuts it
   to the width there is.
+- **A hostile message costs little** (**proposed**): its HTML is parsed
+  once, whatever the number of replies to it, within limits on the tree
+  and on the time, and while nothing waits for it. One past the limits
+  is said to be a message without text.
 
 The composer's line for a stored draft whose message is not named says
 the same words, without pictures. The room list's and the inbox's lines

@@ -2135,7 +2135,7 @@ impl Workspace {
         let quote = r
             .reply
             .as_deref()
-            .map(|reply| self.render_quote(reply, (p, key), account));
+            .map(|reply| self.render_quote(reply, (p, key), (account, room)));
         let over = scaled(if quote.is_some() { QUOTE_APART } else { 0. });
         let beside = if quote.is_some() {
             div().flex_none().mt(over).child(beside).into_any_element()
