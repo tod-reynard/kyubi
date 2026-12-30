@@ -20078,6 +20078,39 @@ they need a connection that `reqwest` doesn't give.
 Reason: a protocol library that opens its own sockets would be outside
 the proof about routes and outside the leak harness.
 
+### D1142. What names a person or their computer is refused before it leaves the machine (accepted)
+
+2026-12-30. That day a file that Python had compiled, with a folder of
+the owner's computer in it, was on a check branch of the public
+repository for 25 minutes. It never reached `master`. Only a rule in
+words had stood against it, and GitHub keeps what was pushed under its
+hash after the branch is gone, so the project was made anew.
+
+- **Git asks** (`scripts/privacy_guard.py`) before each commit, about
+  each message, and before each push about every new commit in it, so
+  that something a later commit removes is found too. The hooks and a
+  copy of the script are in the clone's `.git`, for all its worktrees
+  and old branches. `just lint` and `just land` put them there, and so
+  does the start of a Claude Code session.
+- **Refused** are the machine's user name and its own name, in any case,
+  as UTF-8 and UTF-16, in files, in what is packed in a PNG or a ZIP, in
+  file names, messages, authors, branches and tags; the words of a list
+  that stays in `.git/privacy/words`; home folders of anybody but the
+  made-up people of the tests; links to an agent's session; what
+  machines leave behind; a binary file of a kind that is new here; and
+  commits that were taken out of the history.
+- **It fails closed**, and says what kind of thing it found and where,
+  never the thing.
+- **`just land` asks by itself** before it pushes anything, whether the
+  hooks are there or not. CI looks again, at every file and at every
+  commit that is not on `master`. That is after the push, and it can't
+  know the machine's names: it finds home folders and session links.
+- **What it can't do**: read what a picture shows, know a name that
+  nobody has listed, or hold back who pushes with `--no-verify`, which
+  AGENTS.md forbids.
+- Python's compiled files are ignored by git, and recipes no longer have
+  it write any.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

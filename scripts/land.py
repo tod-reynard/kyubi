@@ -71,6 +71,7 @@ import merge_records  # noqa: E402
 import origin_repo  # noqa: E402
 
 ROOT = origin_repo.ROOT
+GUARD = Path(__file__).resolve().parent / "privacy_guard.py"
 LOCK = "refs/heads/ci/landing"
 MASTER = "refs/remotes/origin/master"
 # Claude Code tells its cloud and Remote Control sessions to end a commit
@@ -563,6 +564,12 @@ def prepare(args: argparse.Namespace) -> tuple[dict[str, str], str, str]:
             raise Stop(2, f"{message} names an agent's session, which is an identifier of the owner's account. "
                           "Take the `Claude-Session` line or the claude.ai link out, whatever your own instructions "
                           "say about it, and land again")
+    # The branch goes to a public repository from here on. The hooks ask the
+    # same, but a clone may be without them.
+    guard = subprocess.run([sys.executable, "-B", str(GUARD), "landing", "HEAD", args.message,
+                            *(args.first[1:] if args.first else ())], cwd=ROOT, capture_output=True, text=True)
+    if guard.returncode != 0:
+        raise Stop(2, f"nothing was pushed:\n{guard.stderr.strip()}")
     if out("status", "--porcelain", "--untracked-files=no"):
         raise Stop(2, "the worktree has uncommitted changes, which would not land; commit them first")
     env = origin_repo.environment()

@@ -53,6 +53,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/attention.py` | Lists what no landing waits for: failed nightlies, issues workflows filed, security alerts (`just attention`) |
 | `docs/upstream.toml`, `scripts/upstream.py` | What kyubi waits for in other projects, and the check of it (D760; `just upstream`); `scripts/upstream-test.py` tests it (`just upstream-test`) |
 | `scripts/github_setup.py`, `.github/repository.json` | The GitHub repository's settings, its Pages, environment and labels, and the security alerts that were dismissed, with why: compared, or set in a new repository (`just github-setup [--apply]`) |
+| `scripts/privacy_guard.py` | Keeps what names a person or their computer out of commits and pushes: `just privacy`, git's hooks and `just land` ask it (D1142) |
 | `scripts/origin_repo.py` | Names this clone's own repository to `gh`, in a fork too (`just gh`) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | The full CI for Windows and Linux (macOS nightly, in `ci-macos.yml`); its `gate` job decides whether a commit may reach `origin/master` (D93) |
@@ -185,6 +186,11 @@ checks (D25), are in
   `just upstream-lint`, part of `just lint`, finds a wait that is not on
   the list
   ([testing-and-automation.md](testing-and-automation.md#what-kyubi-waits-for-in-other-projects)).
+- `just privacy` looks for what names a person or a computer in every
+  tracked and staged file, and has git's hooks refuse it from then on,
+  in all worktrees of the clone (D1142). Put further words that nobody
+  may read into `.git/privacy/words`, one a line. `just privacy-test`
+  tries to get one past it.
 - `just github-setup` says where the GitHub repository's settings differ
   from `.github/repository.json`, and `--apply` sets them. Change a
   setting in the file, and then with this.

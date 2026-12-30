@@ -104,6 +104,18 @@ def dismissals(wanted: list[dict]) -> None:
             print(f"no alert yet for {entry['rule']} in {entry['path']}: run this again once CodeQL has")
 
 
+def workflows() -> None:
+    """GitHub knows a workflow once a push has changed its file on the default
+    branch or started it. The first push to a new repository does neither for
+    those that run at night or by hand, and nothing says that they never run."""
+    known = {w["path"] for w in (api("actions/workflows?per_page=100") or {}).get("workflows", [])}
+    for file in sorted((origin_repo.ROOT / ".github" / "workflows").glob("*.yml")):
+        path = f".github/workflows/{file.name}"
+        if path not in known:
+            print(f"{path}: GitHub does not know it, so it never runs; change it in a push to master")
+            wrong.append(path)
+
+
 def main() -> int:
     if set(sys.argv[1:]) - {"--apply"}:
         print(__doc__)
@@ -150,6 +162,7 @@ def main() -> int:
         fields(f"label {name}", there, wanted,
                (f"labels/{name}", "PATCH", wanted) if there else ("labels", "POST", {"name": name, **wanted}))
     dismissals(file["dismissed_alerts"])
+    workflows()
     print(f"github-setup: {len(wrong)} not as {FILE.name} says" if wrong else f"github-setup: all as {FILE.name} says")
     return 1 if wrong else 0
 

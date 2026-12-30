@@ -19,6 +19,9 @@ rumdl := "uvx rumdl@0.3.8"
 # detector it needs on Windows, where libmagic is absent.
 reuse := "uvx --from reuse[charset-normalizer]==6.3.0 reuse"
 
+# What Python compiles holds the paths of the machine it ran on.
+export PYTHONDONTWRITEBYTECODE := "1"
+
 # Every warning fails the gate, without -D warnings busting the build cache.
 export CARGO_BUILD_WARNINGS := "deny"
 
@@ -69,7 +72,7 @@ ci: sweep md-check skills-check agents-check reuse upstream-lint locks-check fmt
 # `just check` runs them first; `just lint all` checks the format of every
 # file.
 [doc("Check formatting, Markdown, licences and the Verus API; builds nothing")]
-lint scope="changed": md-check skills-check agents-check reuse upstream-lint locks-check (fmt-check-changed scope) api-check
+lint scope="changed": privacy md-check skills-check agents-check reuse upstream-lint locks-check (fmt-check-changed scope) api-check
 
 # `just lint`, then the cargo stages the branch's changes can affect, and only
 # those (every stage with the scope `all`): clippy on the root workspace and
@@ -179,6 +182,17 @@ check-target-test:
 [doc("Delete build output unused for some hours (`--dry-run` only lists it)")]
 sweep hours="72" *args:
     uv run --no-project python scripts/sweep.py --hours {{ hours }} {{ args }}
+
+# Looks for what names a person or their computer in every tracked and staged
+# file, and has git ask the same before each commit and push, in all worktrees
+# of the clone (scripts/privacy_guard.py, D1142).
+[doc("Find what names a person or a computer, and have git's hooks refuse it")]
+privacy:
+    @uv run --no-project --quiet python scripts/privacy_guard.py
+
+[doc("Try to get a private word past the guard")]
+privacy-test:
+    uv run --no-project python scripts/privacy-guard-test.py
 
 # Fail on Markdown that is unformatted or breaks a lint rule, or on AGENTS.md
 # exceeding 22,000 bytes (Antigravity truncates rule files at 24,000 bytes).

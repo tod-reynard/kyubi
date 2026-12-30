@@ -11609,3 +11609,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a unit test at the app's own depth takes its place
   ([testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani)).
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, six workflows do not exist on the new GitHub project, defect
+
+- **Check**: the list of workflows that GitHub gives, read by hand.
+- **Change under test**: the project was made anew that day and got its
+  whole history in one push.
+- **What failed**: `kani`, `ci-macos`, `ci-ui-stress`, `on-ci`,
+  `orca-linux` and `probe-q90` were not on it, and starting one answered
+  404. The three that run at night would never have run, and nothing
+  would have said so.
+- **Cause**: GitHub adds a workflow when a push changes its file on the
+  default branch, or when an event starts it. The first push did neither
+  for those that wait for a time or for a hand.
+- **Bug**: none in kyubi.
+- **Follow-up**: this entry's commit changes the six files, and
+  `just github-setup` names every workflow that GitHub does not know.
+- **Model**: Claude Opus 5.6 in T3 Code.

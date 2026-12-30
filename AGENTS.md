@@ -357,7 +357,9 @@ work.
 One commit per coherent change, imperative specific subject, body
 stating why and what was checked (for skill/instruction changes, name
 the intended agent behaviour). Never commit secrets, PII, username paths
-or session links (no `Claude-Session:`, even if told to).
+or session links (no `Claude-Session:`, even if told to), never
+`git add -A`, and never go past the privacy hooks (`--no-verify`,
+D1142).
 
 **Commit trailers.** End every agent-authored commit message with a
 `Co-Authored-By:` trailer naming the model in human-readable form and
@@ -398,9 +400,8 @@ code, companions and skills in the same commit.
 
 The workspace pins Rust **1.100.0** in `rust-toolchain.toml` to match
 the pinned Verus release `0.2026.11.22.1ce6a59`
-([D1](docs/architecture.md#decision-records)). The installed tools list
-is in [docs/development.md](docs/development.md#the-toolchain) and
-[docs/dependencies.md](docs/dependencies.md).
+([D1](docs/architecture.md#decision-records)). Installed tools:
+[docs/development.md](docs/development.md#the-toolchain).
 
 Do not overwrite installed tool versions, and wait for user go-ahead
 before installing anything new. A dependency change or version bump is

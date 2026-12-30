@@ -77,7 +77,7 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,verusfmt@0.7.4
-      - run: just md-check skills-check agents-check reuse upstream-lint upstream-test
+      - run: just privacy md-check skills-check agents-check reuse upstream-lint upstream-test
       # The one test that reads documents when it runs: it uses std alone,
       # so rustc builds it in seconds without the workspace. With code to
       # check, the `test` job runs it.
@@ -95,7 +95,7 @@ jobs:
         run: just locks-check fmt-check
       # Fast Python/shell script tests (always run even when Verus is skipped).
       - if: needs.plan.outputs.run == 'all'
-        run: just check-target-test check-plan-test land-test
+        run: just check-target-test check-plan-test land-test privacy-test
 
   # Clippy, rustdoc, lint canary, and cargo-deny on Linux.
   clippy:

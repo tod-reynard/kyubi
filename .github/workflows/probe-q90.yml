@@ -6,6 +6,8 @@
 # Filtering Platform events 5156 and 5157 record loopback connections. It runs
 # only when started by hand (Actions tab or `gh workflow run probe-q90.yml`),
 # never on a push. Its log's last lines are the answer.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: probe-q90
 
 on:
