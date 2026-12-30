@@ -127,7 +127,9 @@
 //! For the index a search looks messages up in: what it holds of an event
 //! however often and in whatever order the event is seen, which edits may
 //! change a message, and which rooms are read again after a crash
-//! ([`message_index`]).
+//! ([`message_index`]); and for fetching a room's old messages into it: which
+//! gap is asked for next and when, what an answer changes, and since when
+//! nothing is missing ([`history`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -351,6 +353,8 @@ pub mod exposure;
 pub mod gate;
 
 pub mod glide;
+
+pub mod history;
 
 pub mod id_escape;
 

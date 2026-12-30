@@ -180,7 +180,10 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room)
   - [183. The profile network map](#183-the-profile-network-map)
   - [185. Encrypted room state](#185-encrypted-room-state)
+  - [187. Fetching old messages](#187-fetching-old-messages)
   - [188. Redacted source](#188-redacted-source)
+  - [191. Letting go of old messages](#191-letting-go-of-old-messages)
+  - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -344,7 +347,10 @@ attempt, successful or not, is recorded in
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
 | 185 | Encrypted room state | `kyubi-core::encrypted_state` | ST-1 to ST-9 | From inside an encrypted state event a value is taken only if its sender encrypted it, it is the state its key names and it is of no type a homeserver has to read; a room whose state was ever encrypted stays so; an encrypted value that can be read is shown over any plain one, and one that can't, or a plain one in such a room, is never shown without a mark; nothing leaves for such a room in the clear but the types a homeserver acts on or knows anyway; a value is sent again only as it is shown, and nothing is sent for a new member while the user does nothing, unless they turned that on ([D1090 to D1094](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 187 | Fetching old messages | `kyubi-core::history` | HF-1 to HF-18 | After any run of syncs, crashes and pages, no message up to the latest sync is missing from a room's lines without an open gap on record above it, and what the search claims about since when nothing is missing is true if the messages' times and the clock are; a page closes exactly the gaps that it shows whole, and an answer that merely ends closes none; one honest time among a page's last five is enough that forged ones do not count as far back; every page with an event leaves less to fetch; each room has its last month before any gets the month before, and none keeps the others from their turn; and the pause between two requests is at least 3 seconds and at most a minute, and at least 5 seconds after the user loaded something ([D893](architecture.md#decision-records)); specified, audited and amended 2026-12-26, not proved yet |
 | 188 | Redacted source | `kyubi-core::source_copy` | RC-1 to RC-12 | In a redacted copy of an event nothing comes back out of a field that is removed, not even that it is an object, and in a field that nobody knows only the kinds of values are shown, at any depth; a text is cut whole, and without the real text every byte of a word that is copied lies in an entry of the public texts or, in HTML, of the names of tags and attributes; wherever a name to hide stands, it is hidden, or one public text holds all of it, or a name that starts before takes its first byte, and a name never stays, also not with the real text, which keeps words only in what people write and none in a tag, and stays only if the user asked for it and every name to hide was listed; no piece cuts a character; and a time is told by the whole seconds between it and the event's own, or, more than 366 days away, only as long before or long after ([D1120](architecture.md#decision-records)); RC-1 to RC-10 specified and proved 2026-12-26, RC-11 and RC-12 specified that day and proved 2026-12-27 |
+| 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified and audited 2026-12-27 |
+| 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice and amended 2026-12-27 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -52404,6 +52410,423 @@ that every writer asks `sending`, which a test of the sources holds.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 187. Fetching old messages
+
+**Purpose.** Kyubi fetches each room's old messages into the message
+index with its own requests ([D893](architecture.md#decision-records)),
+and the search says since when nothing is missing. That claim is only
+worth something if kyubi knows of every place where a message may be
+missing, and there are many ways to lose one from sight: a sync that
+leaves some out, an update that was dropped, a crash between two
+databases, a page that passes a stretch the index has already, a
+homeserver that invents a time. Which gap is fetched next, when, what an
+answer changes and what may be claimed are choices over plain data, so
+under D15 the core makes them: `kyubi-core::history`. What the index
+holds of a message is [component 157](#157-the-message-index)'s, and
+whether the task runs at all, paused or cancelled, is the background
+tasks' (D683).
+
+**Status.** Specified on 2026-12-26 by the verus-specifier, audited
+(D89) and amended the same day; frozen again, and all of HF-1 to HF-15
+proved that day with no assumption (ledger entry "Fetching old messages,
+verified"). A second audit read the amended spec against matrix-sdk and
+Synapse. It found nothing to change in the properties, but five points
+that the shell would have got wrong, and they are mended above and by
+HF-16 (ledger entry "Fetching old messages, the second audit and the
+wait after a sync"). HF-18 came with the review of the finished shell
+(D90). The independent mutation pass has not run (D84).
+
+**Words.** A *line* is a stretch of a room's events that came to the
+index one after the other, by syncs that left nothing out and by pages
+that went on below it. Lines are numbered as they begin, so a newer one
+has the greater number, and what a sync brings goes into the newest, the
+*top line*. The index *notes* events in the line they came with. A *gap*
+lies right below the line whose number it has: something may be missing
+there. A line is *blank* while no event of any kind was noted in it.
+Only the top line can be.
+
+*Sketch:*
+
+```rust
+pub enum Depth { Off, Arriving, Days(u32), Everything }
+pub enum Floor { Nothing, Since(u64), All }
+pub struct GapAt { pub line: u64, pub reached_ms: u64 }
+pub enum Top { Blank, Met, Apart }             // what a sync brought, against the top line
+pub enum Next { None, Same, Other }            // the token that an answer names
+pub enum After { GoesOn, Joined, Began, Edge, NoSuchGap }
+pub enum Cover { Whole, Since(u64) }
+pub struct Waits { pub reached_ms: u64, pub first: bool, pub active_ms: u64, pub not_before_ms: u64, pub pages: u32 }
+pub enum Turn { Fetch(usize), Wait(u64), Rest }
+pub enum User { Never, Now, Until(u64) }
+pub struct Answered { pub at_ms: u64, pub took_ms: u64 }
+pub enum Asked { Given, Fresh, Context }        // what a request asked for
+pub enum Trouble { Refused, Token, Later }
+
+pub fn keeps(depth: Option<Depth>) -> bool;
+pub fn after_cancel(
+    depth: Option<Depth>, account: Option<Depth>, cancelled: bool,
+) -> Option<Depth>;
+pub fn floor(depth: Option<Depth>, now_ms: u64, from_ms: u64) -> Floor;
+impl Record {                                  // private: the top line and the open gaps
+    pub fn begin(now_ms: u64) -> Record;
+    pub fn restored(top: u64, rows: &[GapAt]) -> Record;
+    pub fn top(&self) -> u64;
+    pub fn gaps(&self) -> &[GapAt];
+    pub fn synced(&mut self, top: Top, limited: bool, broken: bool, now_ms: u64) -> bool;
+    pub fn paged(&mut self, line: u64, times: &[u64], met: &[u64], created: bool, next: Next,
+        newest: Option<u64>) -> After;
+    pub fn wanted(&self, floor: Floor) -> Option<GapAt>;
+    pub fn covers(&self) -> Cover;
+}
+pub fn covers_all(rooms: &[Cover]) -> Cover;
+pub fn next_room(rooms: &[Waits], now_ms: u64) -> Turn;
+pub fn pace(now_ms: u64, last: Option<Answered>, user: User, seed: u64) -> u64;
+pub fn again_in(failures: u32) -> u64;
+pub fn gathers(held: Option<u64>, now_ms: u64) -> u64;
+pub fn not_before(now_ms: u64, failed: Option<Failed>, gathered: Option<u64>) -> u64;
+pub fn trouble(status: Option<u16>, asked: Asked) -> Trouble;
+pub fn space_left(used: u64, limit: u64) -> bool;
+```
+
+**When the shell asks.** The shell is `kyubi-matrix`'s
+`account/message_index.rs` and a new file beside it, planned for the
+same feature (D893). It calls every function above. HF-1 and HF-2 are
+true of kyubi as far as it keeps to these points, which are
+`spec_shell_can` in words:
+
+1. **A room is followed.** It gets a record with `begin`, and the clock
+   given there is kept with the record, for `floor`. With each sync's
+   part `arrives_from` says what becomes of that moment. `floor` gets
+   the latest of it, of when the user chose *only what arrives* for the
+   room, and of the last cancel. What the index has of the room from
+   before belongs to no line.
+2. **A sync's part for a room,** matrix-sdk's `Timeline`, goes through
+   `synced`: `limited` as it came, and `top` by the events in it,
+   messages or not. `Met` is said only where one of them is noted in the
+   top line already, and `Blank` exactly where none was ever noted in
+   it. The answer says whether the line is new. What came is noted in
+   the top line then: every message, and of the other events at least
+   the newest of all that the sync brought, and the room's creation if
+   it is among them. The state that a sync carries beside its events
+   counts for neither: the room list always asks for the creation there.
+   An event that is noted in a line keeps that line, and a note outlives
+   the text: it stays when the message is deleted or its text let go of.
+   The messages, the notes and the record are written in one
+   transaction.
+3. **The token of a gap.** The gap of a new line has the sync's
+   `prev_batch`, and so has the gap of a blank line that got its first
+   events. A gap that was there before keeps its own.
+4. **After a loss** `synced` is called once for *every* room at once,
+   with nothing brought: `Apart` or `Blank`, not limited, `broken`. A
+   loss is a run that did not end in order, `RecvError::Lagged` from the
+   channel, or an update that kyubi's own queue had to let go. The calls
+   are made before any update after the loss is taken in. A sync's part
+   that could not be written is a loss of that room. Where the calls
+   themselves cannot be written, they are tried again before the next
+   update, whose events are noted in no line until then, and the claim
+   of HF-9 is not made meanwhile. What a room lost would otherwise go
+   unnoticed until somebody writes in it. The note of an orderly end is
+   erased, on the disk, before the sync service starts. Where it cannot
+   be, or the index cannot be opened for a run, a file beside the index
+   says so, and the next start takes the note for erased. It is written
+   once the channel says that it is closed and all that it held is taken
+   in. No earlier moment will do: matrix-sdk 0.20.1 handles an answer in
+   a task of its own that no stop ends, sends the update out and stores
+   the new position after that. A run whose channel does not close in
+   time has no note, which costs one request for each room at the next
+   start.
+5. **A request** goes on from the token of its gap. It names no token
+   only for a blank line that has none. Where another gap has none, or
+   lost it, the shell asks for one
+   (`GET /rooms/{roomId}/context/{eventId}`) with the oldest event that
+   a sync or a page of the gap's own line brought, by the homeserver's
+   order and not by time, so the index keeps which one that is. It asks
+   with `limit=0` and goes on from the `end` of the answer, so that the
+   page begins with that event itself. `start` would not do: Synapse
+   makes it of the place before the event in the room's graph, and
+   events that another server sent at the same time are passed over.
+6. **The answer** goes through `paged`. `times` are those of all events
+   of the page's `chunk`, of whatever kind, in its order; one whose time
+   cannot be read has the greatest number. `met` are all lines that
+   events of the page are noted in. `created` is true where the page has
+   the room's `m.room.create`, or where that is noted in line `line`.
+   After a request without a token `newest` is the clock when the answer
+   came; if the line is no longer blank by then, or no longer the top
+   line, the answer is dropped. The page's events are noted in `line` as
+   those of a sync are, but one that is noted in a line keeps it. Then
+   the rows of the gaps are made those of `gaps()`, in the same
+   transaction. After `GoesOn` the answer's token is kept for the gap.
+   After `Edge` the gap keeps the token it was asked with and is
+   finished for this run; the next start asks once more. After
+   `NoSuchGap` the messages may be indexed and are noted in no line.
+7. **Before each request:** `wanted` for each room with its `floor`;
+   `next_room` over the rooms that have a gap, but for one that is
+   finished for this run; `space_left`; the task's gate; and `pace`. The
+   gaps that are finished for this run are left out before `wanted` is
+   asked, by `restored` with the others, so that one below them still
+   gets its turn. The seed is drawn once for each answer. Where the
+   request stood in line for the account's turn, all of this is asked
+   once more while it has the turn. `pages` counts the pages that a room
+   was asked for in this run. `not_before_ms` is what `not_before` says.
+   What `gathers` answers when a sync begins a gap is kept until a page
+   of the room is asked for, and given to it when another sync begins
+   one.
+8. **A failure** goes through `trouble`, with what was asked: `Given`
+   for a page from a token that a sync or an earlier page gave, `Fresh`
+   for a page without one or from one that `/context` has just given,
+   `Context` for `/context` itself. Each failure counts for `again_in`,
+   a refused token among them, and an answer sets the count back to 0;
+   that of `/context` does not, so a homeserver that refuses every token
+   makes the room wait longer each time and is not asked in a circle. A
+   429 does not come to `trouble` and is no failure: the pause that it
+   asks for holds for all bulk work of the account (D681; `put_off` of
+   component 138).
+9. **Only the room list's connection reaches `synced`.** Kyubi has one
+   other that brings a room's events, `AccountSync::read_again` in
+   `account/actor/sync.rs`, and the channel does not say which one an
+   update came by. So from before it asks until its own future has run
+   to its end, or for 30 seconds after it was cut short, and until what
+   the channel holds by then was taken off, updates of that room are
+   noted in no line, though their messages may be indexed; then `synced`
+   is called for the room as in point 4.
+10. **The channel** of `subscribe_to_all_room_updates` holds 32 updates
+    in matrix-sdk 0.20.1. The shell subscribes before the sync service
+    starts, and a task that does nothing else moves each update at once
+    into a queue of the shell's own, from which the index is written. A
+    `Lagged` takes its place in that queue.
+
+**Why point 9.** The two connections answer apart, so an update can be
+taken in after a newer one. Say a room has the events 0 to 3, and line 1
+has event 0. The room list's sync brings event 3 and is limited: line 2.
+An older answer of the other connection brings event 1, limited too:
+line 3, which now lies *below* line 2. A page from the gap of line 3
+meets line 1. As first specified it closed the gaps of all lines from 3
+down to 1, that of line 2 with them, and event 2 was missing with
+nothing on record. As it stands, a page closes only what it shows, so
+the gap of line 2 stays (`lemma_hf1_a_late_sync_in_values`), and the
+model lets a sync come late. Two ways to lose an event are left, and
+point 9 shuts them. A sync that comes late and is limited replaces the
+gap of a blank top line, which stood for newer events than it brings.
+And one that is not limited puts its events into a top line that lies
+above them, with a stretch between that the line's own gap does not
+name.
+
+**What is assumed of the homeserver** (`spec_server_can`): a sync that
+does not say `limited` begins no later than where the one before ended,
+so nothing is left out between them; what a sync brings, and what a page
+has, is all that lies between its two ends; and the room's creation is
+its first event. Events have one order, the same in syncs and pages, and
+a token lies in it. And of a sync that is not limited and a request
+without a token whose answers cross, the older one is taken in first, or
+its events reach up to those of the newer: it would take a sync under
+way at the same time and more than a page of events between the two for
+it to be otherwise. Nothing is assumed of an answer that names no new
+token.
+
+**Properties.** HF-1, HF-2 and HF-6 are about runs of steps, over a
+model of the room (`Room`, `Happening`): the homeserver's events with
+their times, which of them came to the index in line and where they are
+noted, how far the syncs came, and the record, changed by the same
+specification functions that the contracts of `synced` and `paged` name.
+Which of the events it takes in the index notes is left open, so HF-1
+does not rest on how many it notes.
+
+- HF-1. Nothing is missing unnoticed. An event is *due* once a sync that
+  the index knows of has dealt with it, or the index holds a newer one.
+  After every run in which events arrive, syncs bring some and leave out
+  others, one comes late, updates get lost, the process crashes and
+  pages are taken in, an event that is due and came in no line lies
+  below the line of an open gap; where no gap is open, none is missing
+  (`lemma_hf1_nothing_is_missing_unnoticed`). As it holds after every
+  step, no page closes the last gap that stands for a missing event.
+  Second statement: `lemma_hf1_a_run_in_values`, a cut sync, a crash and
+  three pages, event by event, and `lemma_hf1_a_late_sync_in_values`,
+  whose steps the assumptions allow.
+- HF-2. The claim is true. If the events' times are in their order and
+  the clock is right, no event that is due and later than the moment of
+  `covers` is missing (`lemma_hf2_the_claim_is_true`). Second statement:
+  the claims in `lemma_hf1_a_run_in_values`, beside the times of what is
+  missing, and the literal clauses of `covers`.
+- HF-3. A sync. A new line begins exactly when the sync is limited or an
+  update may have been lost, and nothing that came is in the top line.
+  Its gap is on record with the clock as the moment reached. Every other
+  gap stays, but that of a blank top line, which the new line replaces.
+  Second statement: the literal clauses of `synced`, and
+  `lemma_hf4_a_room_in_values`.
+- HF-4. A page. It is one unbroken run, so it closes the gaps that it
+  shows whole and no other: that of its own line if an older line is in
+  it, and that of each older line in it below which it has another one.
+  A line that is older than those in the page keeps its gap, and so does
+  one that lies between them by its number and is not in the page. With
+  the room's creation the gaps of its own line and of every older line
+  in it close. Newer lines in it say nothing. An answer that names no
+  new token and shows neither closes nothing (`Edge`), and one for a gap
+  that is no longer open changes nothing. Second statement: the clauses
+  of `paged` on which gaps are left, `lemma_hf4_a_room_in_values` and
+  `lemma_hf4_shown_lines_in_values`.
+- HF-5. How far a page reaches. Down to the latest of the times of its
+  last five events, of whatever kind; never less far than before,
+  whatever it says; and no further by a page of fewer than five. So four
+  forged times among the last five change nothing, and neither do four
+  events. Second statement: `spec_page_reaches` in the contract of
+  `paged`, which says it by what the times hold and not by a fold, and
+  `lemma_hf5_reached_in_values`.
+- HF-6. The fetching ends. A page with an event that goes on where its
+  gap begins leaves less to fetch, counted as the events below each open
+  gap (`lemma_hf6_a_page_leaves_less`), so no more of them follow each
+  other than there is to fetch (`lemma_hf6_the_fetching_ends`). It is so
+  after a new token too, since that is asked for with the line's oldest
+  event (point 5). Second statement: the two are said over the model,
+  apart from the contract, whose clause is that `GoesOn` needs another
+  token.
+- HF-7. The record. One gap a line at most, the newest first, none above
+  the top line. What was written comes back as the same record in
+  whatever order the rows are read. Of rows that no record has none is
+  dropped: of two for one line the later moment counts, and a line above
+  the top becomes the top. Second statement: `lemma_hf7_comes_back`,
+  `lemma_hf7_damaged_rows_in_values`, and the clause of `restored` that
+  no line is forgotten or made up.
+- HF-8. What is to be fetched. Nothing for a depth of `off` or one never
+  chosen; for *only what arrives* what is since the latest of three
+  moments: when what arrives began to count (HF-18), when that was
+  chosen, and when the user last cancelled; for days and *everything*
+  what they say, whatever that moment. Of the gaps the newest whose line
+  does not reach the floor. The gap of `begin` itself is not wanted by
+  *only what arrives*, since its line reaches the very moment of the
+  floor. The index may hold text of every room but one that is `off`.
+  Second statement: the literal clauses of `floor`, `keeps` and
+  `wanted`, and `lemma_hf8_floors_in_values`.
+- HF-9. The claim. A room is whole exactly when it has no gap; else
+  nothing is missing since the latest moment that one of its gaps has.
+  Over several rooms the latest moment of any counts. Second statement:
+  the literal clauses of `covers` and `covers_all`, by "each" and "one
+  of them".
+- HF-10. The order. Of the rooms that may be asked for, the one that
+  stands the least far back: by the whole spans of 30 days that its gap
+  is back, or by the whole hundreds of pages it took in this run, where
+  those are more; then a direct message or an encrypted room; then the
+  newer latest message; then the place in the list. Else how long until
+  the first may be asked for, which is never 0; and `Rest` exactly for
+  no room. Second statement: the last clause of `next_room`, in
+  milliseconds and pages, `lemma_hf10_one_order` and
+  `lemma_hf10_rooms_in_values`.
+- HF-11. The pace. After an answer 3 to 5 seconds, drawn from the seed,
+  or twice as long as it took if that is longer; nothing while the user
+  loads messages and for 5 seconds after; and never an answer of more
+  than a minute. Second statement: the literal clauses of `pace`.
+- HF-12. Failures. 30 seconds, doubled with each failure more, at most
+  six hours; 403 ends the room for this run, and so does 404 to a
+  request for a page; 400 to a page from a token that a sync or a page
+  gave means a new token; everything else is tried again. Second
+  statement: the literal clauses of `again_in` and `trouble`.
+- HF-13. The disk. Nothing is fetched once the limit is reached. Second
+  statement: the clauses of `space_left` at the limit and at 0.
+- HF-14. Totality. No function has a precondition, and none panics or
+  overflows, at the ends of `u64` and `u32` either.
+- HF-15. No room keeps the rest from their turn. While another room
+  waits that may be asked for, took fewer than a hundred pages and has a
+  gap `m` whole months back, no room is chosen that took `100 * (m + 1)`
+  pages. `pages` counts how often a room was asked for in this run, so
+  that is a bound on it. Second statement: the clause of `next_room` on
+  a hundred pages more, and `lemma_hf15_no_room_keeps_the_rest`.
+- HF-16. When a room may be asked for again. A gap that a sync began
+  waits a minute; a moment once said stays until the room is asked for,
+  so syncs that keep coming do not put it off. A room waits for the
+  later of that and the end of the wait after its latest failure, never
+  longer than six hours from now, wherever the clock was set. Second
+  statement: the literal clauses of `gathers` and `not_before`.
+- HF-17. A cancel holds for every room. While the account's own setting
+  is *only what arrives* after a cancel, a room with a deeper one of its
+  own is not fetched further back either, and `off` stays off. Second
+  statement: the literal clauses of `after_cancel`.
+- HF-18. Since when what arrives counts. The first sync that brings
+  events of a room leaves out all that is older, and is limited. Where
+  the oldest event it brings is from before the room was followed, all
+  that was sent since is there, so what arrives counts from this sync
+  on, and *only what arrives* asks for nothing. Where the oldest is
+  newer than that, something sent since may be missing, and the moment
+  stays. It never goes back. Second statement: the literal clauses of
+  `arrives_from`.
+
+**Readings chosen**, where D893 is silent:
+
+- **A page that shows an older line and names no new token** closes its
+  gap as any other does; the oldest line in it goes on from its own
+  token. That costs one request.
+- **The room's creation in the line itself** counts as reached. A room
+  that is made after kyubi began to follow it has its creation in a
+  sync, and no page from below that will bring it. The room would stay
+  *not whole* for good.
+- **Fewer lines may be told** as `met` than are in the page, and HF-1
+  holds: fewer gaps close, and the fetching goes on past them.
+- **`Edge` finishes the gap, not the room,** for this run. `wanted`
+  names the newest gap, so a gap that a later sync leaves in the same
+  room is still fetched, and the room is left out again once the
+  finished one is the newest. Else every room whose early history is
+  hidden from the account would miss what syncs leave out until the next
+  start.
+- **A line without an event never becomes an old one.** Its gap is
+  replaced. Otherwise the gap of a room first followed would later be
+  fetched from the top of the room once more, all the way down.
+- **An answer to a request without a token** makes the line start at the
+  newest event of that moment, so the line's `reached_ms` starts there
+  again. Between `begin` and that answer more events may have arrived
+  than one page has. This is the one case in which a page may raise
+  `reached_ms`, and it raises it to the clock at most, never to a time
+  that an event carries. A page of fewer than five leaves it at the
+  clock.
+- **Small pages do not count as reaching back.** A homeserver that sends
+  fewer than five events a page is asked down to the next line or the
+  room's creation, whatever the floor says.
+- **A 404 to `/context` may mean the event alone,** which the homeserver
+  has let go of, so the room is tried again later and not finished.
+- **A room that took its hundreds of pages** stands as many months back
+  as those, and not that many further, so of two busy rooms the months
+  still decide once both are older than that.
+- **The claim takes the latest moment of all gaps,** not the newest
+  gap's. With true times the two are the same. After the clock was set
+  back the newest gap may have the smaller moment.
+- **"Since" is exclusive**: what is later than the moment is all there.
+- **A clock that was set back** behind the answer or the user's load
+  ends that pause: what is left of it cannot be told, and waiting for
+  the clock to catch up could take years. At most one request comes too
+  early. `not_before` has the same rule for its two waits.
+- **While the user loads messages** `pace` answers at least 5 seconds,
+  the shortest time after which it could answer 0.
+- **No failure waits for no time**, and the wait after the eleventh is
+  six hours: 30 seconds doubled ten times is more than that.
+- **A line that has the greatest number** a `u64` has is given up for a
+  new one of the same number. No index comes there; HF-1 is said of runs
+  of fewer steps.
+
+**Not proved.**
+
+- That the shell keeps to the ten points above, and that the index holds
+  what it was given.
+- That the homeserver does what is assumed of it. One that hides a
+  message cannot be told from one that has none. Where a message comes
+  late from another server, a homeserver may put it further back in
+  `/messages` than it stood in the sync. If the sync left it out, the
+  fetching can meet the line below without having seen it, and nothing
+  tells.
+- What people wrote while the user ignored them. The homeserver leaves
+  it out of syncs and pages alike and does not say so, so for the model
+  it is not in the room, and the search calls the room whole without it
+  ([TODO.md](../TODO.md), "Search what a person wrote while they were
+  ignored").
+- That a room whose early history the account may not see is ever called
+  whole: it is not, and one request at each start asks again.
+- What is newer than the latest sync: while the account is offline the
+  claim ends there, and the search has to say so.
+- That the fetching ends against a homeserver that never ends it: one
+  that answers empty pages with ever new tokens, or invents messages.
+  Each such request still waits for `pace`, and the room gives the
+  others their turn (HF-15).
+- That times are true. HF-2 needs them to be in order; with forged ones
+  only HF-1 and HF-5 hold.
+
+**Effort.** The ledger entry gives it.
+
 ### 188. Redacted source
 
 **Purpose.** A message's source can be copied so that somebody who looks
@@ -52706,6 +53129,409 @@ looked for. The ledger entry has times.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 191. Letting go of old messages
+
+**Purpose.** The message index deletes messages that are older than the
+user wants to keep, and the oldest ones when the profile's indexes grow
+over their limit ([D894](architecture.md#decision-records)). The search
+says since when nothing is missing, and
+[component 187](#187-fetching-old-messages) proves that claim for a room
+of which nothing was deleted. So a deletion has to be on record too.
+What is deleted must not be fetched again at once, or the fetching would
+never end; and it has to be fetched again when the user wants to keep
+more after all. What the index may keep, and which account gives way to
+another, are choices over plain data, so under D15 the core makes them:
+`kyubi-core::history::limits`.
+
+**Status.** Specified on 2026-12-27, audited the same day (D89), amended
+after it and proved. The audit found nothing wrong in six of the seven
+functions, but that `limit` got the wrong floor for *only what arrives*,
+that the shell was left to decide about the space cut, that an edit goes
+with its message, and that most of the points below left something open.
+The review of the shell (D90) found that the clock was trusted before
+anything had been answered, for which HL-10 was added on the same day
+(ledger entries "Letting go of old messages").
+
+**Words.** A room's *cut* is a moment on record beside the gaps of
+component 187: what is older was let go of. It is 0 for a room of which
+nothing was.
+
+*Sketch:*
+
+```rust
+pub struct Day { pub since_ms: u64, pub messages: u64 }
+pub struct SpaceCut { pub cut_ms: u64, pub limit: u64 }
+pub enum Limit { Stays, Moves, Anew }
+
+pub enum Vouching { Stays, Ends, Begins }
+pub fn vouching(vouched: bool, answers: bool, woke: bool) -> Vouching;
+pub fn clock_holds(answered_ms: Option<u64>, passed_ms: u64, now_ms: u64) -> bool;
+pub fn cut_by_age(days: Option<u32>, now_ms: u64) -> u64;
+pub fn limit(was_ms: u64, wanted_ms: u64, floor: Floor) -> Limit;
+pub fn space_cut(was: SpaceCut, limit: u64, fit: Option<u64>) -> SpaceCut;
+pub fn wanted_cut(age_ms: u64, space_ms: u64) -> u64;
+pub fn floor_above(floor: Floor, cut_ms: u64) -> Floor;
+pub fn cover_above(cover: Cover, cut_ms: u64) -> Cover;
+pub fn shrink_to(own: u64, sizes: &[u64], limit: u64) -> Option<u64>;
+pub fn may_keep(messages: u64, size: u64, to: u64) -> u64;
+pub fn cut_to_fit(days: &[Day], most: u64) -> u64;
+```
+
+**When the shell asks.** The shell is `kyubi-matrix`'s
+`account/history.rs`, the task that fetches, and
+`account/message_index/`.
+
+1. **Once the homeserver has answered a sync, once an hour after that,
+   and after a setting changed,** the task looks at the limits, also
+   while the fetching is paused. `clock_holds` says each time whether
+   the clock can be trusted with it: a clock that is years ahead would
+   have everything deleted. With such a clock no homeserver's
+   certificate is valid, so an answer over a new connection vouches for
+   the clock, and from then on it may only have gone as far as a clock
+   that nobody sets. Whether a connection is new the task cannot see: an
+   HTTP client keeps connections over errors. So the first answer after
+   the account's start vouches, and the first one after an interruption
+   that came with a sleep or a change of the network (D795), which no
+   connection outlives. `vouching` decides that. The clock is the
+   computer's own at each look, also where it was set back since the
+   task began. matrix-sdk calls its sync running before anything was
+   answered, so the task goes by what the room list says after an
+   answer. An account that is paused keeps what it has until it goes on.
+   Where no setting answers, nothing is looked at: that includes a
+   setting that a file may hold which could not be read, for which the
+   default or a broader layer would answer otherwise.
+2. **The space.** `shrink_to` gets the sizes of the index files of all
+   accounts of the profile. Where the account has to give way,
+   `may_keep` and `cut_to_fit` turn the size into a moment, from the
+   messages of each day over all rooms of the account, where a message
+   that claims a time after now counts as today's, and `space_cut` makes
+   that the account's cut, which is kept with the limit that it was made
+   under. So the task goes by stages: the cuts by age, their deletion
+   with what an earlier run left to be deleted, and the space given back
+   to the disk, the write-ahead log included; only then the sizes, the
+   cut for the space and its deletion. Otherwise a look would find the
+   old size and delete more. Of 500 messages or more the word index
+   first only notes the deletion and is then written anew without them,
+   in parts. The index has on record that this is to be done, so a run
+   that was cut short goes on with it at the next start. A part that
+   fails ends the look, and the next one is five minutes later.
+3. **For each room that the index holds something of,** joined or left,
+   `wanted_cut` takes the later of the space cut and of `cut_by_age`
+   with the room's own `search.delete_after`, which holds after the
+   account has left the room too, or the account's for a room that
+   nothing is known of. `limit` gets it beside the cut on record and the
+   floor that `floor` says for a room that is first followed now.
+4. **`Moves`** writes the new cut. Then, and at every look, all messages
+   of the room that are older than the cut on record go: their words,
+   the edits of them, an edit without its message by its own time, those
+   that wait for a key, and their event IDs with the notes of their
+   lines. So a deletion that a crash cut short ends at the next look.
+   Component 187 allows the notes to go: fewer lines may be told as
+   `met` than a page has, and a line that had an event is not blank
+   again. A gap keeps the ID of its line's oldest event, which it needs
+   to go on.
+5. **`Anew`:** in one transaction the gaps and the notes of all lines of
+   the room are deleted, the new cut is written, and the room is
+   followed again as one that was never followed. The messages stay, in
+   no line. The task that has the requests sent does this itself, so no
+   answer to an earlier request is under way, and it forgets what this
+   run knew of the room's lines. Then it waits up to 30 seconds, drawn
+   at random, before the next request, as after any change that may
+   reach several accounts (D134).
+6. **The task** gives `wanted` the floor that `floor_above` makes of the
+   later one of the cut on record and the cut that is wanted now, so a
+   room that no look has seen yet isn't fetched to be deleted. The
+   search gets the claim that `cover_above` makes of each room's
+   `covers`, with the cut on record.
+7. **What comes in below a cut** at the end of a page is deleted right
+   after that page, which has the task look again. What a room that is
+   opened brings, or a room that is new to the index, is searched until
+   the next look.
+
+**Properties.** HL-7 and HL-8 are about runs of steps, over the model of
+component 187 with a cut and the set of what was deleted.
+
+- HL-1. The age. The cut is so many days before now, and 0 where the
+  clock doesn't reach that far or no age is set. Second statement: the
+  literal clauses of `cut_by_age`.
+- HL-2. When the cut moves. To a later moment always. To an earlier one
+  only where messages from before the cut are to be fetched, and only by
+  more than 30 days, so that a clock that is set back a little has
+  nothing fetched twice. For *only what arrives* never: it stays gone.
+  The cut for the space only moves on, until the setting allows more
+  than when it was made. So while the settings stay and the clock goes
+  on, no room is followed anew, whatever the sizes of the files are, and
+  a cut that is where it is wanted stays (`lemma_hl2_settles`). Second
+  statement: the literal clauses of `limit`, and
+  `lemma_hl2_a_year_in_values`.
+- HL-3. Nothing is fetched to be deleted. A gap is wanted that is wanted
+  without the cut and whose line does not reach the cut. Second
+  statement: the clause of `floor_above` about any gap.
+- HL-4. The claim. Nothing earlier than the cut is claimed, and nothing
+  that the record does not claim. A room is whole only without a gap and
+  without a cut. Second statement: the literal clauses of `cover_above`.
+- HL-5. Who gives way. No account while all together keep to the limit.
+  Else there is one level that no index may be above, the highest with
+  which they do. So the largest give way first, and an account of which
+  little is kept loses nothing for one of which much is. An index above
+  it goes to a twentieth below it. Second statement:
+  `lemma_hl5_three_accounts_in_values`.
+- HL-6. Which messages go. The oldest of the account, by whole days, and
+  no day more than it takes, going by the average size of a message. The
+  newest day always stays. Second statement:
+  `lemma_hl6_three_days_in_values`.
+- HL-7. Nothing is missing unnoticed. After every run of the steps of
+  component 187, of cuts that move on with any part of what is older
+  deleted, and of rooms that are followed anew, an event that is due and
+  not in the index lies below the line of an open gap, or is older than
+  the cut, or is an edit of a message that is
+  (`lemma_hl7_nothing_is_missing_unnoticed`).
+- HL-8. The claim is true. If the events' times are in their order and
+  the clock is right, no event that is due and later than the moment of
+  `cover_above` is missing or deleted, but for edits of messages from
+  before it, and none at all of a room called whole
+  (`lemma_hl8_the_claim_is_true`).
+- HL-9. Totality. No function has a precondition, and none panics or
+  overflows.
+- HL-10. The clock. It is taken for right exactly where an answer of the
+  homeserver vouches for it, and it has since gone on by no more than an
+  hour beyond the time that passed. One that is set back is taken for
+  right: with it less is deleted, not more. An answer vouches where none
+  does yet. It ends with the first moment without an answer after a
+  sleep or a change of the network, and an error alone does not end it.
+  Second statement: the literal clauses of `clock_holds` and `vouching`.
+
+**Decided here** (**proposed**, D894):
+
+- **An hour of slack.** A computer that slept for longer, or whose clock
+  was set ahead by more, deletes nothing until it has slept or changed
+  its network, lost its connection, and got another answer. Where no
+  sleep is reported (a Linux without the system bus), that is until the
+  next start.
+- **Following a room anew costs its pages again,** down to the new cut,
+  although the index has most of them. Going on from the oldest message
+  that is left would be cheaper, and wrong where a message carries an
+  earlier time than its neighbours, as those of bridges do: it was
+  deleted, and lies above that place.
+- **The level, and not the oldest message of all accounts.** An account
+  cannot read the index of another, and one that is paused cannot delete
+  anything. With the level each decides for itself from the sizes of the
+  files, all come to the same level, and none is emptied for the sake of
+  one that is paused.
+- **The size of a message is the average of its account.** The next look
+  goes by what came of it.
+
+**Not proved.**
+
+- That the shell keeps to the seven points above.
+- That a deletion frees as much as it was meant to. The tests of the
+  index measure it.
+- That the clock is right. One that is ahead when the connection is
+  made, by less than the certificate has left, passes for right, and has
+  as many days too many deleted. That can be some months, as long as
+  certificates are commonly valid. They are fetched again only once the
+  user keeps more. A homeserver without TLS vouches for no clock at all.
+- That times are true. A message whose sender gives it an old time is
+  deleted early.
+
+**Effort.** The ledger entry gives it.
+
+### 192. Which account keeps a shared room
+
+**Purpose.** Accounts of one profile are often in the same rooms. What
+is older in such a room than the accounts have followed it is fetched by
+one of them, the *keeper*, and a search as another one asks the keeper's
+index too ([D895](architecture.md#decision-records)). Each account's
+task decides for itself, from what all have said, so all have to come to
+answers that fit together; nobody may go short of what it would have
+fetched and kept alone; and what a search claims to be there has to be
+there in one of the two indexes. These are decisions over plain data, so
+under D15 the core makes them: `kyubi-core::history::shared`.
+
+**Status.** Specified on 2026-12-27, audited, changed much by that (the
+first version had the keeper close the gaps of all syncs too), audited
+again and amended the same day. The review of the code then had `takes`
+changed and `heard_until` added, which no third audit read. Not proved
+yet.
+
+**Words.** A room's *bottom gap* is the one that has below it all that
+is older than the account has followed the room (component 187). An
+account's *stake* in a room is what its settings want of it, whom it
+ignores, how far down its bottom gap was moved, and whether its
+homeserver gives it more.
+
+*Sketch:*
+
+```rust
+pub enum Back { Nothing, Days(u32), All }
+pub struct Stake {
+    acct: u128, back: Back, kept: Option<u32>, ignored: Vec<u64>,
+    oldest_ms: u64, able: bool, once: bool,
+}
+pub enum Keeper { Own, Other(u128), Unknown }
+pub fn fetched_once(encrypted: bool, open: bool, closed: bool) -> bool;
+pub fn back(depth: Option<Depth>) -> Back;
+pub fn bottom(created: bool, gaps: &[GapAt]) -> Option<GapAt>;
+pub fn gives_more(refused: bool, ended: bool, failures: u32, silent_ms: u64) -> bool;
+pub fn keeper(stakes: &[Stake], own: usize, silent: bool, waited_ms: u64) -> Keeper;
+pub fn leaves(keeper: Keeper, gap: GapAt, lowest: Option<GapAt>, since_ms: u64) -> bool;
+pub fn all_heard(answers: u32, rooms: u64) -> bool;
+pub fn asks(joined: bool, kept: bool, keeper: Keeper) -> Option<u128>;
+pub fn older_part(stretch: Stretch, own: Cover, cut_ms: u64) -> Option<Stretch>;
+pub fn takes(held: Held, since: bool, edited: bool, encrypted: bool) -> bool;
+pub fn heard_until(lacks: bool, synced_ms: u64, heard_ms: u64, transit_ms: u64) -> u64;
+pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
+```
+
+**What the shell does with them.**
+
+1. **What is said.** The task that fetches (D893) puts on a board of the
+   profile, for each room that its account has joined and its index
+   follows, the stake. It does so before its first request, and again
+   when a setting, the room, whom it ignores or its record changed, once
+   a request under way is answered, two minutes later at most. A room
+   that the account is no longer in, or that its index no longer
+   follows, goes from the board then too. An account says nothing before
+   it could read whom it ignores, and takes back everything when its
+   index cannot be read. The rest of what an account said stands until
+   it is disabled, removed or in another profile, over a restart of its
+   actor too.
+2. **The stake.** `back` is of the depth that is left after a cancel
+   (HF-17), so `Nothing` for as long as the cancel holds, whether or not
+   the setting could be written. `kept` is `search.delete_after` for the
+   room; a room whose setting is not known yet is not on the board.
+   `bottom` is given all gaps on record, those too that are finished for
+   this run, and `created` is whether the creation is noted in a line,
+   not whether the index has it. `oldest_ms` is what the bottom gap has
+   reached down to, and 0 without one. In `gives_more`, `ended` means
+   that the bottom gap is finished for this run, and `failures` counts
+   since the last page. How long the homeserver has been silent is read
+   when the board is.
+3. **Who is waited for.** An account that is to run in the profile and
+   has said nothing yet is silent.
+4. **Whether a room is fetched once.** `open` is true only where the
+   client knows the room's `m.room.history_visibility` event and it says
+   `shared` or `world_readable`. `closed` is on record in the index, and
+   stays there for as long as the index has anything of the room: it is
+   set when the state is seen to say something else, or where a page or
+   a sync brings such an event that names another value, replaced
+   another one, or by its `replaces_state` replaced one that the
+   homeserver does not give.
+5. **Before each request** the task leaves out the gaps that `leaves`
+   names, with the same `since_ms` as for component 187. All others it
+   closes itself, whoever the keeper is. An account that becomes the
+   keeper of a room, also of one whose keeper was not known yet, waits
+   for a random moment first, as after a changed setting (D134).
+6. **A search** first reads who keeps each room, only where its client
+   says at that moment that the account is in it and that it is open and
+   unencrypted. Then it reads one state of its own index: the cover of
+   each room, its cuts counted in (component 191) and nothing where
+   something is missing that is not on record; its own messages; which
+   it has of `older_part` of that same cover; and the number of its last
+   event. It asks `asks`, and looks in the keeper's index for the older
+   part, but for those messages, with its own list of ignored people.
+   One state of that index is read for all of this too: whether the room
+   is on record as closed, and then nothing comes from it; its cover,
+   its own cuts counted in; and the messages, only such as are noted in
+   a line with all edits by their sender, none of them encrypted.
+   `takes` then decides on each of them: `since` is that its number in
+   the own index is above the one read before, and `edited` that the own
+   index has an edit that the keeper's lacks, or knows one of the
+   keeper's to be deleted. What the search claims of the room is
+   `together` of the two covers.
+7. **`until_ms`** is `heard_until`, up to when the keeper's index has
+   taken in what was sent in the room. `synced_ms` is when the last sync
+   that brought something of it was received, never when it was written
+   or when a page came. `heard_ms` is when the last answer but one to
+   the room list's syncs was, once `all_heard` holds for the answers
+   since the list began or went on. A task that does nothing else
+   follows the list, so that no interruption is missed. `lacks` is that
+   the index has something that it could not take in. `transit_ms` is
+   `TRANSIT_MS`, a minute.
+
+**Properties** (**proposed**):
+
+- KR-1. The keeper. It is the first of the accounts that can do the
+  work: that are able to, reach back as far, keep as long, and ignore
+  nobody whom the account that asks doesn't. Without any, each account
+  is its own (`lemma_kr1_accounts_in_values`).
+- KR-2. What an account wants fetched is what its setting says, and for
+  *only what arrives* nothing older.
+- KR-3. The answers fit. The keeper of an account is its own keeper, so
+  it does the work (`lemma_kr3_the_keeper_does_it`); the order in which
+  the stakes are read makes no difference
+  (`lemma_kr3_the_order_is_nothing`); and one that comes further stays
+  the keeper (`lemma_kr3_the_keeper_stays`).
+- KR-4. Nobody goes short. What the account would fetch the keeper
+  fetches, what it would still have the keeper has, and whom the keeper
+  leaves out it leaves out too (`lemma_kr4_nobody_goes_short`).
+- KR-5. Only what all may read. A room is fetched once only while every
+  account in it says that it is unencrypted and its history open, now
+  and in all that is known of it.
+- KR-6. Nothing is looked for twice or left out. The keeper is asked for
+  exactly the moments that the own index can't answer for, but for those
+  that the account would have deleted; what the own index knows of a
+  message stands; and one that it took in only after it was looked
+  through is not lost between the two.
+- KR-7. The claim is true. The keeper's cover counts only where its
+  index took in what was sent until the own one begins, with a minute
+  taken off for an answer that was made before it came; and then a
+  message is claimed to be there exactly where one of the two says so,
+  above the cut (`lemma_kr7_the_claim_is_true`).
+- KR-8. Totality. No function has a precondition, and none panics or
+  overflows.
+- KR-9. The start. No account fetches a bottom gap that another might
+  before all have said something, for ten minutes at most.
+- KR-10. An account is passed over once it is refused the room, is at
+  the end of what its homeserver gives, had five failures in a row for
+  the room, or had no answer from its homeserver for a day.
+- KR-11. The bottom gap is the one of the lowest line, and there is none
+  once the room's creation is noted in one. It is left to another
+  account only once all below it is from before what arrives counts;
+  what the account's own syncs left out before that it fetches itself.
+- KR-12. Who is asked. A search asks another index only for a room that
+  the account is in and keeps, and only that of its keeper.
+- KR-13. A room list has heard of all rooms once it asked for 100 more
+  than there are. matrix-sdk-ui 0.20.1 asks for 20 rooms after a start
+  or an interruption and for 100 more with each request after that
+  (`room_list_service/state.rs`, read 2026-12-27).
+
+**Decided here** (**proposed**, D895):
+
+- **How far an index has come decides before the number.** Otherwise an
+  account that joins a room later, with a lower number, would fetch
+  again what is there.
+- **A room that one account can't share, none shares,** though two
+  others of the profile might: what one of them has seen of who may read
+  the room is true for all.
+- **An account at the end of what its homeserver gives is passed over,**
+  though another on the same homeserver will come to the same end, and
+  fetches what the first one has once more. Otherwise a homeserver that
+  has only the last months of a room would hide the rest from all.
+- **Space is left out of the stake.** The accounts of a profile share it
+  by one level (component 191). An account that fetched again what the
+  keeper had to let go would only make all let go of more.
+
+**Not proved.**
+
+- That the shell keeps to the seven points above.
+- That an answer of a homeserver takes a minute at most once it is made.
+- That two accounts on two homeservers are given the same history. Where
+  one homeserver lacks a message, the other account does not find it.
+- That the times of messages are true, as in component 187. The keeper
+  is asked for what is older by its time, so a message from the old part
+  whose sender's clock was ahead is not found by the others.
+- That a homeserver names what a change of the history visibility
+  replaced. The specification has `prev_content` only where the account
+  may see it, and `replaces_state` since v1.19. Without both, what was
+  sent while the history was closed is taken for open until the older
+  event that closed it is fetched.
+- That whom the keeper ignored earlier and no longer does is in its
+  index: homeservers leave such messages out. The same holds for an
+  account that fetches for itself.
+
+**Effort.** The ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -52907,6 +53733,7 @@ island lands.
 | Row readers | `kyubi-ui` | `tests/core/row_readers.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D185: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers and for 120 |
 | Message search | `kyubi-matrix` | Built 2026-12-22 (`tests/message_search_rules.rs`, and `account/search_tests.rs` for the shell's obligations), by the implementer of the search, neither Verus role ([D77](architecture.md#decision-records)), from D360 and D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
 | Message index | `kyubi-matrix` | Built 2026-12-25 (`account/message_index_tests.rs`) by the implementer, neither Verus role ([D77](architecture.md#decision-records)) but the author of the specification too, so only partly independent: 400 cases of up to 23 sights of six events in two rooms (messages, polls, edits and edits of edits, encrypted or in clear, seen decrypted, unreadable or deleted, in any order and repeated), taken in by pieces of random size, against a plain list of all the sights; queries over a small alphabet that has characters whose folding is longer than they are, cuts of a text, `from:` and `has:`. Beside it: `edit_may_change` against matrix-sdk's own check for every pair of senders, kinds, encryption and readable content; the marks, seen through a second connection, around writes that end, fail or are given up; writes that nobody takes in; a mark that cannot be written; an index of another version, of none, a damaged one and one out of reach for a run; what counts as a deletion; and that the database file, once its log is written back, keeps no three letters in a row of a deleted message or of its edits |
+| Fetching old messages | `kyubi-matrix` | Not built: `kyubi-core::history` is specified (2026-12-26) and not proved. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of fetching old messages"), for neither Verus role ([D77](architecture.md#decision-records)): random rooms with a pretended homeserver, whose syncs cut, updates get lost and pages come in any size, against the test's own list of what the index was given; pages with forged times; the order of rooms against a sort; the pace on a pretended clock |
 | Person panel | `kyubi-matrix` | `tests/person_props.rs` and `tests/person_props_library.rs` (2026-12-25), by neither Verus role ([D77](architecture.md#decision-records)), from D440, D441 and matrix-sdk-crypto 0.20.1's source, without reading `person`'s specification functions (since 2026-12-26 the second runs against kyubi's patched copy, and says of a blocked device what D444 does): `person_asks` over all 32 inputs, one test for each sentence of D441; `mutual_rooms` over every single room and random lists against the standard library's `filter`; `text_cut` and `field_cut` against `split`, with D440's numbers written out; and `device_reads`, through the shell's own conversion, against a real `OlmMachine`: 84 room keys to 16 kinds of device, of another person and of the own user, the device it runs on among them, compared with whom the library sent the key, whom it told why not, its errors and which `m.room_key_request` it answers. It caught 108 of 109 planted mistakes. The other changes only which reason is said for an unsigned dehydrated device of a person whose identity changed; both are true, D440 ranks neither, and the test takes both. Not compared, since the library cannot be brought there: a person verified or changed while the own identity is missing or was never verified. Not built for PV-18 to PV-29 (specified 2026-12-23), an open item of [TODO.md](../TODO.md), for neither Verus role, from D442's sentences: `looked_through` over every profile of up to three accounts and all their facts, and random longer ones, against a sort by D442's order of preference; `look_asks` over every cause and the six facts; `shared_rooms` over random profiles, some of whose accounts are gone or are the person, and random lists with repeats, against a map from rooms to sets of accounts, a room kept where some account knows the person to be in it; `opens_as` over random lists and choices, in the list and not; `next_account` by going round random lists; and, with two mock homeservers, that opening the panel asks the second account's homeserver once, that a restored one asks nobody, that an account that joins or comes online later is not asked until the next action, that a shared space is listed with the spaces, and that an account of another profile is never asked |
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | The command language | `kyubi-ui` | Built 2026-12-23 by neither Verus role ([D77](architecture.md#decision-records)), in `src/command_rules_tests.rs`, from D460 to D462, the prose of CL-1 to CL-22, the comments of the public types and the signatures, by an author who had not read the specification functions, contracts or bodies of `read` and its siblings. `read` against a second reader that goes over the draft's characters, each of which knows its mention: D460's examples and the readings chosen, every line of up to three of 21 words for nine commands, and 12,000 random drafts of flags, values, quotations, mentions, dashes and white space of every kind, for tables of every kind with needed arguments, messages and reasons, each kind of mistake seen; `place_at` at every caret of 3,000 such drafts against the second reader on the draft cut there, and against `read` (CL-14); 31 command lines against what util-linux's `getopt`, which calls glibc's `getopt_long`, answered on 2026-12-23, written down in the test; `unquote` over every stretch of short texts and any text quoted and read back; a `--dry-run` that is never lost (CL-8); `near` over all pairs of names of up to four of three letters and every slip of three names; `matches_pattern` against regular expressions, and long patterns of `*`; `names_everybody` over all patterns of up to six of five characters; `target` against ruma's parsers; `behind_space` with every character up to U+FFFF before the slash and behind the name; and arbitrary bytes, offsets and mention lists for the absence of a panic and for `Malformed`. All 17 fail on the frozen spec's stubs and pass on the proved bodies, and 20 deliberate slips in its models, tried one at a time, each made it fail. It looks past two answers of `place_at` that the prose does not give: a flag offered though flags before it have its name and its letter, which the shell's `well_formed` refuses in a table, and the `-rb` of `-ra -rb` called a flag being typed, where `-ra -r=b` completes nothing. Left out: a live `getopt_long`, which needs unsafe code, and the time the functions take, but that long patterns end. Apart from it, a unit test beside the shell's tables (`workspace/slash.rs`) holds every long name in them to letters, digits and `-` of ASCII, which CL-8 rests on. For CL-6, CL-7, CL-14 and CL-22 since 2026-12-26 (D466): owed, by neither Verus role, `*` as an argument where nobody was named yet and as text behind somebody, behind `--`, in a longer word, by a mention and for a command without people, in its second reader, at every caret too; and `target` of `*` alone, which its table still calls bare, and of `**`, which is |

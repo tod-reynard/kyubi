@@ -39,6 +39,8 @@ mod narrowing;
 
 pub use joined::{Joined, Tally, Total, found_by, found_together, joined};
 pub use lookups::{lookups, reads_senders};
+#[cfg(verus_only)]
+pub use narrowing::spec_within;
 pub use narrowing::{
     Day, Narrowing, Period, Place, Stretch, message_wanted, narrowing, place_wanted,
 };

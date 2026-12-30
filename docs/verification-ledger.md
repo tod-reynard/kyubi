@@ -75048,6 +75048,369 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   verification result, although it checked nothing. Touch a source file
   of the crate between focused runs, and read the result line.
 
+### 2026-12-26, Fetching old messages, not verified
+
+- **Component and properties**:
+  [187. Fetching old messages](verification.md#187-fetching-old-messages),
+  a new component, HF-1 to HF-14, in a new module, `kyubi-core::history`
+  (`keeps`, `floor`, `Record` with `begin`, `restored`, `top`, `gaps`,
+  `synced`, `paged`, `wanted` and `covers`, `covers_all`, `next_room`,
+  `pace`, `again_in`, `trouble`, `space_left`), for
+  [D893](architecture.md#decision-records). Specified and frozen with
+  stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D893 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model. That session gave a sketch of the interface and eight
+  points it asked for.
+
+- **Size**: 1,768 lines by `wc -l`, 1,241 without blank and comment
+  lines: 50 specification functions, 13 lemmas and 16 public functions,
+  all of them stubs.
+
+- **Effort**: one session, with Verus in its own container. The module
+  in the crate: 32 verified, 27 errors, all of them postconditions: the
+  16 stubs, each of which fails its contract, and 11 lemmas whose bodies
+  are empty. The two of HF-10 verify with an empty body. Before the
+  freeze the statements were tried against a throwaway implementation
+  and proof outside the repository, with the standalone `verus`: all of
+  it verified (134 verified, 0 errors, within the default resource
+  limit), so every clause and lemma is provable. The throwaway text is
+  not in the repository. Writing down HF-1 and HF-2 as runs showed
+  points 1 to 3 under *Spec review*, in each of which a claim could have
+  been false or a room been fetched twice.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: listed for each property in section 187. HF-1,
+  HF-2 and HF-6 are lemmas over runs of a model of the room, and the
+  others have literal clauses, values, or both.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - HF-1, HF-3. Misreadings: `broken` begins no line (1); a limited sync
+    begins one also where it met the top line (2); the gap of a blank
+    top line is kept beside the new one (3); a blank top line takes in a
+    limited sync (4). Slip: the new gap has the old top line's number
+    (5).
+  - HF-4. Misreadings: the met line's gap closes too (6); only the
+    page's own gap closes (7); the beginning closes every older gap (8);
+    the same token goes on (9); the beginning comes before the meeting
+    (10).
+  - HF-2, HF-5. Misreadings: the page's last message alone counts (11);
+    its last six (12) or four (13); a page may raise the moment (14); an
+    answer without a token goes by the old moment (15). Slip: the times
+    of the whole page (16).
+  - HF-7. Misreading: of two rows for one line the earlier moment counts
+    (17).
+  - HF-8. Misreadings: a gap at the floor itself is fetched (18); a
+    depth never chosen is everything (19); it keeps no text (20). Slips:
+    the oldest gap (21); a floor that wraps before 1970 (22).
+  - HF-9. Misreadings: the earliest moment (23); one whole room makes
+    all whole (24).
+  - HF-10. Misreadings: direct messages before the month (25); a month
+    of 31 days (26); the older activity first (27); the last place first
+    (28). Slips: the wait for the first room of the list (29); a room
+    whose moment is just now is not ready (30).
+  - HF-11. Misreadings: a clock set back waits the whole pause (31); as
+    long as the answer took, not twice (32); the shorter of the two
+    (33); nothing held back while the user loads (34) or after (35).
+  - HF-12. Misreadings: at most eight hours (36); a new token also where
+    none was named (37); a 404 is tried again (38). Slip: one doubling
+    too many (39).
+  - HF-13. Misreading: a full index has room (40).
+  - HF-6. Slip or misreading 9: the clause that `GoesOn` needs another
+    token.
+
+  All forty were tried on the throwaway text, to see whether the
+  statements suffice. Verus rejected each. The slips failed in their own
+  functions. Of the misreadings 1, 2, 4, 6 to 10, 18 to 20, 25 to 28, 31
+  to 38 and 40 failed a literal clause of the contract, or its proof; 3
+  and 11 to 15 a lemma in values, 14 and 15 also the lemma behind
+  `spec_page_reaches`, and 15 the step behind HF-2; and 17, 23 and 24
+  the helper lemmas behind the literal clauses. The independent pass
+  (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of fetching old messages").
+
+- **Human help**: the owner's requests behind D890 and D893; none with
+  the specification.
+
+- **Unsupported features met**: a call that takes `&mut` of a field of a
+  type with a type invariant (`self.gaps.set(..)`) needs a callee marked
+  `no_unwind`. The throwaway bodies build a new `Vec` and assign the
+  whole `Record`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: by its author, against D893, the plan's section and
+  matrix-sdk 0.20.1's `Timeline` and `subscribe_to_all_room_updates`,
+  whose channel holds 32 updates. The shell is not written; its author's
+  description stands in section 187. Not audited yet (D89). The
+  component is not on the high-stakes list. What differs from the
+  sketch, and why:
+  1. `synced` is told that the top line is blank (`Top`, for `known`).
+     In the sketch the first limited sync of a room began line 2 and
+     left line 1 empty, whose gap has no token: it would have been
+     fetched from the top of the room, all of it once more, and met
+     nothing.
+  2. `paged` is told that a request named no token (`newest`). In the
+     sketch the line of such an answer kept the moment at which the room
+     was first followed. Where more than a page of messages had arrived
+     in between, the claim went back further than was true.
+  3. After a crash the shell calls `synced` for every room and not only
+     with the next sync of each: what a quiet room lost would otherwise
+     go unnoticed until somebody writes in it.
+  4. `covers` takes the latest moment of all gaps.
+  5. HF-1 is said of a message and the line above it, and not of two
+     neighbours and a gap between them: after a page that went past the
+     line it met, the gap of that line stands above messages that are
+     held by now, and the missing ones follow below them.
+  6. `gaps` gives a slice.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 187's *Not proved*
+  lists.
+
+- **Notes**: for the prover: HF-1 follows from one invariant of the
+  room: the lines' upper ends rise with their numbers, each line's run
+  is held, only the top line can be blank and a blank one is empty, and
+  for *each* line, not only the top one, a missing message below it lies
+  below a line with an open gap that is not newer. HF-2 adds that every
+  message below an open gap's line is no later than its moment. Hide
+  `spec_noted` and the existential of that invariant, or their witnesses
+  feed each other until the resource limit. A closure given to `filter`
+  is matched by its text, so lemmas about `filter` should take it as an
+  argument.
+
+### 2026-12-26, Fetching old messages, audited, not a proof attempt
+
+- **Component and properties**:
+  [187. Fetching old messages](verification.md#187-fetching-old-messages),
+  HF-1 to HF-14: the spec of the entry above, audited before its proof
+  (D89). Nothing proved or changed by the audit.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: a verus-auditor, started by the session that
+  wrote D893. Its definition names Claude Fable 5.2 at `high`; which
+  model answered was not told to the specifier who writes this entry.
+
+- **Size**: none; the audit reads and changes nothing.
+
+- **Effort**: not told to the specifier either.
+
+- **Exec bugs a failed proof exposed**: none; no proof was attempted.
+
+- **Second statements**: none new. **Mutants**: none run.
+  **Second check**: none. **Human help**: none.
+  **Unsupported features met**: none. **Trusted assumptions added**:
+  none.
+
+- **Spec review**: eight findings, after which the spec was amended
+  before any proof. They stand here as the session that ran the audit
+  answered them; the next entry carries the answers out:
+  1. *An end without a token was taken for the beginning of the room.* A
+     homeserver also ends where the account may not see more, or where
+     it could not reach other servers just then, and the gap closed for
+     good. Changed: only the room's creation event is the beginning; any
+     other end closes nothing.
+  2. *A page closed gaps that it did not show.* It closed those of all
+     lines numbered between its own and the one it met. The lines do not
+     always lie in the order of their numbers, since kyubi has a second
+     connection that brings events of a room, and an older answer on it
+     can be taken in after a newer sync. A message below such a line
+     went missing with nothing on record. Changed: a page closes what it
+     shows, and only the room list's connection reaches `synced`.
+  3. *"Only what arrives" fetched nothing,* though the syncs of a room
+     that is not open leave out all but its latest message. Changed:
+     `floor` has the moment since when.
+  4. *The times were those of the messages alone,* and a page of one
+     message could move the moment far back. Changed: all events, and at
+     least five.
+  5. *What ignored people wrote* is left out by the homeserver without a
+     word. Kept, named under *Not proved*, with an item in
+     [TODO.md](../TODO.md).
+  6. *One room could keep the rest waiting* without end, by a gap that
+     stays in the current month. Changed: `pages`, and HF-15.
+  7. *HF-6 did not hold after a new token* that was asked for with an
+     event high in the line. Changed: point 5, the line's oldest event.
+  8. *`trouble` did not tell the requests apart.* A 404 to `/context`
+     finished the room, though it may mean the event alone. Changed:
+     `Asked`.
+
+  It also named points that the shell has to be told, now in section
+  187: that it subscribes before the sync service starts and empties the
+  channel at once, when the note of an orderly end is erased, which
+  event of a sync is noted, and that an event that was met keeps its
+  line. Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: as in the entry above.
+
+- **Notes**: findings 1, 2 and 6 were in contracts that a proof would
+  have met. HF-1 was proved in a throwaway text under the assumption
+  that the lines lie in their order, which kyubi did not keep.
+
+### 2026-12-26, Fetching old messages, amended after the audit, not verified
+
+- **Component and properties**:
+  [187. Fetching old messages](verification.md#187-fetching-old-messages),
+  HF-1 to HF-15 in `kyubi-core::history`: the spec of the two entries
+  above, changed after its audit and before any proof, with D893 as
+  amended the same day. Frozen again with stub bodies; not proved, and
+  the amendment not audited by itself.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry of the first spec.
+
+- **Model and effort**: the amendment, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D893 and the
+  answers to the audit (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model.
+
+- **What changed**:
+  - `paged` takes all lines that the page's events are noted in (`met`)
+    and whether it reaches the room's creation (`created`). It closes
+    the gap of a line that it shows with what lies below it, and no
+    other. `After::Edge` is an end that closes nothing.
+  - HF-5 goes by the times of all events, and a page of fewer than five
+    moves nothing.
+  - `floor` takes `from_ms`, for *only what arrives*.
+  - `Waits` has `pages`; the order goes by the months or the hundreds of
+    pages, whichever are more. HF-15 is new.
+  - `trouble` takes what was asked (`Asked`).
+  - The model of HF-1 and HF-2 is of events, not of messages, and has no
+    runs any more: it holds which events the index noted in which line,
+    and where each gap begins. That the lines lie in their order is no
+    longer assumed, nor that an answer without a token means the
+    beginning, nor how many events the index notes. A sync may come
+    late, unless the top line is blank, an update was lost, or it goes
+    into the top line from below where that line's gap begins.
+
+- **Size**: 2,035 lines by `wc -l`, 1,425 without blank and comment
+  lines: 55 specification functions, 15 lemmas and 16 public functions,
+  all of them stubs.
+
+- **Effort**: one session. The module in the crate: 35 verified, 28
+  errors, all of them postconditions: the 16 stubs, each of which fails
+  its contract, and 12 lemmas whose bodies are empty. The two of HF-10
+  and that of HF-15 verify with an empty body. Before the freeze a
+  throwaway implementation and proof were written against the text, and
+  verified whole: 147 verified, 0 errors in the crate, within a fifth of
+  the default resource limit each. The proof of the invariant behind
+  HF-1 went through at the first run; what took more runs were the
+  lemmas in values, which had to be cut into steps, and two missing loop
+  invariants. The throwaway text is not in the repository; the prover
+  gets it as a file.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: listed for each property in section 187. New:
+  `lemma_hf1_a_late_sync_in_values`, `lemma_hf4_shown_lines_in_values`
+  (for `lemma_hf4_passed_lines_in_values`) and
+  `lemma_hf15_no_room_keeps_the_rest`; and the clauses of `paged` on
+  which gaps stay and which go, of `floor` on *only what arrives*, of
+  `next_room` on pages, and of `trouble` on `Asked`.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together). Those of the first entry stand, but
+  for (8), (10) and (37), which read now: the beginning closes every
+  older gap, shown or not (8); the meeting comes before the beginning
+  (10); a new token also after a request without one or with a fresh one
+  (37). New:
+  - HF-4. Misreadings: all gaps from the page's line down to a line that
+    it met close, as first specified (41); an answer without a token is
+    the beginning (42); a newer line in the page has its gap closed too
+    (43); the beginning closes the page's own gap alone (44).
+  - HF-5. Misreadings: an answer without a token moves nothing (45); a
+    page of fewer than five goes by all that it has (46).
+  - HF-8. Misreadings: *only what arrives* fetches nothing (47) or what
+    is since now (48); a number of days goes back no further than to
+    where kyubi began to follow the room (49).
+  - HF-10, HF-15. Misreadings: the pages do not count (50); they are
+    added to the months (51); a thousand pages make a month (52); the
+    lesser of the two counts (53).
+  - HF-12. Misreadings: a 404 to `/context` finishes the room (54); a
+    403 to it does not (55).
+
+  All fifty-five were tried on the throwaway text, and Verus rejected
+  each. The slips failed in their own functions. Of the misreadings 2, 9
+  and 10 failed a clause of the contract alone; 11 to 15 and 46 the
+  values of HF-5, and all of these but 11 the lemma behind
+  `spec_page_reaches`; 8, 41 and 43 the literal clauses and HF-1 itself;
+  50 to 53 the literal clauses behind `next_room`, HF-15 or the values
+  of HF-10; and 17, 23 and 24 the helper lemmas behind the literal
+  clauses. The independent pass (D84) is still to come.
+
+  Nine more took one assumption at a time out of the model
+  (`spec_server_can` and `spec_shell_can`). The throwaway proof of HF-1
+  failed without any of them, which shows that it uses each, though not
+  that no other proof could do without. A tenth, that a sync which is
+  not limited ends no lower than the one before, was not used and was
+  taken out for good.
+
+- **Second check**: missing: the open item of `TODO.md` ("The property
+  test of fetching old messages"), amended with the spec.
+
+- **Human help**: none with the specification.
+
+- **Unsupported features met**: as in the first entry.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: by its author, against D893 as amended, the answers
+  to the audit, `AccountSync::read_again`, and ruma's `/messages` and
+  `/context`. The component is not on the high-stakes list. What goes
+  further than the answers, or is read more narrowly:
+  1. `created` is also said where the room's creation is noted in the
+     line itself. A room that is made after kyubi began to follow it has
+     its creation in a sync, no page would ever bring it, and the room
+     would never be whole.
+  2. `Edge` finishes the gap for the run and not the room, so that a gap
+     which a later sync leaves there is still fetched.
+  3. The minute that a gap which a sync has left waits (D893) is not put
+     off by the next sync, or a busy room would wait for ever. It is the
+     shell's, by `not_before_ms`.
+  4. `/context` is asked with `limit=0`: its `start` lies below the
+     events it brings, which would else be passed unseen.
+  5. A note of an event outlives its text, or a line whose messages were
+     all deleted would count as blank, and its open gap be given up.
+  6. Point 9 is needed still, though the exact rule for pages covers a
+     run of the kind that the audit found: a late sync must not replace
+     a blank top line's gap, nor put events into the top line without
+     saying `limited`.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 187's *Not proved*
+  lists.
+
+- **Notes**: for the prover. HF-1 follows from four facts about a room:
+  a due event that is missing lies below an open gap; so does a missing
+  event below any that is held; for one below an event noted in line
+  `n`, there is such a gap of a line *no newer than `n`*; and an open
+  gap begins no higher than any event noted in its line. A page that
+  closes the gap of `k` shows an older line; take the oldest one that it
+  shows, whose gap it does not close, and the third fact gives the gap
+  that is left. "Some open gap of a line no newer than `n` stands for
+  `m`" should be opaque, or its witnesses feed each other. In the lemmas
+  in values, one lemma for each step, and `spec_step`, `spec_can` and
+  the rest hidden where they are put together. `Seq::filter` is matched
+  by the text of its closure.
+
 ### 2026-12-23, The taskbar's icon, not verified
 
 - **Component and properties**:

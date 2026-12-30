@@ -18521,6 +18521,235 @@ Interleaving the lists in the window keeps D11's rule that no account
 handles another's data. A list for each account would show a shared
 room's messages twice and hide which is the newest.
 
+### D893. Kyubi fetches old messages by its own requests, straight into the index, and keeps a record of every gap (accepted as a feature; the choices listed as proposed are proposed)
+
+The third step of D890's plan. The owner decided on 2026-12-25 that
+kyubi asks once for each profile how far back to fetch, and that the
+fetching is a background task (D683). This record says how a room's
+history is fetched and how kyubi knows what it lacks.
+
+- **Its own requests.** The account asks its homeserver for the room's
+  messages as scrolling back does, `GET /rooms/{roomId}/messages`, up to
+  100 at a time, without a filter of its own. Each answer goes straight
+  into the index. matrix-sdk's event cache is not asked to page back:
+  its pages would be put into the room's timeline when the room is open,
+  and would be kept a second time, whole, in a file that no limit of
+  kyubi's holds.
+- **What cannot be decrypted is kept as it came**, in the index's own
+  encrypted file, until its key arrives, and is then read and let go of.
+  A deleted message is kept in no form.
+- **Every gap is on record.** The index notes for each room the places
+  where something may be missing: below the newest messages when the
+  room is first followed, and wherever a sync says that it left messages
+  out and brings none that the index already has in line. A gap has the
+  homeserver's token to go on from, and ends where the fetching meets
+  what lies in line below it, or the beginning of the room. What came by
+  another way, such as a search result opened in its place, is searched,
+  but closes no gap.
+- **After a crash** something may be missing above the newest messages
+  of each room: what matrix-sdk had taken in and the index had not. So a
+  gap is put on record there for every room at once, as it is when the
+  account could not keep up with its own syncs. That costs one request a
+  room. An orderly end leaves a note that nothing is missing, written
+  once matrix-sdk has handled its last answer; a stop that cannot wait
+  for that counts as a crash.
+- **A gap closes only by what a page shows.** A page that has messages
+  of two stretches closes the gap between them, and that one alone. The
+  beginning of the room is its creation event. A homeserver also stops
+  answering with a new token where the account may not see more, and
+  where it could not reach other servers just then, so an end without
+  that event closes nothing: that gap is finished for this run, but it
+  stays on record, and the next start asks once more. A room whose early
+  history is hidden from the account is therefore never called whole.
+- **A gap whose token the homeserver no longer takes** gets a new one
+  from the oldest message of the stretch above it
+  (`GET /rooms/{roomId}/context/{eventId}`). Of the two that the answer
+  has it is the later one, so that the next page begins with that
+  message again: Synapse's other one skips what another server sent at
+  the same time.
+- **How far back a page reaches** goes by the times that its events
+  carry, which a homeserver can invent. So a page counts as having
+  reached a time only when its last five events of any kind are all that
+  old, and one with fewer says nothing about it (**proposed**).
+- **Order** (**proposed**). The room whose gap is the most recent goes
+  first, counted in whole months; among those of one month direct
+  messages and encrypted rooms first, then the room with the newest
+  message. So every room has its last month before any gets the month
+  before. A room that takes more than a hundred pages a month waits for
+  the others as if it had come as many months further, so that a very
+  busy one, or one whose homeserver invents messages without end, does
+  not keep the rest from their turn.
+- **Pace** (**proposed**). One request at a time for each account. After
+  each it waits 3 to 5 seconds, drawn at random, or twice as long as the
+  answer took if that is longer, up to a minute. While the user opens a
+  room or loads older messages, and for five seconds after, nothing is
+  fetched. A gap that a sync has just left waits a minute, since more of
+  them often follow and one page then closes them all. A pause that the
+  homeserver asks for holds for all bulk work of the account (D681).
+- **Failures.** A room the homeserver refuses (403 or 404) is finished
+  for this run, with the reason in the task. After any other failure the
+  room waits 30 seconds, then twice as long each time, up to six hours,
+  while others go on. A token that is refused counts as one.
+- **How far back** is the setting `search.history`: off, only what
+  arrives, 90 days, 1 year, 5 years or everything, for a profile, an
+  account or a room. Until it is chosen, nothing is fetched, and the
+  first search asks. `off` keeps no text of the room and deletes what
+  the index has of it. For an account that is `off` outside its rooms,
+  so is every room that it has left, which no setting of a room reaches
+  any more. After a change of the setting the first request waits up to
+  30 seconds, drawn at random, since one change may reach several
+  accounts.
+- **What arrives is fetched too where a sync left it out.** The syncs of
+  a room that is not open bring its latest message only. So with
+  *only what arrives* the gaps that syncs leave from the moment that was
+  chosen are fetched, and nothing older: not what came before kyubi
+  began to follow the room, nor what was missing when it was chosen or
+  when the user last cancelled the fetching. A cancel (D683) therefore
+  gives up all that is missing at that moment, and later gaps are still
+  closed. It holds over a restart, and also where the setting that it
+  changes could not be saved, until that setting is another one or the
+  user has the fetching go on.
+- **The disk.** Fetching stops when the index files of the profile's
+  accounts reach `search.max_disk` together, 1 GB unless changed
+  (**proposed**). Making room by deleting the oldest is a step of its
+  own.
+- **The search says what it covers:** the moment since which nothing is
+  missing in all rooms it looks through, and not only the oldest message
+  it has. While an account is not connected the search says that this
+  holds up to its last connection. While something of a sync could not
+  be written, nor put on record as missing, it says nothing.
+- **What an ignored person writes is not known to be missing.** The
+  homeserver leaves it out of syncs and pages alike, as Synapse does, so
+  it is not found after they are no longer ignored either
+  ([TODO.md](../TODO.md)).
+- **The core decides** which gap is fetched next, when, what an answer
+  changes about it, and what the search may claim (component 187).
+
+What the homeserver learns is that this device reads the history of its
+rooms, how fast, and in which order: more than a person scrolling would
+show, and enough to tell that the program keeps an archive. It is why
+nothing is fetched before the user chose it.
+
+Not chosen: matrix-sdk 0.20.1's own backfill for its search
+(`EventCache::run_search_backfill`), which goes back three months for
+every room, cannot be paused, and fills the event cache as said above.
+
+### D894. The index lets go of old messages, by age where the user says so and by itself to keep to its space (accepted as a feature; the choices listed as proposed are proposed)
+
+The user asked for a limit on the disk space of the index and for old
+data to be deleted after a time of their choice (D890). Until now
+fetching only stopped at the limit, and the index went on to grow with
+what arrives.
+
+- **`search.delete_after`**: 30 days, 90 days, 1 year, 5 years or never,
+  for a profile, an account or a room. `never` is the default. It says
+  how long the search keeps messages, and touches nothing else: neither
+  the messages on the homeserver, nor what matrix-sdk stores to show a
+  room. The setting says so.
+- **What goes is really deleted:** the message's text, the edits of it,
+  what waits for a key, its event ID and its place in the word index.
+  The file gives the space back.
+- **The moment is on record** for each room, beside its gaps (D893): the
+  *cut*. The search claims nothing from before it, and nothing from
+  before it is fetched. So a room that is fetched to five years back and
+  deletes after one is fetched to one year.
+- **Keeping more again** has the room fetched anew from its newest
+  message down (**proposed**). The index keeps what it has meanwhile. A
+  room that is set to *only what arrives* has nothing fetched again.
+- **Space.** When the indexes of the profile's accounts take more than
+  `search.max_disk` together, the largest give way: there is one level
+  that keeps to the limit, an index above it deletes its oldest messages
+  until it is a twentieth below, and the others lose nothing
+  (**proposed**). Within an account the oldest go first, over all its
+  rooms and by whole days; the newest day always stays. A larger limit
+  has the messages fetched again.
+- **When** (**proposed**): once the homeserver has answered, once an
+  hour after that, and after a change of the setting. A computer whose
+  clock is years ahead would otherwise delete everything. With such a
+  clock no homeserver answers, unless it is one without TLS, and a clock
+  that jumps ahead later has nothing deleted before the computer has
+  connected anew after a sleep or a change of the network. A clock that
+  is ahead by less than the homeserver's certificate has left, some days
+  or months, has as many days too many deleted.
+- **Only what the settings say for sure.** Where a file that may hold
+  one of these settings cannot be read, nothing is deleted or fetched by
+  it until it can: what a default or a broader setting had deleted would
+  not come back with the file. A room's own setting holds after the
+  account has left the room.
+- **An account that is paused deletes nothing** until it goes on, since
+  nothing of it runs.
+
+Weighed and left out: one common moment for all accounts of a profile,
+so that the oldest message of all goes first. An account would have to
+read the others' indexes, and one that is paused could not follow.
+Rules:
+[component 191](verification.md#191-letting-go-of-old-messages).
+
+### D895. A room that several accounts of a profile are in is fetched once, by one of them (proposed)
+
+2026-12-27. The owner asked whether an index per account is wasteful,
+since accounts on several homeservers are often in the same rooms
+([plan](plans/message-search-index.md#rooms-that-several-accounts-are-in)).
+The databases stay one per account ([D890](#decision-records)). What
+changes is who asks for old messages.
+
+- **Each account goes on following its rooms itself.** What its syncs
+  leave out it fetches, as before (D893). Only what is older than it has
+  followed a room, by far the most, is fetched once.
+- **One account is the room's keeper** and has that older part in its
+  index for the others. A search as one of them also asks the keeper's
+  index, for this room and for what is older than its own index can
+  answer. No message is copied from one index to another.
+- **Which one:** each account finds it by itself, in what all have said.
+  It is the first of those that can do its work: that want at least what
+  it wants by `search.history`, keep it at least as long by
+  `search.delete_after`, ignore nobody whom it doesn't, and whose
+  homeserver gives them the room. First is who reaches further back,
+  then who keeps longer, ignores fewer, has come further, and has the
+  lower number. An account for which no other can do it does it itself.
+  With the same settings for all, one does it for all.
+- **Only rooms whose messages all members may read:** not encrypted, and
+  with a history that members or everybody can read, now and wherever an
+  account has seen who may. In any other room two accounts can read
+  different messages, because they have other keys or were there at
+  other times, and each fetches for itself.
+- **Only within the active profile** ([D134](#decision-records)). An
+  account asks the index of another only on this computer, and no
+  homeserver is told of it. It is shown nothing by that which it could
+  not read itself.
+- **Each account's own settings hold for its own search.** A room that
+  is `off` for it is not in it, whoever keeps it; people it ignores and
+  what it would have deleted for its age are left out. What its own
+  index knows to be deleted or changed is not taken from the keeper, nor
+  is a message that was sent encrypted or has an encrypted edit.
+- **A keeper that leaves the room, is disabled, removed or moved to
+  another profile** is one no longer, and another account fetches the
+  room again. The same holds once its homeserver has not answered for a
+  day while Kyubi ran, or its fetching was cancelled. Going offline for
+  less, or a pause of its fetching, changes nothing. At a start the
+  others wait until each account that is to run has said what it wants,
+  for ten minutes at most.
+- **Space is the profile's** ([D894](#decision-records)). What the
+  keeper deletes to make room is gone for all, and nobody fetches it
+  again for that.
+- **What a homeserver can see:** where two of the accounts are on the
+  same one, that one of them never reads the history of the rooms that
+  the other does read. That can link the two. Accounts that must not be
+  linked go in different profiles, as before
+  ([D134](#decision-records)).
+- **What is not noticed:** a homeserver that leaves messages out, or
+  changes them, does so for every account that relies on its account. A
+  message of an unencrypted room can be changed by any homeserver on its
+  way; so far only the account on that homeserver was misled.
+
+Weighed and left out: one index for the whole profile, for the reasons
+in the plan; one account that also closes the gaps of the others' syncs,
+since the keeper would change with every one of them, and what its index
+lacks while it is offline would be claimed to be there; and reading the
+index of a disabled account, so that others need not fetch again. That
+can come later. Rules:
+[component 192](verification.md#192-which-account-keeps-a-shared-room).
+
 ### D900. The user chooses the browser a link opens in, under every connection (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-25 for a choice of browser when a link in a

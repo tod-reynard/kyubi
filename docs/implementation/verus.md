@@ -77,31 +77,32 @@ and time is never read.
 `reading`, `switch`, `levels`, `kept_read`, `database`, `room_sidebar`,
 `lock`, `log_file`, `image_packs`, `command_search`, `account_edit`,
 `reactions`, `link_browser`, `topic`, `knocking`, `taskbar`,
-`log_badge`, `tab_keys`, `encrypted_state`, `app_link`, `outside_link`,
-`link_registration`, `link_command`, `link_list`, `ticks`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it. Kept sends (component 99) are `send_queue`'s. Message edits and
-forwarding (component 93) are `message_edit`'s, completion (component
-108) is `completion`'s, and a broadcast's message in its room's send
-queue (component 91) is `broadcast_queue`'s. Which rooms a space keeps
-out of a broadcast (BR-21 of component 49) is `broadcast_spaces`'s. What
-a file gives away (component 125) is `exposure`'s. Sealed settings
-(component 129) are `sealed_settings`'s. Key badges (component 154) are
-in `keys`, in its `badges` module. The message a reply answers
-(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
-How a sum is spelled (component 164) is `sums`'s. Long messages
-(component 135) are `long_message`'s. Deleting many messages (component
-176) is `sweep`'s. The account's own name and picture in one room
-(component 182) are `own_member`'s. The profile network map (component
-183) is `network_map`'s. The redacted source (component 188) is
-`source_copy`'s. The message index (component 157) is `message_index`'s.
-Beyond the two crates, [D18](../architecture.md#decision-records) has
-agents also try *verified islands*: synchronous kernels inside shell
-crates that touch library types. The principle is **decided**; the
-mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
-`kyubi-settings` and `kyubi-media`) are **proposed** in
+`log_badge`, `history`, `tab_keys`, `encrypted_state`, `app_link`,
+`outside_link`, `link_registration`, `link_command`, `link_list`,
+`ticks`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it. Kept sends (component 99) are `send_queue`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s. Which
+rooms a space keeps out of a broadcast (BR-21 of component 49) is
+`broadcast_spaces`'s. What a file gives away (component 125) is
+`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
+Key badges (component 154) are in `keys`, in its `badges` module. The
+message a reply answers (component 139) is `replied`'s. Vim keys
+(component 123) are `vim`'s. How a sum is spelled (component 164) is
+`sums`'s. Long messages (component 135) are `long_message`'s. Deleting
+many messages (component 176) is `sweep`'s. The account's own name and
+picture in one room (component 182) are `own_member`'s. The profile
+network map (component 183) is `network_map`'s. The redacted source
+(component 188) is `source_copy`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
+*verified islands*: synchronous kernels inside shell crates that touch
+library types. The principle is **decided**; the mechanics and the four
+candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
+`kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -337,6 +338,9 @@ From
 - **`MI-`** is the prefix of the message index (component 157).
 - **`DC-`** is the prefix of the decoding process (component 153).
 - **`DS-`** is the prefix of received drawings (component 161).
+- **`HF-`** is the prefix of fetching old messages (component 187),
+  **`HL-`** of letting go of them (component 191), and **`KR-`** of
+  which account keeps a shared room (component 192).
 - **`TF-`** is the prefix of text files (component 124).
 - **`RA-`** is the prefix of how the rails are arranged (component 162).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).

@@ -12426,6 +12426,92 @@ impl fmt::Debug for crate::decoding::Starts {
     }
 }
 
+// Fetching old messages (HF-1 to HF-18): settings, line numbers and moments,
+// which name no room and no message.
+debug_variants!(crate::history::Top { Blank, Met, Apart });
+debug_variants!(crate::history::Next { None, Same, Other });
+debug_variants!(crate::history::After {
+    GoesOn,
+    Joined,
+    Began,
+    Edge,
+    NoSuchGap
+});
+debug_variants!(crate::history::Asked {
+    Given,
+    Fresh,
+    Context
+});
+debug_variants!(crate::history::Trouble {
+    Refused,
+    Token,
+    Later
+});
+
+impl fmt::Debug for crate::history::Depth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off => f.write_str("Off"),
+            Self::Arriving => f.write_str("Arriving"),
+            Self::Days(days) => f.debug_tuple("Days").field(days).finish(),
+            Self::Everything => f.write_str("Everything"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::history::Floor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Since(moment) => f.debug_tuple("Since").field(moment).finish(),
+            Self::All => f.write_str("All"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::history::Cover {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Whole => f.write_str("Whole"),
+            Self::Since(moment) => f.debug_tuple("Since").field(moment).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::history::Turn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fetch(place) => f.debug_tuple("Fetch").field(place).finish(),
+            Self::Wait(wait_ms) => f.debug_tuple("Wait").field(wait_ms).finish(),
+            Self::Rest => f.write_str("Rest"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::history::Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Failed")
+            .field("at_ms", &self.at_ms)
+            .field("failures", &self.failures)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history::GapAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GapAt")
+            .field("line", &self.line)
+            .field("reached_ms", &self.reached_ms)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history::Record {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Record").finish_non_exhaustive()
+    }
+}
+
 // The tabs of a group (TO-1 to TO-3): pixels of the window, which name
 // nothing.
 impl fmt::Debug for crate::tab_row::Span {
