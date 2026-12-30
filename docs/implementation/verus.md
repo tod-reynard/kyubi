@@ -290,6 +290,8 @@ From
 - **`CG-`** is the prefix of changes of the room (component 177).
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
+- **`OL-`** is the prefix of a message on one line (component 184); the
+  room list has `RL-` (component 14).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **Background tasks** (component 138) are the module `tasks`, and their
   properties are `BT-`. They decide whether another ban goes out after a
@@ -2162,7 +2164,9 @@ room visible to two or more active accounts under `All accounts` asks
 instead of picking one silently. Component 155 (changed identities) is
 on it too: CK-4 and CK-5, when nothing encrypted goes out into a room,
 CK-6, what takes a verification back, and CK-10, until when one that is
-owed keeps the room held.
+owed keeps the room held. Component 184 (a message on one line) is on it
+too: OL-2, what is covered on the line over a reply, OL-3, what is left
+out of it, and OL-7, when the plain body may stand there instead.
 
 ### Checking a spec by mutating it
 
