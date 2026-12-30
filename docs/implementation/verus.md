@@ -126,7 +126,8 @@ Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
-Quick reactions (component 165) are `quick_reactions`'s.
+Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
+found (component 193) are `emoji_search`'s.
 
 Received drawings (component 161) are `decoding`'s modules `drawing` and
 `code_block`.
@@ -317,6 +318,7 @@ From
   151).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`QR-`** is the prefix of quick reactions (component 165).
+- **`ES-`** is the prefix of emoji that are found (component 193).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
