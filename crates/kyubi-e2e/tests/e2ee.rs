@@ -3439,6 +3439,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: "unconfirmed".to_owned().into(),
+            notify: true,
             confirmed: false,
             done,
         })
@@ -3551,6 +3552,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: "no account confirmed".into(),
+            notify: true,
             confirmed: true,
             done,
         })
@@ -3570,6 +3572,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: reply.clone().into(),
+            notify: true,
             confirmed: true,
             done,
         })

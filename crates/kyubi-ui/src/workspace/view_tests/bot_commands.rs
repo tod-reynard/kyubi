@@ -23,11 +23,12 @@ use kyubi_matrix::account::bots::{
 };
 use kyubi_matrix::account::members::{Candidate, MembersCommand, Mentionable};
 use kyubi_matrix::account::room_settings::RoomSettingValues;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, UserKey};
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
+use super::super::drafts::ReplyTo;
 use super::super::read_only::REFUSED;
 use super::super::{CommandSnap, Workspace};
 use super::rich::draw;
@@ -696,7 +697,7 @@ fn a_command_goes_where_a_message_may(cx: &mut TestAppContext) {
     w.workspace.update(w.cx, |ws, _| {
         let acct = ws.accounts[0].acct;
         let target = Target { acct, room: ROOM };
-        ws.timeline_ui.entry(panel).or_default().reply_to = Some((RowKey(5), false, target));
+        ws.timeline_ui.entry(panel).or_default().reply_to = Some(ReplyTo::of(5, target));
     });
     w.typed("/wipe");
     w.keys("enter");

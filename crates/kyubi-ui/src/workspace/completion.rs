@@ -1576,6 +1576,7 @@ impl Workspace {
                     .bg(t.overlay)
                     .floats()
                     .text_size(scaled(13.))
+                    .child(crate::paint::overlay_mark())
                     .children(menu.map(|menu| self.render_menu(menu, at, view)))
                     .children(hint),
             )

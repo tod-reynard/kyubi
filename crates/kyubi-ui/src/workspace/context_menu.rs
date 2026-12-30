@@ -33,6 +33,7 @@ use kyubi_core::layout::{NodeView, PanelId, Region, Visibility};
 use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::moderation::Act;
 use kyubi_core::quick_reactions::{MenuPlace, menu_start, menu_step};
+use kyubi_core::replied::ReplyBell;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
 use kyubi_core::ticks::MenuBy;
@@ -1056,6 +1057,9 @@ impl Workspace {
                 if step.is_some() { "Step" } else { "Task" }
             }
             Subject::Composer { panel } => {
+                if let Some(at) = self.messages_in(*panel) {
+                    self.reply_items(&mut items, at);
+                }
                 let emoji = accounts::composer::PickEmoji;
                 items.on_chosen("emoji", "Insert an emoji", emoji);
                 let sticker = accounts::composer::PickSticker;
@@ -1133,6 +1137,23 @@ impl Workspace {
     ) -> Vec<&'static str> {
         let (_, items) = self.menu_items(subject, window, cx);
         items.into_iter().map(|item| item.id).collect()
+    }
+
+    /// What can be done with the reply that the composer of `at` holds.
+    fn reply_items(&self, items: &mut Items, at: MessagesAt) {
+        let bell = match self.bell_at(at) {
+            ReplyBell::Hidden => None,
+            ReplyBell::Notifies => Some("Reply without notifying them"),
+            ReplyBell::Silent => Some("Notify the person you reply to"),
+        };
+        if let Some(label) = bell {
+            items.on_chosen("bell", label, accounts::composer::ToggleReplyBell);
+        }
+        if self.replies_at(at) {
+            let cancel = accounts::composer::CancelReply;
+            items.on_chosen("cancel_reply", "Cancel the reply", cancel);
+            items.line();
+        }
     }
 
     /// The entries of a listed thread: what its list's keys do with the

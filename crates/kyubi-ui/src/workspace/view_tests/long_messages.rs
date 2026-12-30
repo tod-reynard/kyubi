@@ -35,6 +35,7 @@ use kyubi_settings::write::{Edit, Target};
 use serde_json::{Value, json};
 
 use super::super::Workspace;
+use super::super::drafts::ReplyTo;
 use super::{draft, type_and_send, workspace};
 use crate::accounts::{composer, long_message};
 use crate::settings::{RoomReports, SettingsGlobal};
@@ -638,13 +639,13 @@ fn a_reply_stays_one_through_the_question(cx: &mut TestAppContext) {
     let panel = home.panel.raw();
     home.workspace.update(home.cx, |ws, _| {
         let ui = ws.timeline_ui.entry(panel).or_default();
-        ui.reply_to = Some((RowKey(5), false, target));
+        ui.reply_to = Some(ReplyTo::of(5, target));
     });
     home.send("a long story");
     home.keys("escape");
     let answers = home.workspace.read_with(home.cx, |ws, _| {
         let ui = ws.timeline_ui.get(&panel);
-        ui.and_then(|ui| ui.reply_to).map(|(row, ..)| row)
+        ui.and_then(|ui| ui.reply_to).map(|reply| reply.row)
     });
     assert_eq!(answers, Some(RowKey(5)));
     home.send("a long story");

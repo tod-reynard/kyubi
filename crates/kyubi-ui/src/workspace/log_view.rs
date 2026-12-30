@@ -784,7 +784,7 @@ impl Workspace {
     }
 
     /// Whether a log panel is on screen in this window.
-    fn log_on_screen(&self) -> bool {
+    pub(super) fn log_on_screen(&self) -> bool {
         self.layout
             .panels()
             .into_iter()

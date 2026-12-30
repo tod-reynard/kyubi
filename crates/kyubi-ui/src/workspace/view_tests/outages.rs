@@ -18,7 +18,7 @@ use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
 use super::super::Workspace;
-use super::super::nontext::What;
+use super::super::nontext::What as Kind;
 use super::super::outages::{AWAY_SHOWS, SEND_SHOWS, STILL_SENDING};
 use super::custom_emoji::image;
 use super::{draft, type_and_send, workspace};
@@ -232,7 +232,7 @@ fn a_sticker_that_is_not_taken_is_said_to_wait(cx: &mut TestAppContext) {
 
     workspace.update_in(cx, |ws, window, cx| {
         let at = ws.messages_at(panel).expect("a room");
-        let sticker = What::Sticker(Box::new(image(2, "nap", false, true)));
+        let sticker = Kind::Sticker(Box::new(image(2, "nap", false, true)));
         let sticker = ws
             .to_send(at, sticker, false)
             .expect("nothing is on its way");

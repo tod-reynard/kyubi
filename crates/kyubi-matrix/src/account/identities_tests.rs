@@ -634,6 +634,11 @@ fn commands(acct: AcctId, room: RoomKey) -> Vec<(&'static str, bool, Command)> {
             Command::SendAttachment {
                 send_as,
                 room,
+                target,
+                thread: None,
+                answers: None,
+                notify: true,
+                confirmed: true,
                 send: AttachmentSend {
                     item: 1,
                     caption: None,
@@ -652,6 +657,7 @@ fn commands(acct: AcctId, room: RoomKey) -> Vec<(&'static str, bool, Command)> {
                 row,
                 target,
                 body: body(),
+                notify: true,
                 confirmed: true,
                 done: oneshot::channel().0,
             },
@@ -692,6 +698,7 @@ fn commands(acct: AcctId, room: RoomKey) -> Vec<(&'static str, bool, Command)> {
                 thread: None,
                 answers: None,
                 image: Box::new(sticker),
+                notify: true,
                 confirmed: true,
                 done: oneshot::channel().0,
             }),

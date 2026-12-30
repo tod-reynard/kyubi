@@ -42,7 +42,7 @@ use zeroize::Zeroizing;
 
 use crate::a11y::Pressable as _;
 use crate::os_contrast::SystemContrast;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, field_frame, scaled, spaced};
+use crate::theme::{RADIUS_CONTROL, Tokens, Wanted, field_frame, scaled, spaced};
 use crate::workspace::key_tip::ButtonLook as _;
 
 /// The window's actions.

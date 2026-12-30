@@ -3979,9 +3979,19 @@ a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`,
 since D138 a key icon, since D703 at the row's right edge), and the
 reply target a `Status` above the composer
 (`kyubi.panel.timeline.<p>.reply`); `escape` in the composer cancels a
-pending reply before it leaves. *Built (2026-12-05):* a message, reply
-or reaction the account's actor answers with "confirm first"
-(`composer.confirm_send`,
+pending reply before it leaves. *Built (2026-12-26):* at the end of that
+line stand a bell (`.reply.bell`, a toggle button), which says whether
+the reply notifies the person it answers, and a cross that ends the
+reply and leaves the text (`.reply.cancel`, `composer::CancelReply`). A
+click or `alt-i` turns the bell (`composer::ToggleReplyBell`), as do the
+composer's menu and the palette; struck through and faint it is off. It
+belongs to that reply and starts as `composer.notify_on_reply` says for
+the room. There is none on an answer to one's own message, in a thread,
+or while the message is still looked for
+([D695](architecture.md#decision-records)). The snapshot's `reply_bell`
+is `notifies`, `silent` or nothing (protocol 85). *Built (2026-12-05):*
+a message, reply or reaction the account's actor answers with "confirm
+first" (`composer.confirm_send`,
 [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account))
 waits in the panel, which adds `send_confirming` to its context and
 takes focus from the composer; the `AlertDialog`
@@ -4168,8 +4178,10 @@ presses it (`PressControl`), and so does `space`, but not while a
 sequence of Vim's keys or of a feature module begins with it. Only what
 has the keys has an outline. In all of them `ctrl-enter` sends too,
 `escape` drops the item (`Cancel`), `alt-q` asks for original quality
-and runs the step again (`ToggleOriginalQuality`), and `alt-c` confirms
-every kind of thing found (`ConfirmFindings`), once it is shown.
+and runs the step again (`ToggleOriginalQuality`), `alt-c` confirms
+every kind of thing found (`ConfirmFindings`), once it is shown, and
+`alt-i` turns the bell of the reply the file goes as (`ToggleReplyBell`,
+`.bell`), where it has one ([D695](architecture.md#decision-records)).
 `secondary-shift-enter` (`SendToRooms`), or the button
 *Send to several rooms…* (`.several`), sends the item and its caption to
 [several rooms](#sending-to-several-rooms), where the broadcast module
@@ -4237,6 +4249,7 @@ answered by a test on 2026-12-14;
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
 | `secondary-l` | `Composer` | open the dialog that drafts a poll, or close it and keep the draft (`composer::TogglePoll`, D1050); in a room, where polls are offered |
+| `alt-i` (`ctrl-alt-i` on macOS) | `Composer` | have the reply notify the person it answers, or not (`composer::ToggleReplyBell`, [D695](architecture.md#decision-records)) |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
 

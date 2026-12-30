@@ -377,7 +377,12 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     ("crates/kyubi-decoder/src/main.rs", "serve", Class::Decoding),
     (
         "crates/kyubi-decoder/src/client.rs",
-        "in_this_process",
+        "picture_here",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-decoder/src/client.rs",
+        "drawing_here",
         Class::Decoding,
     ),
     (

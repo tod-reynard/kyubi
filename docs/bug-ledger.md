@@ -13714,6 +13714,26 @@ found is answered under I or V, which would have come before it.
   `kyubi-matrix`'s `tests/quotes.rs`, which counts the requests.
 - **Fixed by**: this entry's commit (D694).
 
+### B1067. 2026-12-26, a reply that was cancelled goes out as a reply all the same
+
+- **Found by**: the review of the reply's bell and cross (D695), before
+  they landed.
+- **Where**: `kyubi-ui`'s `workspace.rs` (`escape_from`) and
+  `workspace/reply_bell.rs`, unverified shell.
+- **What goes wrong**: while Kyubi asks before a message is sent, or the
+  message is on its way, `escape` in the composer takes the reply off
+  the screen. What was handed over keeps it, so the message goes out as
+  the reply and mentions the person.
+- **Since**: the question before a send (2026-12-05), by `escape` alone.
+  The cross and its menu entry, which made it easy, never landed so.
+- **Would have caught it first**: the walk's rule that what the
+  interface claims is what is running
+  ([W](#checks-the-entries-call-for)), with a send held back.
+- **Regression test**: `a_reply_on_its_way_keeps_its_bell` in
+  `view_tests::reply_bell`.
+- **Fixed by**: this entry's commit: the cross is refused, and `escape`
+  leaves the composer instead.
+
 ### B1010. 2026-12-25, the profile switcher's question hears no key
 
 - **Found by**: the first view test of the question, before it landed.

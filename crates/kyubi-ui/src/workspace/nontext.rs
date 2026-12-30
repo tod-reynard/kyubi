@@ -56,10 +56,15 @@ impl NonText {
         self.at.panel = now;
     }
 
+    /// Whether it answers a message.
+    pub(super) const fn replies(&self) -> bool {
+        self.reply.is_some()
+    }
+
     /// The row it answers, to change where the room's rows get other keys.
     pub(super) const fn answers(&mut self) -> Option<&mut RowKey> {
         match &mut self.reply {
-            Some((row, ..)) => Some(row),
+            Some(reply) => Some(&mut reply.row),
             None => None,
         }
     }
@@ -135,9 +140,12 @@ impl Workspace {
             acct,
             room: at.room,
         };
-        let (answers, pooled, target) = match send.reply {
-            Some((row, pooled, target)) => (Some(row), pooled, target),
-            None => (None, send.root_confirmed, here),
+        let (answers, notify, pooled, target) = match send.reply {
+            Some(reply) => {
+                let (pooled, target) = (reply.confirmed, reply.target);
+                (Some(reply.row), reply.notify, pooled, target)
+            }
+            None => (None, true, send.root_confirmed, here),
         };
         let send_as = SendAs {
             acct,
@@ -152,6 +160,7 @@ impl Workspace {
                 thread: at.thread,
                 answers,
                 image,
+                notify,
                 confirmed: pooled,
                 done,
             }),
@@ -162,6 +171,7 @@ impl Workspace {
                 thread: at.thread,
                 answers,
                 send: file,
+                notify,
                 confirmed: pooled,
                 done,
             },

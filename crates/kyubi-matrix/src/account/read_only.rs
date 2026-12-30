@@ -165,8 +165,8 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::SendText { room, .. } | Command::SendReply { room, .. } => {
             Asks::Room(Act::Message, Outgoing::Message, *room, LookupFor::Room)
         }
-        Command::SendAttachment { room, .. } => {
-            Asks::Room(Act::Message, Outgoing::File, *room, LookupFor::Room)
+        Command::SendAttachment { room, thread, .. } => {
+            Asks::Room(Act::Message, Outgoing::File, *room, LookupFor::of(thread.as_ref()))
         }
         Command::SendSticker(send) => {
             Asks::Room(Act::Message, Outgoing::Sticker, send.room, LookupFor::of(send.thread.as_ref()))

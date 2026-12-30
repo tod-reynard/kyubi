@@ -876,8 +876,26 @@ impl Running {
             self.cx.background_executor.advance_clock(log_view::WAKE);
             self.cx.run_until_parked();
         }
+        self.log_rests();
         if !matches!(step, Step::Move(..)) {
             self.pointer_rests();
+        }
+    }
+
+    /// Lets the pause between two draws for the log's news end, where the log
+    /// is on screen and counted something that no frame shows yet. A flood of
+    /// errors draws the window at most once in that time (D814), so until
+    /// then the frame may lag behind the log. News still missing after the
+    /// pause is a stale frame.
+    fn log_rests(&mut self) {
+        let tally = self.ring.tally();
+        if tally.all != tally.seen
+            && self
+                .workspace
+                .read_with(&self.cx, |ws, _| ws.log_on_screen())
+        {
+            self.cx.background_executor.advance_clock(log_view::WAKE);
+            self.cx.run_until_parked();
         }
     }
 
@@ -1752,6 +1770,20 @@ fn a_tooltip_over_two_panels_is_an_overlay() {
         tip.left() < edge && edge < tip.right(),
         "it lies over the two panels' edge: {tip:?}, {edge:?}"
     );
+    end(running);
+}
+
+/// The same for the box over the composer, as the walk found it: the usage
+/// of a slash command chosen from the menu lies over the messages' faces.
+#[test]
+fn the_help_of_a_command_is_an_overlay() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    take(&mut running, &Step::Key("o"));
+    act(
+        &mut running,
+        Box::new(crate::accounts::composer::StartCommand),
+    );
+    take(&mut running, &Step::Press(161, 700));
     end(running);
 }
 
