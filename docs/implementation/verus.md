@@ -77,30 +77,31 @@ and time is never read.
 `reading`, `switch`, `levels`, `kept_read`, `database`, `room_sidebar`,
 `lock`, `log_file`, `image_packs`, `command_search`, `account_edit`,
 `reactions`, `link_browser`, `topic`, `knocking`, `taskbar`,
-`log_badge`, `encrypted_state`, `app_link`, `ticks`, plus `trusted`. The
-names for components 8 to 18 are **proposed**. A new decision gets its
-own module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it. Kept sends (component
-99) are `send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s. Which rooms a space keeps out of a broadcast (BR-21
-of component 49) is `broadcast_spaces`'s. What a file gives away
-(component 125) is `exposure`'s. Sealed settings (component 129) are
-`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
-`badges` module. The message a reply answers (component 139) is
-`replied`'s. Vim keys (component 123) are `vim`'s. How a sum is spelled
-(component 164) is `sums`'s. Long messages (component 135) are
-`long_message`'s. Deleting many messages (component 176) is `sweep`'s.
-The account's own name and picture in one room (component 182) are
-`own_member`'s. The profile network map (component 183) is
-`network_map`'s. The redacted source (component 188) is `source_copy`'s.
-The message index (component 157) is `message_index`'s. Beyond the two
-crates, [D18](../architecture.md#decision-records) has agents also try
-*verified islands*: synchronous kernels inside shell crates that touch
-library types. The principle is **decided**; the mechanics and the four
-candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
-`kyubi-media`) are **proposed** in
+`log_badge`, `encrypted_state`, `app_link`, `outside_link`,
+`link_registration`, `link_command`, `link_list`, `ticks`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. Which rooms a space keeps
+out of a broadcast (BR-21 of component 49) is `broadcast_spaces`'s. What
+a file gives away (component 125) is `exposure`'s. Sealed settings
+(component 129) are `sealed_settings`'s. Key badges (component 154) are
+in `keys`, in its `badges` module. The message a reply answers
+(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
+How a sum is spelled (component 164) is `sums`'s. Long messages
+(component 135) are `long_message`'s. Deleting many messages (component
+176) is `sweep`'s. The account's own name and picture in one room
+(component 182) are `own_member`'s. The profile network map (component
+183) is `network_map`'s. The redacted source (component 188) is
+`source_copy`'s. The message index (component 157) is `message_index`'s.
+Beyond the two crates, [D18](../architecture.md#decision-records) has
+agents also try *verified islands*: synchronous kernels inside shell
+crates that touch library types. The principle is **decided**; the
+mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
+`kyubi-settings` and `kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -325,6 +326,8 @@ From
   151).
 - **`ST-`** is the prefix of encrypted room state (component 185).
 - **`VI-`** is the prefix of Vim keys (component 123).
+- **`KL-`** is the prefix of app links, in `app_link`, `outside_link`,
+  `link_registration`, `link_command` and `link_list` (component 141).
 - **`QR-`** is the prefix of quick reactions (component 165).
 - **`ES-`** is the prefix of emoji that are found (component 193).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
@@ -1745,6 +1748,40 @@ the ledger entry is "How a sum is spelled, verified".
   beginning of the function body", which it calls a likely bug of its
   own.
 
+### Findings of 2026-12-26, links from outside
+
+Found by the verus-prover's run on KL-13 to KL-25, at the pinned
+release; the ledger entry is "App links (links from outside, and
+registering for them), partly verified".
+
+- **A trigger over a `let` that a `match` or an `if` gives is dropped.**
+  In
+  `let line = match system { .. }; match words(line) { Some(words) => if exists|k| .. bad(#[trigger] words[k]) ..`,
+  the `let` is put in its place, so the pattern holds an if-then-else.
+  Z3 warns that `'if' cannot be used in patterns` and drops the pattern;
+  the warning stands in the run's output without a file or a function,
+  and is no error. That such an `exists` is false can be proved; that it
+  is true cannot, with every term named. A specification function of its
+  own for the part under the `match` cures it. Whoever writes a
+  specification should prove once that such an `exists` can hold. In
+  `kyubi-core::link_command` that function is `spec_reads_line`. A
+  trigger that holds a list written out (`seq![..]`) is refused with an
+  error; there too a specification function for the list cures it.
+- **`compute_only` works out equality of characters, not their order.**
+  `'a' == 'b'`, `seq![..]` with `+`, `take`, `skip`, `update`, `insert`
+  and `remove`, a `match` and recursive functions are worked out.
+  `'a' < 'b'`, `c as u32`, a view of a string literal, a closure and
+  `contains` are not. So `kyubi-core::link_list` has each text once as
+  its characters (`listed_line`), proved equal by `reveal_strlit`, and
+  the rule once more without the others (`computed_put_in`), proved
+  equal to the specification for every input.
+- **`hide` steadies a proof that comes and goes.** A lemma that took 3
+  million units went past the limit when an unrelated function changed
+  in the file, several times in `link_list`. Hiding the functions that
+  the lemma only passes on kept the module below 10 million units a
+  function with six random seeds (`--smt-option smt.random_seed=<n>`),
+  which is a quick test of it.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -2057,13 +2094,15 @@ DC-5, DC-12 and DC-13, which of its answers are believed.
 Component 173 (fonts a theme brings) is on it too: FT-2, that no such
 file is cleaned, drawn in or handed to the system without a yes.
 
-Component 183 (the profile network map) is on it too: NM-1, that only
-accounts of the active profile contribute nodes, edges or `seen_by`
-entries, and NM-10, that opening a room visible to two or more active
-accounts under `All accounts` asks instead of picking one silently.
-Component 155 (changed identities) is on it too: CK-4 and CK-5, when
-nothing encrypted goes out into a room, CK-6, what takes a verification
-back, and CK-10, until when one that is owed keeps the room held.
+Component 141 (app links) is on it too: KL-13 to KL-17, which answer
+opens a link that a stranger chose. Component 183 (the profile network
+map) is on it too: NM-1, that only accounts of the active profile
+contribute nodes, edges or `seen_by` entries, and NM-10, that opening a
+room visible to two or more active accounts under `All accounts` asks
+instead of picking one silently. Component 155 (changed identities) is
+on it too: CK-4 and CK-5, when nothing encrypted goes out into a room,
+CK-6, what takes a verification back, and CK-10, until when one that is
+owed keeps the room held.
 
 ### Checking a spec by mutating it
 

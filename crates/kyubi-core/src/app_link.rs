@@ -25,6 +25,10 @@
 //!
 //! [`guarded`] is another matter: it keeps a key or a click that was meant for
 //! something else from changing the setting that a link opened (KL-9 to KL-12).
+//!
+//! Links that come from outside Kyubi are [`crate::outside_link`]'s (KL-13 to
+//! KL-17, D711), and what the system is told so that it hands them over is
+//! [`crate::link_registration`]'s (KL-18 and KL-19, D712).
 use crate::message_text::Address;
 use vstd::prelude::*;
 
@@ -1562,6 +1566,15 @@ pub open spec fn spec_is_unknown(text: Seq<char>) -> bool {
 /// KL-6, in values: the app links of a text in which no web address stands.
 pub closed spec fn spec_links_alone(text: Seq<u32>) -> Seq<(int, int)> {
     spec_links(text, Seq::empty())
+}
+
+/// KL-2. What a link's value says is what its case says. For the modules that hold an
+/// [`AppLink`] and cannot see how its value is defined.
+pub proof fn lemma_kl2_what_a_link_says(link: AppLink)
+    ensures
+        link is Unknown <==> link@ is Unknown,
+        link matches AppLink::Setting { key } ==> link@ == (AppLinkModel::Setting { key: key@ }),
+{
 }
 
 /// KL-1, in literal terms: how an app link begins, and that it draws as it is

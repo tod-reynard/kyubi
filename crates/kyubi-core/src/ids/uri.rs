@@ -2805,6 +2805,15 @@ pub proof fn lemma_id12_the_two_forms_are_apart(s: Seq<u8>)
     }
 }
 
+/// ID-9. A `matrix:` URI starts with `matrix:`, in any ASCII case.
+pub proof fn lemma_id9_how_a_uri_starts(s: Seq<u8>)
+    requires
+        spec_parse_matrix(s) is Ok,
+    ensures
+        starts_folded(s, matrix_scheme()),
+{
+}
+
 /// ID-9, ID-12. A Matrix link starts with `matrix:` or with `https://matrix.to/#/`,
 /// in any ASCII case, so with `m` or `h`. An address that starts with anything
 /// else is none, an app link (component 141) among them (HS-3).
