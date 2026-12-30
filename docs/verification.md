@@ -174,6 +174,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [181. The poll form](#181-the-poll-form)
   - [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room)
   - [183. The profile network map](#183-the-profile-network-map)
+  - [185. Encrypted room state](#185-encrypted-room-state)
   - [188. Redacted source](#188-redacted-source)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -330,6 +331,7 @@ attempt, successful or not, is recorded in
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
+| 185 | Encrypted room state | `kyubi-core::encrypted_state` | ST-1 to ST-9 | From inside an encrypted state event a value is taken only if its sender encrypted it, it is the state its key names and it is of no type a homeserver has to read; a room whose state was ever encrypted stays so; an encrypted value that can be read is shown over any plain one, and one that can't, or a plain one in such a room, is never shown without a mark; nothing leaves for such a room in the clear but the types a homeserver acts on or knows anyway; a value is sent again only as it is shown, and nothing is sent for a new member while the user does nothing, unless they turned that on ([D1090 to D1094](architecture.md#decision-records)); specified and audited 2026-12-26 |
 | 188 | Redacted source | `kyubi-core::source_copy` | RC-1 to RC-12 | In a redacted copy of an event nothing comes back out of a field that is removed, not even that it is an object, and in a field that nobody knows only the kinds of values are shown, at any depth; a text is cut whole, and without the real text every byte of a word that is copied lies in an entry of the public texts or, in HTML, of the names of tags and attributes; wherever a name to hide stands, it is hidden, or one public text holds all of it, or a name that starts before takes its first byte, and a name never stays, also not with the real text, which keeps words only in what people write and none in a tag, and stays only if the user asked for it and every name to hide was listed; no piece cuts a character; and a time is told by the whole seconds between it and the event's own, or, more than 366 days away, only as long before or long after ([D1120](architecture.md#decision-records)); RC-1 to RC-10 specified and proved 2026-12-26, RC-11 and RC-12 specified that day and proved 2026-12-27 |
 
 Components 8 to 39 are decisions that
@@ -718,6 +720,7 @@ existing one:
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the window bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593, D985](architecture.md#decision-records) |
 | Whether a library's record that says the same again is written or counted, when the number is said, and when the record is new again | [147. What a library says again](#147-what-a-library-says-again) | [D774](architecture.md#decision-records) |
+| Which value of a state a room shows where its state is encrypted, and with what mark; what is taken from inside an encrypted state event; in which form a state event leaves; and what is sent again for new members, and when | [185. Encrypted room state](#185-encrypted-room-state) | [D1090 to D1094](architecture.md#decision-records) |
 | Which log records count for the badge of the log's button, how many of them nobody has seen, what counts as seen, and whether the badge is loud | [151. The badge of the log's button](#151-the-badge-of-the-logs-button) | [D814](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040, D1041](architecture.md#decision-records) |
@@ -48995,6 +48998,145 @@ and active senders; zero heap growth beyond the capped output vectors.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 185. Encrypted room state
+
+**Purpose.** In a room with encrypted state (MSC4362) the name, the
+topic and most other state are `m.room.encrypted` events whose state key
+is `<type>:<state key>` of the event inside
+([D1090 to D1094](architecture.md#decision-records),
+[plans/encrypted-state.md](plans/encrypted-state.md)). What is taken
+from inside such an event, which value a room shows, in which form Kyubi
+sends one and when it sends one again are choices over plain data, so
+under D15 the core makes them: `kyubi-core::encrypted_state`, specified
+on 2026-12-26, audited (D89) and amended the same day.
+
+*Sketch (as frozen after the audit):*
+
+```rust
+pub const ASK_EVERY_MS: u64 = 60_000;
+pub enum Reading { Taken, OtherSender, NotState, OtherState, StaysPlain }
+pub enum Sealed { Absent, Open, Locked, Void }
+pub enum Plain { Absent, Older, Newer }
+pub enum Shown { Nothing, Plain, PlainMarked, Sealed, SealedDespitePlain, Locked,
+    PlainWhileLocked }
+pub enum Sending { Plain, Sealed, Refused }
+pub enum Resending { Again, NotEncrypted, Nothing, Picture, NotAllowed, Locked }
+pub enum History { Shared, Invited, Joined }
+pub enum AfterInvite { Never, Now, Later }
+pub fn stays_plain(kind: &str) -> (plain: bool);
+pub fn reading(by_sender: bool, named: Option<(&str, &str)>, inner: Option<(&str, &str)>)
+    -> (r: Reading);
+pub fn turned_on(before: bool, says: bool) -> (on: bool);
+pub fn shown(on: bool, sealed: Sealed, plain: Plain) -> (shown: Shown);
+pub fn wait_to_ask(asked: Option<u64>, now: u64) -> (wait: u64);
+pub fn sending(kind: &str, on: Option<bool>, can_seal: bool) -> (sending: Sending);
+pub fn resending(kind: &str, on: bool, sealed: Sealed, plain: Plain, may_change: bool)
+    -> (r: Resending);
+pub fn after_invite(on: bool, keys_sent: bool, history: History, joined: bool, acts: bool,
+    at_once: bool) -> (r: AfterInvite);
+```
+
+**The callers**, planned with D1090 to D1094 in `kyubi-matrix`:
+
+- `account/encrypted_state.rs` follows the rooms that have the flag. It
+  asks `turned_on` for each `m.room.encryption`, `wait_to_ask` before a
+  request, `reading` for each event it decrypts, and `shown` for the
+  name, the topic and the picture, which the room list, room info,
+  Manage, search and notifications take from it.
+- Every writer of a room's state asks `sending`.
+- `/resendstate`, the button in Manage and the conversion of a room ask
+  `resending` for each value. The task that follows the user's own
+  invitations asks `after_invite` at the invitation, at each message the
+  user sends to the room and at the join, with `acts` false at the last.
+
+**What the specification assumes**, and does not check:
+
+- `named` is the packed key split at its first colon, by
+  `str::split_once`. No event type has a colon, so an event whose inner
+  type has one is refused as another state.
+- `by_sender` is that matrix-sdk decrypted the event and did not find
+  that its key came from somebody else than the event's sender
+  (`VerificationLevel::MismatchedSender`). A key from the key backup
+  says nothing of its owner, and is taken, as it is for a message.
+- `Open` means that the event could be decrypted *and* was `Taken`. One
+  that was decrypted and not taken counts as `Void`, as does one that
+  was deleted; one that could not be decrypted counts as `Locked`, and
+  as `Absent` where its packed key names a type that stays plain, or no
+  state.
+- `Newer` goes by the server's time of both events. Where one has none,
+  the plain one counts as older. It changes a mark only.
+- `before` is remembered by the account over restarts. `on` is `None`
+  for `sending` until the account has read the room's
+  `m.room.encryption`, or learnt that it has none.
+- `can_seal` is matrix-sdk's own word that it will encrypt the event
+  (`EncryptionState::StateEncrypted`), read right before sending.
+- `may_change` goes by the level of `m.room.encrypted`, which is what
+  homeservers check, and by that of the type itself.
+- `keys_sent` is that the invitation went out with the room's keys
+  without an error, and that the present state was sent after the room's
+  history was last made shared: matrix-sdk decides for each key when it
+  is made whether an invitation takes it along.
+- The caller stops asking `after_invite` once the state was sent or the
+  person has left, and doesn't ask at all when they decline.
+
+**Properties.**
+
+- ST-1. The types that stay plain: exactly MSC4362's eight. Second
+  statement: the literal clause of `stays_plain`.
+- ST-2. What is taken from inside an event: only what its sender
+  encrypted, only a state event, only the state its packed key names,
+  and no type that stays plain; the answer is the first of these that
+  fails. So the members, roles and encryption of a room are never read
+  from inside one. Second statements: the literal clauses of `reading`,
+  and `lemma_es2_events_in_values`.
+- ST-3. Once encrypted, a room's state stays so. The clause of
+  `turned_on` is the whole rule.
+- ST-4. What is shown. Without encrypted state the plain value; with it
+  the encrypted one wherever it can be read, else the plain one or none,
+  and always with a mark. A value that was deleted or not taken is none.
+  Second statements: the clauses of `shown`, one for each mark.
+- ST-5. What leaves. In a room with encrypted state, and in one of which
+  that isn't known yet, only these leave as they are: the types that
+  stay plain, `m.space.child`, `m.space.parent`, and four more that a
+  homeserver acts on or knows anyway: `m.room.server_acl`,
+  `m.room.policy`, `m.room.canonical_alias` and `m.room.tombstone`. What
+  can't be encrypted doesn't leave. Second statements: the literal
+  clauses of `sending`, and `lemma_es5_what_is_read_is_sent_encrypted`.
+- ST-6. What is sent again: every value that belongs encrypted, that the
+  account can read and may change, among them a plain one, but for a
+  picture (D1092). One that can't be read, or that was deleted, never
+  is, so that no older plain value takes its place. Second statements:
+  the clause of `resending` on `Again`, and those that hold it against
+  `sending` and `shown`.
+- ST-7. After an invitation the state is sent again as soon as the one
+  invited can get a new key of the room, and only while the user does
+  something there themself, unless the setting allows more. Never where
+  the keys went along with a shared history. Second statements: the
+  literal clauses of `after_invite`.
+- ST-8. The homeserver is asked for a room's encrypted state at once the
+  first time, and then at most once in a minute. Second statement: the
+  clause of `wait_to_ask` on the sum.
+- ST-9. Totality. No function has a precondition, and none panics.
+
+**Readings chosen**, where the decisions are silent:
+
+1. **A packed key without a colon** names no state.
+2. **A clock that went back** makes the request wait a whole minute.
+3. **Asked for a room whose state isn't encrypted**, `shown` passes over
+   an encrypted value it may have: Kyubi asks for none there.
+4. **The order of the refusals** of `resending`: a value that isn't
+   there is `Nothing` and a plain picture `Picture` also for an account
+   that may not change it, and one that may not be changed is
+   `NotAllowed` also where it can't be read.
+5. **The keys of an invitation with a history that isn't shared** don't
+   count as sent: matrix-sdk marks no key of such a room as shareable.
+
+**Not proved.** What is assumed, above; that the value shown is the
+newest one, which a homeserver can withhold as it can any state; and
+that every writer asks `sending`, which a test of the sources holds.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 188. Redacted source
 
 **Purpose.** A message's source can be copied so that somebody who looks
@@ -49548,6 +49690,7 @@ island lands.
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | Which browser a link opens in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of which browser a link opens in"), by neither Verus role ([D77](architecture.md#decision-records)), from D900, D901, D902 and the prose of LB-1 to LB-14 and not from the specification functions: `leaves_behind` and `may_set_for_profile` over all nine policies; `decide` and `may_open` over every kind of link, every policy, every rule, every consent, `doubtful`, `ask` and `pooled`, with every list of up to three browsers over three keys, repeated keys among them, and every last and system browser, the lists built through a `match` with no wildcard, against the sentences of D900 and D902 written as code; `offered` over the same lists; `start` over all eight cases; `consent_after` over all 18; and `names_another_site` on random host names with and without `www.`, dots and capitals, against the same comparison written with the standard library's string functions |
 | Which form of a room's topic is shown | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's topic"), by neither Verus role ([D77](architecture.md#decision-records)), from D950 and Matrix 1.20's `m.room.topic` and not from the specification functions: every list of up to four forms, each of every kind, built through a `match` with no wildcard, with text and without, under a `topic` that is blank and one that is not, against a walk with the standard library's iterators; and in the shell, through the function that reads the event: the specification's example, `topic` missing, null, empty and white space, `m.topic` missing and malformed, an entry that is malformed before one that is not, a `mimetype` that is missing, and HTML that draws nothing |
+| Encrypted room state | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of encrypted room state"), by neither Verus role ([D77](architecture.md#decision-records)), from D1090 to D1094 and MSC4362 without reading the specification functions: random types and state keys, among them MSC4362's eight and near misses; every combination of forms, permissions, histories and moments; and random times around the minute |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TV-1 to TV-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
 | See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, D1002, D1004, D1008, the plan's table and the prose of TW-1 to TW-15: `window_effect` over all 1,920 inputs, built through a `match` with no wildcard, against the plan's table and, with a picture, for `Clear`, in high contrast and with the system's setting off, D1004 and D1008; `parts` over every combination of its two switches and of nothing, 0, 60, 100, 101 and 255 in each opacity, against D1008, the gap with it, and `panel_opacity` over what it answers in all four places; `grain` over random grounds, covers, shades and up to three inks, against WCAG's formula in floating point over specks of black, white and random colours at random strengths: at the answer every ink can be read, one percent above it, up to the one wanted, some ink cannot, and an ink that is hidden without a grain gives 0; `seen` over the same grounds and any grain: every colour mixed twice at random lies between its two ends in each channel, both ends come up in a walk over each channel by itself, and `cover` for a card over them against the same formula over three mixes; `cover` with `ANYTHING` behind over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100. Both also over shades drawn at random, crossed ones among them, with the colours behind drawn from between the two ends, the ends themselves, and the inks where they lie between: at the answer every ink can be read, at each lower percentage from the one wanted some ink cannot, a set of shades inside another never gives more, and `ANYTHING` gives the most |
