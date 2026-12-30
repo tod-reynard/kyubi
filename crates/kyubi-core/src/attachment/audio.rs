@@ -48,6 +48,9 @@ pub enum BoxVerdict {
     Media,
     /// It says what kind a track is, and stays without its name.
     Handler,
+    /// It says which version of the format a file is, and stays without the
+    /// brands [`super::brand_known`] does not know. Only of a video.
+    Brands,
     /// It says which file holds the samples, and stays without the name of
     /// one.
     References,
@@ -119,7 +122,8 @@ pub open spec fn spec_box_verdict(code: u32, others: bool) -> BoxVerdict {
 pub open spec fn spec_entry_kept(code: u32) -> bool {
     code == 0x6573_6473 || code == 0x616c_6163 || code == 0x6461_6333 || code == 0x6465_6333 || code
         == 0x644f_7073 || code == 0x6274_7274 || code == 0x6368_616e || code == 0x6368_6e6c || code
-        == 0x7372_6174 || code == 0x6672_6d61 || code == 0x656e_6461 || code == 0x6d70_3461
+        == 0x7372_6174 || code == 0x6672_6d61 || code == 0x656e_6461 || code == 0x6d70_3461 || code
+        == 0x6461_6d72 || code == 0x5341_3344
 }
 
 /// AT-50. The verdict on one box inside an entry of a sample description.
@@ -302,7 +306,9 @@ pub fn entry_verdict(code: u32) -> (r: BoxVerdict)
         | 0x7372_6174
         | 0x6672_6d61
         | 0x656e_6461
-        | 0x6d70_3461 => BoxVerdict::Keep,
+        | 0x6d70_3461
+        | 0x6461_6d72
+        | 0x5341_3344 => BoxVerdict::Keep,
         0x6466_4c61 => BoxVerdict::Blocks,
         0x6672_6565 | 0x736b_6970 | 0 => BoxVerdict::Empty,
         _ => BoxVerdict::Drop,

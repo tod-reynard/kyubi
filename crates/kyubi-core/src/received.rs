@@ -22,8 +22,9 @@
 //! is not fetched again (RF-5).
 //!
 //! [`message_opens`] says what `enter` or `o` does on a message: an image is
-//! shown, and so is a file that claims to be text (D570), another file is
-//! saved, and a message without a file has its first link opened. [`zoom_stepped`] and [`zoom_clicked`] give the viewer's next
+//! shown, and so is a video and a file that claims to be text (D570), a sound
+//! plays, another file is saved, and a message without a file has its first link
+//! opened. [`zoom_stepped`] and [`zoom_clicked`] give the viewer's next
 //! [`ViewZoom`], in whole thousandths of a device pixel for each image pixel.
 //! The shell measures the scale the image has and the one that fits it, and
 //! keeps the geometry in floating point: the fit itself, the zoom round the
@@ -56,15 +57,21 @@ pub enum MessageFile {
     /// A file that claims to be text ([`crate::text_file::text_claim`]), which
     /// the viewer can show (D570).
     Text,
-    /// Any other file: a video, sound or a plain file.
+    /// A video, which the viewer can play (D851).
+    Video,
+    /// A sound, which the message can play (D851).
+    Sound,
+    /// Any other file.
     Other,
 }
 
 /// What `enter` or `o` on a message does.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Opens {
-    /// It opens the media viewer on the message's image or text file.
+    /// It opens the media viewer on the message's image, text file or video.
     Viewer,
+    /// It plays the message's sound where the message is, or pauses it.
+    Play,
     /// It saves the message's file (D300).
     Save,
     /// It opens the message's first link.
@@ -88,7 +95,8 @@ pub enum ViewZoom {
 /// its links only when it has none.
 pub closed spec fn spec_message_opens(file: MessageFile, links: bool) -> Opens {
     match file {
-        MessageFile::Image | MessageFile::Text => Opens::Viewer,
+        MessageFile::Image | MessageFile::Text | MessageFile::Video => Opens::Viewer,
+        MessageFile::Sound => Opens::Play,
         MessageFile::Other => Opens::Save,
         MessageFile::None => if links {
             Opens::Link
@@ -411,8 +419,8 @@ pub proof fn lemma_rf4_the_limit_in_values()
 /// Decides what `enter` or `o` does on a message, from the file it carries
 /// and whether it holds a link.
 ///
-/// - RF-7: an image and a file that claims to be text (D570) open the viewer;
-///   any other file is saved; without a file the first link opens when there
+/// - RF-7: an image, a video and a file that claims to be text (D570) open the
+///   viewer; a sound plays; any other file is saved; without a file the first link opens when there
 ///   is one, and nothing happens otherwise. A file decides alone: a link in
 ///   its caption does not matter.
 /// - RF-6: the function has no precondition and never panics.
@@ -420,13 +428,16 @@ pub fn message_opens(file: MessageFile, links: bool) -> (opens: Opens)
     ensures
         opens == spec_message_opens(file, links),
         // RF-7. Each answer, exactly when.
-        opens == Opens::Viewer <==> file == MessageFile::Image || file == MessageFile::Text,
+        opens == Opens::Viewer <==> file == MessageFile::Image || file == MessageFile::Text || file
+            == MessageFile::Video,
+        opens == Opens::Play <==> file == MessageFile::Sound,
         opens == Opens::Save <==> file == MessageFile::Other,
         opens == Opens::Link <==> file == MessageFile::None && links,
         opens == Opens::Nothing <==> file == MessageFile::None && !links,
 {
     match file {
-        MessageFile::Image | MessageFile::Text => Opens::Viewer,
+        MessageFile::Image | MessageFile::Text | MessageFile::Video => Opens::Viewer,
+        MessageFile::Sound => Opens::Play,
         MessageFile::Other => Opens::Save,
         MessageFile::None if links => Opens::Link,
         MessageFile::None => Opens::Nothing,
@@ -563,7 +574,7 @@ pub fn zoom_clicked(zoom: ViewZoom, fit: u32) -> (clicked: ViewZoom)
 
 /// RF-7. The links of a message with a file change nothing, and those of a
 /// message without one are all that matters: no message without a file opens
-/// the viewer or saves. A text file is opened as an image is, and never as
+/// the viewer, plays or saves. A text file is opened as an image is, and never as
 /// another file; and in values, each kind.
 pub proof fn lemma_rf7_a_file_wins_over_links(file: MessageFile, links: bool)
     ensures
@@ -584,6 +595,10 @@ pub proof fn lemma_rf7_a_file_wins_over_links(file: MessageFile, links: bool)
         spec_message_opens(MessageFile::Text, true) == Opens::Viewer,
         spec_message_opens(MessageFile::Text, false) == Opens::Viewer,
         spec_message_opens(MessageFile::Image, true) == Opens::Viewer,
+        spec_message_opens(MessageFile::Video, true) == Opens::Viewer,
+        spec_message_opens(MessageFile::Video, false) == Opens::Viewer,
+        spec_message_opens(MessageFile::Sound, true) == Opens::Play,
+        spec_message_opens(MessageFile::Sound, false) == Opens::Play,
         spec_message_opens(MessageFile::Other, true) == Opens::Save,
         spec_message_opens(MessageFile::None, true) == Opens::Link,
         spec_message_opens(MessageFile::None, false) == Opens::Nothing,

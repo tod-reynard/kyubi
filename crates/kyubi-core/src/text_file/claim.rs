@@ -307,7 +307,7 @@ pub(crate) fn folded(text: &[char], from: usize, to: usize) -> (folded: String)
 }
 
 /// The place of the last full stop of a name, if it has one.
-fn last_dot(name: &[char]) -> (at: Option<usize>)
+pub(crate) fn last_dot(name: &[char]) -> (at: Option<usize>)
     ensures
         at is Some <==> spec_last_dot(name@) is Some,
         at matches Some(at) ==> spec_last_dot(name@) == Some(at as int) && at < name.len(),

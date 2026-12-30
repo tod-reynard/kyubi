@@ -230,8 +230,10 @@
 //!
 //! For received pictures and video, which a confined process of its own
 //! decodes: when it may be given a file, which of its answers are believed,
-//! and when it is asked or started again ([`decoding`]). An SVG picture has
-//! limits of its own there ([`decoding::drawing`]).
+//! and when it is asked or started again ([`decoding`]). For one that plays:
+//! what it is asked, what it may answer, and which bytes of its file it gets
+//! ([`playing`]). An SVG picture has limits of its own there
+//! ([`decoding::drawing`]).
 //!
 //! For the fonts a theme brings: which files may be one font, when the user is
 //! asked about it, when it is cleaned and drawn in, and which font a name means
@@ -478,6 +480,8 @@ pub mod person;
 
 pub mod pins;
 
+pub mod playing;
+
 pub mod poll;
 
 pub mod privacy_audit;
@@ -539,6 +543,8 @@ pub mod space;
 pub mod space_order;
 
 pub mod status_bar;
+
+pub mod stills;
 
 pub mod storage;
 

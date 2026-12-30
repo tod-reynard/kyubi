@@ -342,6 +342,20 @@ impl DecodePermit {
     spec fn issued_for_a_fit_process(self) -> bool {
         spec_unfit(Some(self._report@)) is None
     }
+
+    /// DC-1. What a permit says of its process, for the modules that take one.
+    pub proof fn lemma_fit(tracked &self)
+        ensures
+            self.report().protocol == PROTOCOL,
+            !self.report().reads_files,
+            !self.report().writes_files,
+            !self.report().network,
+            !self.report().programs,
+            !self.report().parent,
+            !self.report().new_code,
+    {
+        use_type_invariant(self);
+    }
 }
 
 /// What is asked for, a picture or a file, and how large it may be. A picture is

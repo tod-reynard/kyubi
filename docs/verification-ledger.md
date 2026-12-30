@@ -85179,6 +85179,541 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the specifier's hint, an invariant that what is shown from
   here is what is shown from the start, was used as given.
 
+### 2026-12-26, The playing process, specified
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  VP-1 to VP-8, in the new module `kyubi-core::playing`, for
+  [D841 and D851](architecture.md#decision-records), and
+  `DecodePermit::lemma_fit` in `kyubi-core::decoding`, which gives
+  another module what DC-1 says of a permit. The commit that added this
+  entry freezes the spec for its audit. The bodies and proofs are in it
+  too and verify; they count as a draft until the audit is answered.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  shell (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8, for the specification, the bodies and the proofs; no
+  specifier or prover of its own. The audit is the check by another
+  model (D89).
+
+- **Size**: `playing.rs` has seven types, one of them a token with a
+  type invariant and one for the specification only; three constants;
+  four methods, `share` and one private helper; seven open rules as
+  specification functions; and seven lemmas, of which three are proved
+  by induction over a run of messages and four hold by evaluation.
+
+- **Effort**: one session. Focused runs of the module, about 100 seconds
+  each: the first failed on two of Verus's own lints and on the bound of
+  a picture's bytes, which needed the type invariant; the next gave 15
+  verified, 0 errors; with the model of a whole talk and its lemmas, 22
+  verified, 0 errors at the first try.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: none tried yet; they follow the audit.
+
+- **Second check**: `kyubi-player`'s tests with a process that lies
+  (`tests/it/hostile.rs`): their expected results come from D851.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit, in the entry below.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-26, The playing process, audited, revised and proved
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  VP-1 to VP-9, in `kyubi-core::playing`. VP-9 and the functions
+  `side_to_ask`, `given`, `gone` and `is_over` are new. Proved: all.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit `claude-fable-5-2` as the
+  verus-auditor, at `high`. The revision and its proofs
+  `claude-opus-5-6`, the session that builds the shell, at 8.
+
+- **Size**: counted without blank and comment lines, `playing.rs` has
+  793 lines: ten types, five constants, twelve functions and one private
+  helper, and nine lemmas, three of them inductions over a run of
+  messages.
+
+- **Effort**: one session after the audit, two focused runs: the first
+  stopped at a name in the body that hid a function's, the second gave
+  40 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: twelve, tried by the author on a copy in two runs; Verus
+  refused each, by a clause or lemma of its own. Slips, the body alone:
+  a picture asked for though the place is unknown; the place known after
+  a call-off; four bytes for a moment of sound; `is_over` asks for
+  another phase; `share` gives more than has arrived; the clock runs
+  while the process waits; it ends at once. Misreadings, body and
+  specification together: 2 MiB at once; a side of one pixel; a failed
+  jump ends the talk; the file's end told where it is not known; work
+  before a wait is free. No independent mutation pass was made.
+
+- **Second check**: `kyubi-player`'s tests with a process that lies and
+  with real files (`tests/it/hostile.rs`, `tests/it/files.rs`): their
+  expected results come from D851 and the plan.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the auditor found no way in which a hostile answer is
+  believed that D851 rules out. Its findings and the answers: (1) wrong:
+  a picture could be asked for with a side of one pixel, for which the
+  player makes two, so that an honest process was ended: accepted, 2
+  pixels at least, and `side_to_ask`. (2) Wrong: `share` told a caller
+  that asked for no bytes that the file ends: accepted, it waits. (3)
+  Weak: the plan has the core say when a silent process is ended, and
+  the shell did: accepted, VP-9 and `Patience`. (4) Weak: a question
+  could be called off while the process works, against the reading that
+  it waits: accepted, the talk knows whose turn it is. (5) Weak: the
+  shell could not see that a talk is over, and did not end a process
+  that said it can't go on: accepted, `is_over`. (6) Weak: `share` knows
+  nothing of a hash that did not match: left to the loading's component,
+  and said so under *Not proved*. (7) Doubt: after a question that was
+  called off the next picture could be asked for, though its place is
+  unknown: accepted, only a jump. (8) Doubt: D850 asks once more for a
+  picture whose process ended: not for a video, now a reading. (9)
+  Doubt: files over 512 MiB: Q1142, for the loading's component. The
+  revision was not audited again.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-26, A file that loads while it plays, and its time, specified
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  VP-10 to VP-18, in the new submodules `arriving` and `clock` of
+  `kyubi-core::playing`, for [D851](architecture.md#decision-records)
+  and rule 4 of
+  [received media](privacy-and-security.md#received-media). The commit
+  that added this entry freezes the spec for its audit. The bodies and
+  proofs are in it too and verify; they count as a draft until the audit
+  is answered.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  shell, at a reasoning-effort setting of 8, for the specification, the
+  bodies and the proofs. The audit is the check by another model (D89).
+
+- **Effort**: one session. Focused runs of both submodules: one stopped
+  at the type of three literals in a lemma, the next gave 38 verified, 1
+  error, a shift by 63 bits whose value the solver doesn't know, and the
+  third 39 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: none tried yet; they follow the audit.
+
+- **Second check**: none yet; the tests of the loading and of the player
+  come with their code.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.
+
+### 2026-12-26, A file that loads while it plays, and its time, audited and proved
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  VP-10 to VP-19, in `kyubi-core::playing::arriving` and
+  `kyubi-core::playing::clock`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit of the frozen spec by
+  `claude-fable-5-2` (`verus-auditor`, `high`); the answers, the bodies
+  and the proofs by `claude-opus-5-6` at a reasoning-effort setting of
+  8\.
+
+- **What the audit found**, in the clock, none of it in what a hostile
+  file may reach (VP-10 to VP-13 held against its attempts):
+
+  - Nothing told VP-17 that the file had ended, so that a file whose
+    sound ends before its pictures would have stood at its last sound
+    for ever. `Waiting` has `over` now, and three functions in place of
+    one with three answers.
+  - Sound that comes later in the file than its moment took the clock
+    back, and sound that begins late, or has a gap, let the pictures
+    before it be skipped. Both are VP-19 now, which decides what the
+    card gets.
+  - A file whose rest didn't come never told the player that it ends,
+    which would have waited for more. VP-12 says so now.
+  - `Arriving` could be copied, and a copy would have gone on giving
+    bytes after the file was found altered. It can't be any more, which
+    a doctest holds.
+  - Which moment `heard` gets, and what the shell must keep in order,
+    was left open. Section 168 says it.
+
+- **Effort**: one session, four focused runs after the audit. Two
+  stopped at syntax, one at a tuple's field used in a match, and the
+  last gave 47 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: eleven slips, one in each body, and six misreadings, each
+  in the body and in the first statement of its rule together (a hash
+  asked of a file that has none, half the size limit, bytes of an
+  altered file still given, two pictures in place of four, no silence
+  before late sound, a wrong rate of sound). Verus refused all 17.
+
+- **Second check**: the tests of `kyubi_player::playback`, whose
+  expected moments come from the files and not from the rules, six of
+  them with made pictures and sound and six with real files through the
+  real process.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.
+
+### 2026-12-26, Asking for a file again and decrypting from its middle
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  VP-20 to VP-22, in the new submodule `kyubi-core::playing::fetching`.
+  Its audit follows with the rest of the player.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  shell, at a reasoning-effort setting of 8, for the specification, the
+  bodies and the proofs.
+
+- **Effort**: two focused runs, 11 and then, with `judged`, 12 verified,
+  0 errors. None failed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: none tried yet; they follow the audit.
+
+- **Second check**: the tests of `kyubi-matrix`'s `streams`, which break
+  a connection, refuse, ask to wait, and compare pieces from many places
+  with the file before it was encrypted.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*, and
+  that a server's answer means what its status says.
+
+### 2026-12-26, component 168, what plays, steps back and where a video stands (VP-23 to VP-27, RF-7)
+
+- **What**: which plain files claim to be videos or sounds, what opening
+  one does, one picture back, when a file is said to load, the size a
+  video is drawn at, and the moment that a press on its bar means. The
+  same session wrote specification, bodies and proofs beside the shell
+  that calls them.
+
+- **Outcome**: verified. Its audit follows with the rest of the player.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, at a reasoning-effort setting
+  of 8.
+
+- **Effort**: `playing::claim`, `playing::clock`, `received` and
+  `text_file::claim` together 137 verified, 0 errors; `playing::view` 9
+  verified, 0 errors, run again after a precondition was made weaker.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: none tried yet; they follow the audit.
+
+- **Second check**: `crates/kyubi-ui/tests/core/playing.rs`, written
+  from the documentation's tables, and the player's view tests.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+### 2026-12-26, component 168, audit of VP-19 to VP-27 and RF-7, and its repairs (VP-17, VP-20, VP-24, VP-25, VP-28)
+
+- **What**: the `verus-auditor` read the frozen specs of what the sound
+  card gets, how a file is asked for, where the cipher stands, what a
+  file claims to be, steps back, when a file is said to load, sizes,
+  bars, and what opening a message does. Its findings were then
+  repaired, with a finding of the shell-reviewer that was a rule too
+  weak, and VP-28 is new.
+
+- **Outcome**: verified. One rule was wrong (VP-25, B1128), one too weak
+  for a hostile process (VP-17, B869), and three left something to the
+  shell or to one clause alone:
+
+  - VP-24: the caller doubled the distance of a step that had led
+    nowhere before it asked the core. The core does it now.
+  - VP-20: after a refusal the counter could be asked again and would
+    have said "wait". Given up is final now, and the lemmas speak of
+    whole runs of answers instead of one.
+  - RF-7: the text still counted videos and sounds as other files.
+
+  Three doubts were settled by writing the reading down (`.mts`, `.dts`,
+  502, the volume's bar), not by a change.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit `claude-fable-5-2` at `high`; the
+  repairs `claude-opus-5-6`, at a reasoning-effort setting of 8.
+
+- **Effort**: `playing::clock` and `playing::fetching` together 66
+  verified, 0 errors, at the first run; `playing::clock` twice more, 51
+  and then 49 verified, after lints asked for another shape of one hint
+  and one lemma became a loop invariant.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: twelve slips in the bodies of `clock`, `fetching`,
+  `view`, `claim` and `message_opens`, and five misreadings, each in a
+  body and its first statement together (no limit on the number of
+  pictures, a step doubled at most six times, a file that loads as soon
+  as its pictures end, given up but not for good, a sound that opens the
+  viewer). Verus rejected all seventeen.
+
+- **Second check**: `kyubi-player`'s `hostile_play` tests against a
+  stand-in for a process that was taken over, and its tests of files
+  whose tracks differ in length.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit above; the repairs were not audited again.
+
+### 2026-12-26, Attachment decisions (AT-28, AT-38 beside the player), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  the lemmas `lemma_cut_chars` and
+  `lemma_at38_a_cut_keeps_the_extension` in `attachment/saved.rs`,
+  re-run after component 168 was merged with the work landing before it.
+  No statement changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, at a reasoning-effort setting
+  of 8, not as a Verus role.
+- **Size**: `#[verifier::spinoff_prover]` on the first; the second's
+  last step became a lemma of its own, `lemma_unreserved_extension`.
+- **Effort**: three runs of the whole crate, two that failed on one
+  lemma each and one that verified.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: none.
+- **Mutants**: none; no contract and no body changed.
+- **Second check**: none.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none; no spec changed.
+- **Notes**: each lemma ran out of the default rlimit in the whole
+  crate, the second only once the first had its own solver, though the
+  tree without the player verified (9703, 0 errors). Alone, the first
+  uses 0.2 of the 30 million units it may, and the second used 6.3; in
+  two parts it uses 1.1 and 0.2.
+
+### 2026-12-27, The decoding process (which HEIC and AVIF files are drawn), verified
+
+- **Component and properties**:
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  DC-14 to DC-18, new for D856, in `kyubi-core::stills`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, the proof and the shell,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8) in one session. The audit, `claude-fable-5-2` as the
+  verus-auditor. No verus-specifier and no verus-prover took part.
+- **Size**: 11 spec functions, 15 exec functions and four lemmas; 34
+  items verified.
+- **Effort**: about ten runs of the module. The proof held first with 32
+  items, before the audit; two runs of the lemma on tiles failed for a
+  trigger inside an inner quantifier.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: `lemma_dc14_what_a_drawn_file_is`,
+  `lemma_dc15_steps_in_values`, `lemma_dc16_what_drawn_tiles_are` and
+  `lemma_dc17_what_lies_over_in_values`, the last two after the audit.
+- **Mutants**: 21, all refused. Nine misreadings, in the specification
+  and the body together: a picture mirrored before it is turned; turned
+  before it is cut; tiles that are cut; a tile that is a map; one that
+  is turned; a map over a cut picture; steps compared by what they do
+  and not by their property; no size needed; a map as the main picture.
+  Twelve slips in the body: multiplied colours passed over; two maps; a
+  map of two pictures; one that isn't drawn itself; two lists of tiles;
+  none; a tile with a map; an unknown step; the same step twice;
+  everything refused; plain where a map can't be followed; a place
+  beyond the end.
+- **Second check**: `crates/kyubi-player/tests/it/items.rs`, over files
+  put together for it, and `tests/it/stills.rs`, over pictures of
+  `avifenc` and `heif-enc` through the real program, by the author of
+  the specification.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor read it after the proof and found
+  no ordinary file that is refused beyond the two readings written down.
+  Four files showed that what the core is told was not all that FFmpeg
+  reads: a `pitm` outside `meta`, a map known by the beginning of its
+  name, a film beside the picture, a second `ipma`. That is repaired in
+  the shell, which now gives FFmpeg a file it wrote itself. The second
+  statements of DC-16 and DC-17 said less than claimed and are new; the
+  prose of DC-17 says one reference where it said one item; and that a
+  map without steps is turned with its picture became a reading.
+
+### 2026-12-26, Attachment decisions (HEIC and AVIF that move), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  AT-9 changed for D856, in `kyubi-core::attachment::action`: a HEIC or
+  AVIF file that moves is not re-encoded.
+  [153. The decoding process](verification.md#153-the-decoding-process),
+  DC-1: the version of the messages is 3.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, at a
+  reasoning-effort setting of 8), in the session that wrote D856 and the
+  shell. No verus-specifier and no verus-prover took part.
+- **Size**: one condition in the spec function and the body, two lines
+  of lemmas.
+- **Effort**: one run of the modules `attachment::action`,
+  `attachment::video` and `decoding`, which verified.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: `lemma_at9_the_action_of_each_type`, which
+  existed and says the new rule by type.
+- **Mutants**: 2, both refused: a file that moves is re-encoded, and one
+  that nothing decodes is.
+- **Second check**:
+  `at9_at10_the_action_follows_the_type_the_settings_and_the_parse` in
+  `kyubi-media`'s `processing.rs`, over every type and fact, by the
+  author of the spec.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none.
+
+### 2026-12-26, Attachment decisions (what stays of a video), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  AT-60 to AT-67, new for D855, in `kyubi-core::attachment::video`; AT-9
+  changed in `attachment::action`; AT-50's list has `damr` as well.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8), in the session that wrote D855 and the shell. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, body and proof.
+- **Size**: about 1,700 lines of `attachment/video.rs`, more than half
+  of them names in values.
+- **Effort**: nine runs of the module. One was refused for a match arm
+  with both `|` and a guard. One failed on `unnamed_parts`, whose loop
+  had to say that everything from the last sample's beginning on is in a
+  sample. One failed after the audit's repairs, on two lines that still
+  stated the old verdict and on the rlimit of the names in values, now
+  two lemmas. AT-65 to AT-67 and the longer AT-64, written after the
+  review of the shell, verified at the first run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: `lemma_at62_names_in_values`,
+  `lemma_at62_descriptions_in_values`, `lemma_at63_in_values`,
+  `lemma_at63_apart_in_values`, `lemma_at63_inside_in_values`,
+  `lemma_at64_in_values`, `lemma_at65_in_values`,
+  `lemma_at66_in_values`, and `lemma_at9_the_action_of_each_type`, which
+  existed and says the new rule.
+- **Mutants**: 16, each a misreading of the rule in the body and the
+  spec function together: a second sound passes, `amve` goes, a colour
+  profile stays, the end of a box stays, samples side by side are
+  refused, a sample may end one byte behind, the shorter of two lengths
+  counts, one byte a sample is believed, a sound that is switched off
+  passes, the format is not asked for the size of a sound, `CAEP` is a
+  known brand, a whole second of hidden pictures passes, the end is not
+  asked, the beginning is not asked, a file whose times begin late is
+  asked, and edits may go back. 14 were refused. The second of pictures
+  and the late beginning verified, so `lemma_at66_in_values` got a line
+  for each and refuses them.
+- **Second check**: the tests of `kyubi-media`'s `audio_parts`,
+  `pipeline.rs` and `corpus.rs`, by the author of the spec; and 22 files
+  that FFmpeg 6.1.1 wrote (H.264, HEVC, VP9, ProRes, Motion JPEG, MPEG-4
+  with AAC, Opus, AC-3 and plain sound, one in fragments, one with a
+  time code, one with subtitles, four cut without encoding), of which
+  every decoded frame was the same before and after; the four that were
+  cut are asked about, and the whole ones are not. One by neither Verus
+  role is owed (D77).
+- **Human help**: none.
+- **Unsupported features met**: a match arm with an or-pattern and a
+  guard.
+- **Trusted assumptions added**: none.
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-26, with
+  the callers. It found that `amve` was dropped, which HDR videos of
+  iPhones need (B1305); that a packed sound in an old file could lose
+  the end of each piece (B1306); that `damr` was dropped; that boxes
+  beside `moov` were emptied though a sample could lie in one; that a
+  second sound passed without a word; and that the marks of panoramas
+  and of pictures for two eyes went. The `shell-reviewer` (Claude Opus
+  5.6) then found what AT-64 to AT-67 say now (B1308 to B1311). Each is
+  repaired, and the repairs were not audited again. The owner has not
+  read the clauses.
+- **Upgrade breakage**: none yet.
+
 ### 2026-12-23, App links (links from outside, and registering for them), not verified
 
 - **Component and properties**:

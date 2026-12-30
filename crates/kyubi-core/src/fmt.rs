@@ -1696,10 +1696,18 @@ debug_variants!(crate::received::MessageFile {
     None,
     Image,
     Text,
+    Video,
+    Sound,
     Other
+});
+debug_variants!(crate::playing::claim::PlayClaim {
+    Nothing,
+    Video,
+    Sound
 });
 debug_variants!(crate::received::Opens {
     Viewer,
+    Play,
     Save,
     Link,
     Nothing
@@ -3699,6 +3707,7 @@ debug_variants!(crate::attachment::FindingKind {
     Software,
     Thumbnail,
     Embedded,
+    Pictures,
     Unknown,
 });
 
@@ -3814,7 +3823,6 @@ debug_variants!(crate::attachment::Action {
 debug_variants!(crate::attachment::Class {
     Raster,
     Converted,
-    Remuxed,
     Tagged,
     Opaque
 });
@@ -3827,8 +3835,7 @@ impl fmt::Debug for crate::attachment::ActionFacts {
             .field("strip", &self.strip)
             .field("original_quality", &self.original_quality)
             .field("unstrippable", &self.unstrippable)
-            .field("ffmpeg", &self.ffmpeg)
-            .field("policy", &self.policy)
+            .field("decoder", &self.decoder)
             .finish()
     }
 }
@@ -13552,6 +13559,75 @@ debug_variants!(crate::room_preview::Says {
     NoneYet,
     Shown
 });
+
+// The playing process (VP-1 to VP-9): what it is asked for and what it sent,
+// as sizes and counts. None names an account, a room or a file.
+impl fmt::Debug for crate::playing::Asked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::Next { width, height } => f
+                .debug_struct("Next")
+                .field("width", width)
+                .field("height", height)
+                .finish(),
+            Self::Seek => f.write_str("Seek"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::playing::Heard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Need { len } => f.debug_struct("Need").field("len", len).finish(),
+            Self::Opened => f.write_str("Opened"),
+            Self::Refused => f.write_str("Refused"),
+            Self::Picture { width, height } => f
+                .debug_struct("Picture")
+                .field("width", width)
+                .field("height", height)
+                .finish(),
+            Self::Sound { frames } => f.debug_struct("Sound").field("frames", frames).finish(),
+            Self::End => f.write_str("End"),
+            Self::There => f.write_str("There"),
+            Self::Interrupted => f.write_str("Interrupted"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::playing::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Give { most } => f.debug_struct("Give").field("most", most).finish(),
+            Self::Done { follows } => f.debug_struct("Done").field("follows", follows).finish(),
+            Self::Wrong => f.write_str("Wrong"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::playing::Share {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bytes { len } => f.debug_struct("Bytes").field("len", len).finish(),
+            Self::NoMore => f.write_str("NoMore"),
+            Self::Wait => f.write_str("Wait"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::playing::Patience {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Patience")
+            .field("ends_at_ms", &self.ends_at_ms())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::playing::Playing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Playing")
+    }
+}
 
 // Profile network map (NM-1 to NM-13): interned IDs and counters only.
 debug_variants!(crate::network_map::NodeKind {

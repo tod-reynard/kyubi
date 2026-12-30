@@ -65,6 +65,7 @@ mod found;
 mod keep;
 mod orient;
 mod saved;
+mod video;
 mod written;
 
 pub use action::{Action, ActionFacts, Class, attachment_action};
@@ -82,6 +83,11 @@ pub use orient::{
     Transform, orientation_block, orientation_exif, orientation_of_block, orientation_transform,
 };
 pub use saved::{is_bidi, saved_name};
+pub use video::{
+    TrackVerdict, apart, brand_known, edit_follows, hidden_pictures, inside, picture_entry_verdict,
+    picture_format_known, plain_frame, sound_len, track_verdict, unnamed_parts, video_box_verdict,
+    video_sound_known,
+};
 pub use written::{clear_hidden, kept_name};
 
 verus! {
@@ -600,6 +606,9 @@ pub enum FindingKind {
     Thumbnail,
     /// Other embedded data: a profile, text, comments, data after the end.
     Embedded,
+    /// What a camera or an encoder may have written between the pictures of a
+    /// video, which nothing here reads. Every video has it (D80, D855).
+    Pictures,
     /// Something the parser could not classify.
     Unknown,
 }
