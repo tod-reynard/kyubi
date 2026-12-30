@@ -2908,14 +2908,17 @@ last space opens a dialog in place of the tree, for the browsed account,
 which it names. It has three pages, each with one field: a new room, a
 new space, and an address, which is a room's, a space's or a user's, or
 a Matrix link. A new room is encrypted unless that is turned off; the
-dialog says that the name is not. An address goes the way of a link in a
-message (LA-8 to LA-10), and the button says whether it joins or starts
-a chat. Nothing is joined or made before the button is pressed; an alias
-that a joined room claims is looked up first (B263). What was made or
-joined opens, if the dialog still has the keys, and the navigator shows
-it once the account lists it; otherwise the status line says that it is
-there. A failure is told in the dialog, which keeps what was typed.
-Browsing another account or space closes the dialog. Context
+dialog says that the name is not. With `labs.encrypted_state` a second
+box encrypts the name and topic too, and the dialog then says what the
+homeservers still see and that it can't be undone
+([D1093](architecture.md#decision-records)). An address goes the way of
+a link in a message (LA-8 to LA-10), and the button says whether it
+joins or starts a chat. Nothing is joined or made before the button is
+pressed; an alias that a joined room claims is looked up first (B263).
+What was made or joined opens, if the dialog still has the keys, and the
+navigator shows it once the account lists it; otherwise the status line
+says that it is there. A failure is told in the dialog, which keeps what
+was typed. Browsing another account or space closes the dialog. Context
 `NavigatorDialog` in place of `Navigator`, and `CreateJoinField` around
 the field:
 
@@ -2923,6 +2926,7 @@ the field:
 |---|---|---|
 | `tab` / `shift-tab` | next / previous page (`create_join::NextPage`, `PrevPage`; `create_join::ShowPage {page}` names one) | |
 | `secondary-e` | turn a new room's encryption off, or on again (`create_join::ToggleEncryption`) | |
+| `secondary-shift-e` | with `labs.encrypted_state`: encrypt the new room's name and topic too, or not (`create_join::ToggleStateEncryption`) | |
 | `enter` | create, join or start the chat (`create_join::Submit`) | |
 | `escape` | close the dialog; what was sent goes on (`create_join::Cancel`) | |
 
@@ -2957,16 +2961,19 @@ shared with them, up to five of each, with how many there are. Since
 and with a badge for each account in it where there are several
 ([D283](architecture.md#decision-records)). A room anybody can join is
 marked "Anyone can join" and comes after those that take only people
-somebody let in. Where the device knows of nothing in common it says
-that, and that opening the profile asks the server; while one of the
-accounts has not been read, as when it is paused, it says that there may
-be more. None of this asks a server for anything, and it is read again
-when an account's rooms or somebody's identity change. Once the user has
-opened the profile, the page also lists what the servers answered.
-Names, topic and reason are cut; the sender's user ID and the room's
-address never are. The sender's name and "Show profile" open their
-[profile](#profile), which may ask the homeserver. A page longer than
-its panel scrolls, by wheel and by key.
+somebody let in. Where the room's name and topic are encrypted (D1093,
+since 2026-12-26) the page says so, and that what stands on it may be an
+older name, since an invitation can't show the present one. Where the
+device knows of nothing in common it says that, and that opening the
+profile asks the server; while one of the accounts has not been read, as
+when it is paused, it says that there may be more. None of this asks a
+server for anything, and it is read again when an account's rooms or
+somebody's identity change. Once the user has opened the profile, the
+page also lists what the servers answered. Names, topic and reason are
+cut; the sender's user ID and the room's address never are. The sender's
+name and "Show profile" open their [profile](#profile), which may ask
+the homeserver. A page longer than its panel scrolls, by wheel and by
+key.
 
 **Leaving asks first**, in the panel it was asked from. The question
 names the room and the account, and says how the account could come back
@@ -4230,6 +4237,20 @@ is `manage` (automation protocol 50): the lines with their value,
 whether changed and whether locked, the count of changes, how far a save
 is and what its question warns of. No server's name is in either.
 
+*Overview* has "Encrypt the name and topic too"
+([D1093](architecture.md#decision-records), since 2026-12-26) where
+`labs.encrypted_state` is on for the account, and in any room that has
+it. It turns the encryption of messages on with it, and the question of
+the save says what stays visible and which apps won't show the name.
+Once it is on, it stays on, and the line has the button "Send again"
+(`s`, `manage::ResendState`, [D1094](architecture.md#decision-records)),
+which sends every value the account can read and may change once more,
+for people who have no key to it. `/resendstate` does the same without
+the Manage view. Both say how much was sent, and what was not and who
+can send it. Each value sent can notify people in their other apps
+([D1096](architecture.md#decision-records)). The lines are
+`.encrypt_state` and its button `.encrypt_state.resend`.
+
 #### Search
 
 *Built (2026-12-22):* the message search
@@ -4336,9 +4357,14 @@ the room's avatar.
 | `j` / `k`, `down` / `up` | scroll by a line, with the source panel's actions (`source::ScrollDown`, `source::ScrollUp`) |
 | `g g` / `shift-g`, `home` / `end` | scroll to the start or the end (`source::ScrollToTop`, `source::ScrollToBottom`) |
 
-Key context `Navigation RoomInfo`, with `link_asking` while a link of
-the topic asks. The address and the room ID are drawn and copied, and
-are in no label, accessibility ID or snapshot (D92).
+In a room with encrypted state (D1090) a line says so, and a note stands
+under the topic for a name, topic or picture that is not simply the
+encrypted one: it isn't encrypted, its key is missing, or somebody set
+an unencrypted one later, which isn't shown. The Manage view has the
+same notes under the name and the topic. Key context
+`Navigation RoomInfo`, with `link_asking` while a link of the topic
+asks. The address and the room ID are drawn and copied, and are in no
+label, accessibility ID or snapshot (D92).
 
 #### Profile
 

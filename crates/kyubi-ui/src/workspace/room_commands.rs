@@ -308,7 +308,13 @@ impl RoomCommandsUi {
     }
 
     /// The command that waited in `panel` has its answer.
-    fn answered(&mut self, panel: u64) {
+    /// Has panel `panel`'s command wait for its answer.
+    pub(super) fn waits(&mut self, panel: u64) {
+        self.waiting.push(panel);
+    }
+
+    /// The command of panel `panel` has its answer.
+    pub(super) fn answered(&mut self, panel: u64) {
         if let Some(at) = self.waiting.iter().position(|p| *p == panel) {
             self.waiting.remove(at);
         }
@@ -531,6 +537,11 @@ impl Workspace {
             RoomCommand::Message => {
                 self.msg_command(typed, account, given, window, cx);
                 // The draft goes once the chat is there.
+                false
+            }
+            RoomCommand::ResendState => {
+                self.resend_state((account, room), Some(typed), window, cx);
+                // The command goes once it is done.
                 false
             }
             RoomCommand::Topic | RoomCommand::Name => {

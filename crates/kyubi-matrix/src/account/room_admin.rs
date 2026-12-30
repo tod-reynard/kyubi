@@ -36,6 +36,7 @@ use kyubi_core::moderation::{
 };
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::event_handler::EventHandlerHandle;
+use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::join_rules::RoomJoinRulesEventContent;
 use matrix_sdk::ruma::events::room::power_levels::{RoomPowerLevels, UserPowerLevel};
@@ -52,12 +53,15 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::moderation::{
-    Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, once, patiently,
-    room_of, state, stopper, unread, write_state,
+    Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, newest, once,
+    patiently, room_of, state, stopper, unread, write_state,
 };
 use super::read_only::ReadOnly;
+use super::resend_state::{ResendOutcome, Why, resend};
 use super::rows::{Keys, RoomKey};
+use super::state_writes::encrypts_state;
 use super::topic::{self, Topic};
+use crate::account::encrypted_state::{self, StateMarks, known_on, says_so, set_name};
 use crate::log_events;
 
 /// One of a room's permissions: a power level that something needs, or that
@@ -187,10 +191,28 @@ impl Levels {
         }
     }
 
-    /// What an edit of this kind needs.
+    /// What an edit of this kind needs, in a room whose state is encrypted
+    /// where `sealed` says so: there the homeserver asks for the level of the
+    /// encrypted event, and the room for that of what is inside.
     #[must_use]
-    pub fn needed(&self, kind: EditKind) -> i64 {
-        self.of(&LevelName::Event(kind.event_type().to_string()))
+    pub fn needed(&self, kind: EditKind, sealed: bool) -> i64 {
+        let kind = kind.event_type().to_string();
+        let own = self.of(&LevelName::Event(kind.clone()));
+        if sealed && encrypted_state::is_sealed(&kind) {
+            let outer = self.events.get(encrypted_state::ENCRYPTED);
+            own.max(outer.copied().unwrap_or(self.state_default))
+        } else {
+            own
+        }
+    }
+
+    /// Whether more people could change an encrypted name than a plain one:
+    /// a homeserver asks only for the level of the encrypted event.
+    #[must_use]
+    pub fn sealed_name_is_looser(&self) -> bool {
+        let name = self.of(&LevelName::Event(StateEventType::RoomName.to_string()));
+        let outer = self.events.get(encrypted_state::ENCRYPTED);
+        outer.copied().unwrap_or(self.state_default) < name
     }
 
     fn set(&mut self, name: &LevelName, level: Option<i64>) {
@@ -236,6 +258,8 @@ pub enum EditKind {
     Topic,
     /// Encryption.
     Encrypt,
+    /// Encryption of the name, the topic and the rest of the state.
+    EncryptState,
     /// Who may join.
     Join,
     /// Who may read what was said before.
@@ -256,6 +280,7 @@ impl EditKind {
             Self::Name => "name",
             Self::Topic => "topic",
             Self::Encrypt => "encrypt",
+            Self::EncryptState => "encrypt_state",
             Self::Join => "join",
             Self::History => "history",
             Self::Listed => "listed",
@@ -271,7 +296,7 @@ impl EditKind {
         match self {
             Self::Name => StateEventType::RoomName,
             Self::Topic => StateEventType::RoomTopic,
-            Self::Encrypt => StateEventType::RoomEncryption,
+            Self::Encrypt | Self::EncryptState => StateEventType::RoomEncryption,
             Self::Join => StateEventType::RoomJoinRules,
             Self::History => StateEventType::RoomHistoryVisibility,
             Self::Listed => StateEventType::RoomCanonicalAlias,
@@ -443,6 +468,10 @@ pub struct RoomAdmin {
     pub name: Option<String>,
     /// Its topic, where one is set.
     pub topic: Option<Topic>,
+    /// How it has them, if its state is encrypted and was read.
+    pub sealed: Option<StateMarks>,
+    /// Whether its state is encrypted.
+    pub state_encrypted: bool,
     /// What the core's edits compare with.
     pub now: RoomNow,
     /// Whether it is in the homeserver's public list; `None` where the
@@ -482,7 +511,7 @@ impl RoomAdmin {
         // The core asks the same of whoever makes an edit, whatever the edit
         // is: to be in the room, and to have the level its event takes. A
         // name is never refused for being the same.
-        let needed = self.levels.needed(kind);
+        let needed = self.levels.needed(kind, self.state_encrypted);
         match edit_step(room.0, Edit::Name, self.own, needed, self.now, None) {
             EditStep::Refuse(refusal) => Some(refusal),
             EditStep::Ask(_) | EditStep::Do(_) => None,
@@ -517,6 +546,10 @@ pub enum RoomEdit {
     Topic(String),
     /// Encryption, which cannot be turned off again.
     Encrypt,
+    /// Encryption of the name, the topic and the rest of the state (D1093),
+    /// and of the messages with it where they are not encrypted yet. It
+    /// cannot be turned off again either.
+    EncryptState,
     /// Who may join, and the rooms whose members a restricted rule lets in:
     /// those the user was shown ([`RoomAdmin::let_in`]). Rooms that the
     /// restricted rule there is names already stay instead.
@@ -539,6 +572,7 @@ impl RoomEdit {
             Self::Name(_) => EditKind::Name,
             Self::Topic(_) => EditKind::Topic,
             Self::Encrypt => EditKind::Encrypt,
+            Self::EncryptState => EditKind::EncryptState,
             Self::Join(..) => EditKind::Join,
             Self::History(_) => EditKind::History,
             Self::Listed(_) => EditKind::Listed,
@@ -637,6 +671,9 @@ pub enum EditAnswer {
     SpoilerTooLong,
     /// Done.
     Done,
+    /// The state is encrypted from now on, but not all of what the room had
+    /// was sent again, encrypted.
+    StateLeft(ResendOutcome),
     /// Not done, or not known to be done.
     Failed(Failure),
 }
@@ -658,6 +695,7 @@ impl EditAnswer {
             Self::NoSpace => "no_space",
             Self::SpoilerTooLong => "spoiler_too_long",
             Self::Done => "done",
+            Self::StateLeft(_) => "state_left",
             Self::Failed(failure) => failure.name(),
         }
     }
@@ -665,7 +703,11 @@ impl EditAnswer {
     /// Whether it was tried and failed: a question, a refusal known before
     /// anything was sent and the user's own stop are none of that.
     const fn broke(&self) -> bool {
-        matches!(self, Self::Failed(failure) if !matches!(failure, Failure::Stopped))
+        match self {
+            Self::StateLeft(_) => true,
+            Self::Failed(failure) => !matches!(failure, Failure::Stopped),
+            _ => false,
+        }
     }
 }
 
@@ -863,7 +905,7 @@ async fn servers(
 }
 
 /// What a room is set to, from the store.
-fn now(room: &Room, listed: bool) -> RoomNow {
+pub(super) fn now(room: &Room, listed: bool) -> RoomNow {
     RoomNow {
         encrypted: room.encryption_state().is_encrypted(),
         join: joins(room.join_rule().as_ref()),
@@ -891,8 +933,10 @@ async fn read(client: &Client, keys: &Keys, room: &Room) -> Result<Box<RoomAdmin
     }
     Ok(Box::new(RoomAdmin {
         space: room.is_space(),
-        name: room.name().filter(|name| !name.is_empty()),
-        topic: topic::Held::default().read(room).await,
+        name: set_name(keys, room).filter(|name| !name.is_empty()),
+        topic: topic::Held::default().read(keys, room).await,
+        sealed: keys.sealed_state().marks(room.room_id()),
+        state_encrypted: known_on(keys, room),
         now: now(room, public.unwrap_or(false)),
         listed: public,
         joins: joins_of(room),
@@ -948,7 +992,7 @@ impl Followed {
 }
 
 /// Reads a room and follows it: whenever a setting of it changes it is read
-/// again. A room the client does not hold is answered at once and not
+/// again, and where a setting came encrypted, once that has been read. A room the client does not hold is answered at once and not
 /// followed.
 pub(super) fn follow(
     client: &Client,
@@ -997,15 +1041,33 @@ pub(super) fn follow(
     });
     let _queued = reads.send(Some(busy.raise()));
     let (client, keys, busy) = (client.clone(), keys.clone(), busy.clone());
+    let mut opened = keys.sealed_state().changes();
     let task = tokio::spawn(
         async move {
-            while let Some(first) = wanted.recv().await {
+            let mut said = None;
+            loop {
+                let first = tokio::select! {
+                    first = wanted.recv() => match first {
+                        Some(first) => first,
+                        None => break,
+                    },
+                    Ok(()) = opened.changed() => {
+                        if keys.sealed_state().marks(sdk_room.room_id()) == said {
+                            continue;
+                        }
+                        None
+                    }
+                };
                 let mut held = vec![first];
                 while let Ok(next) = wanted.try_recv() {
                     held.push(next);
                 }
                 let _busy = busy.raise();
-                if !say(read(&client, &keys, &sdk_room).await) {
+                let outcome = read(&client, &keys, &sdk_room).await;
+                if let Ok(admin) = &outcome {
+                    said = admin.sealed;
+                }
+                if !say(outcome) {
                     break;
                 }
                 drop(held);
@@ -1123,7 +1185,7 @@ fn judge_levels(
     match levels_step(
         room.0,
         standing.own(),
-        before.needed(EditKind::Levels),
+        before.needed(EditKind::Levels, false),
         standing.own_listed(),
         default,
         &edits,
@@ -1192,7 +1254,7 @@ fn judge_servers(
     let step = acl_step(
         room.0,
         standing.own(),
-        Levels::from(&standing.levels).needed(EditKind::Servers),
+        Levels::from(&standing.levels).needed(EditKind::Servers, false),
         acl.as_ref(),
         &edit.core(),
         own,
@@ -1276,6 +1338,21 @@ fn write_join(
     Ok(())
 }
 
+/// Has `content`, of a room's `m.room.encryption`, say that the state is
+/// encrypted too. What it says of the messages stays: a client may refuse
+/// another algorithm or rotation.
+fn write_encryption(content: &mut Map<String, Value>) -> Result<(), EditAnswer> {
+    if !content.contains_key("algorithm") {
+        let new = RoomEncryptionEventContent::with_recommended_defaults();
+        let Ok(Value::Object(new)) = serde_json::to_value(new) else {
+            return Err(EditAnswer::Failed(Failure::Refused));
+        };
+        *content = new;
+    }
+    content.insert(encrypted_state::UNSTABLE_FLAG.to_owned(), true.into());
+    Ok(())
+}
+
 /// One change under way.
 struct Change<'a> {
     client: &'a Client,
@@ -1291,6 +1368,15 @@ impl Change<'_> {
     /// Judges a setting and makes the change (inventory row 56).
     async fn setting(&self, edit: &RoomEdit, core: Edit, tries: &mut Tries) -> Made {
         let mut now = now(self.room, false);
+        // Asked only for what may have to leave encrypted.
+        let sealed = match core {
+            Edit::Name | Edit::Topic if self.standing.own().joined => {
+                encrypts_state(self.keys, self.room, &mut tries.stop)
+                    .await
+                    .map_err(EditAnswer::Failed)?
+            }
+            _ => false,
+        };
         // The content there is, to write the change on top of.
         let mut content = None;
         if let Edit::Listed(_) = core {
@@ -1299,13 +1385,23 @@ impl Change<'_> {
                 .map_err(EditAnswer::Failed)?;
         } else if self.standing.own().joined {
             let kind = edit.kind().event_type();
-            content = state(self.client, self.room, kind, "", &mut tries.stop)
-                .await
-                .map_err(EditAnswer::Failed)?;
+            let held = newest(self.room, sealed, kind, "", &mut tries.stop).await;
+            content = match (held, core) {
+                (Ok(held), _) => held,
+                // Nothing in an old name or topic has to be known to give a
+                // new one, which is the way out where its key is lost.
+                (Err(Failure::Unreadable), Edit::Name | Edit::Topic) if sealed => None,
+                (Err(failure), _) => return Err(EditAnswer::Failed(failure)),
+            };
             match core {
                 Edit::Join(_) => now.join = held_joins(content.as_ref()),
                 Edit::History(_) => now.history = held_history(content.as_ref()),
-                Edit::Encrypt => now.encrypted = content.is_some(),
+                Edit::Encrypt => {
+                    now.encrypted = content.as_ref().is_some_and(|content| match edit {
+                        RoomEdit::EncryptState => says_so(content),
+                        _ => true,
+                    });
+                }
                 Edit::Name | Edit::Topic | Edit::Listed(_) => {}
             }
         }
@@ -1317,7 +1413,7 @@ impl Change<'_> {
             self.key.0,
             core,
             self.standing.own(),
-            Levels::from(&self.standing.levels).needed(edit.kind()),
+            Levels::from(&self.standing.levels).needed(edit.kind(), sealed),
             now,
             agreed,
         );
@@ -1345,6 +1441,7 @@ impl Change<'_> {
                 }
                 None => return Err(EditAnswer::Failed(Failure::Refused)),
             },
+            RoomEdit::EncryptState => write_encryption(&mut content)?,
             RoomEdit::Encrypt
             | RoomEdit::Listed(_)
             | RoomEdit::Levels(_)
@@ -1354,6 +1451,17 @@ impl Change<'_> {
             return Ok(Sent::Got(EditAnswer::Ready));
         }
         match permit.edit() {
+            // The SDK's own does nothing where the messages are encrypted.
+            Edit::Encrypt if matches!(edit, RoomEdit::EncryptState) => {
+                let sent = self.write(edit.kind(), &content, None, tries).await?;
+                if matches!(sent, Sent::Got(_)) {
+                    // From here on nothing of it leaves in the clear, whether
+                    // or not a sync has brought the change.
+                    self.keys.sealed_state().turned_on(self.room.room_id());
+                    encrypted_state::tell_sdk(self.room, content).await;
+                }
+                Ok(sent)
+            }
             // The SDK's own, which also has the next message wait until the
             // account knows that the room is encrypted. It cannot be told to
             // try once.
@@ -1369,31 +1477,41 @@ impl Change<'_> {
                 }
             }
             Edit::Listed(listed) => made(list(self.client, self.room, listed, tries).await),
-            Edit::Name | Edit::Topic | Edit::Join(_) | Edit::History(_) => {
-                self.write(edit.kind(), &content, tries).await
+            Edit::Name | Edit::Topic => {
+                self.write(edit.kind(), &content, Some(sealed), tries).await
+            }
+            Edit::Join(_) | Edit::History(_) => {
+                self.write(edit.kind(), &content, None, tries).await
             }
         }
     }
 
-    /// Writes a judged state event, unless this is a dry run.
-    async fn write(&self, kind: EditKind, content: &Map<String, Value>, tries: &mut Tries) -> Made {
+    /// Writes a judged state event, unless this is a dry run. `on` is whether
+    /// the room's state is encrypted, for those that then leave so.
+    async fn write(
+        &self,
+        kind: EditKind,
+        content: &Map<String, Value>,
+        on: Option<bool>,
+        tries: &mut Tries,
+    ) -> Made {
         if self.dry {
             return Ok(Sent::Got(EditAnswer::Ready));
         }
-        made(write_state(self.client, self.room, kind.event_type(), content, tries).await)
+        made(write_state(self.room, kind.event_type(), content, on, tries).await)
     }
 
     async fn make(&self, edit: &RoomEdit, tries: &mut Tries) -> Made {
         let core = match edit {
             RoomEdit::Name(_) => Edit::Name,
             RoomEdit::Topic(_) => Edit::Topic,
-            RoomEdit::Encrypt => Edit::Encrypt,
+            RoomEdit::Encrypt | RoomEdit::EncryptState => Edit::Encrypt,
             RoomEdit::Join(rule, _) => Edit::Join(*rule),
             RoomEdit::History(history) => Edit::History(*history),
             RoomEdit::Listed(listed) => Edit::Listed(*listed),
             RoomEdit::Levels(changes) => {
                 let content = judge_levels(self.key, self.standing, changes, self.agreed)?;
-                return self.write(edit.kind(), &content, tries).await;
+                return self.write(edit.kind(), &content, None, tries).await;
             }
             RoomEdit::Servers(change) => {
                 // An agreement comes just after the question that read the
@@ -1414,7 +1532,7 @@ impl Change<'_> {
                     &present,
                     self.agreed,
                 )?;
-                return self.write(edit.kind(), &content, tries).await;
+                return self.write(edit.kind(), &content, None, tries).await;
             }
         };
         self.setting(edit, core, tries).await
@@ -1515,18 +1633,32 @@ async fn one(
     let mut tries = Tries::new(stop, vec![at]);
     loop {
         match once_made(client, keys, read_only, change, dry, &mut tries).await {
+            Ok(Sent::Got(EditAnswer::Done)) if change.edit == RoomEdit::EncryptState => {
+                let why = (change.room, Why::TurnedOn);
+                let outcome = resend(client, keys, read_only, why, stop).await;
+                return if outcome.is_ok_and(|resent| resent.whole()) {
+                    EditAnswer::Done
+                } else {
+                    EditAnswer::StateLeft(outcome)
+                };
+            }
             Ok(Sent::Got(answer)) | Err(answer) => return answer,
             Ok(Sent::Paused) => {}
         }
     }
 }
 
-/// The order changes are made in: as given, but a room's permissions last,
-/// so that an account that takes a permission from itself makes its other
-/// changes first.
+/// The order changes are made in: as given, but the encryption of a room's
+/// state first, so that a new name of the same room leaves encrypted, and a
+/// room's permissions last, so that an account that takes a permission from
+/// itself makes its other changes first.
 fn order(changes: &[RoomChange]) -> Vec<(usize, &RoomChange)> {
     let mut ordered: Vec<_> = changes.iter().enumerate().collect();
-    ordered.sort_by_key(|(_, change)| matches!(change.edit, RoomEdit::Levels(_)));
+    ordered.sort_by_key(|(_, change)| match change.edit {
+        RoomEdit::EncryptState => 0,
+        RoomEdit::Levels(_) => 2,
+        _ => 1,
+    });
     ordered
 }
 
@@ -1541,12 +1673,29 @@ pub async fn run_edits(
     stop: Stop,
     answers: &mpsc::UnboundedSender<(usize, EditAnswer)>,
 ) {
+    // The rooms whose state was to be encrypted and is not.
+    let mut open = BTreeSet::new();
     for (at, change) in order(changes) {
+        let sealed = matches!(change.edit, RoomEdit::Name(_) | RoomEdit::Topic(_));
         let answer = if stop.asked() {
             EditAnswer::Failed(Failure::Stopped)
+        } else if sealed && open.contains(&change.room) {
+            // The user meant it to be encrypted.
+            EditAnswer::Failed(Failure::NotEncrypted)
         } else {
             one(client, keys, read_only, change, dry, (&stop, at)).await
         };
+        if !dry
+            && change.edit == RoomEdit::EncryptState
+            && !matches!(
+                answer,
+                EditAnswer::Done
+                    | EditAnswer::StateLeft(_)
+                    | EditAnswer::Refused(EditRefusal::Unchanged)
+            )
+        {
+            open.insert(change.room);
+        }
         if !dry {
             log_events::ended!(
                 !answer.broke(), info | warn,

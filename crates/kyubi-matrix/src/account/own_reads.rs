@@ -42,6 +42,7 @@ use matrix_sdk_base::read_receipts::{LatestReadReceipt, ReadReceipts};
 use serde_json::Value;
 use tokio::sync::{Mutex, mpsc};
 
+use super::encrypted_state;
 use super::mark_read::thread_root;
 use super::read_only;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
@@ -152,7 +153,7 @@ pub(super) async fn keep(
             })?;
             let seen = events
                 .iter()
-                .map(|held| seen(held, event, Some(before), None));
+                .map(|held| seen(held, Some(event), Some(before), None));
             !matches!(kept_read(&seen.collect::<Vec<_>>()), KeptRead::Passed)
         }
     };
@@ -261,7 +262,7 @@ fn counted(
     let seen: Vec<_> = events
         .iter()
         .filter(|held| !apart(held))
-        .map(|held| seen(held, latest, known, Some(own)))
+        .map(|held| seen(held, Some(latest), known, Some(own)))
         .collect();
     let after = match kept_read(&seen) {
         KeptRead::Latest(after) => {
@@ -321,7 +322,7 @@ pub(super) async fn thread_counts(
     let own = room.own_user_id();
     let seen = events
         .iter()
-        .map(|held| seen(held, &kept, known, Some(own)));
+        .map(|held| seen(held, Some(&kept), known, Some(own)));
     match kept_read(&seen.collect::<Vec<_>>()) {
         KeptRead::Latest(UnreadAfter {
             messages,
@@ -338,6 +339,52 @@ pub(super) async fn thread_counts(
             mentions,
         }),
         KeptRead::Passed => None,
+    }
+}
+
+/// A room's unread counts, as matrix-sdk has them.
+pub(super) fn sdk_counts(room: &Room) -> UnreadCounts {
+    UnreadCounts {
+        messages: room.num_unread_messages(),
+        notifications: room.num_unread_notifications(),
+        mentions: room.num_unread_mentions(),
+    }
+}
+
+/// A room's unread counts, as matrix-sdk has them but for encrypted state
+/// (D1096): it takes a new room name that came encrypted for a message.
+pub(super) async fn room_counts(room: &Room) -> UnreadCounts {
+    let all = sdk_counts(room);
+    let nothing = all.messages == 0 && all.notifications == 0 && all.mentions == 0;
+    if nothing || !room.encryption_state().is_state_encrypted() {
+        return all;
+    }
+    let Some(events) = held(room, &ReceiptThread::Unthreaded).await else {
+        return all;
+    };
+    let read = room.read_receipts().latest_active;
+    let own = room.own_user_id();
+    let states = events.iter().map(|event| {
+        let seen = seen(event, read.as_ref().map(|read| &*read.event_id), None, None);
+        // matrix-sdk may leave out what names a thread, so that is not taken
+        // out a second time: it would hide a message.
+        let state =
+            encrypted_state::is_encrypted_state(event.raw()) && thread_root(event).is_none();
+        let theirs = event.sender().is_none_or(|sender| sender != own);
+        HeldEvent {
+            message: state && theirs && seen.message,
+            notifies: state && seen.notifies,
+            mentions: state && seen.mentions,
+            ..seen
+        }
+    });
+    match kept_read(&states.collect::<Vec<_>>()) {
+        KeptRead::Latest(states) | KeptRead::NotHeld(states) => UnreadCounts {
+            messages: all.messages.saturating_sub(states.messages),
+            notifications: all.notifications.saturating_sub(states.notifications),
+            mentions: all.mentions.saturating_sub(states.mentions),
+        },
+        KeptRead::Passed => all,
     }
 }
 
@@ -361,7 +408,7 @@ async fn held(room: &Room, thread: &ReceiptThread) -> Option<Vec<TimelineEvent>>
 /// (`marks_as_unread` and `process_event` of its read receipts).
 fn seen(
     event: &TimelineEvent,
-    kept: &EventId,
+    kept: Option<&EventId>,
     known: Option<&EventId>,
     own: Option<&UserId>,
 ) -> HeldEvent {
@@ -402,7 +449,7 @@ fn seen(
     );
     let actions = event.push_actions().unwrap_or_default();
     HeldEvent {
-        kept: id == Some(kept),
+        kept: kept.is_some() && id == kept,
         known: known.is_some() && id == known,
         own: own.is_some_and(|own| text("sender").as_deref() == Some(own.as_str())),
         message: message && !edit && !deleted,

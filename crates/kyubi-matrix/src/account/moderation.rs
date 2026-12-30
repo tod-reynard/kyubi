@@ -32,7 +32,8 @@ use kyubi_core::wrong_account;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::deserialized_responses::RawSyncOrStrippedState;
 use matrix_sdk::ruma::api::client::membership::{ban_user, kick_user, unban_user};
-use matrix_sdk::ruma::api::client::state::{get_state_event_for_key, send_state_event};
+use matrix_sdk::ruma::api::client::state::get_state_event_for_key;
+use matrix_sdk::ruma::api::client::state::get_state_event_for_key::v3::StateEventFormat;
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::{
@@ -42,6 +43,7 @@ use matrix_sdk::ruma::events::{AnyStateEventContent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::{Client, EncryptionState, ROOM_VERSION_RULES_FALLBACK, Room, RoomState};
+use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -49,12 +51,15 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
 use super::deleting;
+use super::encrypted_state::{self, Inside};
 use super::members::{self, Member};
 use super::own_member::{OwnChange, OwnChanged, OwnError, change_own};
 use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::read_only::{HeldBack, ReadOnly};
+use super::resend_state::{self, Invited, ResendOutcome};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
+use super::state_writes::{not_sent, send_state};
 use super::steer::{Kept, Turns};
 pub use super::steer::{Stop, Stopper, Way, Ways, stopper};
 use crate::fault;
@@ -153,6 +158,10 @@ pub enum Failure {
     /// The homeserver refused for another reason.
     #[error("the homeserver could not do it")]
     Refused,
+    /// The room's name, topic and other state are encrypted, and this could
+    /// not be, so nothing was sent (D1092).
+    #[error("it could not be encrypted, so it was not sent")]
+    NotEncrypted,
     /// No usable answer came back: the homeserver may have done it.
     #[error("no answer came back, and the homeserver may have done it")]
     Unclear,
@@ -192,6 +201,7 @@ impl Failure {
             Self::NotAllowed => "not_allowed",
             Self::TooManyTries => "too_many_tries",
             Self::Refused => "refused",
+            Self::NotEncrypted => "not_encrypted",
             Self::Unclear => "unclear",
             Self::HistoryUnshared => "history_unshared",
             Self::ReasonNotSent => "reason_not_sent",
@@ -346,6 +356,16 @@ pub enum ModerationCommand {
         /// or its power levels cannot be read.
         done: oneshot::Sender<Option<Rights>>,
     },
+    /// Sends the encrypted state of a room again, for those who have no key
+    /// to it (D1094).
+    ResendState {
+        /// The room.
+        room: RoomKey,
+        /// Ends it, between two values.
+        stop: Stop,
+        /// Answered with what was sent.
+        done: oneshot::Sender<ResendOutcome>,
+    },
     /// Reads what a room is set to and follows it until
     /// [`ModerationCommand::Unfollow`]. A room followed already is read
     /// again.
@@ -378,6 +398,14 @@ pub enum ModerationCommand {
 pub enum ModerationEvent {
     /// A followed room was read.
     Room(RoomEvent),
+    /// Somebody the user has invited needs the room's encrypted state sent
+    /// again, and not all of it was (D1094).
+    StateResent {
+        /// The room.
+        room: RoomKey,
+        /// What came of it.
+        outcome: ResendOutcome,
+    },
 }
 
 /// What this account may do in a room, as the core's functions take it.
@@ -606,7 +634,7 @@ pub(super) async fn rights(room: &Room) -> Option<Rights> {
 
 /// How long one request may take: a homeserver can need most of a minute
 /// for a change to a large room.
-const ASK_WAITS: Duration = Duration::from_secs(120);
+pub(super) const ASK_WAITS: Duration = Duration::from_secs(120);
 
 /// How long an invitation may take that first shares the room's history,
 /// which can be a download of keys and an upload.
@@ -672,6 +700,11 @@ impl Tries {
             places,
             put_off: 0,
         }
+    }
+
+    /// One of several acts is done: the next one has all its tries.
+    pub(super) const fn done(&mut self) {
+        self.put_off = 0;
     }
 
     /// Sends a request that acts, once and in the account's turn. After a
@@ -774,12 +807,66 @@ pub(super) async fn state(
     key: &str,
     stop: &mut Stop,
 ) -> Result<Option<Map<String, Value>>, Failure> {
-    let request = get_state_event_for_key::v3::Request::new(
+    let content = fetched(
+        client,
+        room,
+        event_type,
+        key,
+        StateEventFormat::Content,
+        stop,
+    )
+    .await?;
+    content
+        .map(|content| serde_json::from_str(content.get()).map_err(|_unread| Failure::Unreadable))
+        .transpose()
+}
+
+/// As [`state`], but in a room whose state is encrypted (`on`) what the
+/// encrypted event says, where one counts (D1092).
+///
+/// # Errors
+///
+/// [`Failure::Unreadable`] also where this account can't decrypt it.
+pub(super) async fn newest(
+    room: &Room,
+    on: bool,
+    event_type: StateEventType,
+    key: &str,
+    stop: &mut Stop,
+) -> Result<Option<Map<String, Value>>, Failure> {
+    let client = room.client();
+    let kind = event_type.to_string();
+    if on && encrypted_state::is_sealed(&kind) {
+        let packed = format!("{kind}:{key}");
+        let sealed = StateEventType::from(encrypted_state::ENCRYPTED);
+        let format = StateEventFormat::Event;
+        if let Some(event) = fetched(&client, room, sealed, &packed, format, stop).await? {
+            match encrypted_state::inside(room, &Raw::from_json(event)).await {
+                Inside::Content(content) => return Ok(Some(content)),
+                Inside::Locked => return Err(Failure::Unreadable),
+                Inside::Nothing => {}
+            }
+        }
+    }
+    state(&client, room, event_type, key, stop).await
+}
+
+/// One state event as the homeserver holds it now, or its content alone.
+async fn fetched(
+    client: &Client,
+    room: &Room,
+    event_type: StateEventType,
+    key: &str,
+    format: StateEventFormat,
+    stop: &mut Stop,
+) -> Result<Option<Box<RawValue>>, Failure> {
+    let mut request = get_state_event_for_key::v3::Request::new(
         room.room_id().to_owned(),
         event_type,
         key.to_owned(),
     );
-    let answer = patiently(stop, || {
+    request.format = format;
+    patiently(stop, || {
         let request = client.send(request.clone()).with_request_config(once());
         async move {
             match request.await {
@@ -794,45 +881,44 @@ pub(super) async fn state(
         }
     })
     .await
-    .map_err(unread)?;
-    answer
-        .map(|content| serde_json::from_str(content.get()).map_err(|_unread| Failure::Unreadable))
-        .transpose()
+    .map_err(unread)
 }
 
-/// Writes one state event with an empty state key, in one try.
+/// As [`write_state_at`], with an empty state key.
 pub(super) async fn write_state(
-    client: &Client,
     room: &Room,
     event_type: StateEventType,
     content: &Map<String, Value>,
+    on: Option<bool>,
     tries: &mut Tries,
 ) -> Result<Sent<()>, Failure> {
-    write_state_of(client, room, event_type, "", content, tries).await
+    write_state_at(room, (&event_type, ""), content, on, tries).await
 }
 
-/// Writes the state event of the state key `key`, in one try.
-pub(super) async fn write_state_of(
-    client: &Client,
+/// Writes one state event of a type and a state key, in one try, encrypted
+/// where the room's state is (`on`), as [`send_state`] has it.
+pub(super) async fn write_state_at(
     room: &Room,
-    event_type: StateEventType,
-    key: &str,
+    at: (&StateEventType, &str),
     content: &Map<String, Value>,
+    on: Option<bool>,
     tries: &mut Tries,
 ) -> Result<Sent<()>, Failure> {
     let raw: Raw<AnyStateEventContent> = Raw::new(content)
         .map_err(|_unwritten| Failure::Refused)?
         .cast_unchecked();
-    let request = send_state_event::v3::Request::new_raw(
-        room.room_id().to_owned(),
-        event_type,
-        key.to_owned(),
-        raw,
-    );
-    let request = client.send(request).with_request_config(once());
-    tries
-        .act(async move { request.await.map(|_event| ()).map_err(Into::into) })
-        .await
+    let mut unsealed = false;
+    let sent = tries
+        .act(async {
+            let sent = send_state(room, at, raw, on, Some(once())).await;
+            unsealed = sent.as_ref().is_err_and(not_sent);
+            sent
+        })
+        .await;
+    if unsealed {
+        return Err(Failure::NotEncrypted);
+    }
+    sent
 }
 
 /// The client's room of `key`.
@@ -875,7 +961,7 @@ pub(super) async fn shares_history(room: &Room) -> bool {
 /// whole list: from the homeserver before an act (`fresh`), since a sync
 /// can leave a member's change out (B410), and from the store for a dry run
 /// where the store has the list.
-async fn membership_of(
+pub(super) async fn membership_of(
     client: &Client,
     room: &Room,
     user: &UserId,
@@ -917,6 +1003,8 @@ struct Run<'a> {
     batch: &'a Batch,
     dry: bool,
     stop: Stop,
+    /// Who was invited.
+    invited: Vec<Invited>,
 }
 
 impl Run<'_> {
@@ -1075,6 +1163,7 @@ impl Run<'_> {
                         }
                     }
                 }
+                self.has_invited(pair);
                 if given.is_some() {
                     self.say_why(pair, room, &user)
                         .await
@@ -1084,9 +1173,13 @@ impl Run<'_> {
             }
             Act::Invite => {
                 let request = invite_without_history(client, room, &user, given, Some(once()));
-                tries
+                let sent = tries
                     .act(async move { request.await.map_err(Into::into) })
-                    .await
+                    .await?;
+                if matches!(sent, Sent::Got(())) {
+                    self.has_invited(pair);
+                }
+                Ok(sent)
             }
             Act::Remove => {
                 let mut request = kick_user::v3::Request::new(id, user);
@@ -1115,6 +1208,13 @@ impl Run<'_> {
             // Written for a whole room at once, by `levels`.
             Act::SetLevel(_) => Err(Failure::Refused),
         }
+    }
+
+    fn has_invited(&mut self, pair: Pair) {
+        self.invited.push(Invited {
+            room: pair.room,
+            user: pair.user,
+        });
     }
 
     /// Sends the invitation of `pair`, which is out, once more with the
@@ -1213,10 +1313,10 @@ impl Run<'_> {
             }
         }
         let written = write_state(
-            self.client,
             &room,
             StateEventType::RoomPowerLevels,
             &standing.content,
+            None,
             tries,
         )
         .await;
@@ -1260,6 +1360,28 @@ pub async fn run_batch(
     stop: Stop,
     answers: &mpsc::UnboundedSender<(usize, Answer)>,
 ) {
+    let _invited = carry_out(
+        client,
+        keys,
+        (read_only, reaches),
+        batch,
+        dry,
+        stop,
+        answers,
+    )
+    .await;
+}
+
+/// As [`run_batch`], and says who was invited.
+async fn carry_out(
+    client: &Client,
+    keys: &Keys,
+    (read_only, reaches): (&ReadOnly, &Reaches),
+    batch: &Batch,
+    dry: bool,
+    stop: Stop,
+    answers: &mpsc::UnboundedSender<(usize, Answer)>,
+) -> Vec<Invited> {
     let mut run = Run {
         client,
         keys,
@@ -1268,6 +1390,7 @@ pub async fn run_batch(
         batch,
         dry,
         stop,
+        invited: Vec::new(),
     };
     let say = |at: usize, answer: Answer| {
         if !dry {
@@ -1296,6 +1419,7 @@ pub async fn run_batch(
             say(at, answer);
         }
     }
+    run.invited
 }
 
 /// The account's moderation: its followed rooms, and what is under way.
@@ -1421,6 +1545,13 @@ impl Moderation {
                 }
             }
             ModerationCommand::Unfollow { room } => self.unfollow(room),
+            ModerationCommand::ResendState { room, stop, done } => {
+                let parts = self.resend_parts();
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    let _gone = done.send(parts.asked(room, &stop).await);
+                });
+            }
             ModerationCommand::Edit {
                 changes,
                 dry,
@@ -1459,23 +1590,35 @@ impl Moderation {
         stop: Stop,
         answers: mpsc::UnboundedSender<(usize, Answer)>,
     ) {
-        let client = self.client.clone();
-        let keys = self.keys.clone();
-        let gate = self.read_only.clone();
+        let parts = self.resend_parts();
         let stop = stop.at(&self.turns);
         let reaches = self.reaches.clone();
         self.spawn(async move {
-            run_batch(
-                &client,
-                &keys,
-                (&gate, &reaches),
-                &batch,
-                dry,
-                stop,
-                &answers,
-            )
-            .await;
+            let (client, keys, gate) = (&parts.client, &parts.keys, &parts.read_only);
+            let invited =
+                carry_out(client, keys, (gate, &reaches), &batch, dry, stop, &answers).await;
+            // The batch has ended for the user.
+            drop(answers);
+            parts.invited(&invited).await;
         });
+    }
+
+    /// What it takes to send the encrypted state of a room again.
+    pub(super) fn resend_parts(&self) -> resend_state::Parts {
+        resend_state::Parts {
+            client: self.client.clone(),
+            keys: self.keys.clone(),
+            read_only: self.read_only.clone(),
+            turns: self.turns.clone(),
+            events: self.events.clone(),
+        }
+    }
+
+    /// Does for somebody who was invited elsewhere what follows an invitation
+    /// (D1094).
+    pub(super) fn has_invited(&mut self, invited: Invited) {
+        let parts = self.resend_parts();
+        self.spawn(async move { parts.invited(&[invited]).await });
     }
 
     fn spawn(&mut self, work: impl Future<Output = ()> + Send + 'static) {

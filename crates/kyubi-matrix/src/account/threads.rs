@@ -648,12 +648,20 @@ impl ThreadMemory {
         }
     }
 
-    /// Those of `room` outside its threads.
+    /// Those of `room` outside its threads, but for encrypted state (D1096).
     async fn main_counts(&self, room: &Room) -> Counts {
         let part = Part::Room {
             threaded: self.threaded,
         };
-        self.counts(room, part, &room.read_receipts()).await
+        let not_own = everyone::count(room, part, &room.read_receipts()).await;
+        let unread = own_reads::room_counts(room).await;
+        Counts {
+            unread: UnreadCounts {
+                mentions: less_quoted(unread.mentions, not_own.quoted),
+                ..unread
+            },
+            everyone: not_own.everyone,
+        }
     }
 
     /// What `@room` counts as in `room`.

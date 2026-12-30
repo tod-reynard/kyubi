@@ -46,6 +46,13 @@ enum Class {
     /// replied-to message it fetched (D690), or for the type of an event
     /// that its search for messages to delete read (D467).
     QuotedRead,
+    /// The same of a room's encrypted state (D1090).
+    StateRead,
+    /// The one place that has the SDK send a room's state (D1092).
+    StateSend,
+    /// A state event that a scripted peer sends, or that a test has the SDK
+    /// send.
+    DevState,
     /// A test's look at whether an invented account got a message's key.
     DevRead,
     /// The one upload of an attachment, under its `AttachmentPermit`
@@ -118,6 +125,37 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/key_pool.rs",
         "read_quoted",
         Class::QuotedRead,
+    ),
+    (
+        "crates/kyubi-matrix/src/key_pool.rs",
+        "read_own_state",
+        Class::StateRead,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/state_writes.rs",
+        "send_state",
+        Class::StateSend,
+    ),
+    (
+        "crates/kyubi-e2e-peer/src/lib.rs",
+        "set_room_display_name",
+        Class::DevState,
+    ),
+    (
+        "crates/kyubi-e2e-peer/src/lib.rs",
+        "add_to_space",
+        Class::DevState,
+    ),
+    ("crates/kyubi-e2e-peer/src/lib.rs", "pin", Class::DevState),
+    (
+        "crates/kyubi-matrix/tests/pins.rs",
+        "pin_every_list",
+        Class::DevState,
+    ),
+    (
+        "crates/kyubi-matrix/tests/pins.rs",
+        "unpin_every_list",
+        Class::DevState,
     ),
     (
         "crates/kyubi-matrix/src/key_pool.rs",
@@ -378,8 +416,8 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     ),
 ];
 
-/// Text that builds a client or opens an outgoing socket, and the only
-/// files it may appear in.
+/// Text that builds a client, opens an outgoing socket or names an endpoint
+/// that needs the core's word first, and the only files it may appear in.
 const CONSTRUCTORS: &[(&str, &[&str])] = &[
     ("reqwest::Client::builder", &["crates/kyubi-net/src/lib.rs"]),
     ("reqwest::Client::new", &[]),
@@ -411,6 +449,13 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
     ("UdpSocket", &["crates/kyubi-platform/src/confined.rs"]),
     ("TcpSocket", &[]),
     ("lookup_host", &[]),
+    // Sends a room's state in the clear, which only the place that asks the
+    // core first may do (D1092).
+    (
+        "send_state_event::v3",
+        &["crates/kyubi-matrix/src/account/state_writes.rs"],
+    ),
+    ("send_delayed_event", &[]),
     ("to_socket_addrs", &[]),
 ];
 
@@ -418,6 +463,11 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
 /// builds clients in its examples (D337). No program that ships holds it, see
 /// [`the_mock_server_is_for_tests_alone`].
 const MOCK_SERVER: &str = "crates/wiremock/";
+
+/// The copy of matrix-sdk-base, matrix-sdk's own code as published but for one
+/// line (D1095). It is a dependency like the rest of matrix-sdk, which these
+/// tests don't read either.
+const SDK_COPY: &str = "crates/matrix-sdk-base/";
 
 /// Text that makes, writes or names a file, wherever the standard library
 /// or a crate of ours offers it.
@@ -613,7 +663,7 @@ fn walk(dir: &Path, out: &mut Vec<(String, String)>) {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if path.is_dir() {
-            if name != "target" {
+            if name != "target" && !relative(&path).starts_with(SDK_COPY.trim_end_matches('/')) {
                 walk(&path, out);
             }
         } else if path.extension().is_some_and(|e| e == "rs") {

@@ -1551,6 +1551,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 page: c.page.to_owned(),
                 chars: c.chars,
                 encrypted: c.encrypted,
+                encrypted_state: c.encrypted_state,
                 submit: c.submit.to_owned(),
                 sending: c.sending,
                 problem: c.problem.map(str::to_owned),

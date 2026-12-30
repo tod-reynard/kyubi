@@ -26,6 +26,7 @@ use kyubi_matrix::account::membership::{
 use kyubi_matrix::account::mentions::{DraftText, MentionTo, SentAs};
 use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationCommand, Rights};
 use kyubi_matrix::account::own_member::{OwnChange, OwnChanged, OwnError};
+use kyubi_matrix::account::resend_state::{ResendError, Resent};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomEdit};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
@@ -64,6 +65,9 @@ struct Asked {
     read: Vec<RoomKey>,
     /// Each change of a room, and whether it was made or only asked about.
     changed: Vec<(RoomKey, RoomEdit, bool)>,
+    /// The rooms whose encrypted state is sent again, which only [`HOME`]
+    /// has.
+    resent: Vec<RoomKey>,
     /// The reasons the links and the leaves came with.
     why: Vec<String>,
     /// The searches for messages and the deletions, which a test answers.
@@ -159,6 +163,17 @@ impl Asked {
                     _ => None,
                 };
                 let _answered = done.send(user);
+            }
+            ModerationCommand::ResendState { room, done, .. } => {
+                self.resent.push(room);
+                let _answered = done.send(if room == HOME {
+                    Ok(Resent {
+                        sent: 2,
+                        ..Resent::default()
+                    })
+                } else {
+                    Err(ResendError::NotEncrypted)
+                });
             }
             ModerationCommand::Rights { done, .. } => {
                 let _answered = done.send(Some(rights()));
@@ -1260,6 +1275,23 @@ fn rooms_are_changed(cx: &mut TestAppContext) {
     w.typed("/topic --clear");
     w.keys("enter");
     assert_eq!(w.asked().changed, [(HOME, topic(""), true)]);
+}
+
+/// `/resendstate` is for the room it is typed in. It leaves the composer once
+/// that was done, and stays where nothing could be sent (D1094).
+#[gpui::test]
+fn the_encrypted_name_is_sent_again(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed("/resendstate");
+    w.keys("escape");
+    w.write();
+    w.keys("enter");
+    assert_eq!(w.asked().resent, [HOME]);
+    assert!(
+        w.said()
+            .is_some_and(|said| said.contains("Sent 2 settings"))
+    );
+    assert_eq!(w.text(), "");
 }
 
 const WENT_ON: &str = "you went on to something else before it was ready; run it again";

@@ -2056,6 +2056,10 @@ pub struct CreateJoinSnapshot {
     pub chars: usize,
     /// Whether a new room will be encrypted; `false` on the other pages.
     pub encrypted: bool,
+    /// Whether its name and topic will be too, where that is offered
+    /// (protocol 83).
+    #[serde(default)]
+    pub encrypted_state: Option<bool>,
     /// The word on the button.
     pub submit: String,
     /// Whether the request is out.

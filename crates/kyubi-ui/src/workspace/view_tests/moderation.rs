@@ -21,6 +21,7 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, ModerationEvent, Pair, Stop,
 };
+use kyubi_matrix::account::resend_state::Resent;
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelName, Levels, MemberServer, Question, RoomAdmin, RoomChange, RoomEdit,
     RoomEvent, Servers,
@@ -32,6 +33,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::super::acting::{Target, Wanted};
 use super::super::context_menu_tests::{click, drawn, right_click};
+use super::super::create_join_tests::with_labs;
 use super::super::manage::{Line, actions as manage};
 use super::super::members::actions as members;
 use super::super::{PanelKind, Workspace};
@@ -52,6 +54,8 @@ struct Heard {
     /// Edits asked about, and edits to be made.
     checked: Vec<Vec<RoomChange>>,
     edited: Vec<Vec<RoomChange>>,
+    /// The rooms whose encrypted state is sent again.
+    resent: Vec<u64>,
     /// Whether nothing is answered: what came is kept in `held`.
     hold: bool,
     held: Vec<(Stop, Channel)>,
@@ -142,6 +146,13 @@ impl AccountHandle for Moderating {
                     heard.edited.push(changes);
                 }
             }
+            ModerationCommand::ResendState { room, done, .. } => {
+                heard.resent.push(room.0);
+                let _sent = done.send(Ok(Resent {
+                    sent: 2,
+                    ..Resent::default()
+                }));
+            }
             ModerationCommand::Own { .. }
             | ModerationCommand::FindMessages { .. }
             | ModerationCommand::DeleteMessages { .. }
@@ -180,10 +191,12 @@ fn judged(act: Act, pair: &Pair) -> Answer {
 }
 
 /// What the actor answers to `change`: a public room and a server shut out
-/// are asked about first, and a topic does not come through.
+/// are asked about first, and so is encryption of the name, after which one
+/// setting is left. A topic does not come through.
 fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
     let question = match &change.edit {
         RoomEdit::Join(JoinRule::Public, _) => Some(Question::Setting(Warning::AnyoneJoins)),
+        RoomEdit::EncryptState => Some(Question::Setting(Warning::CannotUndo)),
         RoomEdit::Servers(edit) if !edit.deny_add.is_empty() => Some(Question::Servers {
             room: change.room,
             names: vec!["spam.example.org".to_owned()],
@@ -194,6 +207,11 @@ fn answer(change: &RoomChange, dry: bool) -> EditAnswer {
         Some(question) if change.agreed.as_ref() != Some(&question) => EditAnswer::Asks(question),
         _ if dry => EditAnswer::Ready,
         _ if matches!(change.edit, RoomEdit::Topic(_)) => EditAnswer::Failed(Failure::NotAllowed),
+        _ if change.edit == RoomEdit::EncryptState => EditAnswer::StateLeft(Ok(Resent {
+            sent: 1,
+            not_allowed: 1,
+            ..Resent::default()
+        })),
         _ => EditAnswer::Done,
     }
 }
@@ -680,6 +698,8 @@ pub(super) fn room(own: i64) -> RoomAdmin {
         space: false,
         name: Some("Garden".to_owned()),
         topic: Topic::plain("Plants"),
+        sealed: None,
+        state_encrypted: false,
         now: RoomNow {
             encrypted: false,
             join: JoinRule::Invite,
@@ -919,6 +939,75 @@ fn an_edit_elsewhere_keeps_the_changes_made_here(cx: &mut TestAppContext) {
     let view = managed(&workspace, cx);
     assert_eq!((view.changes, view.problems), (0, 0));
     assert_eq!(view.line("topic").value, "6 chars");
+}
+
+/// The name and the topic can be encrypted where `labs.encrypted_state` says
+/// so: with the messages, after a question, and not back (D1093). What could
+/// not be sent encrypted is said.
+#[gpui::test]
+fn the_name_of_a_room_is_encrypted_after_a_question(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    let view = managed(&workspace, cx);
+    assert!(view.lines.iter().all(|l| l.line != "encrypt_state"));
+
+    with_labs(&workspace, cx);
+    deliver(&workspace, cx, room(100));
+    let at = managed(&workspace, cx).at("encrypt_state");
+    select(cx, at);
+    press(cx, "enter");
+    let view = managed(&workspace, cx);
+    assert_eq!(view.line("encrypt_state").value, "on");
+    assert_eq!(view.line("encrypt").value, "on", "its messages with it");
+    select(cx, view.at("encrypt"));
+    press(cx, "enter");
+    let view = managed(&workspace, cx);
+    assert_eq!(view.line("encrypt_state").value, "off", "not without them");
+    assert_eq!(view.changes, 0);
+
+    select(cx, at);
+    press(cx, "enter ctrl-s");
+    let view = managed(&workspace, cx);
+    assert_eq!((view.saving, view.questions.len()), (Some("asked"), 1));
+    press(cx, "y");
+    hear(&heard, |h| {
+        let sent = h.edited.first().expect("the user agreed");
+        let edits: Vec<_> = sent.iter().map(|change| &change.edit).collect();
+        assert_eq!(edits, [&RoomEdit::EncryptState], "one event does both");
+    });
+    let view = managed(&workspace, cx);
+    assert_eq!((view.saving, view.changes, view.problems), (None, 0, 1));
+}
+
+/// A room whose name is encrypted says so whatever the setting is, does not
+/// turn it off, and sends it again by key, by button and by command (D1094).
+#[gpui::test]
+fn an_encrypted_name_is_sent_again(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    press(cx, "s");
+    assert!(
+        hear(&heard, |h| h.resent.is_empty()),
+        "nothing is encrypted"
+    );
+
+    let mut now = room(100);
+    now.now.encrypted = true;
+    now.state_encrypted = true;
+    deliver(&workspace, cx, now);
+    let at = managed(&workspace, cx).at("encrypt_state");
+    select(cx, at);
+    press(cx, "enter");
+    let view = managed(&workspace, cx);
+    assert_eq!(view.line("encrypt_state").value, "on");
+    assert_eq!(view.changes, 0, "it stays on");
+    press(cx, "s");
+    assert_eq!(hear(&heard, |h| h.resent.clone()), [1]);
+    let said = workspace.read_with(cx, |ws, _| ws.notice.clone());
+    assert!(said.is_some_and(|said| said.contains("Sent 2 settings")));
+    let button = drawn(cx, "kyubi.panel.manage.", "encrypt_state.resend");
+    click(cx, button);
+    assert_eq!(hear(&heard, |h| h.resent.clone()), [1, 1]);
 }
 
 /// Someone without the power sees the same view and changes nothing.

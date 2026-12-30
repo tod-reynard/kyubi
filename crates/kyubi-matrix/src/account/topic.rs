@@ -20,8 +20,10 @@ use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::topic::RoomTopicEventContent;
 use serde_json::{Map, Value};
 
+use super::encrypted_state::sealed_topic;
 use super::moderation::Failure;
 use super::room_admin::EditAnswer;
+use super::rows::Keys;
 use crate::markdown::{self, SpoilerTooLong};
 
 /// The most nodes a topic's HTML may have, and the longest it may take to
@@ -133,16 +135,13 @@ impl Topic {
 pub(super) struct Held(Option<(String, Option<Topic>)>);
 
 impl Held {
-    /// The topic of `room`, from the account's store alone.
-    pub(super) async fn read(&mut self, room: &Room) -> Option<Topic> {
-        let event = room.get_state_event(StateEventType::RoomTopic, "").await;
-        let content = event.ok().flatten().and_then(|event| {
-            let content = match &event {
-                RawAnySyncOrStrippedState::Sync(raw) => raw.get_field::<Value>("content"),
-                RawAnySyncOrStrippedState::Stripped(raw) => raw.get_field::<Value>("content"),
-            };
-            content.ok().flatten()
-        });
+    /// The topic of `room`, from the account's store alone: the encrypted one
+    /// where that counts (D1090).
+    pub(super) async fn read(&mut self, keys: &Keys, room: &Room) -> Option<Topic> {
+        let content = match sealed_topic(keys, room) {
+            Some(content) => Some(content),
+            None => stored(room).await,
+        };
         let Some(content) = content else {
             return room.topic().as_deref().and_then(Topic::plain);
         };
@@ -156,6 +155,16 @@ impl Held {
         self.0 = Some((source, topic.clone()));
         topic
     }
+}
+
+/// The content of the `m.room.topic` that the account's store has of `room`.
+async fn stored(room: &Room) -> Option<Value> {
+    let event = room.get_state_event(StateEventType::RoomTopic, "").await;
+    let content = match &event.ok()?? {
+        RawAnySyncOrStrippedState::Sync(raw) => raw.get_field::<Value>("content"),
+        RawAnySyncOrStrippedState::Stripped(raw) => raw.get_field::<Value>("content"),
+    };
+    content.ok()?
 }
 
 /// Writes the topic that `typed`, Markdown, sets over `content`: every form

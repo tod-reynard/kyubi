@@ -1608,6 +1608,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         ROOM,
         IN_MANAGE,
+        "manage::ResendState",
+        "Send the room's encrypted name and topic again",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
         "manage::Refresh",
         "Read the room's settings again",
     ),

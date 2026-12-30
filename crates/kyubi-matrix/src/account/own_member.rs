@@ -28,7 +28,7 @@ use serde_json::{Map, Value};
 
 use super::attachments::{self, PictureError};
 use super::moderation::{
-    Failure, ROOM_CHANGE, Sent, Tries, membership, once, patiently, room_of, state, write_state_of,
+    Failure, ROOM_CHANGE, Sent, Tries, membership, once, patiently, room_of, state, write_state_at,
 };
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey};
@@ -182,7 +182,9 @@ impl Own<'_> {
         if let Some(value) = value {
             content.insert(field.to_owned(), value.into());
         }
-        let sent = write_state_of(self.client, &room, kind, me.as_str(), &content, tries).await?;
+        // A membership is never encrypted: a homeserver acts on it.
+        let place = (&kind, me.as_str());
+        let sent = write_state_at(&room, place, &content, None, tries).await?;
         Ok(match sent {
             Sent::Got(()) => Sent::Got(OwnChanged::Done),
             Sent::Paused => Sent::Paused,

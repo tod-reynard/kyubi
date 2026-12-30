@@ -677,6 +677,17 @@ Each sanctioned function carries
   `KnockPermit`, which names the room and the reason
   ([D740](../architecture.md#decision-records)). The scripted peer of
   the end-to-end tests asks as another client would.
+- **A room's encrypted state** (D1090): `Room::decrypt_event` too, by an
+  account in its own client, in `read_own_state` of the same `key_pool`
+  module.
+- **Sending a room's state** (D1092): the SDK's three
+  `Room::send_state_event` methods, and those of its own that call them
+  for a name, a topic, a picture, pins and live locations, only in
+  `kyubi_matrix::account::state_writes`, which asks the core whether the
+  event leaves encrypted. The endpoint for the clear form is named there
+  alone too, which `kyubi-e2e`'s inventory test checks. The scripted
+  peer sends state as another client would, and the tests of pins hold
+  what Kyubi sends against the SDK's own.
 - **Attachment uploads** (since 2026-12-07): every SDK upload and
   attachment method (`Timeline::send_attachment`,
   `Timeline::edit_with_attachment`, `Room::send_attachment`,

@@ -41,6 +41,12 @@ People with a client that lacks it see a room named after its members.
 
 ## What is built, in this order
 
+Built so far (2026-12-26): reading, sending, the choice for a new room
+and in Manage, `/resendstate` with its button, and sending again after
+the user's own invitation. Left: `encryption.resend_state_on_join`, the
+words for somebody who has no key to a name, and a timeline without the
+repeats.
+
 1. **Reading**, always on (D1090, D1091). Kyubi asks its homeserver for
    the encrypted state of the rooms that say they have it, since the
    SDK's room list doesn't, and keeps it in the account's encrypted
@@ -87,9 +93,10 @@ that key reads it:
 | Offered the history later (`/sharehistory`) | All of it, once the keys are taken in |
 
 - **The inviter sends it again.** Right after the user's own invitation
-  Kyubi sends the state again, unless the keys went with it. In a room
-  whose history starts with the join, that waits for the user's next
-  message there after the join.
+  Kyubi sends the state again, also where the history was shared, since
+  matrix-sdk doesn't say which keys went along. In a room whose history
+  starts with the join, that waits for the user's next message there
+  after the join.
 - **Never by itself.** An answer to somebody's join would tell everybody
   that the user is online. So Kyubi sends state only while the user does
   something in the room themself. `encryption.resend_state_on_join`, off
@@ -99,6 +106,11 @@ that key reads it:
   values from the homeserver first, so an old name never replaces a
   newer one, and makes sure that Kyubi knows the room's members, who
   else get no key.
+- **Before they accept**, the invited person sees no encrypted name. On
+  tuwunel 2.1.0 (tried 2026-12-26) the invitation has the room's
+  encryption setting with the flag and no `m.room.encrypted` event, and
+  the room goes by the inviter's name. Kyubi's page for the invitation
+  says why.
 - **Somebody without the key** sees why: "The name is encrypted, and
   nobody has sent you its key. Ask a moderator to send it again."
 
@@ -132,6 +144,13 @@ until there is a form others read
 - **State and messages share a key.** Who gets the key of the name can
   read the messages encrypted with it, and the other way round. So Kyubi
   never hands on a key for a name alone. It sends the value again.
+- **Who may change a name is checked more loosely.** Homeservers check
+  the level that `m.room.encrypted` takes, not that of the type inside.
+  Where a room asks more for its name than for other state, a member
+  between the two levels can set an encrypted name that counts over the
+  plain one. The same holds for a state key that is somebody else's user
+  ID, which homeservers refuse in plain state. Kyubi's settings for a
+  room should ask as much for `m.room.encrypted` as for the name.
 - **An old value can come back.** A homeserver can present an earlier
   encrypted name as the present one, as it can with plain state.
 

@@ -3473,6 +3473,56 @@ What M6 built is under Done. What is left of the rules in
     that takes it back (0.3.0, read 2026-12-23). Done when the end of a
     flash (TB-6) clears it (upstream wait `gpui-attention-end`).
 
+- [ ] **The property test of encrypted room state** (ST-1 to ST-9,
+      [verification.md §185](docs/verification.md#185-encrypted-room-state)),
+      in `kyubi-matrix`, by neither Verus role (D77), from D1090 to
+      D1094 and MSC4362 without reading `encrypted_state`'s
+      specification functions. Done when random types and state keys
+      (among them the eight that stay plain, the two of a space, and
+      names one letter off) and every combination of forms, permissions,
+      histories and moments are checked against tables the test writes
+      from the design, the property-test table has a row that says so,
+      and the test fails on the frozen stubs.
+
+- [ ] **When a message says that the user is here, in the core** (D1094,
+      D15). `Written` and `just_now` in `kyubi-matrix`'s
+      `account/resend_state.rs` decide that over plain data: written
+      since the start, within the last minute, and not failed before.
+      Done when a function of `kyubi-core::encrypted_state` decides it
+      under ST-7, with a property of its own.
+
+- [ ] **What is left of encrypted room state for new members** (D1094,
+      [plan](docs/plans/encrypted-state.md)). Not built:
+      `encryption.resend_state_on_join`; the words "the name is
+      encrypted, and nobody has sent you its key" where a name is
+      missing; a timeline that leaves out a repeat that changes nothing.
+      Not tested: that a pin made while a room's state is sent again
+      stays, and that an invitation's failed sending is tried with the
+      next message. Done when each is built with a test.
+
+- [ ] **An encrypted change of the room in the timeline says what it
+      changed** (D1090, D1030). Seen in the running app 2026-12-26: the
+      line reads "changed m.room.encrypted", and has the red mark of a
+      message that wasn't encrypted, since matrix-sdk-ui gives it to
+      every state event of an encrypted room. The packed state key names
+      the type. Done when, once D1030 is on master, the line says what
+      was changed (the name, the topic, the pins), an encrypted one has
+      no such mark, and both have a test.
+
+- [ ] **A test that a change of the room which came encrypted, though
+      its type belongs in the clear, has no line of its own** (D1095,
+      `encrypted_state::counts`). Rows don't say what a change of the
+      room is yet, so nothing can tell. Done when a page of history with
+      an encrypted `m.room.member` is tested, once D1030 is on master.
+
+- [ ] **matrix-sdk-base from crates.io again** (D1095). Kyubi builds
+      with a copy, `crates/matrix-sdk-base`, because the feature that
+      encrypts room state also reads it, which Kyubi does itself. Each
+      new version of matrix-sdk needs a new copy. Done when a release
+      separates the two (upstream wait `sdk-encrypted-state`), and the
+      copy, its patch and its lines in `REUSE.toml`, `.rumdl.toml` and
+      the inventory test are gone.
+
 - [ ] **Smooth scrolling, what is left** (D1040, from 2026-12-26). Three
       places still jump: lists that follow a selection (the rooms, the
       palette, the inbox), the settings when a section is chosen, and a
@@ -3493,17 +3543,6 @@ What M6 built is under Done. What is left of the rules in
       keeps what was asked and what was scrolled, `arrival` over random
       places and views, the row in the property-test table says so, and
       the tests fail on the frozen stubs.
-
-- [ ] **The property test of encrypted room state** (ST-1 to ST-9,
-      [verification.md §185](docs/verification.md#185-encrypted-room-state)),
-      in `kyubi-matrix`, by neither Verus role (D77), from D1090 to
-      D1094 and MSC4362 without reading `encrypted_state`'s
-      specification functions. Done when random types and state keys
-      (among them the eight that stay plain, the two of a space, and
-      names one letter off) and every combination of forms, permissions,
-      histories and moments are checked against tables the test writes
-      from the design, the property-test table has a row that says so,
-      and the test fails on the frozen stubs.
 
 - [ ] **The property test of the log button's badge** (LU-1 to LU-5,
       [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),

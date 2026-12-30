@@ -68,6 +68,7 @@ fn line_label(line: &Line, space: bool) -> String {
         Line::Name => "Name".to_owned(),
         Line::Topic => "Topic".to_owned(),
         Line::Encrypt => "Encrypt messages".to_owned(),
+        Line::EncryptState => "Encrypt the name and topic too".to_owned(),
         Line::Join => "Who can join".to_owned(),
         Line::History if space => "Who can see the space's rooms".to_owned(),
         Line::History => "Who can read earlier messages".to_owned(),
@@ -674,8 +675,13 @@ impl Workspace {
                     )
                     .child(Input::new(&state.name))
                 };
+                let marks = admin.sealed;
+                let mark = marks.map(|marks| if topic { marks.topic } else { marks.name });
+                let what = if topic { "topic" } else { "name" };
+                let plain = mark.and_then(|mark| super::room_info::state_note(what, mark));
                 let mut shown = vec![field.into_any_element()];
                 shown.extend(note);
+                shown.extend(plain.map(words));
                 (String::new(), shown)
             }
             Line::Encrypt => toggle(
@@ -683,6 +689,20 @@ impl Workspace {
                 admin.now.encrypted || state.draft.encrypt,
                 admin.now.encrypted,
             ),
+            Line::EncryptState => {
+                let on = admin.state_encrypted || state.draft.encrypt_state;
+                let (value, mut controls) = toggle("On", on, admin.state_encrypted);
+                if admin.state_encrypted && state.saving.is_none() {
+                    controls.push(self.text_button(
+                        p,
+                        format!("{id}.resend"),
+                        "Send again",
+                        false,
+                        Box::new(actions::ResendState),
+                    ));
+                }
+                (value, controls)
+            }
             Line::Listed => toggle(
                 "On",
                 state.draft.listed.or(admin.listed).unwrap_or(false),
@@ -1057,7 +1077,13 @@ impl Workspace {
     fn render_manage_question(&self, p: u64, base: &str, saving: &Saving) -> AnyElement {
         let t = &self.tokens;
         let room = self.manage.panel(p).map(PanelState::room);
-        let asked = asked_lines(room, saving.questions());
+        let mut asked = asked_lines(room, saving.other_questions());
+        if saving.asks_for_state() {
+            let at = self.manage.panel(p).map(PanelState::at);
+            let admin = at.and_then(|(account, room)| self.admin_of(account, room));
+            let said = super::resend_state::warnings(admin).into_iter();
+            asked.splice(..0, said.map(|line| (line.to_owned(), Vec::new())));
+        }
         let said: Vec<&str> = asked.iter().map(|(line, _)| line.as_str()).collect();
         let title = "Save this?";
         div()
@@ -1171,7 +1197,12 @@ fn locked(admin: &RoomAdmin, room: RoomKey, kind: EditKind) -> Option<String> {
 fn section_lock(admin: &RoomAdmin, room: RoomKey, section: Section) -> Option<String> {
     let kinds: &[EditKind] = match section {
         Section::Overview if admin.space => &[EditKind::Name, EditKind::Topic],
-        Section::Overview => &[EditKind::Name, EditKind::Topic, EditKind::Encrypt],
+        Section::Overview => &[
+            EditKind::Name,
+            EditKind::Topic,
+            EditKind::Encrypt,
+            EditKind::EncryptState,
+        ],
         Section::Access => &[EditKind::Join, EditKind::History, EditKind::Listed],
         Section::Permissions => &[EditKind::Levels],
         Section::Servers => &[EditKind::Servers],

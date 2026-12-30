@@ -52,7 +52,7 @@ use matrix_sdk::ruma::events::{
 use matrix_sdk::ruma::room::{JoinRule, RoomType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
-    EventId, Int, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId,
+    EventId, Int, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, UInt, UserId,
 };
 use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncMode, VersionBuilder};
 use matrix_sdk::store::RoomLoadSettings;
@@ -757,6 +757,10 @@ impl Peer {
     /// # Errors
     ///
     /// When the sync fails, the room is unknown or the request fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer pins as another client would"
+    )]
     pub async fn pin(&self, room: &RoomId, event: &EventId) -> Result<(), PeerError> {
         self.sync_once().await?;
         self.room(room)?
@@ -824,6 +828,10 @@ impl Peer {
     ///
     /// When the room is unknown, the peer is not logged in, or the request
     /// fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer's own membership, which every client sends in the clear"
+    )]
     pub async fn set_room_display_name(&self, room: &RoomId, name: &str) -> Result<(), PeerError> {
         use matrix_sdk::ruma::events::room::member::{MembershipState, RoomMemberEventContent};
         let me = self
@@ -838,6 +846,28 @@ impl Peer {
             .await
             .map(drop)
             .map_err(PeerError::at("room display name"))
+    }
+
+    /// Lists `child` in the space `space`, found through `via`.
+    ///
+    /// # Errors
+    ///
+    /// When the space is unknown or the request fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer's child of a space, which every client sends in the clear"
+    )]
+    pub async fn add_to_space(
+        &self,
+        space: &RoomId,
+        child: &RoomId,
+        via: OwnedServerName,
+    ) -> Result<(), PeerError> {
+        self.room(space)?
+            .send_state_event_for_key(child, SpaceChildEventContent::new(vec![via]))
+            .await
+            .map(drop)
+            .map_err(PeerError::at("space child"))
     }
 
     /// Sends a plain-text message and returns its event ID.

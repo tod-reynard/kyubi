@@ -53,6 +53,7 @@ use tokio::task::JoinHandle;
 
 use super::actor::AccountEvent;
 use super::avatars::Face;
+use super::encrypted_state::room_name;
 use super::membership::MembershipError;
 use super::room_preview::{PreviewError, PreviewOutcome, Target};
 use super::rows::{Keys, RoomKey};
@@ -130,9 +131,7 @@ pub fn joined_rooms(client: &Client, keys: &Keys) -> Vec<JoinedRoom> {
         .map(|room| JoinedRoom {
             handle: SpaceRef(room.room_id().to_owned()),
             room: keys.room(room.room_id()),
-            name: room
-                .cached_display_name()
-                .map_or_else(String::new, |name| name.to_string()),
+            name: room_name(keys, &room).unwrap_or_default(),
             is_space: room.is_space(),
         })
         .collect()

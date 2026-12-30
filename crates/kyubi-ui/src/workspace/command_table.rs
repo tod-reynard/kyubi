@@ -62,6 +62,8 @@ pub(super) enum RoomCommand {
     Topic,
     /// Renames rooms.
     Name,
+    /// Sends the encrypted name, topic and other state of this one again.
+    ResendState,
 }
 
 pub(super) const REASON: &str = "reason";
@@ -296,7 +298,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 26] = [
+pub(super) static COMMANDS: [OwnCommand; 27] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -456,6 +458,14 @@ pub(super) static COMMANDS: [OwnCommand; 26] = [
             ..CommandSpec::PLAIN
         },
         does: Does::Rooms(RoomCommand::Leave),
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            name: "resendstate",
+            summary: "Send this room's encrypted name and topic again, for people who can't read them",
+            ..CommandSpec::PLAIN
+        },
+        does: Does::Rooms(RoomCommand::ResendState),
     },
     OwnCommand {
         spec: CommandSpec {

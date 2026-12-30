@@ -3502,6 +3502,14 @@ expression: schema
             "description": "Whether a new room will be encrypted; `false` on the other pages.",
             "type": "boolean"
           },
+          "encrypted_state": {
+            "description": "Whether its name and topic will be too, where that is offered\n(protocol 83).",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
           "submit": {
             "description": "The word on the button.",
             "type": "string"

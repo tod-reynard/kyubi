@@ -22,6 +22,7 @@ use matrix_sdk::encryption::verification::{
 use matrix_sdk::ruma::api::client::keys::get_keys;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::key::verification::VerificationMethod;
+use matrix_sdk::ruma::events::room::encrypted::OriginalSyncRoomEncryptedEvent;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
@@ -267,7 +268,12 @@ impl World {
     async fn reads(&self, client: &Client, event: &Raw<AnySyncTimelineEvent>) -> bool {
         self.deliver(client).await;
         let room = client.get_room(tea()).expect("Bob is in it");
-        let read = room.decrypt_event(event.cast_ref_unchecked(), None).await;
+        let read = room
+            .decrypt_event(
+                event.cast_ref_unchecked::<OriginalSyncRoomEncryptedEvent>(),
+                None,
+            )
+            .await;
         read.expect("the store is open").encryption_info().is_some()
     }
 

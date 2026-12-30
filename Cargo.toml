@@ -5,10 +5,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# A vendored copy whose own tests need files and crates it does not bring
-# (D444). It is built as a dependency alone, and no check of the workspace
-# compiles its tests.
-exclude = ["crates/matrix-sdk-crypto"]
+# Vendored copies that no check of the workspace builds by themselves:
+# matrix-sdk-base is upstream's code but for one line, which upstream's own
+# checks are for (D1095); the tests of matrix-sdk-crypto need files and crates
+# that its copy does not bring (D444). Each is built as a dependency alone.
+exclude = ["crates/matrix-sdk-base", "crates/matrix-sdk-crypto"]
 # Only shipping crates. The dev-only crates (kyubi-automation,
 # kyubi-automation-proto, kyubi-ctl, kyubi-e2e-peer, kyubi-e2e) are built
 # with --workspace or -p, never by a bare `cargo build`.
@@ -99,7 +100,8 @@ jiff = "1.0.2"
 unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
-matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "qrcode", "sso-login"] }
+# `experimental-encrypted-state-events` is for sending alone (D1095).
+matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "experimental-encrypted-state-events", "qrcode", "sso-login"] }
 # matrix-sdk-base writes its store traits with it, and the message index
 # (D890) stands in for one of them.
 async-trait = "0.1.92"
@@ -279,6 +281,8 @@ ashpd = { path = "crates/ashpd" }
 zbus-secret-service-keyring-store = { path = "crates/zbus-secret-service-keyring-store" }
 # SQLite with page encryption in place of plain SQLite (D630).
 libsqlite3-sys = { path = "crates/libsqlite3-sys" }
+# Reads no encrypted room state by itself; Kyubi does (D1095).
+matrix-sdk-base = { path = "crates/matrix-sdk-base" }
 # A blocked device gets no key, whatever `encryption.send_to` is (D444).
 matrix-sdk-crypto = { path = "crates/matrix-sdk-crypto" }
 

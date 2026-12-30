@@ -86,6 +86,7 @@ use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
+use super::encrypted_state;
 use super::everyone::MentionMarks;
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
@@ -131,6 +132,7 @@ use super::receipts::{ReceiptCommand, Receipts, Receiving};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::requests::{self, Answered, Requests, RoomRequests};
+use super::resend_state::Invited;
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_preview::{self, PreviewCommand, PreviewOf, PreviewState, RoomPreviews};
 use super::room_settings::{
@@ -1844,7 +1846,8 @@ pub async fn start_with(
     let (handle, pending, events_rx) = prepare(acct);
     // The account's one state, which starts as the core says (AS-8).
     let state = StateCell::starting(pending.events());
-    start_prepared(pending, state, client, sessions, options).await?;
+    // It is large, and whoever awaits this need not hold it.
+    Box::pin(start_prepared(pending, state, client, sessions, options)).await?;
     Ok((handle, events_rx))
 }
 
@@ -2524,6 +2527,20 @@ pub async fn start_prepared(
     });
     handlers.extend(watched);
 
+    // Names and topics that are encrypted are read before any list shows a
+    // room, and from the first sync on (D1090).
+    let updates = client.subscribe_to_all_room_updates();
+    let sealed_state = encrypted_state::Reader::start(encrypted_state::Parts {
+        client: client.clone(),
+        keys: keys.clone(),
+        key: Arc::clone(&thread_key),
+        busy: busy.clone(),
+    })
+    .await;
+    tasks.push(tokio::spawn(
+        sealed_state.run(updates).instrument(span.clone()),
+    ));
+
     // Before sync starts, so that no answer is missed.
     let list_states = sync.room_list_service().state();
     let (heard, listens) = Heard::listen(&client, list_states);
@@ -2621,7 +2638,8 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
-    let pins = Pins::new(client.clone(), keys.clone(), events.clone());
+    let turns = Turns::default();
+    let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns);
     let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
     let members = Members::new(
         client.clone(),
@@ -2669,7 +2687,6 @@ pub async fn start_prepared(
         sent: receipts.sent(),
     };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
-    let turns = Turns::default();
     let moderation = Moderation::new(
         client.clone(),
         acct,
@@ -2679,6 +2696,15 @@ pub async fn start_prepared(
         busy.clone(),
         turns.clone(),
     );
+    // Somebody the user has invited may get the room's state with the next
+    // message there (D1094).
+    let messages = client.send_queue().subscribe();
+    tasks.push(tokio::spawn(
+        moderation
+            .resend_parts()
+            .follow(messages)
+            .instrument(span.clone()),
+    ));
     let pictures = Pictures::new(options.decoder.clone());
     let avatars = Avatars::new(
         client.clone(),
@@ -3910,7 +3936,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 }
             }
             Command::Pins(command) => {
-                let _busy = actor.busy.raise();
+                let busy = actor.busy.raise();
                 let timelines = &actor.timelines;
                 actor
                     .pins
@@ -3922,6 +3948,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                                 .map(|open| (Arc::clone(&open.timeline), open.generation))
                         },
                         actor.seat.as_ref(),
+                        busy,
                     )
                     .await;
             }
@@ -4139,10 +4166,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 .await;
             }
             Command::Reach(command) => actor.reach(command),
-            Command::CreateRoom(command) => {
-                let _busy = actor.busy.raise();
-                new_room::create(&actor.client, &actor.keys, command).await;
-            }
+            Command::CreateRoom(command) => actor.create_room(command),
             Command::ChangeMembership(command) => actor.change_membership(command),
             Command::Knock(command) => actor.knock(command).await,
             Command::MarkRead(command) => actor.mark_read(command),
@@ -4775,6 +4799,22 @@ impl Actor {
         ));
     }
 
+    /// [`Command::CreateRoom`], on a task of its own: an encrypted name
+    /// follows the room (D1093).
+    fn create_room(&mut self, command: CreateRoom) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                new_room::create(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
     /// [`Command::Knock`], on a task of its own as
     /// [`Self::change_membership`] is: another server may have to answer.
     async fn knock(&mut self, command: KnockCommand) {
@@ -5062,6 +5102,12 @@ impl Actor {
                 .await
         };
         let ok = sent != InviteSent::No;
+        if ok {
+            self.moderation.has_invited(Invited {
+                room: RoomKey(room),
+                user: UserKey(user),
+            });
+        }
         match self.invite_step(InviteInput::Outcome { key, ok }) {
             // The invite was sent and is forgotten (IV-5).
             None => {

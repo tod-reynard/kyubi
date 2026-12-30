@@ -36,9 +36,11 @@ use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::levels::Levels;
 use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkedEvent, Reach};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
+use kyubi_matrix::account::moderation::ModerationEvent;
 use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
+use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoEvent};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
@@ -275,6 +277,16 @@ pub(crate) async fn client_and_writer(
     (client, dir, writer)
 }
 
+/// A session writer like `writer`.
+fn same_writer(writer: &SessionWriter) -> SessionWriter {
+    SessionWriter {
+        store: Arc::clone(&writer.store),
+        data: writer.data.clone(),
+        acct: writer.acct,
+        key: Arc::clone(&writer.key),
+    }
+}
+
 /// A started actor whose account has joined [`ROOM`], and what the test
 /// has seen of the room's live timeline.
 pub(crate) struct Account {
@@ -284,6 +296,8 @@ pub(crate) struct Account {
     pub(crate) client: Client,
     events: Events,
     dir: std::path::PathBuf,
+    /// The session writer, for another start.
+    writer: SessionWriter,
     pub(crate) room: RoomKey,
     /// The room's rows, as the actor's diffs built them.
     pub(crate) rows: Vector<TimelineRow>,
@@ -307,6 +321,10 @@ pub(crate) struct Account {
     resets: Vec<BTreeSet<u64>>,
     /// The rows of the one event panel a test opens.
     pub(crate) focus_rows: Vector<TimelineRow>,
+    /// What the followed room is, as the actor said it last.
+    pub(crate) details: Option<Box<RoomDetails>>,
+    /// How a room open in Manage has its name, as each read gave it.
+    pub(crate) managed: Vec<Option<kyubi_core::encrypted_state::Shown>>,
 }
 
 impl Account {
@@ -370,6 +388,33 @@ impl Account {
             .await;
         let (client, dir, writer) = client_and_writer(&server, name).await;
         earlier(&client).await;
+        Self::run(server, client, dir, writer, options).await
+    }
+
+    /// Stops the actor and starts one again on what the first left on disk.
+    pub(crate) async fn start_again(self, options: Options) -> Self {
+        let (done, stopped) = oneshot::channel();
+        self.command(Command::Stop { done });
+        let stopped = tokio::time::timeout(STEP, stopped).await;
+        stopped
+            .expect("the actor stops in time")
+            .expect("it stopped");
+        drop(self.events);
+        // The actor closed the client's stores.
+        self.client.resume().await.expect("the stores open again");
+        let writer = same_writer(&self.writer);
+        Self::run(self.server, self.client, self.dir, writer, options).await
+    }
+
+    /// Starts the actor and waits until it lists the room.
+    async fn run(
+        server: MatrixMockServer,
+        client: Client,
+        dir: std::path::PathBuf,
+        writer: SessionWriter,
+        options: Options,
+    ) -> Self {
+        let kept = same_writer(&writer);
         if let Some(pool) = &options.pool {
             pool.register(writer.acct, "profile", 0);
         }
@@ -401,6 +446,7 @@ impl Account {
             client,
             events,
             dir,
+            writer: kept,
             room,
             rows: Vector::new(),
             thread_rows: Vector::new(),
@@ -413,6 +459,8 @@ impl Account {
             spaces: Vector::new(),
             resets: Vec::new(),
             focus_rows: Vector::new(),
+            details: None,
+            managed: Vec::new(),
         }
     }
 
@@ -446,6 +494,15 @@ impl Account {
                 for diff in diffs {
                     diff.apply(&mut self.spaces);
                 }
+                return;
+            }
+            AccountEvent::RoomInfo(RoomInfoEvent::Read { details, .. }) => {
+                self.details = details;
+                return;
+            }
+            AccountEvent::Moderation(ModerationEvent::Room(read)) => {
+                let marks = read.outcome.ok().and_then(|admin| admin.sealed);
+                self.managed.push(marks.map(|marks| marks.name));
                 return;
             }
             AccountEvent::ReactionUses(uses) => {
@@ -558,7 +615,7 @@ impl Account {
     }
 
     /// The sliding-sync requests the server received, in order, as JSON.
-    async fn sync_requests(&self) -> Vec<Value> {
+    pub(crate) async fn sync_requests(&self) -> Vec<Value> {
         self.server
             .server()
             .received_requests()

@@ -43,6 +43,7 @@ use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use tokio::sync::oneshot;
 
 use super::avatars::Face;
+use super::encrypted_state::{room_avatar, room_name};
 use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::person::{self, CutText, Verified};
 use super::rows::{self, Keys, Person, RoomKey};
@@ -287,6 +288,10 @@ pub struct Invitation {
     /// not say so may still be to an encrypted room: a server should send
     /// that event along with an invitation, and need not.
     pub encrypted: bool,
+    /// Whether it says that the room's name, topic and other state are
+    /// encrypted too (MSC4362), which an invitation can't show then: what it
+    /// has of them is older.
+    pub state_encrypted: bool,
     /// How many members the homeserver says have joined; `None` where it
     /// said none.
     pub members: Option<u64>,
@@ -364,6 +369,10 @@ pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<I
         .await
         .ok()
         .flatten();
+    // Not `encryption_state`: for an invitation that is unknown even where its
+    // stripped state has the event (matrix-sdk-base 0.20.1,
+    // `RoomInfo::handle_stripped_state_event`).
+    let encryption = sdk_room.encryption_settings();
     Some(Invitation {
         inviter: Person::new(
             keys,
@@ -378,10 +387,8 @@ pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<I
         listed_reason: reason.map(|reason| shown(reason, Words::ListedReason)),
         space: sdk_room.is_space(),
         direct: sdk_room.is_direct().await.unwrap_or(false),
-        // Not `encryption_state`: for an invitation that is unknown even
-        // where its stripped state has the event (matrix-sdk-base 0.20.1,
-        // `RoomInfo::handle_stripped_state_event`).
-        encrypted: sdk_room.encryption_settings().is_some(),
+        encrypted: encryption.is_some(),
+        state_encrypted: encryption.is_some_and(|settings| settings.encrypt_state_events),
         members: Some(sdk_room.joined_members_count()).filter(|count| *count != 0),
         rooms,
         spaces,
@@ -394,12 +401,7 @@ async fn in_common(client: &Client, keys: &Keys, user: &UserId) -> (InCommon, In
     let mut joined: Vec<(String, Room)> = client
         .joined_rooms()
         .into_iter()
-        .map(|room| {
-            let name = room
-                .cached_display_name()
-                .map_or_else(String::new, |name| name.to_string());
-            (name, room)
-        })
+        .map(|room| (room_name(keys, &room).unwrap_or_default(), room))
         .collect();
     joined.sort_by_cached_key(|(name, room)| (name.to_lowercase(), room.room_id().to_owned()));
     let (spaces, rooms): (Vec<_>, Vec<_>) =
@@ -426,7 +428,7 @@ async fn common_of(keys: &Keys, user: &UserId, rooms: &[(String, Room)]) -> InCo
             .into_iter()
             .filter_map(|at| rooms.get(at))
             .map(|(name, room)| {
-                let avatar = room.avatar_url().or_else(|| {
+                let avatar = room_avatar(keys, room).or_else(|| {
                     rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
                 });
                 CommonRoom {

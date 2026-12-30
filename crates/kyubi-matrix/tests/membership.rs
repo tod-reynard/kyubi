@@ -235,6 +235,53 @@ async fn an_invitation_is_read_and_accepted() {
     assert_eq!(sent(&server).await.len(), 1, "nothing more was sent");
 }
 
+/// An invitation to a room whose name is encrypted says so, whatever else it
+/// has of a name: an older one, or the encrypted event itself, which nobody
+/// has the key of yet.
+#[tokio::test]
+async fn an_invitation_says_that_the_name_is_encrypted() {
+    let (server, client) = account().await;
+    let keys = Keys::default();
+    let state = |kind: &str, key: &str, content: Value| {
+        json!({
+            "type": kind,
+            "state_key": key,
+            "sender": ada(),
+            "content": content,
+        })
+    };
+    let encryption = |on: bool| {
+        let content = json!({
+            "algorithm": "m.megolm.v1.aes-sha2",
+            "io.element.msc4362.encrypt_state_events": on,
+        });
+        state("m.room.encryption", "", content)
+    };
+    let sealed = json!({
+        "algorithm": "m.megolm.v1.aes-sha2",
+        "ciphertext": "AwgA",
+        "session_id": "session",
+    });
+    let sealed = state("m.room.encrypted", "m.room.name:", sealed);
+    let old = state("m.room.name", "", json!({ "name": "Old" }));
+    for (room, more, says) in [
+        ("!plain:hs.test", vec![encryption(false)], false),
+        (
+            "!sealed:hs.test",
+            vec![encryption(true), sealed.clone()],
+            true,
+        ),
+        ("!older:hs.test", vec![encryption(true), sealed, old], true),
+    ] {
+        invited(&server, &client, room, &more).await;
+        let read = invitation(&client, &keys, keys.room(id(room))).await;
+        let read = read.expect("invited");
+        assert!(read.encrypted, "{room}");
+        assert_eq!(read.state_encrypted, says, "{room}");
+    }
+    assert_eq!(sent(&server).await, []);
+}
+
 /// An invitation says what the device knows of its sender, and asks nobody:
 /// the rooms and the spaces both are in, those that take only invited
 /// people first, five at the most with how many there are; and that the room

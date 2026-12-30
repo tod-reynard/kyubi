@@ -790,6 +790,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                     all("tab", create_join::NextPage, dialog),
                     all("shift-tab", create_join::PrevPage, dialog),
                     all("secondary-e", create_join::ToggleEncryption, dialog),
+                    all(
+                        "secondary-shift-e",
+                        create_join::ToggleStateEncryption,
+                        dialog,
+                    ),
                     all("enter", create_join::Submit, dialog),
                     all("escape", create_join::Cancel, dialog),
                 ]
@@ -1654,6 +1659,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("u", manage::Revert, LINES),
             bare("shift-u", manage::Discard, LINES),
             bare("r", manage::Refresh, LINES),
+            bare("s", manage::ResendState, LINES),
             all("secondary-s", manage::Save, OPEN),
             bare("y", manage::Confirm, ASKING),
             all("secondary-enter", manage::Confirm, ASKING),

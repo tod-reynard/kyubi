@@ -740,6 +740,7 @@ pub(super) const fn failed_item(failure: Failure) -> Item {
         | Failure::Unreadable
         | Failure::NotAllowed
         | Failure::TooManyTries
+        | Failure::NotEncrypted
         | Failure::Refused
         | Failure::HistoryUnshared
         // A question that opens again has the reason to take away.

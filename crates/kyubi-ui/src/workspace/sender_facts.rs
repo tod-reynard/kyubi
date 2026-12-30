@@ -110,6 +110,18 @@ pub(super) fn facts(read: &Invitation, none: Option<String>) -> Vec<Fact> {
             "The invitation does not say whether this room is encrypted".to_owned(),
         );
     }
+    if read.state_encrypted {
+        let what = if read.space { "space" } else { "room" };
+        add(
+            "encrypted_name",
+            Icon::Lock,
+            Tone::Plain,
+            format!(
+                "This {what}'s name and topic are encrypted, and an invitation cannot show them. \
+                 What stands here may be an older name, or the people in it"
+            ),
+        );
+    }
     if let Some(none) = none {
         add("common", Icon::Info, Tone::Plain, none);
     }

@@ -2101,6 +2101,21 @@ pub(crate) async fn read_quoted(
     room.decrypt_event(raw, None).await.ok()
 }
 
+/// A state event of a room, decrypted by the account that has it, in its own
+/// client (D1090). As for [`read_quoted`], no other account has a part in it.
+/// `None` if the account's store failed; without the key the answer is the
+/// event as it was.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an account's own encrypted state in its own client, the fourth sanctioned use of Room::decrypt_event (D1090)"
+)]
+pub(crate) async fn read_own_state(
+    room: &matrix_sdk::Room,
+    raw: &Raw<OriginalSyncRoomEncryptedEvent>,
+) -> Option<TimelineEvent> {
+    room.decrypt_event(raw, None).await.ok()
+}
+
 /// The type of an encrypted event that the account's own search for messages
 /// to delete read (D467), decrypted in its own client with the keys it
 /// holds. No other account has a part in it, so it takes no permit. `None`

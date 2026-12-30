@@ -73,6 +73,7 @@ use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
 use super::device_blocks::{BlockOf, BlockSaid, Blocks, DeviceRef, trust};
 use super::downloads::{FileKey, SentFile};
+use super::encrypted_state::{room_avatar, room_name};
 use super::members::{self, Membership, Power, Role};
 use super::previews::{PreviewFiles, PreviewKey};
 use super::rows::{self, Keys, RoomKey, UserKey};
@@ -1374,15 +1375,13 @@ async fn seen_rooms(
         } else {
             None
         };
-        let avatar = room.avatar_url().or_else(|| {
+        let avatar = room_avatar(keys, room).or_else(|| {
             rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
         });
         listed.push(SeenRoom {
             handle: SpaceRef::to(room.room_id()),
             room: keys.room(room.room_id()),
-            name: room
-                .cached_display_name()
-                .map_or_else(String::new, |name| name.to_string()),
+            name: room_name(keys, room).unwrap_or_default(),
             face: keys.room_face(room.room_id(), avatar.as_deref()),
             space: room.is_space(),
             rule: super::membership::rule(room.join_rule().as_ref()),

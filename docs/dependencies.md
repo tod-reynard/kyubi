@@ -570,6 +570,12 @@ Notes:
   every other matrix-sdk crate ([Bump cadence](#bump-cadence)). A
   version that matrix-sdk does not require would put two copies of the
   base crate, and two incompatible sets of its types, in the graph.
+  Since 2026-12-26 it is the copy in
+  [crates/matrix-sdk-base](../crates/matrix-sdk-base/KYUBI.md) (D1095),
+  so a bump unpacks the new version there.
+- **`experimental-encrypted-state-events`** of matrix-sdk is on since
+  2026-12-26, to encrypt room state (D1092, D1095). It turns on ruma's
+  `unstable-msc4362`.
 - **`automatic-room-key-forwarding`** stays on. It is the own-device
   mechanism
   [accounts-and-crypto.md](accounts-and-crypto.md#the-same-user-id-logged-in-twice)
@@ -1465,11 +1471,12 @@ The replacement candidates and the audits this calls for are TODO items
   version in the tables above. For 0.x crates (`matrix-sdk 0.20`,
   `arti-client 0.49`, `ruma 0.18`), a caret already excludes the next
   minor, which is where those crates put breaking changes.
-- Git dependencies are not used, and `[patch.crates-io]` has two
-  entries: `libsqlite3-sys` (D630) and, for the tests alone, `wiremock`
-  (D337). A patch needs a decision record that names the reason and the
-  exit condition. Zed's own `[patch.crates-io]` entries (for example
-  `async-task`) do not reach kyubi, which consumes published crates
+- Git dependencies are not used, and `[patch.crates-io]` has three
+  entries: `libsqlite3-sys` (D630), `matrix-sdk-base` (D1095) and, for
+  the tests alone, `wiremock` (D337). A patch needs a decision record
+  that names the reason and the exit condition. Zed's own
+  `[patch.crates-io]` entries (for example `async-task`) do not reach
+  kyubi, which consumes published crates
   ([research/gpui.md](research/gpui.md#15-pitfalls), R).
 
 ### cargo-deny
@@ -1615,10 +1622,11 @@ documented `ignore` table format supports.
 
 cargo-deny 0.22.2 skips a crate without a source
 (`src/advisories/helpers/db.rs`, read 2026-12-23), which is what
-`[patch.crates-io]` makes of the vendored `libsqlite3-sys` and
-`matrix-sdk-crypto`. So since 2026-12-23 `just deny` also runs
-`scripts/patched-advisories.py`, which asks osv.dev, where the RustSec
-database is carried, about each of them by name and version.
+`[patch.crates-io]` makes of the vendored `libsqlite3-sys`,
+`matrix-sdk-crypto` and `matrix-sdk-base`. So since 2026-12-23
+`just deny` also runs `scripts/patched-advisories.py`, which asks
+osv.dev, where the RustSec database is carried, about each of them by
+name and version.
 
 **Sources (`[sources]`).** crates.io only. `unknown-git = "deny"` and
 `unknown-registry = "deny"`. A Zed git dependency (option B of

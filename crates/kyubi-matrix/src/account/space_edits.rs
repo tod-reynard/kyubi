@@ -38,11 +38,14 @@ use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::OwnedServerName;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::space::parent::SpaceParentEventContent;
-use matrix_sdk::ruma::events::{StaticEventContent as _, SyncStateEvent};
+use matrix_sdk::ruma::events::{StateEventType, StaticEventContent as _, SyncStateEvent};
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::{Client, Room, RoomState};
+use serde::Serialize;
 
 use super::facts::{SendType, room_facts, room_facts_under};
 use super::spaces::SpaceRef;
+use super::state_writes::send_state;
 use crate::log_events;
 
 /// What an account's actor reports of a room for one state event it may
@@ -259,15 +262,15 @@ async fn add_child(
     let permit = add_permit_now(space, &room, permit).await?;
     let failed = |e| SpaceEditError::Edit(Box::new(e));
     let via = room.route().await.map_err(failed)?;
-    space
-        .send_state_event_for_key(child.room_id(), child_event(space, &room, via).await)
+    let content = child_event(space, &room, via).await;
+    write(space, SpaceChildEventContent::TYPE, &room, &content)
         .await
         .map_err(failed)?;
     if permit.parent() {
         let failed = |e| SpaceEditError::Parent(Box::new(e));
         let mut parent = SpaceParentEventContent::new(space.route().await.map_err(failed)?);
         parent.canonical = true;
-        room.send_state_event_for_key(space.room_id(), parent)
+        write(&room, SpaceParentEventContent::TYPE, space, &parent)
             .await
             .map_err(failed)?;
     }
@@ -296,13 +299,29 @@ async fn remove_child(
     if !matches!(held, Ok(Some(_))) {
         return Err(SpaceEditError::NotAChild);
     }
-    space
-        .send_state_event_raw(
-            SpaceChildEventContent::TYPE,
-            child.room_id().as_str(),
-            serde_json::json!({}),
-        )
-        .await
-        .map(|_sent| ())
-        .map_err(|e| SpaceEditError::Edit(Box::new(e)))
+    let kind = StateEventType::SpaceChild;
+    let content = Raw::from_json_string("{}".to_owned())
+        .map_err(|e| SpaceEditError::Edit(Box::new(e.into())))?;
+    send_state(
+        space,
+        (&kind, child.room_id().as_str()),
+        content,
+        None,
+        None,
+    )
+    .await
+    .map_err(|e| SpaceEditError::Edit(Box::new(e)))
+}
+
+/// Writes one of the two events of `room` that tie a room to a space, for
+/// `other`. Both leave in the clear in every room.
+async fn write(
+    room: &Room,
+    kind: &str,
+    other: &Room,
+    content: &impl Serialize,
+) -> matrix_sdk::Result<()> {
+    let content = Raw::new(content)?.cast_unchecked();
+    let kind = StateEventType::from(kind);
+    send_state(room, (&kind, other.room_id().as_str()), content, None, None).await
 }

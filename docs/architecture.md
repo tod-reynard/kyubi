@@ -138,6 +138,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `ashpd`, `zbus-secret-service-keyring-store` | lib, vendored | The calls of the desktop portal that GPUI and kyubi make, and the keyring of Linux and the BSDs, over a connection kyubi gives them (D990); copied from the releases in use, with a function added to each | `zbus` and what upstream uses |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
+| `matrix-sdk-base` | lib, vendored, no member of the workspace | The published crate, Apache-2.0, with its own reading of encrypted room state switched off (D1095) | as published |
 | `wiremock` | lib, vendored, tests only | The mock HTTP server under matrix-sdk's `MatrixMockServer`, MIT or Apache-2.0, changed so that its drop cannot hang a test (D337) | tokio, hyper |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
@@ -18750,18 +18751,29 @@ and chose to build all of it, off by default. Plan:
 - **Kyubi does it itself**, not through matrix-sdk's
   `experimental-encrypted-state-events`: the SDK's room list never asks
   for such state, a value whose key is missing isn't looked at again,
-  and the core decides what is taken from inside an event (ST-2).
+  and the core decides what is taken from inside an event (ST-2). It is
+  the fourth sanctioned use of `Room::decrypt_event`, in `key_pool.rs`,
+  in the account's own client alone.
 - **The one request** is a sliding sync of its own, like that for image
   packs (D511): it names the rooms whose `m.room.encryption` has the
-  flag, asks for `m.room.encrypted` state alone and carries no
-  extension. It goes out when the account starts, when a room gets the
-  flag and when a sync left something out, at most once a minute for a
-  room (ST-8).
-- **What comes is kept encrypted** in the account's store. What is read
-  from it stays in memory.
+  flag, asks for `m.room.encrypted` state and the plain name, topic and
+  picture, and carries no extension. It goes out when the account
+  starts, when a room gets the flag and when a sync left something out,
+  at most once a minute for a room (ST-8).
+- **What comes is kept** in the account's database, which is encrypted
+  (D630). So is what is read from it, in the place of the plain event of
+  the same state: every part of Kyubi that reads a room's state then
+  finds the encrypted value, pins and image packs too. A sealed record
+  keeps the plain event that had the place. It comes back when the
+  encrypted one is deleted, or gives way to one that can't be read.
+- **What was inside has an event ID of its own** in that database.
+  matrix-sdk's store fails when an event is deleted that it has twice,
+  and the account would stop syncing, also after a restart (B1230).
 - **Only from its sender, only for the state it names.** An event whose
   inside names another state, or one of the eight types that are never
-  encrypted, is not taken.
+  encrypted, is not taken. Nor are the six types more that Kyubi itself
+  sends in the clear (D1092): what is in force there is the plain value,
+  by which homeservers act (**proposed**).
 - **Once on it stays on** (ST-3), whatever a later `m.room.encryption`
   says. Kyubi keeps that with the account.
 
@@ -18779,9 +18791,22 @@ and chose to build all of it, off by default. Plan:
 
 ### D1092. In a room with encrypted state nothing leaves in the clear that need not (accepted; the choices listed as proposed are proposed)
 
-- **One place sends state.** Every part of Kyubi that writes a room's
-  state asks the core (ST-5) for the form. What would have to be
-  encrypted and can't be isn't sent, and the user is told.
+- **One place sends state** (`kyubi_matrix::account::state_writes`), and
+  `clippy.toml` keeps matrix-sdk's own ways to send it out of all else.
+  It asks the core (ST-5) for the form. What would have to be encrypted
+  and can't be isn't sent, and the user is told.
+- **What it takes to change** a name there is the higher of two levels:
+  the one the room asks for a name, and the one for `m.room.encrypted`,
+  which is what the homeserver checks.
+- **Whether the room's state is encrypted** is asked of the homeserver
+  before a change, unless the account has seen it already, which counts
+  for good (ST-3). A sync may be behind. No answer, no change.
+- **A change that was given up on is over.** Nothing of it leaves later,
+  where it could undo a newer one.
+- **A change starts from the newest value**, as in other rooms (D471),
+  read from the homeserver and decrypted. A pinned list that this
+  account can't read is left alone; a new name or topic can still be
+  given, since that needs nothing of the old one.
 - **What stays readable**: MSC4362's eight types; the two by which a
   space lists its rooms, as in matrix-rust-sdk; and four more that would
   be useless encrypted or hide nothing (**proposed**): the list of
@@ -18800,8 +18825,11 @@ and chose to build all of it, off by default. Plan:
 - **`labs.encrypted_state`**, off by default (D651), shows the choice in
   the dialog for a new room and in Manage. Without it Kyubi still reads,
   and still encrypts in rooms that have it on.
-- **A new room** is created without its name and topic, which follow
-  encrypted once Kyubi sees that the room's state is.
+- **A new room** is created without its name, which follows encrypted.
+  If that fails the room has none, and the user is told to give it one
+  in Manage: the name never goes out in the clear instead, and not later
+  by itself. The choice is not made for the user, and needs encrypted
+  messages.
 - **An existing room** gets the flag beside the algorithm and rotation
   it had, and its present state is sent again, encrypted.
 - **The question** says that it can't be undone, what the homeserver
@@ -18816,9 +18844,15 @@ and chose to build all of it, off by default. Plan:
   the newest from the homeserver. One that can't be read is left alone,
   and so is one that was deleted: no older plain value takes its place
   (ST-6).
-- **After the user's own invitation** Kyubi does it for them, unless the
-  keys went with it (MSC4268), and in a room whose history starts with
-  the join with the user's next message after it.
+- **After the user's own invitation** Kyubi does it for them, and in a
+  room whose history starts with the join with the user's next message
+  after it. A shared history (MSC4268) spares it only if the keys are
+  known to have gone along, which matrix-sdk 0.20.1 doesn't say, so for
+  now it never does. If it fails, the user's next messages there have it
+  tried again, three times at most.
+- **Only a message written within the last minute counts** as the user's
+  next one (**proposed**). One that failed first, or was left over from
+  an earlier start, goes out by itself when Kyubi is back online.
 - **Nothing is sent because somebody joined.** It would tell everybody
   that the user is online (owner, 2026-12-26).
   `encryption.resend_state_on_join`, off by default, allows it.
@@ -18826,6 +18860,58 @@ and chose to build all of it, off by default. Plan:
   too.
 - **A repeat that changes nothing** has no line in the timeline
   (**proposed**).
+
+### D1095. matrix-sdk encrypts state for Kyubi, and a copy of matrix-sdk-base keeps it from reading any (accepted)
+
+2026-12-26. matrix-sdk can encrypt a state event only with its Cargo
+feature `experimental-encrypted-state-events`, and with it matrix-sdk
+also reads the ones that come with a sync by itself. Kyubi reads them
+(D1090), by its own rules, so two readers would write the same values.
+
+- **The patch.** `[patch.crates-io]` puts `crates/matrix-sdk-base`, a
+  copy of 0.20.1, in its place. One arm of a `match` is never taken
+  there: an encrypted state event is stored as it came, as it is without
+  the feature. What the copy is and how it moves to a new version is in
+  its [KYUBI.md](../crates/matrix-sdk-base/KYUBI.md).
+- **Not a member of the workspace**, so that the published manifest
+  stays, and the copy differs from upstream in one line of code.
+- **One place asks for it** (`state_writes`). Which form an event leaves
+  in is the core's (ST-5). matrix-sdk encrypts where its own record of
+  the room says so, and sends in the clear where not. So Kyubi asks it
+  only where the core and that record both say encrypted, with no wait
+  between that look and matrix-sdk's own, and what the core has leave in
+  the clear goes past it. Where the room says so and matrix-sdk's record
+  doesn't, Kyubi corrects the record: it knows only the unstable name of
+  the flag, and what an older Kyubi saved of a room has none.
+- **What matrix-sdk still decrypts** is what it reads of a room's
+  history, for a timeline. No state is taken from there, and a row says
+  nothing of a type that belongs in the clear (`counts`).
+- **Known flaws.** cargo-deny doesn't look up a crate that comes from a
+  folder. `scripts/patched-advisories.py`, a part of `just deny`, does.
+- **Not built:** encrypting such an event in Kyubi itself. It takes the
+  room's key and who gets it, which matrix-sdk doesn't hand out.
+- **Leaving it.** When the feature no longer brings the reading with it,
+  or is gone: then Kyubi reads on and stops sending.
+  `sdk-encrypted-state` in [upstream.toml](upstream.toml) watches.
+
+### D1096. Encrypted state is no message: it notifies nobody in Kyubi and is not unread (accepted)
+
+2026-12-26. An encrypted name has the type of an encrypted message,
+`m.room.encrypted`, and differs only in its state key. The default push
+rules (`.m.rule.encrypted`) and matrix-sdk 0.20.1's unread counts
+(`marks_as_unread`) go by the type alone. So a new name, a pin, or a
+value sent again (D1094) would notify and mark the room unread. A plain
+one does neither.
+
+- **Kyubi** has no push rule match such an event, and takes it out of
+  matrix-sdk's counts, for the room list and beside a room's threads.
+- **Other apps** go by the homeserver, which counts it and tells their
+  push services: seen with Synapse on 2026-12-26. Whoever sends it can't
+  prevent that. It is one more reason to send nothing again by itself
+  when somebody joins (D1094).
+- **No push rule is written** to the account for it (**proposed**). It
+  would quieten the user's other apps too, but every client and the
+  homeserver would see a rule that few others write.
 
 ### D1110. No message waits for a homeserver that does not answer, and an outage is said over the composer (proposed)
 

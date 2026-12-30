@@ -319,6 +319,7 @@ fn invitation(reason: &str) -> Invitation {
         space: false,
         direct: false,
         encrypted: false,
+        state_encrypted: false,
         members: Some(3),
         rooms: InCommon::default(),
         spaces: InCommon::default(),
@@ -808,6 +809,15 @@ fn a_senders_verification_and_a_space_are_put_in_words() {
         [("verified", changed.to_owned())]
     );
     assert_eq!(said(&read(Verified::Unknown, true)), []);
+    let sealed = Invitation {
+        state_encrypted: true,
+        ..read(Verified::No, true)
+    };
+    let [(name, words)] = &said(&sealed)[..] else {
+        panic!("one line on the name")
+    };
+    assert_eq!(*name, "encrypted_name");
+    assert!(words.starts_with("This space's name and topic are encrypted"));
 }
 
 /// An invitation longer than its panel is read to its end by key, and back.

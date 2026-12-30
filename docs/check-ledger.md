@@ -9286,6 +9286,26 @@ Backfilled on 2026-12-19 (issue 2).
   save.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, three new tests of sending encrypted state again, wrong tests
+
+- **Check**: the `it` tests of `kyubi-matrix` and the view tests of
+  `kyubi-ui`, in a cloud container.
+- **Change under test**: D1093 in Manage, D1094.
+- **What failed**:
+  `resend_state::after_a_join_the_name_waits_for_the_users_next_message`
+  saw nothing sent after the user's message.
+  `an_encrypted_name_is_sent_again` expected the line to be locked, and
+  `the_encrypted_name_is_sent_again` that the account was asked.
+- **Cause**: the mocked `/keys/query` said nothing of the member who had
+  joined, so matrix-sdk kept waiting for their devices and the message
+  itself never left. `locked` in the snapshot means that the account
+  lacks the power, not that a setting is final. `escape` leaves the
+  composer, so `enter` after it sent no command.
+- **Bug**: none in kyubi.
+- **Follow-up**: the mock names the member without a device; the view
+  tests say that the line stays on, and go back to the composer.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, clippy and the build on a merge of D444, an import and a path
 
 - **Check**: `cargo clippy --workspace --all-targets` on D444 merged

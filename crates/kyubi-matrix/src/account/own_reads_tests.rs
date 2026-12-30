@@ -9,6 +9,8 @@
 
 use std::time::Duration;
 
+use kyubi_core::levels::Matched;
+use kyubi_core::levels::everyone::RoomMentions;
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, event_id, owned_device_id, owned_user_id, room_id};
@@ -19,6 +21,7 @@ use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use serde_json::json;
 
+use super::super::levels;
 use super::super::look::Receipts;
 use super::*;
 
@@ -495,5 +498,82 @@ async fn it_is_still_read_after_a_restart() {
     until("the new reply counts", async || messages().await == Some(1)).await;
     room.client().pause().await.expect("the stores close");
     let _removed = std::fs::remove_dir_all(&dir);
+    end().await;
+}
+
+/// matrix-sdk counts a room's encrypted name as a message, and the default
+/// push rules let it notify: both go by its type, `m.room.encrypted`. The room
+/// list and the room's thread list take it out of the counts, and no rule
+/// matches it (D1096, B1281).
+#[tokio::test(flavor = "multi_thread")]
+async fn encrypted_state_is_no_unread_message_and_does_not_notify() {
+    let server = MatrixMockServer::new().await;
+    let room = account(&server, false, None).await;
+    let hana = "@hana:hs.test";
+    let state = |id: &str, sender: &str, kind: &str, key: &str, content: &Value| {
+        let mut state = event(id, sender, kind, content);
+        state["state_key"] = key.into();
+        state
+    };
+    let on = json!({
+        "algorithm": "m.megolm.v1.aes-sha2",
+        "io.element.msc4362.encrypt_state_events": true,
+    });
+    let sealed = json!({
+        "algorithm": "m.megolm.v1.aes-sha2",
+        "ciphertext": "AwgA",
+        "session_id": "a session",
+    });
+    let name =
+        |id: &str, sender: &str| state(id, sender, "m.room.encrypted", "m.room.name:", &sealed);
+    let events = [
+        state(
+            "$joined",
+            OWN,
+            "m.room.member",
+            OWN,
+            &json!({ "membership": "join" }),
+        ),
+        state("$on", hana, "m.room.encryption", "", &on),
+        name("$name1", hana),
+        text("$1"),
+        name("$name2", hana),
+        text("$2"),
+        name("$name3", hana),
+    ];
+    sync(&server, &room, &events).await;
+    let shown = async || {
+        let shown = room_counts(&room).await;
+        [shown.messages, shown.notifications, shown.mentions]
+    };
+    assert_eq!(unread(&room)[0], 5, "matrix-sdk counts the names");
+    assert_eq!(unread(&room)[1], 5, "and lets them notify");
+    assert_eq!(shown().await, [2, 2, 0]);
+
+    let main = ReceiptThread::Main;
+    let kept = keep(&room, false, &main, event_id!("$1"), None).await;
+    assert!(kept.expect("kept"));
+    assert_eq!(unread(&room)[0], 3);
+    assert_eq!(shown().await, [1, 1, 0]);
+    let kept = keep(&room, false, &main, event_id!("$2"), None).await;
+    assert!(kept.expect("kept"));
+    assert_eq!(unread(&room)[0], 1);
+    assert_eq!(shown().await, [0; 3]);
+    // What the account sent itself is read, and counts nowhere.
+    sync(&server, &room, &[name("$own", OWN), text("$3")]).await;
+    assert_eq!(shown().await[0], 1);
+
+    let matched = async |event: &Value| {
+        let raw = Raw::from_json_string(event.to_string()).expect("a raw event");
+        let matches = levels::matches(&room, &raw).await?;
+        Some(matches.weighed(RoomMentions::Mention).0.matched())
+    };
+    assert_eq!(matched(&name("$name4", hana)).await, Some(Matched::Nothing));
+    let mut message = name("$message", hana);
+    message
+        .as_object_mut()
+        .expect("an event")
+        .remove("state_key");
+    assert_eq!(matched(&message).await, Some(Matched::Ordinary));
     end().await;
 }

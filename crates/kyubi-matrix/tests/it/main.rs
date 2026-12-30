@@ -49,6 +49,8 @@ mod downloads;
 mod drawing_rules;
 #[path = "../edit_account.rs"]
 mod edit_account;
+#[path = "../encrypted_state.rs"]
+mod encrypted_state;
 #[path = "../event_panel.rs"]
 mod event_panel;
 #[path = "../exposure.rs"]
@@ -181,6 +183,8 @@ mod removal_effects;
 mod reporting;
 #[path = "../require_tor.rs"]
 mod require_tor;
+#[path = "../resend_state.rs"]
+mod resend_state;
 #[path = "../restore.rs"]
 mod restore;
 #[path = "../room_list.rs"]

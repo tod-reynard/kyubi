@@ -72,6 +72,7 @@ fn read_of(room: RoomKey) -> Invitation {
         space: false,
         direct: false,
         encrypted: false,
+        state_encrypted: false,
         members: None,
         rooms: InCommon::default(),
         spaces: InCommon::default(),

@@ -300,6 +300,22 @@ pub const ACCOUNT_PIN_CHANGED: &str = "account.pin_changed";
 pub const ACCOUNT_PIN_FAILED: &str = "account.pin_failed";
 /// A room's pinned-events list was sent to the UI; `rows` counts it.
 pub const ACCOUNT_PINS_LISTED: &str = "account.pins_listed";
+/// The encrypted state of `room` was read, and something of it was new: `taken`
+/// counts the events that could be read, `waiting` those whose key is missing
+/// and `refused` those that were deleted or don't count.
+pub const ACCOUNT_ENCRYPTED_STATE: &str = "account.encrypted_state";
+/// The homeserver was asked for the encrypted state of `rooms` rooms; `ok`
+/// says whether it answered, and `why`, `status` and `code` why not.
+pub const ACCOUNT_ENCRYPTED_STATE_ASKED: &str = "account.encrypted_state_asked";
+/// An encrypted state event was decrypted and not taken; `reason` is
+/// `other_sender`, `not_state`, `other_state` or `stays_plain`.
+pub const ACCOUNT_ENCRYPTED_STATE_REFUSED: &str = "account.encrypted_state_refused";
+/// The encrypted state of `room` was sent again. `cause` is `asked`, `turned_on` or
+/// `invited`; `outcome` is `done`, `in_part`, `state_not_encrypted` or why it
+/// ended. `sent` counts the values that were sent, `locked` those that this
+/// device can't read, `not_allowed` those that the account may not change and
+/// `refused` those that the homeserver would not take.
+pub const ACCOUNT_STATE_RESENT: &str = "account.state_resent";
 /// A room's member list was read for the members view; `members` counts
 /// it.
 pub const ACCOUNT_MEMBERS_LISTED: &str = "account.members_listed";
@@ -603,7 +619,8 @@ pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
 /// created.
 pub const ACCOUNT_LINK_CHAT_STARTED: &str = "account.link_chat_started";
 /// The user created a room or a space from the navigator (D177); `space`
-/// says which, `outcome` is `created` or why it is not.
+/// says which, `outcome` is `created`, `created_unnamed` where its encrypted
+/// name didn't go out (D1093), or why it is not.
 pub const ACCOUNT_ROOM_CREATED: &str = "account.room_created";
 /// The user answered an invitation, asked to leave a room or withdrew a
 /// request to join (D280); `ask` says which, `outcome` is `joined`, `left`,
@@ -1159,6 +1176,45 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PIN_CHANGED,
         level: "info",
         fields: &[("pin", "boolean"), ("changed", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ENCRYPTED_STATE,
+        level: "debug",
+        fields: &[
+            ("room", "number"),
+            ("taken", "number"),
+            ("waiting", "number"),
+            ("refused", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_ENCRYPTED_STATE_ASKED,
+        level: "debug|warn",
+        fields: &[
+            ("rooms", "number"),
+            ("ok", "boolean"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_STATE_RESENT,
+        level: "info|warn",
+        fields: &[
+            ("room", "number"),
+            ("cause", "string"),
+            ("outcome", "string"),
+            ("sent", "number"),
+            ("locked", "number"),
+            ("not_allowed", "number"),
+            ("refused", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_ENCRYPTED_STATE_REFUSED,
+        level: "warn",
+        fields: &[("reason", "string")],
     },
     EventDecl {
         name: ACCOUNT_PIN_FAILED,

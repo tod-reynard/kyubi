@@ -32,6 +32,7 @@ use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
 use kyubi_core::text_file::{TextClaim, text_claim};
+use kyubi_core::thread_rules::UnreadCounts;
 use matrix_sdk::notification_settings::RoomNotificationMode;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
@@ -55,9 +56,11 @@ use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::drawings::DrawnFor;
 use super::edits::{Replaces, Unsent};
+use super::encrypted_state::{SealedState, counts, room_avatar, room_name, room_topic};
 use super::everyone::{self, NotOwn};
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
+use super::own_reads::{room_counts, sdk_counts};
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
 pub use super::quotes::QuoteText;
@@ -1114,6 +1117,8 @@ impl std::fmt::Debug for TimelineRow {
 /// sees. Shared by an account's tasks; a lookup, not a decision.
 #[derive(Clone, Default)]
 pub struct Keys {
+    /// The rooms with encrypted state.
+    sealed_state: SealedState,
     inner: Arc<Mutex<KeysInner>>,
     /// The messages that replies answer and their timelines have not
     /// loaded.
@@ -1170,6 +1175,11 @@ impl Keys {
     /// The account's replied-to messages that no timeline has loaded.
     pub(super) fn quotes(&self) -> &Quotes {
         &self.quotes
+    }
+
+    /// What is known of the account's rooms with encrypted state.
+    pub(super) fn sealed_state(&self) -> &SealedState {
+        &self.sealed_state
     }
 
     /// A key for a message that no timeline has loaded, which no row of one
@@ -1491,14 +1501,15 @@ pub(super) async fn entries(
     for diff in &diffs {
         diff.clone().map(|item| items.push(item));
     }
-    let mut read: VecDeque<(Option<Latest>, NotOwn)> = stream::iter(items)
+    let mut read: VecDeque<(Option<Latest>, UnreadCounts, NotOwn)> = stream::iter(items)
         .map(|item| {
             let keys = keys.clone();
             async move {
                 let receipts = item.read_receipts();
                 let part = everyone::Part::Room { threaded };
                 let not_own = everyone::count(&item, part, &receipts).await;
-                (latest(&keys, &item).await, not_own)
+                let unread = room_counts(&item).await;
+                (latest(&keys, &item).await, unread, not_own)
             }
         })
         .buffered(NAMED_AT_ONCE)
@@ -1509,20 +1520,26 @@ pub(super) async fn entries(
         .into_iter()
         .map(|diff| {
             diff.map(|item| {
-                let (latest, not_own) = read.pop_front().unwrap_or_default();
-                entry(keys, &item, latest, not_own)
+                let (latest, unread, not_own) = read
+                    .pop_front()
+                    .unwrap_or_else(|| (None, sdk_counts(&item), NotOwn::default()));
+                entry(keys, &item, latest, (unread, not_own))
             })
         })
         .collect()
 }
 
-/// Converts a room-list item, with its `latest` message and how many of its
-/// mentions are not the user's own. A direct room with
+/// Converts a room-list item, with its `latest` message, its unread counts and
+/// how many of its mentions are not the user's own. A direct room with
 /// one other person and no avatar of its own has theirs, as its name is
 /// theirs.
-fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>, not_own: NotOwn) -> RoomEntry {
-    let avatar = item
-        .avatar_url()
+fn entry(
+    keys: &Keys,
+    item: &RoomListItem,
+    latest: Option<Latest>,
+    (unread, not_own): (UnreadCounts, NotOwn),
+) -> RoomEntry {
+    let avatar = room_avatar(keys, item)
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
     let room = keys.room(item.room_id());
     let direct = item.direct_targets_length() != 0;
@@ -1530,18 +1547,16 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>, not_own: NotO
     let facts = room_facts(room.0, membership, item.is_space(), direct);
     RoomEntry {
         room,
-        name: item
-            .cached_display_name()
-            .map_or_else(String::new, |name| name.to_string()),
+        name: room_name(keys, item).unwrap_or_default(),
         direct,
-        highlights: less_quoted(item.num_unread_mentions(), not_own.quoted),
+        highlights: less_quoted(unread.mentions, not_own.quoted),
         everyone: not_own.everyone,
-        messages: item.num_unread_messages(),
-        notifications: item.num_unread_notifications(),
+        messages: unread.messages,
+        notifications: unread.notifications,
         membership,
         space: facts.is_space,
         encrypted: item.encryption_state().is_encrypted(),
-        topic: item.topic().filter(|topic| !topic.trim().is_empty()),
+        topic: room_topic(keys, item).filter(|topic| !topic.trim().is_empty()),
         face: keys.room_face(item.room_id(), avatar.as_deref()),
         address: item
             .canonical_alias()
@@ -1554,7 +1569,9 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>, not_own: NotO
 /// The entry of a room the account is out of, which the room list has no
 /// more, as the client's store has the room (D438).
 pub(super) fn out_entry(keys: &Keys, room: Room) -> RoomEntry {
-    entry(keys, &RoomListItem::from(room), None, NotOwn::default())
+    let item = RoomListItem::from(room);
+    let unread = sdk_counts(&item);
+    entry(keys, &item, None, (unread, NotOwn::default()))
 }
 
 /// A room-list item's [`RoomActivity`], with the room's key.
@@ -2170,6 +2187,7 @@ pub fn row(
         // The client's own refusal, or a row whose answer is not known:
         // it shows as the client holds it.
         (RowStanding::Own, _) if undecryptable => (RowContent::Undecryptable, None),
+        (RowStanding::Own, _) if !counts(event) => (RowContent::Other, None),
         (RowStanding::Own, _) => (own_content(event.content()), None),
         (
             RowStanding::Pooled,

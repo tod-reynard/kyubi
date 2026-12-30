@@ -912,15 +912,17 @@ pub fn shown(value: &Value) -> String {
     value.to_string()
 }
 
-/// Every registered setting in the editor's order: the groups of
-/// `Experimental` modules after all others, then groups by their `order`,
-/// then each group's settings by theirs. The panel, its selection and its
-/// snapshot all take this order.
+/// Every registered setting in the editor's order: Labs, which has the
+/// groups of `Experimental` modules and the core's own, after all others,
+/// then groups by their `order`, then each group's settings by theirs. The
+/// panel, its selection and its snapshot all take this order.
 pub fn ordered(settings: &Settings, notes: &ModuleNotes) -> Vec<&'static SettingMeta> {
     let mut groups: Vec<_> = settings.registry().groups().collect();
     // Ties, such as the one-setting groups of module flags, go by prefix and
     // title, so the order modules link in changes nothing.
-    groups.sort_by_key(|g| (notes.is_experimental(g), g.order, g.prefix, g.title));
+    // Labs is one section, so nothing may stand between its groups (B1426).
+    let labs = |g: &SettingGroup| notes.is_experimental(g) || g.prefix == LABS_SECTION;
+    groups.sort_by_key(|g| (labs(g), g.order, g.prefix, g.title));
     groups
         .into_iter()
         .flat_map(|group| {
@@ -953,7 +955,7 @@ fn section_of(
     experimental: bool,
 ) -> (&'static str, &'static str) {
     match group {
-        _ if experimental => ("labs", LABS),
+        _ if experimental => (LABS_SECTION, LABS),
         Some(group) => (group.prefix, group.title),
         None => ("", ""),
     }
@@ -1634,6 +1636,10 @@ pub const STILL_SAVING: &str = "The last change is still being saved";
 
 /// The heading of the `Experimental` modules' settings (D651).
 pub const LABS: &str = "Labs";
+
+/// The name of the section under it, and the prefix of the core's own group
+/// of experiments.
+const LABS_SECTION: &str = "labs";
 
 /// The note on a setting read when an account's client is built.
 pub const NEXT_START: &str = "Takes effect at the account's next start";

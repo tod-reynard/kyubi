@@ -55,6 +55,7 @@ use kyubi_matrix::account::room_admin::{
 use kyubi_matrix::account::rows::{RoomKey, may_hold_spoiler};
 
 use super::acting::{ROLES, counted};
+use super::create_join::ENCRYPTED_STATE;
 use super::people::listed;
 use super::room_commands::SPOILER_TOO_LONG;
 use super::status::StatusLine;
@@ -62,6 +63,7 @@ use super::tasks::{About, What, failed_item, with_ways};
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::edit_source::topic_draft;
+use crate::features::account_switch;
 use crate::snapshot::{ManageLineSnap, ModelSnap};
 
 /// The view name in accessibility IDs and saved windows, and its key
@@ -124,6 +126,9 @@ pub mod actions {
             Cancel,
             /// Read the room again.
             Refresh,
+            /// Send the room's encrypted name, topic and other settings
+            /// again, for people who have no key to them.
+            ResendState,
         ]
     );
 
@@ -223,6 +228,14 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
     .on_action(cx.listener(|this, _: &actions::Cancel, w, cx| {
         this.cancel_manage(w, cx);
     }))
+    .on_action(cx.listener(
+        |this, _: &actions::ResendState, w, cx| match this.managed() {
+            Some((_, account, room)) if this.manage_offers(cx).resend => {
+                this.resend_state((account, room), None, w, cx);
+            }
+            _ => this.refuse("Refused: this room's name and topic are not encrypted", cx),
+        },
+    ))
     .on_action(cx.listener(|this, _: &actions::Refresh, _, cx| {
         if let Some((_, account, room)) = this.managed() {
             this.follow_manage(account, room);
@@ -264,6 +277,8 @@ pub(super) enum Line {
     Name,
     Topic,
     Encrypt,
+    /// Encryption of the name, the topic and the rest of the state.
+    EncryptState,
     Join,
     History,
     Listed,
@@ -283,7 +298,7 @@ pub(super) enum Line {
 impl Line {
     pub(super) const fn section(&self) -> Section {
         match self {
-            Self::Name | Self::Topic | Self::Encrypt => Section::Overview,
+            Self::Name | Self::Topic | Self::Encrypt | Self::EncryptState => Section::Overview,
             Self::Join | Self::History | Self::Listed => Section::Access,
             Self::Level(_) => Section::Permissions,
             Self::NewEntry | Self::Server(_) | Self::Entry(..) | Self::IpLiterals | Self::Rooms => {
@@ -298,6 +313,7 @@ impl Line {
             Self::Name => EditKind::Name,
             Self::Topic => EditKind::Topic,
             Self::Encrypt => EditKind::Encrypt,
+            Self::EncryptState => EditKind::EncryptState,
             Self::Join => EditKind::Join,
             Self::History => EditKind::History,
             Self::Listed => EditKind::Listed,
@@ -316,6 +332,7 @@ impl Line {
             Self::Name => "name".to_owned(),
             Self::Topic => "topic".to_owned(),
             Self::Encrypt => "encrypt".to_owned(),
+            Self::EncryptState => "encrypt_state".to_owned(),
             Self::Join => "join".to_owned(),
             Self::History => "history".to_owned(),
             Self::Listed => "listed".to_owned(),
@@ -574,6 +591,9 @@ const SHOWN: usize = 60;
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Draft {
     pub(super) encrypt: bool,
+    /// The name, the topic and the rest of the state, and the messages with
+    /// them where they are not encrypted yet.
+    pub(super) encrypt_state: bool,
     pub(super) join: Option<JoinRule>,
     pub(super) history: Option<History>,
     pub(super) listed: Option<bool>,
@@ -632,6 +652,25 @@ impl Saving {
             .iter()
             .filter_map(|(change, answer)| match answer {
                 Some(EditAnswer::Asks(question)) => Some((change.room, question)),
+                _ => None,
+            })
+    }
+
+    /// Whether it asks before the state of a room is encrypted.
+    pub(super) fn asks_for_state(&self) -> bool {
+        self.changes.iter().any(|(change, answer)| {
+            change.edit == RoomEdit::EncryptState && matches!(answer, Some(EditAnswer::Asks(_)))
+        })
+    }
+
+    /// What it asks beside that.
+    pub(super) fn other_questions(&self) -> impl Iterator<Item = (RoomKey, &Question)> {
+        self.changes
+            .iter()
+            .filter_map(|(change, answer)| match answer {
+                Some(EditAnswer::Asks(question)) if change.edit != RoomEdit::EncryptState => {
+                    Some((change.room, question))
+                }
                 _ => None,
             })
     }
@@ -784,6 +823,7 @@ const fn setting_name(kind: EditKind) -> &'static str {
         EditKind::Name => "The name",
         EditKind::Topic => "The topic",
         EditKind::Encrypt => "Encryption",
+        EditKind::EncryptState => "Encryption of the name and topic",
         EditKind::Join => "Who can join",
         EditKind::History => "Who can read earlier messages",
         EditKind::Listed => "The public list",
@@ -822,6 +862,7 @@ fn answer_text(kind: EditKind, answer: &EditAnswer, admin: &RoomAdmin) -> Option
         EditAnswer::NoSpace => {
             return Some("The room is in no space whose members could be let in.".to_owned());
         }
+        EditAnswer::StateLeft(outcome) => return Some(super::resend_state::left_text(outcome)),
         EditAnswer::SpoilerTooLong => {
             return Some(format!("{what} is not saved: {SPOILER_TOO_LONG}."));
         }
@@ -1001,7 +1042,13 @@ impl Workspace {
         event: ModerationEvent,
         cx: &mut Context<'_, Self>,
     ) {
-        let ModerationEvent::Room(event) = event;
+        let event = match event {
+            ModerationEvent::Room(event) => event,
+            ModerationEvent::StateResent { room, outcome } => {
+                self.state_not_resent((account, room), &outcome, cx);
+                return;
+            }
+        };
         let at = (account, event.room);
         let Some(held) = self.manage.rooms.get_mut(&at) else {
             return;
@@ -1077,6 +1124,10 @@ impl Workspace {
         for kind in state.saved.drain(..) {
             match kind {
                 EditKind::Encrypt => draft.encrypt = false,
+                EditKind::EncryptState => {
+                    draft.encrypt = false;
+                    draft.encrypt_state = false;
+                }
                 EditKind::Join => draft.join = None,
                 EditKind::History => draft.history = None,
                 EditKind::Listed => draft.listed = None,
@@ -1142,7 +1193,11 @@ impl Workspace {
         };
         let typed = state.entry.read(cx).value().to_lowercase();
         let part = typed.trim().trim_matches('*').trim_start_matches('.');
-        let (lines, unlisted) = lines(admin, &state.draft, part);
+        let offered = self
+            .accounts
+            .get(state.at.0)
+            .is_some_and(|model| account_switch(ENCRYPTED_STATE, &model.acct.to_string(), cx));
+        let (lines, unlisted) = lines(admin, &state.draft, part, offered);
         let on = state.lines.get(state.selected);
         state.selected = on
             .and_then(|on| lines.iter().position(|line| line == on))
@@ -1424,7 +1479,18 @@ impl Workspace {
                 return;
             }
             Line::Encrypt => {
-                self.change(panel, kind, cx, |draft, _| draft.encrypt = !draft.encrypt);
+                self.change(panel, kind, cx, |draft, _| {
+                    draft.encrypt = !draft.encrypt;
+                    // The state is never encrypted without the messages.
+                    draft.encrypt_state &= draft.encrypt;
+                });
+                return;
+            }
+            Line::EncryptState => {
+                self.change(panel, kind, cx, |draft, admin| {
+                    draft.encrypt_state = !draft.encrypt_state;
+                    draft.encrypt |= draft.encrypt_state && !admin.now.encrypted;
+                });
                 return;
             }
             Line::Listed => {
@@ -1619,7 +1685,11 @@ impl Workspace {
             _ => None,
         };
         self.change(panel, line.kind(), cx, |draft, admin| match &line {
-            Line::Encrypt => draft.encrypt = false,
+            Line::Encrypt => {
+                draft.encrypt = false;
+                draft.encrypt_state &= admin.now.encrypted;
+            }
+            Line::EncryptState => draft.encrypt_state = false,
             Line::Join => draft.join = None,
             Line::History => draft.history = None,
             Line::Listed => draft.listed = None,
@@ -1683,13 +1753,17 @@ impl Workspace {
         let topic = state.topic.read(cx).value().trim().to_owned();
         let mut edits = Vec::new();
         let (was_name, was_topic) = state.filled.clone().unwrap_or_default();
+        if draft.encrypt_state {
+            // Before a new name, which then leaves encrypted.
+            edits.push(RoomEdit::EncryptState);
+        }
         if name != was_name.trim() {
             edits.push(RoomEdit::Name(name));
         }
         if topic != was_topic.trim() {
             edits.push(RoomEdit::Topic(topic));
         }
-        if draft.encrypt {
+        if draft.encrypt && !draft.encrypt_state {
             edits.push(RoomEdit::Encrypt);
         }
         // The rooms the choice named, and no others.
@@ -2070,7 +2144,8 @@ impl Workspace {
         for (change, answer) in &mut saving.changes {
             let answer = answer.get_or_insert(EditAnswer::Failed(Failure::Unclear));
             let same = matches!(answer, EditAnswer::Refused(EditRefusal::Unchanged));
-            if change.room == room && (*answer == EditAnswer::Done || same) {
+            let done = matches!(answer, EditAnswer::Done | EditAnswer::StateLeft(_));
+            if change.room == room && (done || same) {
                 state.saved.push(change.edit.kind());
             }
         }
@@ -2135,6 +2210,7 @@ impl Workspace {
             save: state.saving.is_none() && self.manage_count(panel, cx) > 0,
             revert: line.is_some_and(|line| self.line_changed(panel, line, cx)),
             take_off: line.is_some_and(takes),
+            resend: admin.state_encrypted && state.saving.is_none(),
         }
     }
 
@@ -2216,6 +2292,7 @@ impl Workspace {
             Line::Topic => format!("{} chars", state.topic.read(cx).value().chars().count()),
             Line::NewEntry => format!("{} chars", state.entry.read(cx).value().chars().count()),
             Line::Encrypt => on(admin.now.encrypted || state.draft.encrypt),
+            Line::EncryptState => on(admin.state_encrypted || state.draft.encrypt_state),
             Line::Listed => state
                 .draft
                 .listed
@@ -2268,6 +2345,7 @@ impl Workspace {
                 .as_ref()
                 .is_some_and(|(_, topic)| state.topic.read(cx).value().trim() != topic.trim()),
             Line::Encrypt => draft.encrypt,
+            Line::EncryptState => draft.encrypt_state,
             Line::Join => draft.join.is_some(),
             Line::History => draft.history.is_some(),
             Line::Listed => draft.listed.is_some(),
@@ -2302,6 +2380,8 @@ pub(super) struct Offers {
     pub(super) revert: bool,
     /// The selected line is an entry or a server `TakeOff` works on.
     pub(super) take_off: bool,
+    /// The room has an encrypted name, topic and so on to send again.
+    pub(super) resend: bool,
 }
 
 /// The list as edited so far.
@@ -2442,6 +2522,7 @@ fn histories(admin: &RoomAdmin) -> Vec<History> {
 /// Drops the changes that change nothing.
 fn settle(draft: &mut Draft, admin: &RoomAdmin) {
     draft.encrypt &= !admin.now.encrypted;
+    draft.encrypt_state &= !admin.state_encrypted;
     draft.join = draft.join.filter(|join| *join != admin.now.join);
     draft.history = draft
         .history
@@ -2467,11 +2548,17 @@ fn settle(draft: &mut Draft, admin: &RoomAdmin) {
 /// out. Of a list longer than [`SHOWN`], only those whose name has `part`
 /// in it are lines; a shorter one stays whole, so that nothing moves under
 /// the pointer as a name is typed.
-fn lines(admin: &RoomAdmin, draft: &Draft, part: &str) -> (Vec<Line>, usize) {
+///
+/// `offered` is whether the account may turn encryption on for the name and
+/// the topic too; where it is on it has its line in any case.
+fn lines(admin: &RoomAdmin, draft: &Draft, part: &str, offered: bool) -> (Vec<Line>, usize) {
     let mut lines = vec![Line::Name, Line::Topic];
     if !admin.space {
         // A space has no messages to encrypt.
         lines.push(Line::Encrypt);
+        if offered || admin.state_encrypted {
+            lines.push(Line::EncryptState);
+        }
     }
     lines.extend([Line::Join, Line::History]);
     lines.extend(admin.listed.map(|_| Line::Listed));

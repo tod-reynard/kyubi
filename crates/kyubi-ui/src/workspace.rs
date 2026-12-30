@@ -296,6 +296,7 @@ mod reporting;
 mod requests;
 mod require_tor;
 mod reroute;
+mod resend_state;
 mod rich_rows;
 mod room_commands;
 pub use room_commands::RoomsSnap;
@@ -4902,6 +4903,11 @@ impl Render for Workspace {
                     this.create_step(create_join::CreateAct::ToggleEncryption, w, cx);
                 }),
             )
+            .on_action(cx.listener(
+                |this, _: &create_join::actions::ToggleStateEncryption, w, cx| {
+                    this.create_step(create_join::CreateAct::ToggleStateEncryption, w, cx);
+                },
+            ))
             .on_action(
                 cx.listener(|this, _: &create_join::actions::Submit, w, cx| {
                     this.create_step(create_join::CreateAct::Submit, w, cx);

@@ -39,6 +39,7 @@ use matrix_sdk_base::read_receipts::ReadReceipts;
 use matrix_sdk_ui::timeline::TimelineItem;
 use serde_json::Value;
 
+use super::encrypted_state;
 use super::levels::without_modes;
 use super::mark_read::thread_root;
 use super::quiet;
@@ -209,11 +210,15 @@ impl Asking {
 
     /// Asks about `event`, in clear. `None` for a rule of a kind that kyubi
     /// does not know. A deleted message matches none: the rules look at an
-    /// event's type in part, and that is left of it. Of a reply they are asked
-    /// about its own text (NL-13).
+    /// event's type in part, and that is left of it. Nor does encrypted state (D1096):
+    /// the default rule for `m.room.encrypted` is meant for messages. Of a
+    /// reply they are asked about its own text (NL-13).
     pub(super) async fn about(&self, event: &Raw<AnySyncTimelineEvent>) -> Option<Matches> {
         let unsigned = event.get_field::<Value>("unsigned").ok().flatten();
         if unsigned.is_some_and(|unsigned| unsigned.get("redacted_because").is_some()) {
+            return Some(Matches::NONE);
+        }
+        if encrypted_state::is_encrypted_state(event) {
             return Some(Matches::NONE);
         }
         let own_text = self.own_text(event).await;
