@@ -74,7 +74,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 10: B40, B41, B44, B45, B48, B142, B271, B326, B482, B1214 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 54: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B861, B862, B866, B900, B902, B904, B905, B1070, B1081, B1111, B1114, B1200, B1201, B1202, B1203, B1204, B1206 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 55: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B900, B902, B904, B905, B1070, B1081, B1111, B1114, B1200, B1201, B1202, B1203, B1204, B1206 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 10: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 5: B65, B533, B800, B1041, B1050 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 9: B56, B71, B111, B116, B120, B216, B217, B671, B939 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -11470,6 +11470,26 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none but the workflow's own runs.
 - **Fixed by**: this entry's commit: it asks for the tags only when
   there are some.
+
+### B816. 2026-12-26, the Windows installer is not made any more
+
+- **Found by**: the first run of `packages.yml` that got past B815
+  (51945860002).
+- **Where**: `scripts/package.py`, the list of DLLs that every Windows
+  has.
+- **What goes wrong**: `kyubi.exe` needs `wtsapi32.dll` (the notice of a
+  locked screen, D636), `wer.dll` (no crash reports, D632) and, some
+  landings later, `shlwapi.dll`. Every Windows since Vista has them, but
+  the list does not, so the program is refused.
+- **Since**: bcdff16b, which landed after the last run that worked. B815
+  hid it for a day.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)): the packer's check of the DLLs,
+  run before a landing and not only after it.
+- **Regression test**: `ci-windows.yml` runs `scripts/windows_needs.py`
+  on the programs it builds after each landing.
+- **Fixed by**: this entry's commit: they are listed, and so are the
+  other DLLs of Windows that a program is likely to need next.
 
 ### B820. 2026-12-23, hint mode has no label for the log's fields
 

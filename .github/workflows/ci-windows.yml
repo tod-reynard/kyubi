@@ -70,6 +70,11 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
       - run: just test-non-ui
+      # The programs just built for the tests ask for no DLL that a clean
+      # Windows may lack (D801, B816), or no installer is made.
+      - name: The DLLs the programs need
+        shell: bash
+        run: python scripts/windows_needs.py
 
   test-ui:
     strategy:

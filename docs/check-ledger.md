@@ -8939,6 +8939,21 @@ Backfilled on 2026-12-19 (issue 2).
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, the packer refuses the landed Windows program, wrong check
+
+- **Check**: `packages.yml`, run 51945860002, the step that makes the
+  packages.
+- **Change under test**: master at 6b13b340e, after some thirty other
+  features had landed.
+- **What failed**: `kyubi.exe` needs `wtsapi32.dll` and `wer.dll`, which
+  the packer's list lacked, and `shlwapi.dll` from run 51980259559 on.
+- **Cause**: D632 and D636 call two more parts of Windows. The check ran
+  only after a landing, where nobody waits for it.
+- **Bug**: B816.
+- **Follow-up**: the check is a script of its own, and each landing runs
+  it on Windows.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, the palette does not offer the poll button's action, slip
 
 - **Check**: `kyubi-ui`'s

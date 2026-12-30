@@ -64,6 +64,16 @@ def environment() -> dict[str, str]:
     flags = [f"--remap-path-prefix={path}={name}" for path, name in names]
     if WINDOWS:
         flags.append("-Ctarget-feature=+crt-static")
+    elif sys.platform == "linux":
+        # The C++ library goes into the program, since a system may lack it or
+        # have an older one. The `cc` crate hands the name on to rustc, which
+        # looks for the archive where g++ has it. cc's own CXXSTDLIB_STATIC
+        # fails for a crate with two C++ libraries, as fontsan (cc 1.11.3).
+        archive = subprocess.run(
+            ["g++", "-print-file-name=libstdc++.a"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        flags.append(f"-Lnative={Path(archive).resolve().parent}")
+        env["CXXSTDLIB"] = "static=stdc++"
     given = env.pop("RUSTFLAGS", "").split()
     if "CARGO_ENCODED_RUSTFLAGS" in env:
         given = [f for f in env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f") if f]
