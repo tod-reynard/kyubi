@@ -198,13 +198,13 @@ impl Part {
             ),
             (Self::Tasks, true) => (
                 "tasks",
-                "Hide the background tasks button",
-                "Hide the background tasks button in the status bar",
+                "Hide the tasks button",
+                "Hide the tasks button in the status bar",
             ),
             (Self::Tasks, false) => (
                 "tasks",
-                "Show the background tasks button",
-                "Show the background tasks button in the status bar",
+                "Show the tasks button",
+                "Show the tasks button in the status bar",
             ),
             (Self::Accounts, true) => (
                 "accounts",

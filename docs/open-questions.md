@@ -5991,6 +5991,20 @@ document in brackets at the end of an entry is the one that raised it.
   it, which nearly always works since the text there is covered for the
   same contrast, and gets the small ground of (a) where no colour is.
 
+- **Q971. How do the bottom dock's tabs and the status bar's buttons fit
+  together?** (Raised 2026-12-26 by the owner.) The inbox, the log and
+  the tasks each appear twice, as a tab of the bottom dock and as a
+  button in the [status bar](ui-and-keyboard.md#the-status-bar), and in
+  different orders: the inbox is first among the tabs, and the last of
+  the buttons, which stand at the right. The name of the focused view,
+  at the left end, wants an end of the bar too. The two models behind
+  this differ: VS Code has tabs in its panel and few buttons, Zed has
+  buttons and no tabs. (a) Buttons only: the dock has no tab bar while
+  it holds nothing but built-in views. Or: (b) tabs only: the status bar
+  shows the counts and is no second way in. Or: (c) both, in one order
+  and lined up. Recommended: (a). The owner decided on 2026-12-26 to
+  keep both as they are for now, so nothing waits for the answer.
+
 - **Q970. Is a screen reader told that something slow is done?** (Raised
   2026-12-23, while D680 was specified.)
   [D680](architecture.md#decision-records) says that the end of a listed

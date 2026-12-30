@@ -213,7 +213,7 @@ impl Workspace {
                 self.nm_toolbar_button(
                     p,
                     format!("{base}.sync_members.tasks"),
-                    "Open background tasks to view or cancel member-list fetch".to_owned(),
+                    "Open Tasks to view or cancel the member-list fetch".to_owned(),
                     true,
                     Box::new(OpenTasks),
                 )

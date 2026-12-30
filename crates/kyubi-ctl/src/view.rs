@@ -1407,7 +1407,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             active,
             missed,
         } => {
-            let mut list = Node::new("listbox", "background tasks");
+            let mut list = Node::new("listbox", "tasks");
             for task in tasks {
                 list = list.child(
                     Node::new("option", format!("task {}", task.task))

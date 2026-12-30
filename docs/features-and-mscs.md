@@ -758,8 +758,8 @@ could not be carried out stays in the composer.
 back: `/delete @spammer:example.org --past 2h`, `/delete * --last 20`.
 It reads the room back, counting along in the question, which then says
 whose messages go, how many and from when. `s` ends the reading early,
-`y` deletes, `b` puts the work in the background tasks, where it can be
-paused, cancelled and tried again. `--dry-run` only shows the list.
+`y` deletes, `b` puts the work in the tasks, where it can be paused,
+cancelled and tried again. `--dry-run` only shows the list.
 
 `/myroomnick` and `/myroomavatar` (since 2026-12-26,
 [D469](architecture.md#decision-records)) write the account's own member

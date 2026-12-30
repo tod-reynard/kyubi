@@ -14448,7 +14448,7 @@ else out of a room's timeline, and one past the hard limit could not be
 sent at all. The question by default keeps a change of form from
 happening unseen.
 
-### D680. Work that goes on by itself is listed in one view (accepted; the choices listed as proposed are proposed)
+### D680. Work that goes on by itself is listed in one view (accepted; the choices listed as proposed are proposed; the name people see amended by D684 on 2026-12-26)
 
 The owner asked on 2026-12-23 for the
 [background tasks view](plans/background-tasks-view.md) in the bottom
@@ -14612,6 +14612,16 @@ How the two fit was settled the same day.
 Reason: the fetching can take days, over many starts, and a view that
 asked about it at each would be in the way. What makes a command
 different is that others see what it does.
+
+### D684. The view of what goes on by itself is called "Tasks" (accepted)
+
+The owner said on 2026-12-26 that "background tasks" is an awkward name
+in the interface, closer to how it is built than to what it shows, and
+left "Tasks" or "Jobs" open. The view, its button in the status bar, the
+palette and the settings say "Tasks", which D680 titled "Background
+tasks". Identifiers stay as they are, the key context `BackgroundTasks`
+and the name of component 138 among them. The palette still finds the
+view by "background" and "jobs".
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 

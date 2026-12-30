@@ -5501,8 +5501,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] The background tasks view: what is left
       ([D680, D681, D682](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#background-tasks);
-      the [plan](docs/plans/background-tasks-view.md) is older). Built
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
+      [plan](docs/plans/background-tasks-view.md) is older). Built
       2026-12-23 on its branch: the list, its button in the status bar,
       and commands on people and rooms, a room's settings, broadcasts,
       saved files and slow images in it, with pause, go on, cancel and

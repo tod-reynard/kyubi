@@ -3,7 +3,7 @@
 
 //! The background tasks of the window's profile
 //! ([D680 to D682](../../../../docs/architecture.md#decision-records);
-//! [ui-and-keyboard.md, Background tasks](../../../../docs/ui-and-keyboard.md#background-tasks)):
+//! [ui-and-keyboard.md, Tasks](../../../../docs/ui-and-keyboard.md#tasks)):
 //! commands that act on many people or rooms, a message to several rooms,
 //! several settings of a room, and what loads slowly. They are drawn in
 //! `tasks_view.rs`.
@@ -131,10 +131,10 @@ pub mod actions {
     gpui::actions!(
         tasks,
         [
-            /// Open the background tasks in the bottom dock, or focus them
+            /// Open the tasks in the bottom dock, or focus them
             /// where they are.
             Open,
-            /// Show the background tasks, or hide their dock while they are
+            /// Show the tasks, or hide their dock while they are
             /// on screen there.
             Toggle,
             /// Select the next row.
@@ -159,7 +159,7 @@ pub mod actions {
             /// were cut off.
             ClearFinished,
             /// Close the question of a command that goes on, which is then
-            /// in the background tasks alone.
+            /// in the tasks alone.
             ToBackground,
         ]
     );
@@ -1209,7 +1209,7 @@ impl Workspace {
     fn named_task(&mut self, task: Option<u64>, cx: &mut Context<'_, Self>) -> Option<u64> {
         let id = task.or_else(|| self.task_meant());
         let Some(id) = id.filter(|id| self.tasks.task(*id).is_some()) else {
-            self.refuse_task("Refused: no such background task", cx);
+            self.refuse_task("Refused: no such task", cx);
             return None;
         };
         self.status = None;
@@ -1318,7 +1318,7 @@ impl Workspace {
         }
         let held = ids(|offers| offers.go_on, &self.tasks);
         if held.is_empty() {
-            self.refuse_task("Refused: no background task can pause", cx);
+            self.refuse_task("Refused: no task can pause", cx);
         }
         for id in held {
             self.go_on_with_task(id, cx);
@@ -1475,7 +1475,7 @@ impl Workspace {
         self.leave_acting(panel, window, cx);
         self.leave_deleting(panel, window, cx);
         self.leave_rooms_question(panel, window, cx);
-        self.notice = Some("It goes on in the background tasks".into());
+        self.notice = Some("It goes on in Tasks".into());
         cx.notify();
     }
 
@@ -1759,12 +1759,8 @@ impl Workspace {
 
     /// Speaks of tasks that end (BT-14), wherever the keys are.
     pub(super) fn render_tasks_said(&self) -> impl IntoElement {
-        LiveRegion::new(
-            "kyubi.tasks.said",
-            "Background tasks",
-            self.tasks.said.clone(),
-        )
-        .again(self.tasks.again)
+        LiveRegion::new("kyubi.tasks.said", "Tasks", self.tasks.said.clone())
+            .again(self.tasks.again)
     }
 
     /// The images that room `room` of account `account` waits for: `left`

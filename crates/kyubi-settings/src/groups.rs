@@ -925,8 +925,8 @@ pub struct StatusBar {
     /// A button that shows the log and hides it again.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
     pub log: bool,
-    /// # Show the background tasks button
-    /// A button that shows the background tasks and hides them again, with
+    /// # Show the tasks button
+    /// A button that shows the tasks and hides them again, with
     /// how many go on.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "tasks", "background", "progress", "button"])]
     pub tasks: bool,

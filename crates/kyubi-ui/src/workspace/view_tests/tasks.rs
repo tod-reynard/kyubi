@@ -327,21 +327,21 @@ fn the_status_bar_shows_and_hides_the_view(cx: &mut TestAppContext) {
         let summary = w.workspace.read_with(w.cx, |ws, _| ws.tasks.summary());
         super::super::tasks_view::button_label(summary)
     };
-    assert_eq!(label(&mut w), "Background tasks, nothing goes on");
+    assert_eq!(label(&mut w), "Tasks, nothing goes on");
     w.unban(2..4);
-    assert_eq!(label(&mut w), "Background tasks, 1 task goes on");
+    assert_eq!(label(&mut w), "Tasks, 1 task goes on");
     w.keys("b");
     w.answers(0, 0, Answer::Done);
     w.answers(0, 1, Answer::Failed(Failure::Refused));
     w.ends(0);
     assert_eq!(
         label(&mut w),
-        "Background tasks, nothing goes on, 1 ended with a part not done"
+        "Tasks, nothing goes on, 1 ended with a part not done"
     );
     w.click("status.tasks");
     w.cx.update(|window, _| window.refresh());
     w.cx.run_until_parked();
-    assert_eq!(label(&mut w), "Background tasks, nothing goes on");
+    assert_eq!(label(&mut w), "Tasks, nothing goes on");
     let shown = |w: &mut Shown<'_>| {
         let workspace = &w.workspace;
         w.cx.update(|_, cx| {

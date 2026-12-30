@@ -190,7 +190,7 @@ impl ViewKind {
             ViewKind::NewTab => "New tab",
             ViewKind::Notifications => "Inbox",
             ViewKind::PrivacyDashboard => "Privacy",
-            ViewKind::Tasks => "Background tasks",
+            ViewKind::Tasks => "Tasks",
             ViewKind::ThemeEditor => "Theme",
             ViewKind::NetworkMap => "Network map",
         }

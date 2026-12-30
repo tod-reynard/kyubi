@@ -69,7 +69,7 @@ const VERIFICATION: &str = "Verification";
 const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
-const TASKS: &str = "Background tasks";
+const TASKS: &str = "Tasks";
 const PRIVACY: &str = "Privacy";
 const THEME: &str = "Theme";
 const NETWORK_MAP: &str = "Network map";
@@ -456,15 +456,15 @@ pub(crate) const ROWS: &[Row] = &[
         GO,
         ANYWHERE,
         "tasks::Open",
-        "Open the background tasks",
-        "queue progress running jobs bulk downloads activity",
+        "Open the tasks",
+        "background queue progress running jobs bulk downloads activity",
     ),
     found_by(
         TASKS,
         ANYWHERE,
         "tasks::Toggle",
-        "Show or hide the background tasks",
-        "progress queue toggle",
+        "Show or hide the tasks",
+        "background jobs progress queue toggle",
     ),
     found_by(
         TASKS,
@@ -515,14 +515,14 @@ pub(crate) const ROWS: &[Row] = &[
         TASKS,
         ANYWHERE,
         "tasks::TogglePauseAll",
-        "Pause all background tasks or go on with them",
-        "resume continue hold",
+        "Pause all tasks or go on with them",
+        "background resume continue hold",
     ),
     one(
         TASKS,
         ANYWHERE,
         "tasks::ClearFinished",
-        "Clear the finished background tasks",
+        "Clear the finished tasks",
     ),
     found_by(
         TASKS,

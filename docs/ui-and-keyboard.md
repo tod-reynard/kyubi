@@ -1290,10 +1290,10 @@ nested, not an arena, so files are readable:
   - An account that leaves the profile takes its panels out of all of
     them at once.
 - **Commands that had not ended** are in the `"tasks"` list of their
-  profile's entry (D682, [Background tasks](#background-tasks)): the
-  account, what is done with its reason, and each person or room with
-  how far it is. They are written at each request, not a second after
-  the last change as the layout is.
+  profile's entry (D682, [Tasks](#tasks)): the account, what is done
+  with its reason, and each person or room with how far it is. They are
+  written at each request, not a second after the last change as the
+  layout is.
 - **Drafts and scroll positions** are not part of the layout. Drafts are
   stored with the account's encrypted data, one per context
   ([The composer](#the-composer);
@@ -1735,7 +1735,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` (built 2026-12-22) | yes; opens the room at the event |
 | Privacy dashboard, titled "Privacy" | `PrivacyDashboard` | none; the accounts of the window's profile | the settings store, the account registry, the room lists, each account's own store of devices, and what its homeserver answered when the user asked ([The privacy dashboard](#the-privacy-dashboard), D590) | `kyubi-ui` (built 2026-12-23) | |
 | Theme editor, titled "Theme" | `ThemeEditor` | none | the themes that were read, the settings store and the draft ([The theme editor](#the-theme-editor), D889) | `kyubi-ui` (built 2026-12-26) | |
-| Tasks, titled "Background tasks" | `BackgroundTasks` | none; the accounts of the window's profile | the commands, broadcasts, saves and images that go on in the window ([Background tasks](#background-tasks), D680) | `kyubi-ui` (built 2026-12-23) | yes; opens the room a row is about |
+| Tasks | `BackgroundTasks` | none; the accounts of the window's profile | the commands, broadcasts, saves and images that go on in the window ([Tasks](#tasks), D680) | `kyubi-ui` (built 2026-12-23) | yes; opens the room a row is about |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 | New tab (the new-tab panel) | `NewTab`, its filter under `Palette mode=new_tab` | none | every account's room list in the window's profile, and the views that open in a tab; what is chosen opens in its place (`open_in_place`, [D112](architecture.md#decision-records)) | `kyubi-ui` | no: it opens nothing elsewhere |
 
@@ -2251,14 +2251,14 @@ beside the theme in the settings, the new-tab panel and, with Vim keys,
 is drawn in with `.shows(Token::…)` (`pointing.rs`); the large surfaces,
 the rows, marks and badges do, and the rest is found in the list.
 
-### Background tasks
+### Tasks
 
-The view `Tasks`, titled "Background tasks"
-([D680, D681, D682](architecture.md#decision-records)), lists what goes
-on by itself in the window's profile. `secondary-shift-b`, `space o t`
-with Vim's keys and the palette open it as a tab of the bottom dock, and
-the button in the [status bar](#the-status-bar) or `space d t` shows it
-there and puts it away again.
+The view `Tasks`
+([D680, D681, D682, D684](architecture.md#decision-records)), lists what
+goes on by itself in the window's profile. `secondary-shift-b`,
+`space o t` with Vim's keys and the palette open it as a tab of the
+bottom dock, and the button in the [status bar](#the-status-bar) or
+`space d t` shows it there and puts it away again.
 
 - **What is listed.** At once: a command on several people or rooms, a
   save of several of a room's settings, and a message to several rooms.
@@ -2579,7 +2579,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
 | `space q n` | `notifications::Levels`: choose how much the room notifies ([Quiet](#quiet), D500, built 2026-12-23); `standard` and `kyubi` reach it through menus and the palette | yes |
 | `space q w` / `q r` | `notifications::Why`: say why the selected message did or did not notify, or whether the room notifies now | yes |
-| `space o t` | open the [background tasks](#background-tasks) in the bottom dock, or focus them where they are (`tasks::Open`, built 2026-12-23, D680) | yes |
+| `space o t` | open the [tasks](#tasks) in the bottom dock, or focus them where they are (`tasks::Open`, built 2026-12-23, D680) | yes |
 | `space o shift-t` / `o l` | open Tor status (not built) / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` | open members / room info / thread list / space browser for the focused room | yes |
 | `space o /` | search every room of the focused account (`search::InAccount`); `/` in a timeline searches that room ([Search](#search)) | yes |
@@ -2589,7 +2589,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
 | `space d a h` / `d a l` / `d a j` | `workspace::ToggleDockAutoHide(side)`: turn auto-hide on or off for that dock | yes |
-| `space d n` / `d g` / `d t` | `notifications::ToggleInbox` / `workspace::ToggleLog` / `tasks::Toggle`: show the inbox / the log viewer / the background tasks, or hide their dock while they are on screen there (built 2026-12-23, D436) | yes |
+| `space d n` / `d g` / `d t` | `notifications::ToggleInbox` / `workspace::ToggleLog` / `tasks::Toggle`: show the inbox / the log viewer / the tasks, or hide their dock while they are on screen there (built 2026-12-23, D436) | yes |
 | `space d <` / `d >` | `workspace::ResizeDock`: the focused side dock, or from the centre the most recent side dock in `mru`, narrower / wider by 2 em | yes |
 | `space d -` / `d +` | `workspace::ResizeDock`: the bottom dock shorter / taller by 1 line | yes |
 | `space m l` / `m j` / `m c` | `workspace::MoveToRegion(region)`: move the focused panel to the right / bottom dock / centre; the left dock is the navigator's (D94) | yes |
@@ -4127,15 +4127,14 @@ marked (D443), and in a space the box for its rooms. `y` or
 (`moderate::Cancel`) closes it or stops what is under way, `p`
 (`tasks::TogglePause`) pauses it between two requests or goes on, `b`
 (`tasks::ToBackground`) closes the question while the work goes on in
-the [background tasks](#background-tasks), `r` or `tab` goes to the
-field, `h` and `l` choose the role, `s` or `alt-s` takes the space's
-rooms in, and `w` or `alt-w` (`moderate::WithoutHistory`) goes on with
-invitations that failed over the room's earlier messages without sharing
-them. `enter` alone agrees to nothing. While requests go out it counts
-them. Afterwards it closes if all were done and otherwise stays with why
-not, and "Try again" for those that failed. The snapshot's `acting`
-names nobody, and a member's `marked` says who is marked (automation
-protocol 50).
+the [tasks](#tasks), `r` or `tab` goes to the field, `h` and `l` choose
+the role, `s` or `alt-s` takes the space's rooms in, and `w` or `alt-w`
+(`moderate::WithoutHistory`) goes on with invitations that failed over
+the room's earlier messages without sharing them. `enter` alone agrees
+to nothing. While requests go out it counts them. Afterwards it closes
+if all were done and otherwise stays with why not, and "Try again" for
+those that failed. The snapshot's `acting` names nobody, and a member's
+`marked` says who is marked (automation protocol 50).
 
 #### Manage view
 
@@ -4175,10 +4174,10 @@ question (key context `Manage manage_asking`), under which the lines
 stay where they are, answered with `y` or `secondary-enter`, or closed
 with `n` or `escape`. A save under way is paused and goes on with `p`
 and is stopped with `escape`; one of several settings is among the
-[background tasks](#background-tasks) too. What was not done stays a
-change, with why. Another administrator's edit is shown as it arrives
-and leaves the changes made here alone. Whoever lacks the power reads
-the same view without its controls, and is told whose power it takes.
+[tasks](#tasks) too. What was not done stays a change, with why. Another
+administrator's edit is shown as it arrives and leaves the changes made
+here alone. Whoever lacks the power reads the same view without its
+controls, and is told whose power it takes.
 
 Accessibility IDs `kyubi.panel.manage.<p>`, `.title`, `.section.<name>`,
 `.list`, a `ListItem` for each line (`.name`, `.join`, `.level.ban`; a
@@ -4635,7 +4634,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
 | `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |
-| `secondary-shift-b` | everywhere, text too | open the background tasks (`tasks::Open`, D680) |
+| `secondary-shift-b` | everywhere, text too | open the tasks (`tasks::Open`, D680) |
 | `secondary-n` | everywhere, text too | create or join a room or a space, or start a chat (`navigator::OpenCreateJoin`, D177) |
 | `ctrl-1` … `ctrl-8` | everywhere, text too | show the first to eighth space of the strip, the tab of rooms outside spaces not counted (`navigator::ShowNthSpace {space}`) |
 | `ctrl-9` | everywhere, text too | show the strip's last space (`navigator::ShowLastSpace`) |
@@ -5273,8 +5272,8 @@ names the subject by its per-process key and `at` a place in the window.
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
-| A background task, or one of its steps | show or hide the steps, or open the room; pause, go on, try again, cancel, take off the list |
-| The status bar | hide or show the keys, the log button, the background tasks button, the accounts; keep messages; hide the bar |
+| A task, or one of its steps | show or hide the steps, or open the room; pause, go on, try again, cancel, take off the list |
+| The status bar | hide or show the keys, the log button, the tasks button, the accounts; keep messages; hide the bar |
 | A member | show profile, show it to the right; open direct chat, verify |
 | The composer of a room or a thread | insert an emoji, attach a file and create a poll (in a room), send to several rooms |
 | The log, by a right click on a record or its "More" button (built 2026-12-23) | on a record: copy, copy redacted, show or hide its fields; by the button: follow the newest record or stop; both: select all; show errors only, warnings and errors, info, debug or every level; only the account used last; change what is logged, log as this run started |
@@ -7647,7 +7646,7 @@ documents is the message in it, the text an action leaves.
 | Privacy, while a finding of high severity is open | how many are | opens [the privacy dashboard](#the-privacy-dashboard) | `privacy::OpenDashboard` |
 | Do not disturb | that it is on | ends it | `notifications::DoNotDisturb` |
 | Log | a scroll, and how many warnings and errors nobody has seen yet ([D814](architecture.md#decision-records)), in the danger colour behind an exclamation mark with an error among them | shows the [log viewer](#logviewer), or hides its dock while it is shown | `workspace::ToggleLog` |
-| Background tasks | how many go on, and a warning sign once one ended with a part not done, until the view was on screen | shows the [background tasks](#background-tasks), or hides their dock while they are shown | `tasks::Toggle` |
+| Tasks | how many go on, and a warning sign once one ended with a part not done, until the view was on screen | shows the [tasks](#tasks), or hides their dock while they are shown | `tasks::Toggle` |
 | Inbox | how many rooms and invitations wait in [the inbox](#the-inbox), in the mention colour where one mentions the user | shows the inbox, or hides its dock while it is shown | `notifications::ToggleInbox` |
 | Accounts | each account's avatar; its route once one account's is not direct; its state while it does not sync | opens the account's menu | `workspace::OpenAccountManager` |
 
@@ -7687,10 +7686,10 @@ documents is the message in it, the text an action leaves.
   (`appearance.status_bar.{shown,keys,log,accounts,keep_messages}`).
 - **In a narrow window** the keys go first, whole ones at a time, then
   the user ID is cut, then the room's name. The view, "Do not disturb",
-  the log, the background tasks, the inbox and the accounts stay.
-- **The background tasks' button** shows and hides its view as those of
-  the inbox and the log do. A right click on the bar offers to hide it
-  too (`appearance.status_bar.tasks`).
+  the log, the tasks, the inbox and the accounts stay.
+- **The tasks' button** shows and hides its view as those of the inbox
+  and the log do. A right click on the bar offers to hide it too
+  (`appearance.status_bar.tasks`).
 
 ## Themes and appearance
 

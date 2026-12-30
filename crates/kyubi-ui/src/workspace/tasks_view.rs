@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! How the background tasks are drawn (`tasks.rs`, D680;
-//! [ui-and-keyboard.md, Background tasks](../../../../docs/ui-and-keyboard.md#background-tasks)),
+//! [ui-and-keyboard.md, Tasks](../../../../docs/ui-and-keyboard.md#tasks)),
 //! and what a question says while its command goes on.
 
 use std::ops::Range;
@@ -47,7 +47,7 @@ const INDENT: f32 = 26.;
 /// The width of a task's progress bar.
 const BAR: f32 = 72.;
 /// What stands where nothing is listed.
-const NOTHING: &str = "No background tasks";
+const NOTHING: &str = "No tasks";
 
 /// What the button that cancels a task says.
 const CANCEL: &str = "Cancel; what is done stays done";
@@ -68,7 +68,7 @@ pub(super) fn button_label(summary: Summary) -> String {
         1 => ", 1 ended with a part not done".to_owned(),
         n => format!(", {n} ended with a part not done"),
     };
-    format!("Background tasks, {}{missed}", going_on(summary.active))
+    format!("Tasks, {}{missed}", going_on(summary.active))
 }
 
 impl Workspace {
@@ -115,7 +115,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("tasks-{p}")))
                     .role(Role::ListBox)
-                    .aria_label("Background tasks")
+                    .aria_label("Tasks")
                     .relative()
                     .flex()
                     .flex_col()
@@ -524,9 +524,9 @@ impl Workspace {
         let t = &self.tokens;
         let summary = self.tasks.summary();
         let tip = if summary.missed > 0 {
-            "Background tasks; not everything was done"
+            "Tasks; not everything was done"
         } else {
-            "Background tasks"
+            "Tasks"
         };
         let ink = if summary.active > 0 {
             t.text

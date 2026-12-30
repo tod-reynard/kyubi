@@ -5097,7 +5097,7 @@ html[data-native-skin="breeze"].has-backdrop #left-dock {
       <aside id="left-dock" aria-label="Navigator"></aside>
       <div id="main-column">
         <main id="centre-stage"></main>
-        <section id="bottom-dock" class="hidden" aria-label="Background tasks"></section>
+        <section id="bottom-dock" class="hidden" aria-label="Tasks"></section>
       </div>
       <aside id="right-dock" class="hidden" aria-label="AI agent dock"></aside>
     </div>
@@ -7554,7 +7554,7 @@ function renderSearchPanelInner() {
       ` : `
         <div class="search-reach">
           <span>4 found in 412,380 messages. Everything is here back to March 2025.</span>
-          <button class="btn btn-sm" data-act="search-show-tasks" title="Show the fetching in the background tasks">${IC.tasks} Fetching older messages: 41 of 75 rooms done</button>
+          <button class="btn btn-sm" data-act="search-show-tasks" title="Show the fetching in the tasks">${IC.tasks} Fetching older messages: 41 of 75 rooms done</button>
         </div>
         <div class="search-reach" style="margin-bottom:6px;"><span>214 messages have no key yet. 3 rooms are not searched.</span></div>
         ${SEARCH_HITS.map(searchHitHtml).join('')}
@@ -7753,7 +7753,7 @@ function renderBottomTasks() {
 
   el.innerHTML = `
     <div class="dock-toolbar">
-      <strong style="font-size:12.2px;white-space:nowrap;">Background tasks</strong>
+      <strong style="font-size:12.2px;white-space:nowrap;">Tasks</strong>
       <span class="st-tag st-muted dock-hide-narrow">bottom dock</span>
       <span class="tb-sep dock-hide-narrow"></span>
       <div class="chip-tabs" role="tablist">
@@ -12553,7 +12553,7 @@ function renderStatusbar() {
       <span><span class="kbd">f</span> hints</span>
       <span><span class="kbd">o</span> open-in</span>
     </span>`}
-    <button class="sb-pill warn" data-act="toggle-tasks" title="Open background tasks dock (space o t)">${IC.tasks} ${esc(t.tasksBtn)}</button>
+    <button class="sb-pill warn" data-act="toggle-tasks" title="Open the tasks (space o t)">${IC.tasks} ${esc(t.tasksBtn)}</button>
     ${(state.scene === 'ai' && !state.aiKickApproved) ? `<button class="sb-pill" style="color:var(--accent);border-color:var(--accent-line);background:var(--accent-wash);" data-act="ai-open-chat" title="AI agent waiting for confirmation">${IC.sparkle} AI: 1 awaiting approval</button>` : ''}
     ${(state.scene === 'translate' && TR_ENGINES[state.trEngine].remote) ? `<button class="sb-pill warn" data-act="tr-open-setup" title="Remote LLM translation active (opt-in)">${IC.translate} Remote MT</button>` : ''}
     <button class="sb-pill err" data-pb-scene="privacy" title="Open privacy dashboard (space p d)">${IC.shield} ${esc(t.privacyBtn)}</button>
@@ -12807,7 +12807,7 @@ function renderOverlays() {
     const cmds = [
       ['Create or join space or room', 'navigator::OpenCreateJoin', 'space n c', null],
       ['Open privacy dashboard', 'privacy::OpenDashboard', 'space p d', 'privacy'],
-      ['Open background tasks', 'tasks::Open', 'space o t', 'tasks'],
+      ['Open the tasks', 'tasks::Open', 'space o t', 'tasks'],
       ['Toggle AI agent right dock', 'ai::ToggleRightDock', 'P-r / space o a', 'ai'],
       ['Run /ai prompt on focused room', 'composer::RunCommand', '/ai', 'ai'],
       ['Translate message / toggle original', 'translate::ToggleMessage', 'g o', 'translate'],
