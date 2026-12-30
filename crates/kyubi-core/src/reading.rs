@@ -90,12 +90,18 @@ pub closed spec fn spec_unplaced(rows: Seq<ReadRow>, mark: Mark) -> bool {
     }
 }
 
+/// RR-1. Whether a row is a message to a reader, by what it shows: it is one
+/// the selection may rest on (KS-35), and no change of the room (D1030).
+pub closed spec fn spec_is_message(kind: RowKind) -> bool {
+    spec_selectable(kind) && !(kind is Change)
+}
+
 /// RR-1. Whether the row at a place is new to a reader with this mark: it
 /// stands after the mark's row, or anywhere where that is not loaded, is not
-/// the account's own, and is one the selection may rest on (KS-35).
+/// the account's own, and is a message.
 pub closed spec fn spec_new(rows: Seq<ReadRow>, mark: Mark, i: int) -> bool {
     &&& 0 <= i < rows.len()
-    &&& !rows[i].own && spec_selectable(rows[i].kind)
+    &&& !rows[i].own && spec_is_message(rows[i].kind)
     &&& match mark {
         Mark::Row(key) => match spec_place(rows, key) {
             Some(at) => at < i,
@@ -315,10 +321,10 @@ pub open spec fn spec_shows(rows: Seq<ReadRow>, screen: Screen, key: u64) -> boo
     exists|i: int| #[trigger] spec_on_screen(rows, screen, i) && rows[i].key == key
 }
 
-/// RR-7. Whether the newest message is below the view: a row the selection
-/// may rest on stands there, whoever sent it.
+/// RR-7. Whether the newest message is below the view: a message stands there,
+/// whoever sent it. Changes of the room alone are none.
 pub closed spec fn spec_newest_below(rows: Seq<ReadRow>, screen: Screen) -> bool {
-    spec_first(|i: int| spec_selectable(rows[i].kind), screen.end as int, rows.len() as int) is Some
+    spec_first(|i: int| spec_is_message(rows[i].kind), screen.end as int, rows.len() as int) is Some
 }
 
 /// RR-6. The newest new row that was on screen, once these rows are: the last
@@ -556,6 +562,12 @@ pub open spec fn spec_message(row: ReadRow) -> bool {
     row.kind is Message || row.kind is Undecryptable || row.kind is Module || row.kind is Fallback
 }
 
+/// Whether a jump may be made from a row, in literal terms: a message or a
+/// change of the room.
+pub open spec fn spec_message_or_change(row: ReadRow) -> bool {
+    spec_message(row) || row.kind is Change
+}
+
 /// Whether a key stands at a place, in the terms of the rows themselves: the
 /// first row that has it is there.
 pub open spec fn spec_stands(rows: Seq<ReadRow>, key: u64, at: int) -> bool {
@@ -708,7 +720,7 @@ pub open spec fn spec_below(rows: Seq<ReadRow>, screen: Screen, key: u64) -> boo
 
 /// RR-9, in the terms of the rows themselves: whether a jump is made from the
 /// row at `o`. That is the row `from`; or where none is named or loaded, a
-/// message on screen with none below it there.
+/// message or a change on screen with none of either below it there.
 pub open spec fn spec_made_from(
     rows: Seq<ReadRow>,
     screen: Screen,
@@ -719,9 +731,9 @@ pub open spec fn spec_made_from(
     ||| {
         &&& from matches Some(key) ==> forall|j: int|
             0 <= j < rows.len() ==> (#[trigger] rows[j]).key != key
-        &&& 0 <= o < rows.len() && screen.first <= o < screen.end && spec_message(rows[o])
+        &&& 0 <= o < rows.len() && screen.first <= o < screen.end && spec_message_or_change(rows[o])
         &&& forall|j: int|
-            o < j < rows.len() && j < screen.end ==> !spec_message(#[trigger] rows[j])
+            o < j < rows.len() && j < screen.end ==> !spec_message_or_change(#[trigger] rows[j])
     }
 }
 
@@ -1065,7 +1077,7 @@ fn after_mark(rows: &[ReadRow], mark: Mark, at: Option<usize>) -> (from: usize)
         from <= rows@.len(),
         forall|i: int| #[trigger]
             spec_new(rows@, mark, i) <==> from <= i < rows@.len() && !rows@[i].own
-                && spec_selectable(rows@[i].kind),
+                && spec_is_message(rows@[i].kind),
 {
     proof {
         if let Mark::Row(key) = mark {
@@ -1093,10 +1105,10 @@ fn unplaced(mark: Mark, at: Option<usize>, Ghost(rows): Ghost<Seq<ReadRow>>) -> 
     }
 }
 
-/// Whether a row is one of somebody else that the selection may rest on.
+/// Whether a row is a message of somebody else.
 fn counts(row: ReadRow) -> (counts: bool)
     ensures
-        counts <==> !row.own && spec_selectable(row.kind),
+        counts <==> !row.own && spec_is_message(row.kind),
 {
     !row.own && selectable(row.kind)
 }
@@ -1119,10 +1131,10 @@ fn first_new(rows: &[ReadRow], mark: Mark) -> (found: (Option<usize>, bool))
             i <= rows.len(),
             forall|j: int| 0 <= j < i ==> !#[trigger] spec_new(rows@, mark, j),
             forall|j: int| #[trigger]
-                spec_new(rows@, mark, j) ==> !rows@[j].own && spec_selectable(rows@[j].kind),
+                spec_new(rows@, mark, j) ==> !rows@[j].own && spec_is_message(rows@[j].kind),
             forall|j: int|
                 i <= j < rows@.len() ==> (#[trigger] spec_new(rows@, mark, j) <==> !rows@[j].own
-                    && spec_selectable(rows@[j].kind)),
+                    && spec_is_message(rows@[j].kind)),
         decreases rows.len() - i,
     {
         i += 1;
@@ -1226,12 +1238,12 @@ fn shows(rows: &[ReadRow], screen: Screen, named: Option<u64>) -> (shows: bool)
     false
 }
 
-/// RR-7. Whether a row the selection may rest on stands below the screen.
+/// RR-7. Whether a message stands below the screen.
 fn newest_below(rows: &[ReadRow], screen: Screen) -> (below: bool)
     ensures
         below == spec_newest_below(rows@, screen),
 {
-    let ghost picks = |i: int| spec_selectable(rows@[i].kind);
+    let ghost picks = |i: int| spec_is_message(rows@[i].kind);
     proof {
         lemma_first(picks, screen.end as int, rows@.len() as int);
     }
@@ -1240,7 +1252,7 @@ fn newest_below(rows: &[ReadRow], screen: Screen) -> (below: bool)
         invariant
             screen.end <= i,
             forall|j: int|
-                screen.end <= j < i && j < rows.len() ==> !spec_selectable(
+                screen.end <= j < i && j < rows.len() ==> !spec_is_message(
                     (#[trigger] rows@[j]).kind,
                 ),
         decreases rows.len() - i,
@@ -1847,7 +1859,7 @@ impl Reading {
         requires
             i < rows@.len(),
             spec_new(rows@, self@.mark, i as int) <==> from <= i && !rows@[i as int].own
-                && spec_selectable(rows@[i as int].kind),
+                && spec_is_message(rows@[i as int].kind),
         ensures
             waits == spec_waiting(self@, rows@, screen, i as int),
     {
@@ -1874,7 +1886,7 @@ impl Reading {
         requires
             forall|j: int| #[trigger]
                 spec_new(rows@, self@.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
-                    && spec_selectable(rows@[j].kind),
+                    && spec_is_message(rows@[j].kind),
         ensures
             spec_int(first) == spec_first(
                 |i: int| spec_waiting(self@, rows@, screen, i),
@@ -1893,7 +1905,7 @@ impl Reading {
                 forall|j: int| at <= j < i ==> !#[trigger] spec_waiting(self@, rows@, screen, j),
                 forall|j: int| #[trigger]
                     spec_new(rows@, self@.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
-                        && spec_selectable(rows@[j].kind),
+                        && spec_is_message(rows@[j].kind),
             decreases rows.len() - i,
         {
             i += 1;
@@ -2065,7 +2077,7 @@ impl Reading {
                 screen.first <= i,
                 forall|j: int| #[trigger]
                     spec_new(rows@, was.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
-                        && spec_selectable(rows@[j].kind),
+                        && spec_is_message(rows@[j].kind),
                 spec_ascending(mentions@),
                 forall|key: u64| #[trigger]
                     mentions@.contains(key) <==> was.mentions@.contains(key) || exists|j: int|
@@ -2146,7 +2158,7 @@ impl Reading {
     ///   there is no line since the row of the receipt held is not loaded. So
     ///   it leads to the row of [`Reading::line`] or else to the event of
     ///   [`Reading::held`], and does not show where both are none. `newest`
-    ///   while a row the selection may rest on stands below the screen, and
+    ///   while a message stands below the screen, no change of the room, and
     ///   `new` counts the new ones below it that stand after the newest that
     ///   was on screen.
     /// - RR-8: `mentions` counts the new mentions that have not been on screen
@@ -2217,7 +2229,7 @@ impl Reading {
                 news == |i: int| spec_new(rows@, self@.mark, i) && spec_after(rows@, self@.seen, i),
                 forall|j: int| #[trigger]
                     spec_new(rows@, self@.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
-                        && spec_selectable(rows@[j].kind),
+                        && spec_is_message(rows@[j].kind),
                 forall|j: int|
                     0 <= j ==> (#[trigger] spec_after(rows@, self@.seen, j) <==> past <= j),
             decreases rows.len() - i,
@@ -2436,7 +2448,7 @@ impl Reading {
                 screen.end <= i,
                 forall|j: int| #[trigger]
                     spec_new(rows@, self@.mark, j) <==> from <= j < rows@.len() && !rows@[j].own
-                        && spec_selectable(rows@[j].kind),
+                        && spec_is_message(rows@[j].kind),
                 forall|j: int|
                     0 <= j ==> (#[trigger] spec_after(rows@, self@.seen, j) <==> past <= j),
                 forall|j: int|
@@ -2762,7 +2774,7 @@ proof fn lemma_newest_below(rows: Seq<ReadRow>, screen: Screen)
     ensures
         spec_newest_below(rows, screen) == spec_message_below(rows, screen),
 {
-    let picks = |i: int| spec_selectable(rows[i].kind);
+    let picks = |i: int| spec_is_message(rows[i].kind);
     lemma_first(picks, screen.end as int, rows.len() as int);
     assert forall|i: int| 0 <= i < rows.len() implies picks(i) == spec_message(
         #[trigger] rows[i],
@@ -2900,7 +2912,7 @@ proof fn lemma_origin(rows: Seq<ReadRow>, screen: Screen, from: Option<u64>)
         lemma_place(rows, key);
     }
     assert forall|i: int| 0 <= i < rows.len() implies picks(i) == (screen.first <= i < screen.end
-        && spec_message(#[trigger] rows[i])) by {
+        && spec_message_or_change(#[trigger] rows[i])) by {
         lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(rows[i].kind);
     }
 }
@@ -3003,16 +3015,20 @@ proof fn lemma_seen(state: ReadingModel, rows: Seq<ReadRow>, screen: Screen, las
     }
 }
 
-/// Which kinds of rows the selection may rest on, for every kind.
+/// Which kinds of rows the selection may rest on and which are messages, for
+/// every kind.
 proof fn lemma_kinds()
     ensures
         forall|kind: RowKind| #[trigger]
             spec_selectable(kind) <==> kind is Message || kind is Undecryptable || kind is Module
+                || kind is Fallback || kind is Change,
+        forall|kind: RowKind| #[trigger]
+            spec_is_message(kind) <==> kind is Message || kind is Undecryptable || kind is Module
                 || kind is Fallback,
 {
     assert forall|kind: RowKind| #[trigger]
         spec_selectable(kind) <==> kind is Message || kind is Undecryptable || kind is Module
-            || kind is Fallback by {
+            || kind is Fallback || kind is Change by {
         lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(kind);
     }
 }
@@ -3438,7 +3454,7 @@ pub proof fn lemma_rr5_a_row_named_before_it_came_brings_the_line(
 }
 
 /// RR-7, RR-8. The numbers count: a message that arrives below the view, with
-/// a key of its own, adds one to `new` if it is one the selection may rest on,
+/// a key of its own, adds one to `new` if it is a message,
 /// of somebody else, and there is a mark, loaded or not, and then one to
 /// `mentions` if it mentions the user; and otherwise to neither.
 pub proof fn lemma_rr7_an_arrival_counts_once(

@@ -226,6 +226,10 @@
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
 //!
+//! For the changes of a room in its timeline: which look each has, which of
+//! them fold into one line and what that says, and what differs between a
+//! change and what was before it ([`changes`]).
+//!
 //! For the move of the data folder out of the one that roams on Windows: what
 //! a start does next, and when it may open the new folder ([`data_move`]).
 //!
@@ -288,6 +292,8 @@ pub mod broadcast_queue;
 pub mod broadcast_spaces;
 
 pub mod capture;
+
+pub mod changes;
 
 pub mod command;
 
