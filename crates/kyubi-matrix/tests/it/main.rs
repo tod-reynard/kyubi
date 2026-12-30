@@ -63,6 +63,8 @@ mod exposure;
 mod exposure_properties;
 #[path = "../facts.rs"]
 mod facts;
+#[path = "../fetching.rs"]
+mod fetching;
 #[path = "../file_facts.rs"]
 mod file_facts;
 #[path = "../filter.rs"]

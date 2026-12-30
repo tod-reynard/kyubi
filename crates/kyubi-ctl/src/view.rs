@@ -938,6 +938,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             exact,
             looked,
             unreadable,
+            here,
+            asks_depth,
             older,
             results,
             selected,
@@ -953,6 +955,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("exact", *exact)
                 .attr("looked", looked.to_string())
                 .attr("unreadable", unreadable.to_string())
+                .attr_opt("here", here.clone())
+                .attr_opt("asks_depth", asks_depth.clone())
                 .attr("older", older.clone())
                 .attr_opt("selected", selected.clone());
             for result in results {

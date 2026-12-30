@@ -480,6 +480,12 @@ impl Kin<'_> {
     }
 }
 
+/// The settings by which the accounts delete what they hold. Where a file that
+/// may set one could not be read, the value of the other layers is no answer
+/// ([`ContextStack::is_lost`]): what it had deleted would not come back with the
+/// file (D894).
+const DELETES: [&str; 3] = ["search.history", "search.delete_after", "search.max_disk"];
+
 /// What a setting is in a room ([`Settings::in_rooms`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct InRoom {
@@ -2040,7 +2046,8 @@ impl Settings {
     /// What `key` is in each of `rooms`, rooms of `account` with their facts,
     /// in their order, and whether the room sets it itself. `graph` holds
     /// the rooms and the account's spaces. `None` for a room where
-    /// [`Settings::room_values`] resolves nothing.
+    /// [`Settings::room_values`] resolves nothing, or not for sure
+    /// ([`Self::account_values`]).
     ///
     /// Most rooms set nothing. Where no space and no condition sets anything
     /// either they all have the account's value, and else those of the same
@@ -2146,6 +2153,9 @@ impl Settings {
     /// What `key` is at one place, and whether the room there sets it.
     fn resolved_in(&self, account: &str, place: Place<'_>, key: &str) -> Option<InRoom> {
         let stack = self.stack(&Context::Account { account, place }).ok()?;
+        if stack.is_guessed(key) {
+            return None;
+        }
         let found = stack.inspect(key).ok()?;
         let own = found
             .layers
@@ -2184,7 +2194,9 @@ impl Settings {
     }
 
     /// The effective values of `keys` for `account` outside any room, in
-    /// `keys` order, as [`Self::room_values`] gives a room's.
+    /// `keys` order, as [`Self::room_values`] gives a room's. `None` for a
+    /// setting that has something deleted and that a file may have set which
+    /// could not be read.
     #[must_use]
     pub fn account_values(&self, account: &str, keys: &[String]) -> Vec<Option<Value>> {
         self.values_at(account, Place::Account, keys)
@@ -2197,6 +2209,7 @@ impl Settings {
                 stack
                     .as_ref()
                     .ok()
+                    .filter(|s| !s.is_guessed(key))
                     .and_then(|s| s.get(key).ok())
                     .map(|r| r.value)
             })
@@ -2275,6 +2288,11 @@ impl ContextStack<'_> {
     /// safe one has to ask here.
     pub fn is_lost(&self, key: &str) -> bool {
         self.built.iter().any(|layer| layer.lost.contains(key))
+    }
+
+    /// Whether `key` has something deleted and a value of it is lost here.
+    fn is_guessed(&self, key: &str) -> bool {
+        DELETES.contains(&key) && self.is_lost(key)
     }
 
     /// A whole setting group, typed.

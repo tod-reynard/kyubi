@@ -246,7 +246,9 @@ impl Account {
             own_users: None,
             linked: None,
             index: None,
+            indexes: None,
             restart_bounds: None,
+            history_times: None,
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,
             halt: None,
@@ -343,6 +345,7 @@ impl Account {
             | AccountEvent::Requests(_)
             | AccountEvent::Answered(_)
             | AccountEvent::Search(_)
+            | AccountEvent::History(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
             | AccountEvent::RoomPreview(_)

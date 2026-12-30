@@ -26,39 +26,60 @@
 //! that were never read whole. Until it runs, and after it stopped, a write
 //! has the room read again at the next start.
 //!
+//! **What is missing.** It also keeps, for each room, where events may be
+//! missing (`lines`), from what the syncs bring (`syncs`). The old messages
+//! are fetched by that record (`super::history`), straight into the index.
+//!
 //! What the index holds of an event, which edits may change a message and
 //! which rooms are read again are the core's answers
 //! (`kyubi_core::message_index`, MI-1 to MI-7); what is looked up for a
-//! query is too (`kyubi_core::message_search`, MS-12 to MS-14). Nothing here
-//! asks a server for anything.
+//! query is too (`kyubi_core::message_search`, MS-12 to MS-14), and what is
+//! missing is `kyubi_core::history`'s (HF-1 to HF-18). Nothing here asks a
+//! server for anything.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use futures_util::StreamExt as _;
+use futures_util::stream::BoxStream;
+use kyubi_core::history::gathers;
 use kyubi_core::message_index::{room_marked, write_begins, writes_applied};
-use matrix_sdk::deserialized_responses::TimelineEvent;
+use matrix_sdk::deserialized_responses::{TimelineEvent, TimelineEventKind};
+use matrix_sdk::ruma::room_version_rules::RedactionRules;
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
+use matrix_sdk_base::sync::{RoomUpdates, Timeline};
 use rusqlite::Connection;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
+use super::AccountDirs;
 use super::databases::Held as Databases;
 use crate::fault::Fault;
+use crate::key_pool;
 use crate::log_events;
+use crate::storage::AcctId;
 
 pub(super) mod content;
+pub(super) mod limits;
+pub(super) mod lines;
 mod store;
+mod syncs;
 pub(super) mod table;
 
+use kyubi_core::history::limits::{Day, SpaceCut};
+use limits::{Cut, Next};
+use lines::{Missing, Page, Paged, Wanted, Wish};
 pub use store::Watched;
-use table::{Change, Looked, Opened, Query};
+pub(super) use syncs::{Asks, Following};
+use table::{Change, Holding, Looked, Opened, Query};
 
 /// How long after the account's start the rooms never read are read, unless
 /// a search asks for them before: the start has enough to do.
@@ -70,6 +91,24 @@ const AT_ONCE: usize = 500;
 
 /// How many rooms' changes a search may fall behind.
 const CHANGES: usize = 64;
+
+/// How many sessions that events wait for are tried again at once, where
+/// their keys may have come unheard.
+const KEYS_AGAIN: usize = 500;
+
+/// This computer's clock, in milliseconds since the Unix epoch.
+pub(super) fn now_ms() -> u64 {
+    super::notify::now_ms().unwrap_or(0)
+}
+
+/// How many bytes the index of `acct` takes, whose caches are under `cache`.
+pub(super) fn size(cache: &Path, acct: AcctId) -> u64 {
+    let dir = AccountDirs::new(cache, cache, acct).cache;
+    table::files(&dir.join(table::FILE))
+        .iter()
+        .filter_map(|file| std::fs::metadata(file).ok())
+        .fold(0, |sum, file| sum.saturating_add(file.len()))
+}
 
 /// The index could not do what it was asked.
 #[derive(Debug, thiserror::Error)]
@@ -83,12 +122,30 @@ enum Told {
         room: OwnedRoomId,
         events: Vec<TimelineEvent>,
     },
+    /// A sync brought this. Of the rooms in `beside` nobody knows whether it
+    /// came by the room list's.
+    Synced {
+        update: Box<RoomUpdates>,
+        beside: BTreeSet<OwnedRoomId>,
+        /// When it came, by the clock.
+        came_ms: u64,
+    },
+    /// Up to this moment the room list has heard of every room, in what was
+    /// told before.
+    Heard(u64),
+    /// Something may have come that the index was not told of: of this room,
+    /// or of any.
+    Lost(Option<OwnedRoomId>),
+    /// The keys of these sessions may have come before their events.
+    Keys(Vec<(OwnedRoomId, String)>),
     /// Read `room` before the others, if it was not read whole. Answers
     /// whether it is now.
     Read {
         room: OwnedRoomId,
         done: oneshot::Sender<bool>,
     },
+    /// Read this one again: the index had let go of it.
+    Anew(OwnedRoomId),
     /// Read the rooms never read now.
     ReadAll,
     /// Answer once all that was told before is done.
@@ -132,6 +189,19 @@ pub(super) struct Inner {
     unread: watch::Sender<usize>,
     /// How many messages were added to each room since the index was opened.
     added: Mutex<HashMap<OwnedRoomId, u64>>,
+    /// Until when the gaps wait that a sync began (HF-16), until a page of
+    /// the room is asked for.
+    gathering: Mutex<HashMap<OwnedRoomId, u64>>,
+    /// The rooms the homeserver gives no more of ([`MessageIndex::give_up`]).
+    given_up: Mutex<BTreeSet<OwnedRoomId>>,
+    /// Counts up when more may be missing than before.
+    gaps: watch::Sender<u64>,
+    /// Whether something of a sync could not be taken in, nor put on record as
+    /// missing.
+    untaken: AtomicBool,
+    /// Up to when the room list has heard of every room, with all of it taken
+    /// in; 0 while it has not.
+    heard_ms: AtomicU64,
     /// Without it no connection opens. Last, so that it goes last.
     _databases: Option<Databases>,
 }
@@ -274,6 +344,21 @@ impl Inner {
         }
     }
 
+    fn tell(&self, room: &OwnedRoomId, change: Change) {
+        if change.added > 0 {
+            *locked(&self.added).entry(room.clone()).or_default() += change.added;
+        }
+        if change.any {
+            let _nobody_searches = self.changes.send(room.clone());
+        }
+    }
+
+    /// Wakes who fetches what is missing.
+    fn more_missing(&self) {
+        self.gaps
+            .send_modify(|count| *count = count.wrapping_add(1));
+    }
+
     /// Runs `work` on the connection that writes, off the runtime's threads.
     async fn write<T: Send + 'static>(
         self: &Arc<Self>,
@@ -295,6 +380,18 @@ impl Inner {
 #[derive(Clone)]
 pub struct MessageIndex {
     inner: Arc<Inner>,
+}
+
+/// An index, for the other accounts of the profile: only as long as its own
+/// account uses it, so that it closes when that one stops.
+#[derive(Clone)]
+pub(super) struct Lending(Weak<Inner>);
+
+impl Lending {
+    /// The index, if its account runs.
+    pub(super) fn index(&self) -> Option<MessageIndex> {
+        self.0.upgrade().map(|inner| MessageIndex { inner })
+    }
 }
 
 impl fmt::Debug for MessageIndex {
@@ -366,6 +463,11 @@ impl MessageIndex {
                 changes: broadcast::channel(CHANGES).0,
                 unread: watch::channel(0).0,
                 added: Mutex::default(),
+                gathering: Mutex::default(),
+                given_up: Mutex::default(),
+                gaps: watch::channel(0).0,
+                untaken: AtomicBool::new(false),
+                heard_ms: AtomicU64::new(0),
                 _databases: databases,
             }),
         }
@@ -380,6 +482,7 @@ impl MessageIndex {
     /// store this index follows, writes and has written. It ends with
     /// [`Self::stop`]; an index is attended once.
     pub fn attend(&self, client: Client) {
+        let since_ms = now_ms();
         let Some(heard) = locked(&self.inner.heard).take() else {
             return;
         };
@@ -388,8 +491,11 @@ impl MessageIndex {
             index: Arc::clone(&self.inner),
             client,
             heard,
+            since_ms,
             whole: HashSet::new(),
             unread: VecDeque::new(),
+            behind: Behind::default(),
+            keys_from: None,
         };
         let serving = async move {
             let _ends = ends;
@@ -455,8 +561,21 @@ impl MessageIndex {
         query: Query,
         stop: Arc<AtomicBool>,
     ) -> Result<Option<Looked>, IndexError> {
-        self.reads(move |connection| table::look(connection, &query, &stop))
-            .await
+        let inner = Arc::clone(&self.inner);
+        let given_up = locked(&inner.given_up).clone();
+        self.reads(move |connection| {
+            // Before the index is read: it has all of that by then.
+            let heard_ms = inner.heard_ms.load(Ordering::Acquire);
+            let looked = table::look(connection, &query, &given_up, &stop, &inner.untaken)?;
+            Ok(looked.map(|looked| Looked { heard_ms, ..looked }))
+        })
+        .await
+    }
+
+    /// The room list has heard of every room up to `until_ms`, in what came
+    /// before this.
+    pub(super) fn heard(&self, until_ms: u64) {
+        let _ended = self.inner.told.send(Told::Heard(until_ms));
     }
 
     /// Who sent the messages of each of `rooms`.
@@ -466,6 +585,210 @@ impl MessageIndex {
     ) -> Result<Vec<(OwnedRoomId, OwnedUserId)>, IndexError> {
         self.reads(move |connection| table::senders(connection, &rooms))
             .await
+    }
+
+    /// Counts up when more may be missing.
+    pub(super) fn gaps(&self) -> watch::Receiver<u64> {
+        self.inner.gaps.subscribe()
+    }
+
+    /// What may be missing of each room.
+    pub(super) async fn missing(&self) -> Result<Vec<Missing>, IndexError> {
+        self.reads(|connection| lines::missing(connection)).await
+    }
+
+    /// What is here of each of `events`.
+    pub(super) async fn holdings(
+        &self,
+        events: Vec<(OwnedRoomId, String)>,
+    ) -> Result<Vec<Holding>, IndexError> {
+        self.reads(move |connection| table::holdings(connection, &events))
+            .await
+    }
+
+    /// Puts on record that not every member can read all of `room` (D895).
+    pub(super) async fn close(&self, room: OwnedRoomId) -> Result<(), IndexError> {
+        let closed = self
+            .inner
+            .write("lines", move |connection| lines::close(connection, &room));
+        closed.await
+    }
+
+    /// The index for as long as its account uses it.
+    pub(super) fn lend(&self) -> Lending {
+        Lending(Arc::downgrade(&self.inner))
+    }
+
+    /// The rooms the homeserver gives no more of in this run, in place of
+    /// those told before.
+    pub(super) fn give_up(&self, rooms: BTreeSet<OwnedRoomId>) {
+        *locked(&self.inner.given_up) = rooms;
+    }
+
+    /// Until when the gaps of each room wait that a sync began.
+    pub(super) fn gathering(&self) -> HashMap<OwnedRoomId, u64> {
+        locked(&self.inner.gathering).clone()
+    }
+
+    /// A page of `room` is asked for: the next gap that a sync begins waits
+    /// anew.
+    pub(super) fn gathered(&self, room: &RoomId) {
+        locked(&self.inner.gathering).remove(room);
+    }
+
+    /// What the user wants of the fetching.
+    pub(super) async fn wanted(&self) -> Result<Wanted, IndexError> {
+        self.reads(|connection| lines::wanted(connection)).await
+    }
+
+    pub(super) async fn want(&self, wanted: Wanted) -> Result<(), IndexError> {
+        let kept = self
+            .inner
+            .write("lines", move |connection| lines::want(connection, &wanted));
+        kept.await
+    }
+
+    /// Gives the gap below `line` of `room` another token, or none.
+    pub(super) async fn token(
+        &self,
+        room: &RoomId,
+        line: u64,
+        token: Option<String>,
+    ) -> Result<(), IndexError> {
+        let room = room.to_owned();
+        self.inner
+            .write("lines", move |connection| {
+                lines::token(connection, &room, line, token.as_deref())
+            })
+            .await
+    }
+
+    /// Takes in a page of old events of `room`, the newest first, that was
+    /// asked for with the token `asked` for the gap below `line`.
+    pub(super) async fn page(
+        &self,
+        room: &Room,
+        line: u64,
+        events: Vec<TimelineEvent>,
+        asked: Option<String>,
+        next: Option<String>,
+        at_ms: u64,
+    ) -> Result<Paged, IndexError> {
+        let rules = rules_of(room);
+        let id = room.room_id().to_owned();
+        let named = id.clone();
+        let (change, paged, waiting) = self
+            .inner
+            .write("page", move |connection| {
+                let page = Page {
+                    part: content::part(&events, &rules),
+                    asked,
+                    next,
+                    at_ms,
+                };
+                let sessions: BTreeSet<String> = page
+                    .part
+                    .locked
+                    .iter()
+                    .map(|locked| locked.session.clone())
+                    .collect();
+                let (change, paged) = lines::paged(connection, &named, line, &page)?;
+                Ok((change, paged, sessions))
+            })
+            .await?;
+        self.inner.tell(&id, change);
+        if !waiting.is_empty() {
+            // Their keys may have come while the page was read.
+            let sessions = waiting.into_iter().map(|session| (id.clone(), session));
+            let _ended = self.inner.told.send(Told::Keys(sessions.collect()));
+        }
+        Ok(paged)
+    }
+
+    /// The rooms that something may be kept of, with their cuts, and the cut
+    /// that keeps the index to its space.
+    pub(super) async fn cuts(&self) -> Result<(Vec<(OwnedRoomId, u64)>, SpaceCut), IndexError> {
+        self.reads(|connection| Ok((limits::cuts(connection)?, limits::space(connection)?)))
+            .await
+    }
+
+    /// The days that it has messages of, the oldest first and none after
+    /// `now_ms`.
+    pub(super) async fn days(&self, now_ms: u64) -> Result<Vec<Day>, IndexError> {
+        self.reads(move |connection| limits::days(connection, now_ms))
+            .await
+    }
+
+    /// Puts the cuts where they are to be. What is older is gone once
+    /// [`Self::let_go`] says so.
+    pub(super) async fn cut(&self, space: SpaceCut, cuts: Vec<Cut>) -> Result<(), IndexError> {
+        let anew = cuts.iter().any(|cut| cut.anew);
+        self.inner
+            .write("cut", move |connection| {
+                limits::cut(connection, space, &cuts, now_ms())
+            })
+            .await?;
+        if anew {
+            self.inner.more_missing();
+        }
+        Ok(())
+    }
+
+    /// Does a part of deleting what is older than the cut of its room. Answers
+    /// what is next.
+    pub(super) async fn let_go(&self, next: Next) -> Result<Option<Next>, IndexError> {
+        let (rooms, next) = self
+            .inner
+            .write("let_go", move |connection| limits::go_on(connection, next))
+            .await?;
+        for room in rooms {
+            let _nobody_searches = self.inner.changes.send(room);
+        }
+        Ok(next)
+    }
+
+    /// The rooms that something may be kept of.
+    pub(super) async fn held(&self) -> Result<BTreeSet<OwnedRoomId>, IndexError> {
+        self.reads(|connection| lines::held(connection)).await
+    }
+
+    /// Has the index hold nothing of the rooms that are not to be kept, and
+    /// follow the others. Answers for which of them that is new.
+    pub(super) async fn keep(&self, wishes: Vec<Wish>) -> Vec<OwnedRoomId> {
+        let switched = self.inner.write("keep", move |connection| {
+            let off = lines::switched_off(connection)?;
+            let mut switched = Vec::new();
+            for Wish { room, kept, .. } in &wishes {
+                if off.contains(room) == *kept && lines::switch(connection, room, !kept)? {
+                    switched.push((room.clone(), *kept));
+                }
+            }
+            let on: Vec<OwnedRoomId> = switched
+                .iter()
+                .filter(|(_, kept)| *kept)
+                .map(|(room, _)| room.clone())
+                .collect();
+            let now = now_ms();
+            let _all_of_them = lines::follow(connection, &on, now)?;
+            let work = connection.transaction()?;
+            for wish in wishes.iter().filter(|wish| wish.kept) {
+                lines::arrive(&work, &wish.room, wish.arriving, now)?;
+            }
+            work.commit()?;
+            Ok(switched)
+        });
+        let switched = switched.await.unwrap_or_default();
+        for (room, kept) in &switched {
+            let _nobody_searches = self.inner.changes.send(room.clone());
+            if *kept {
+                // What the event cache has of it.
+                let _ended = self.inner.told.send(Told::Anew(room.clone()));
+            }
+        }
+        if !switched.is_empty() {
+            self.inner.more_missing();
+        }
+        switched.into_iter().map(|(room, _)| room).collect()
     }
 
     /// Aggregates local per-room and per-sender message counts since
@@ -528,10 +851,36 @@ struct Attendant {
     index: Arc<Inner>,
     client: Client,
     heard: mpsc::UnboundedReceiver<Told>,
+    /// When it was told to attend: from then on a room is followed.
+    since_ms: u64,
     /// The rooms the index holds whole.
     whole: HashSet<OwnedRoomId>,
     /// The rooms still to be read, the next first.
     unread: VecDeque<OwnedRoomId>,
+    /// What is still to be put on record as missing.
+    behind: Behind,
+    /// From where on the sessions are to be tried again that events wait
+    /// for ([`lines::sessions`]).
+    keys_from: Option<i64>,
+}
+
+/// What was lost of the syncs and is not on record, since the index could not
+/// be written to.
+#[derive(Debug, Default)]
+struct Behind {
+    /// Something of any room.
+    all: bool,
+    rooms: BTreeSet<OwnedRoomId>,
+}
+
+impl Behind {
+    fn is_none(&self) -> bool {
+        !self.all && self.rooms.is_empty()
+    }
+
+    fn of(&self, room: &RoomId) -> bool {
+        self.all || self.rooms.contains(room)
+    }
 }
 
 impl Attendant {
@@ -544,8 +893,11 @@ impl Attendant {
             self.whole = whole.unwrap_or_default();
             out.attended = true;
         }
+        let mut keys = self.keys().await;
         let mut rooms: Vec<Room> = self.client.joined_rooms();
-        rooms.retain(|room| !room.is_space() && !self.whole.contains(room.room_id()));
+        rooms.retain(|room| !room.is_space());
+        self.follow(&rooms).await;
+        rooms.retain(|room| !self.whole.contains(room.room_id()));
         rooms.sort_by_key(|room| std::cmp::Reverse(room.latest_event_timestamp()));
         self.unread = rooms.iter().map(|room| room.room_id().to_owned()).collect();
         drop(rooms);
@@ -566,9 +918,25 @@ impl Attendant {
                                 Told::Wrote { room, events } => {
                                     next = self.take_written(room, events).await;
                                 }
+                                Told::Synced {
+                                    update,
+                                    beside,
+                                    came_ms,
+                                } => {
+                                    self.take_synced(*update, &beside, came_ms).await;
+                                }
+                                Told::Heard(until_ms) => {
+                                    self.index.heard_ms.fetch_max(until_ms, Ordering::AcqRel);
+                                }
+                                Told::Lost(room) => self.lost(room).await,
+                                Told::Keys(sessions) => self.keys_came(sessions).await,
                                 Told::Read { room, done } => {
                                     let read = self.read(&room).await;
                                     let _gone = done.send(read);
+                                }
+                                Told::Anew(room) => {
+                                    self.whole.remove(&room);
+                                    let _read = self.read(&room).await;
                                 }
                                 Told::ReadAll => reading = true,
                                 Told::Settle(done) => {
@@ -583,7 +951,14 @@ impl Attendant {
                     }
                     None => break None,
                 },
+                Some(came) = keys.next() => match came {
+                    Some(sessions) => self.keys_came(sessions).await,
+                    None => self.keys_from = Some(i64::MAX),
+                },
                 () = &mut reads, if !reading => reading = true,
+                () = std::future::ready(()), if self.keys_from.is_some() => {
+                    self.keys_again().await;
+                }
                 () = std::future::ready(()), if reading && !self.unread.is_empty() => {
                     if let Some(room) = self.unread.front().cloned() {
                         let _read = self.read(&room).await;
@@ -592,12 +967,27 @@ impl Attendant {
             }
         };
         self.index.out.lock().await.attended = false;
-        // Those that were announced before that, and have ended.
-        while let Ok(told) = self.heard.try_recv() {
-            if let Told::Wrote { room, events } = told {
-                let _nothing_else = self.take_written(room, events).await;
+        // Those that were announced before that, and have ended, and what the
+        // syncs had brought. Nothing is told any more from here on.
+        self.heard.close();
+        let mut next = self.heard.recv().await;
+        while let Some(told) = next.take() {
+            match told {
+                Told::Wrote { room, events } => next = self.take_written(room, events).await,
+                Told::Synced {
+                    update,
+                    beside,
+                    came_ms,
+                } => self.take_synced(*update, &beside, came_ms).await,
+                Told::Lost(room) => self.lost(room).await,
+                _ => {}
+            }
+            if next.is_none() {
+                next = self.heard.recv().await;
             }
         }
+        let _the_next_start_asks = self.catch_up().await;
+        drop(keys);
         let Self { index, client, .. } = self;
         drop((index, client));
         if let Some(stopped) = stopped {
@@ -640,7 +1030,7 @@ impl Attendant {
             // What could not be taken in stays announced, so that the room is
             // read again at the next start.
             if let Ok(change) = self.take_in(&room, events).await {
-                self.tell(&room, change);
+                self.index.tell(&room, change);
                 applied.insert(room.clone(), count);
             }
             // Its first events of all, or of this kind: what was stored
@@ -654,6 +1044,186 @@ impl Attendant {
         next
     }
 
+    /// Begins to follow those of `rooms` that are not followed. Their gaps
+    /// wait as those that a sync leaves: one that is on its way here may say
+    /// where they begin.
+    async fn follow(&self, rooms: &[Room]) {
+        let since_ms = self.since_ms;
+        let rooms: Vec<OwnedRoomId> = rooms.iter().map(|room| room.room_id().to_owned()).collect();
+        let followed = self.index.write("lines", move |connection| {
+            lines::follow(connection, &rooms, since_ms)
+        });
+        if let Ok(began) = followed.await {
+            let now = now_ms();
+            let mut gathering = locked(&self.index.gathering);
+            for room in began {
+                let held = gathering.get(&room).copied();
+                gathering.insert(room, gathers(held, now));
+            }
+            drop(gathering);
+            self.index.more_missing();
+        }
+    }
+
+    /// Takes in what a sync brought of each room.
+    async fn take_synced(
+        &mut self,
+        update: RoomUpdates,
+        beside: &BTreeSet<OwnedRoomId>,
+        came_ms: u64,
+    ) {
+        // What was lost comes before this, and its line must not go on.
+        let _some_may_be_left = self.catch_up().await;
+        let joined = update
+            .joined
+            .into_iter()
+            .map(|(room, update)| (room, update.timeline));
+        let left = update
+            .left
+            .into_iter()
+            .map(|(room, update)| (room, update.timeline));
+        for (room, timeline) in joined.chain(left) {
+            if timeline.events.is_empty() && !timeline.limited {
+                continue;
+            }
+            let Some(known) = self.client.get_room(&room).filter(|room| !room.is_space()) else {
+                continue;
+            };
+            let in_line = !beside.contains(&room) && !self.behind.of(&room);
+            let taken = self.take_timeline(&known, timeline, in_line, came_ms).await;
+            let Ok((change, begins)) = taken else {
+                // What it brought is missing now.
+                self.behind.rooms.insert(room);
+                self.index.untaken.store(true, Ordering::Release);
+                continue;
+            };
+            self.index.tell(&room, change);
+            if begins {
+                let mut gathering = locked(&self.index.gathering);
+                let held = gathering.get(&room).copied();
+                gathering.insert(room, gathers(held, now_ms()));
+                drop(gathering);
+                self.index.more_missing();
+            }
+        }
+    }
+
+    async fn take_timeline(
+        &self,
+        room: &Room,
+        timeline: Timeline,
+        in_line: bool,
+        came_ms: u64,
+    ) -> Result<(Change, bool), IndexError> {
+        let rules = rules_of(room);
+        let room = room.room_id().to_owned();
+        self.index
+            .write("synced", move |connection| {
+                let part = content::part(&timeline.events, &rules);
+                if !in_line {
+                    return Ok((lines::beside(connection, &room, &part)?, false));
+                }
+                let came = lines::Synced {
+                    came_ms,
+                    part,
+                    limited: timeline.limited,
+                    token: timeline.prev_batch,
+                };
+                lines::synced(connection, &room, &came, now_ms())
+            })
+            .await
+    }
+
+    /// Puts on record that something may have come unheard.
+    async fn lost(&mut self, room: Option<OwnedRoomId>) {
+        if let Some(room) = room {
+            self.behind.rooms.insert(room);
+        } else {
+            self.behind.all = true;
+            // Nor may the keys have been heard of.
+            self.keys_from = Some(i64::MAX);
+        }
+        let _the_next_sync_tries_again = self.catch_up().await;
+    }
+
+    /// Puts on record what is not yet (point 4). One that cannot be written
+    /// is tried again before the next sync is taken in.
+    async fn catch_up(&mut self) -> Result<(), IndexError> {
+        if self.behind.is_none() {
+            return Ok(());
+        }
+        self.index.untaken.store(true, Ordering::Release);
+        let rooms = (!self.behind.all).then(|| self.behind.rooms.clone());
+        let noted = self.index.write("lines", move |connection| match rooms {
+            None => lines::lost(connection, None, now_ms()),
+            Some(rooms) => rooms
+                .iter()
+                .try_for_each(|room| lines::lost(connection, Some(room), now_ms())),
+        });
+        noted.await?;
+        self.behind = Behind::default();
+        self.index.untaken.store(false, Ordering::Release);
+        self.index.more_missing();
+        Ok(())
+    }
+
+    /// The sessions whose keys come; `None` where some may have been missed.
+    async fn keys(&self) -> BoxStream<'static, Option<Vec<(OwnedRoomId, String)>>> {
+        let Some(keys) = self.client.encryption().room_keys_received_stream().await else {
+            return futures_util::stream::pending().boxed();
+        };
+        keys.map(|came| {
+            came.ok().map(|keys| {
+                keys.into_iter()
+                    .map(|key| (key.room_id, key.session_id))
+                    .collect()
+            })
+        })
+        .boxed()
+    }
+
+    /// Tries some more of the events again that wait for any key.
+    async fn keys_again(&mut self) {
+        let Some(from) = self.keys_from.take() else {
+            return;
+        };
+        let sessions = self.index.write("keys", move |connection| {
+            lines::sessions(connection, from, KEYS_AGAIN)
+        });
+        if let Ok(sessions) = sessions.await {
+            self.keys_came(sessions.some).await;
+            self.keys_from = sessions.next;
+        }
+    }
+
+    /// Takes in what the keys of `sessions` open.
+    async fn keys_came(&self, sessions: Vec<(OwnedRoomId, String)>) {
+        let asked = self.index.write("keys", move |connection| {
+            let mut waiting: Vec<(OwnedRoomId, Vec<String>)> = Vec::new();
+            for (room, session) in sessions {
+                let events = lines::locked(connection, &room, &session)?;
+                if !events.is_empty() {
+                    waiting.push((room, events));
+                }
+            }
+            Ok(waiting)
+        });
+        for (room, events) in asked.await.unwrap_or_default() {
+            let Some(known) = self.client.get_room(&room) else {
+                continue;
+            };
+            let mut opened = Vec::new();
+            for event in events {
+                opened.extend(open_event(&known, event).await);
+            }
+            if !opened.is_empty()
+                && let Ok(change) = self.take_in(&room, opened).await
+            {
+                self.index.tell(&room, change);
+            }
+        }
+    }
+
     async fn take_in(
         &self,
         room: &RoomId,
@@ -661,13 +1231,12 @@ impl Attendant {
     ) -> Result<Change, IndexError> {
         // What a deletion names is in another place in rooms of older
         // versions. A room whose events are stored is one the account knows.
-        let rules = self
-            .client
-            .get_room(room)
-            .ok_or_else(|| failed_by("write", "unknown_room"))?
-            .clone_info()
-            .room_version_rules_or_default()
-            .redaction;
+        let rules = rules_of(
+            &self
+                .client
+                .get_room(room)
+                .ok_or_else(|| failed_by("write", "unknown_room"))?,
+        );
         let room = room.to_owned();
         self.index
             .write("write", move |connection| {
@@ -678,15 +1247,6 @@ impl Attendant {
                 table::take_in(connection, &room, &entries)
             })
             .await
-    }
-
-    fn tell(&self, room: &OwnedRoomId, change: Change) {
-        if change.added > 0 {
-            *locked(&self.index.added).entry(room.clone()).or_default() += change.added;
-        }
-        if change.any {
-            let _nobody_searches = self.index.changes.send(room.clone());
-        }
     }
 
     /// Reads the stored events of `room`, unless they were all read before.
@@ -721,7 +1281,7 @@ impl Attendant {
                 change.added += more.added;
             }
         }
-        self.tell(&room.to_owned(), change);
+        self.index.tell(&room.to_owned(), change);
         let named = room.to_owned();
         let whole = self
             .index
@@ -742,6 +1302,18 @@ impl Attendant {
             .await
             .map_err(|_store| failed_by("stored", "store"))
     }
+}
+
+/// What a deletion names is in another place in rooms of older versions.
+pub(super) fn rules_of(room: &Room) -> RedactionRules {
+    room.clone_info().room_version_rules_or_default().redaction
+}
+
+/// Decrypts an event that waited for its key; `None` where it still does.
+async fn open_event(room: &Room, event: String) -> Option<TimelineEvent> {
+    let event = Raw::from_json_string(event).ok()?;
+    let opened = key_pool::read_indexed(room, &event).await?;
+    matches!(opened.kind, TimelineEventKind::Decrypted(_)).then_some(opened)
 }
 
 #[cfg(test)]

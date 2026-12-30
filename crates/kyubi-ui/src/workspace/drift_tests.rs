@@ -152,6 +152,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["broadcast::Toggle", "broadcast::Fold", "broadcast::Unfold"],
     ),
     (
+        "search::PickDepth",
+        "what a click on an answer does; the keyboard goes to the next",
+        &["search::NextDepth"],
+    ),
+    (
         "verification::Select",
         "absolute select",
         &["verification::SelectNext", "verification::SelectPrev"],

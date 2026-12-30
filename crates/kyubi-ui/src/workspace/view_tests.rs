@@ -2037,6 +2037,7 @@ mod device_blocks;
 
 /// The search view and the room info view.
 mod search;
+mod search_history;
 
 /// A room's topic: its card, its formatting and its field
 /// (`view_tests/topics.rs`, D950).

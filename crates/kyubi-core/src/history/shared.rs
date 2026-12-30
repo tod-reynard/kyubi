@@ -16,6 +16,7 @@
 //! another ([`keeper`]). A search asks the own index first and the keeper's for what is
 //! older than that can answer for ([`asks`], [`older_part`], [`takes`],
 //! [`together`]).
+use super::limits::cover_above;
 #[cfg(verus_only)]
 use super::limits::spec_cover_above;
 use super::{Cover, Depth, GapAt};
@@ -212,8 +213,29 @@ pub fn bottom(created: bool, gaps: &[GapAt]) -> (gap: Option<GapAt>)
         gap matches Some(gap) ==> gaps@.contains(gap) && forall|at: int|
             0 <= at < gaps@.len() ==> gap.line <= (#[trigger] gaps@[at]).line,
 {
-    let _ = (created, gaps);
-    None
+    if created {
+        return None;
+    }
+    let mut lowest: Option<GapAt> = None;
+    let mut at = 0;
+    while at < gaps.len()
+        invariant
+            at <= gaps@.len(),
+            lowest is None <==> at == 0,
+            lowest matches Some(lowest) ==> gaps@.contains(lowest) && forall|i: int|
+                0 <= i < at ==> lowest.line <= (#[trigger] gaps@[i]).line,
+        decreases gaps@.len() - at,
+    {
+        let gap = gaps[at];
+        assert(gaps@.contains(gap));
+        lowest =
+        match lowest {
+            Some(lowest) if lowest.line <= gap.line => Some(lowest),
+            _ => Some(gap),
+        };
+        at += 1;
+    }
+    lowest
 }
 
 /// Says whether an account can go on fetching a room: `refused` says that its homeserver
@@ -265,8 +287,51 @@ pub fn keeper(stakes: &[Stake], own: usize, silent: bool, waited_ms: u64) -> (ke
             }
         },
 {
-    let _ = (stakes, own, silent, waited_ms);
-    Keeper::Own
+    if own >= stakes.len() || !all_once(stakes) {
+        return Keeper::Own;
+    }
+    if silent && waited_ms < HEARD_BY_MS {
+        return Keeper::Unknown;
+    }
+    let mut first: Option<usize> = None;
+    let mut at = 0;
+    while at < stakes.len()
+        invariant
+            at <= stakes@.len(),
+            own < stakes@.len(),
+            first is None ==> forall|i: int|
+                0 <= i < at ==> !spec_does_for(#[trigger] stakes@[i], stakes@[own as int]),
+            first matches Some(first) ==> {
+                &&& first < at
+                &&& spec_does_for(stakes@[first as int], stakes@[own as int])
+                &&& forall|i: int|
+                    0 <= i < at && spec_does_for(#[trigger] stakes@[i], stakes@[own as int])
+                        ==> !spec_before(stakes@[i], stakes@[first as int])
+            },
+        decreases stakes@.len() - at,
+    {
+        if does_for(&stakes[at], &stakes[own]) {
+            let goes = match first {
+                Some(first) => before(&stakes[at], &stakes[first]),
+                None => true,
+            };
+            if goes {
+                first = Some(at);
+            }
+        }
+        at += 1;
+    }
+    match first {
+        Some(first) => {
+            assert(spec_first(stakes@, own as int, first as int));
+            if stakes[first].acct == stakes[own].acct {
+                Keeper::Own
+            } else {
+                Keeper::Other(stakes[first].acct)
+            }
+        },
+        None => Keeper::Own,
+    }
 }
 
 /// Says whether an account leaves the gap `gap` of a room to another one: `keeper` is
@@ -341,8 +406,26 @@ pub fn older_part(stretch: Stretch, own: Cover, cut_ms: u64) -> (older: Option<S
         older matches Some(older) ==> exists|time: u64| spec_within(time, older),
         own is Whole ==> older is None,
 {
-    let _ = (stretch, own, cut_ms);
-    None
+    let Cover::Since(moment) = own else {
+        return None;
+    };
+    let from = match stretch.from {
+        Some(from) if from > cut_ms => from,
+        _ => cut_ms,
+    };
+    let until = match stretch.until {
+        // The own index is whole for what is later than the moment.
+        Some(until) if until <= moment => Some(until),
+        _ => moment.checked_add(1),
+    };
+    match until {
+        Some(until) if until <= from => None,
+        _ => {
+            let older = Stretch { from: Some(from), until };
+            assert(spec_within(from, older));
+            Some(older)
+        },
+    }
 }
 
 /// Says whether a message that the keeper's index found is shown: `held` is what the
@@ -411,8 +494,123 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> (cover
         cover is Whole <==> own is Whole || spec_goes_on(own, until_ms) && keeper is Whole && cut_ms
             == 0,
 {
-    let _ = (keeper, until_ms, cut_ms);
-    own
+    let Cover::Since(moment) = own else {
+        return own;
+    };
+    if moment > until_ms {
+        return own;
+    }
+    match cover_above(keeper, cut_ms) {
+        Cover::Since(since) => if since <= moment {
+            Cover::Since(since)
+        } else {
+            own
+        },
+        Cover::Whole => Cover::Whole,
+    }
+}
+
+fn all_once(stakes: &[Stake]) -> (all: bool)
+    ensures
+        all == spec_all_once(stakes@),
+{
+    let mut at = 0;
+    while at < stakes.len()
+        invariant
+            at <= stakes@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] stakes@[i]).once,
+        decreases stakes@.len() - at,
+    {
+        if !stakes[at].once {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+fn does_for(a: &Stake, b: &Stake) -> (does: bool)
+    ensures
+        does == spec_does_for(*a, *b),
+{
+    let far = match (a.back, b.back) {
+        (_, Back::Nothing) | (Back::All, _) => true,
+        (Back::Days(a), Back::Days(b)) => a >= b,
+        _ => false,
+    };
+    a.able && far && as_long(a.kept, b.kept) && no_other(&a.ignored, &b.ignored)
+}
+
+fn as_long(a: Option<u32>, b: Option<u32>) -> (long: bool)
+    ensures
+        long == spec_as_long(a, b),
+{
+    match (a, b) {
+        (None, _) => true,
+        (Some(a), Some(b)) => a >= b,
+        (Some(_), None) => false,
+    }
+}
+
+/// Whether `all` has everybody of `some`.
+fn no_other(some: &[u64], all: &[u64]) -> (none: bool)
+    ensures
+        none <==> forall|who: u64| #[trigger] some@.contains(who) ==> all@.contains(who),
+{
+    let mut at = 0;
+    while at < some.len()
+        invariant
+            at <= some@.len(),
+            forall|i: int| 0 <= i < at ==> all@.contains(#[trigger] some@[i]),
+        decreases some@.len() - at,
+    {
+        let mut there = 0;
+        while there < all.len() && all[there] != some[at]
+            invariant
+                at < some@.len(),
+                there <= all@.len(),
+                forall|i: int| 0 <= i < there ==> all@[i] != some@[at as int],
+            decreases all@.len() - there,
+        {
+            there += 1;
+        }
+        if there == all.len() {
+            assert(some@.contains(some@[at as int]));
+            return false;
+        }
+        assert(all@[there as int] == some@[at as int]);
+        at += 1;
+    }
+    true
+}
+
+fn before(a: &Stake, b: &Stake) -> (goes: bool)
+    ensures
+        goes == spec_before(*a, *b),
+{
+    match (a.back, b.back) {
+        (Back::All, Back::All) | (Back::Nothing, Back::Nothing) => {},
+        (Back::Days(a), Back::Days(b)) => if a != b {
+            return a > b;
+        },
+        (Back::All, _) | (_, Back::Nothing) => return true,
+        _ => return false,
+    }
+    match (a.kept, b.kept) {
+        (None, None) => {},
+        (Some(a), Some(b)) => if a != b {
+            return a > b;
+        },
+        (None, Some(_)) => return true,
+        (Some(_), None) => return false,
+    }
+    if a.ignored.len() != b.ignored.len() {
+        a.ignored.len() < b.ignored.len()
+    } else if a.oldest_ms != b.oldest_ms {
+        a.oldest_ms < b.oldest_ms
+    } else {
+        a.acct < b.acct
+    }
 }
 
 /// KR-3. Whoever does the work of another does its own too: where an account leaves a
@@ -443,6 +641,12 @@ pub proof fn lemma_kr3_the_order_is_nothing(
     ensures
         a[at_a].acct == b[at_b].acct,
 {
+    assert(a.to_set().contains(a[at_a]) && b.to_set().contains(b[at_b]));
+    let in_b = choose|i: int| 0 <= i < b.len() && b[i] == a[at_a];
+    let in_a = choose|i: int| 0 <= i < a.len() && a[i] == b[at_b];
+    assert(b.contains(a[at_a]) && a.contains(b[at_b]));
+    assert(!spec_before(b[in_b], b[at_b]));
+    assert(!spec_before(a[in_a], a[at_a]));
 }
 
 /// KR-3. What the keeper has fetched since does not take the room from it: with a bottom
@@ -521,6 +725,14 @@ pub proof fn lemma_kr7_the_claim_is_true(
             &&& spec_within(time, older->Some_0)
         },
 {
+    if !spec_covered(own, time) {
+        assert(spec_covered(spec_cover_above(keeper, cut_ms), time));
+        assert(spec_within(time, stretch) && time >= cut_ms);
+        match older {
+            Some(older) => assert(spec_within(time, older)),
+            None => {},
+        }
+    }
 }
 
 /// KR-1 and KR-5 in values. Of two that want everything and keep it, the one that has
@@ -555,6 +767,36 @@ pub proof fn lemma_kr1_accounts_in_values(nobody: Vec<u64>, somebody: Vec<u64>)
             &&& !spec_does_for(refused, refused)
         }),
 {
+    let all = Stake {
+        acct: 1,
+        back: Back::All,
+        kept: None,
+        ignored: nobody,
+        oldest_ms: 900,
+        able: true,
+        once: true,
+    };
+    let further = Stake { acct: 2, oldest_ms: 500, ..all };
+    let year = Stake { acct: 3, back: Back::Days(365), oldest_ms: 0, ..all };
+    let forgets = Stake { acct: 4, kept: Some(365), oldest_ms: 0, ..all };
+    let ignores = Stake { acct: 5, ignored: somebody, oldest_ms: 0, ..all };
+    let refused = Stake { acct: 6, able: false, oldest_ms: 0, ..all };
+    let stakes = seq![all, further, year, forgets, ignores, refused];
+    assert(somebody@[0] == 7);
+    assert(somebody@.contains(7) && !nobody@.contains(7));
+    assert(ignores.ignored@.contains(7) && !all.ignored@.contains(7));
+    assert(!spec_does_for(ignores, all));
+    assert forall|own: int| 0 <= own < 6 implies #[trigger] spec_first(stakes, own, 1) by {
+        assert forall|other: int|
+            0 <= other < stakes.len() && spec_does_for(
+                #[trigger] stakes[other],
+                stakes[own],
+            ) implies !spec_before(stakes[other], stakes[1]) by {
+            assert(other == 0 || other == 1 || other == 2 || other == 3 || other == 4 || other
+                == 5);
+        }
+        assert(own == 0 || own == 1 || own == 2 || own == 3 || own == 4 || own == 5);
+    }
 }
 
 } // verus!

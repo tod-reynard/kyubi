@@ -67,6 +67,7 @@ use super::actor::{AccountEvent, Busy, BusyGuard, PAGE, PageAnswer, SendError, g
 use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
 use super::everyone::{self, MentionMarks, Part};
+use super::history::Loads;
 use super::levels::Levels;
 use super::long_messages::Composed;
 use super::mentions::DraftText;
@@ -771,6 +772,8 @@ pub struct Threads {
     /// The pages of older messages being loaded, and the receipts the user
     /// asked for being sent: what the homeserver may be slow to answer.
     pages: JoinSet<()>,
+    /// Noted in when the user loads messages here.
+    loads: Loads,
     /// How many thread timelines were built.
     opened: u64,
     lists: HashMap<RoomKey, OpenList>,
@@ -810,6 +813,7 @@ impl Threads {
             active: super::notify::ThreadsActive::default(),
             timelines: HashMap::new(),
             pages: JoinSet::new(),
+            loads: Loads::default(),
             opened: 0,
             lists: HashMap::new(),
             polls: None,
@@ -819,6 +823,13 @@ impl Threads {
             news: None,
             busy: Busy::default(),
         }
+    }
+
+    /// Notes in `loads` when the user loads messages here.
+    #[must_use]
+    pub(super) fn with_loads(mut self, loads: Loads) -> Self {
+        self.loads = loads;
+        self
     }
 
     /// Reads the settings a thread's receipt follows through `lookups`, for
@@ -1117,8 +1128,10 @@ impl Threads {
         let (filled, fills) = oneshot::channel();
         let busy = self.busy.raise();
         while self.pages.try_join_next().is_some() {}
+        let load = self.loads.begin();
         self.pages.spawn(
             async move {
+                let _load = load;
                 let _loaded = load_older(room, &sdk_room, &root, Older::Fill(FIRST_PAGE)).await;
                 drop(busy);
                 let _heard = filled.send(());
@@ -1153,8 +1166,10 @@ impl Threads {
             return;
         };
         while self.pages.try_join_next().is_some() {}
+        let load = self.loads.begin();
         self.pages.spawn(
             async move {
+                let _load = load;
                 let loaded = load_older(room, &sdk_room, &root, Older::Round(PAGE)).await;
                 let answer = loaded.map_or(PageAnswer::Failed, |reached_start| {
                     PageAnswer::Loaded { reached_start }

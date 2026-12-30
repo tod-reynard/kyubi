@@ -75411,6 +75411,193 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the rest hidden where they are put together. `Seq::filter` is matched
   by the text of its closure.
 
+### 2026-12-26, Fetching old messages, verified
+
+- **Component and properties**:
+  [187. Fetching old messages](verification.md#187-fetching-old-messages),
+  HF-1 to HF-15, in `kyubi-core::history`, against the spec as amended
+  and frozen in the commit "Freeze the amended spec of fetching old
+  messages (component 187, HF-1 to HF-15; D893)". Proved: all fifteen,
+  that is the whole contracts of the sixteen public functions, whose
+  bodies were stubs, and the twelve lemmas that failed with their empty
+  bodies. `lemma_hf10_one_order`, `lemma_hf10_rooms_in_values` and
+  `lemma_hf15_no_room_keeps_the_rest` verified before and are unchanged.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D893 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model, no subagent, no
+    escalation to the specifier.
+
+- **What came from where**: the specifier's throwaway text was at hand.
+  - The sixteen bodies and their private exec functions were written
+    from the contracts and section 187, and kept in a file, before any
+    body of the throwaway was read; the signatures of its functions had
+    been listed by then. Compared afterwards, the two decide alike. They
+    differ in that `restored` looks for a row's place from the end, so
+    that rows in order cost one look each; `paged` has one loop for both
+    kinds of page; `next_room` keeps the soonest moment over all rooms;
+    and `again_in` stops at the longest wait and not after as many
+    rounds as there were failures.
+  - The loop invariants and hints in the bodies are the prover's, with
+    the throwaway's steps where the loops are alike.
+  - The lemmas are the throwaway's, renamed, documented and trimmed,
+    among them the invariant behind HF-1 (`spec_sound`). New are
+    `spec_place` and `lemma_again_most`.
+
+- **Size**: 4,700 lines by `wc -l`, 3,867 without blank and comment
+  lines, 2,442 more than the frozen spec: nine private exec functions,
+  32 private specification functions, 59 private lemmas, and the bodies.
+  The steps of the two runs of HF-1 in values take 617 lines, with blank
+  and comment lines. verusfmt gives each argument of a long call its own
+  line, which makes the text a good deal longer than the throwaway's.
+
+- **Effort**: one session, with Verus in its container and none on CI.
+  The search ran on the module alone, with the release's `verus` binary
+  and a copy of `delay_in`, 15 s a run against over 2 min in the crate.
+  - The module there: 145 verified, 0 errors. No function takes more
+    than a quarter of the default resource limit, none has a limit of
+    its own, and it verifies with eight seeds of the solver at 60 % of
+    the default.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    10,263 verified, 0 errors, in 8 min 50 s.
+  - `cargo clippy -p kyubi-core --all-targets --all-features` with
+    warnings denied, `cargo doc` of the crate, `cargo fmt --check`,
+    verusfmt 0.7.4 and `scripts/verus-api-check.py` (0 findings) passed.
+
+  Failed runs, by cause; the first run that compiled verified
+  everything.
+  - An import that was missing (`delay_in`): one run.
+  - Trimming: a script took out each hint without which its function
+    still verified by itself. The module then failed in two functions,
+    with other seeds in three more, and a sixth had become dear. A
+    mutant that has nothing to do with `restored` showed that its proof
+    had become as fragile. These seven functions have their hints back
+    (`paged`, `restored`, `lemma_restored_step`, `lemma_filter`,
+    `lemma_claims_step`, `lemma_run_rest`,
+    `lemma_hf4_a_room_in_values`); in the rest 216 hints fewer do. Three
+    more runs failed on unused names that were taken out by script and
+    were used.
+  - Clippy asked for `vec!`, `is_empty` and no number made of an `if`,
+    in four places, and rustdoc for no import of `delay_in` beside a
+    link that spells out its path: one run each. The lemmas and
+    contracts did not change; the gate ran after both.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed.
+
+- **Second statements**: as in the entries above; all proved.
+
+- **Mutants**: the 55 planned ones, run on the proved text in copies
+  that are deleted since, at the request of the session that started the
+  proof. D84 leaves them to the independent pass, and this run does not
+  stand for it: the plan is the specifier's, and its halves in the
+  specification functions were taken from the specifier's own list.
+  Verus rejected all 55.
+  - The slips (5, 16, 21, 22, 29, 30, 39) each failed in the function
+    that has them.
+  - Of the misreadings 2, 9, 10, 19, 20, 31 to 35, 37, 38, 40, 54 and 55
+    failed the contract of their function alone. 17, with its helper
+    lemmas misread along with it, failed
+    `lemma_hf7_damaged_rows_in_values` alone.
+  - 23, 24 and 36 failed only in the private lemmas `lemma_covers_all`
+    and `lemma_again`, which say in the same words what the literal
+    clauses of `covers`, `covers_all` and `again_in` do.
+  - The others failed a lemma in values, HF-1 or HF-15 itself, or
+    several statements.
+
+- **Second check**: missing: the open item of `TODO.md` ("The property
+  test of fetching old messages").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature: a script compared all 86
+  functions of the frozen file with the final one, and the diff takes
+  out lines of the stubs alone. No statement was found false or
+  unprovable, and no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 187 lists under *Not proved*. The
+  shell is not written, so nothing calls the component yet.
+
+- **Notes**: a hint that a function does without by itself may be needed
+  in the module. A scripted trim should run the whole module with
+  several seeds before it counts, and lower the limit; a run of mutants
+  that touch other functions finds the fragile ones too.
+
+### 2026-12-26, Fetching old messages, the second audit and the wait after a sync, verified
+
+- **Component and properties**:
+  [187. Fetching old messages](verification.md#187-fetching-old-messages):
+  the amended spec, audited again (D89), and HF-16 to HF-18, new, in
+  `kyubi-core::history`. Proved: all three, with HF-1 to HF-15 as
+  before. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit by a verus-auditor, whose definition
+  names Claude Fable 5.2 at `high`. The three, their bodies and proofs
+  by the session that wrote D893, `claude-opus-5-6` in Claude Code, not
+  by the two Verus roles, and HF-18 not audited: four small functions
+  over a few values.
+
+- **Size**: four exec functions of 34 lines, one lemma, one spec
+  function.
+
+- **Effort**: all verified at the first run that compiled.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses in minutes and hours.
+  **Mutants**: none run. **Second check**: none. **Human help**: none.
+  **Unsupported features met**: none. **Trusted assumptions added**:
+  none.
+
+- **Spec review**: the audit held HF-1 and HF-2 against 3.8 million
+  random runs of the model and found nothing to change in them. Its five
+  findings are about what the shell gives to the core:
+  1. *The note of an orderly end came too early.* matrix-sdk handles an
+     answer in a task that no stop ends, and stores the position after
+     it sent the update out. Changed: point 4 waits for the channel to
+     close.
+  2. *The `start` of `/context` passes events over* that another server
+     sent at the same time. Changed: point 5 takes `end`.
+  3. *The creation in a sync's state* is always there and says nothing
+     of the events. Changed: point 2.
+  4. *A gap below one that is finished* was not asked for in that run,
+     since `wanted` names the newest. Changed: point 7.
+  5. *The minute after a sync was a rule in the shell.* Changed: HF-16.
+
+  HF-18 comes from the shell-reviewer's reading of the finished shell
+  (D90, Claude Opus 5.6): the first sync of a room is limited, so
+  *only what arrives* fetched a page of every room, though it says that
+  it asks for nothing old. `floor` was right about the moment it was
+  given, and the moment was wrong.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: that the shell keeps to the ten points.
+
+- **Notes**: `lemma_run_cut`, which passed before, failed once two
+  functions that it does not use stood in the module. Its two
+  quantifiers are written out now.
+
 ### 2026-12-23, The taskbar's icon, not verified
 
 - **Component and properties**:
@@ -81346,6 +81533,150 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: what the shell does with the answers, listed in
   the sections.
+
+### 2026-12-27, Which account keeps a shared room, verified
+
+- **Component and properties**:
+  [192. Which account keeps a shared room](verification.md#192-which-account-keeps-a-shared-room),
+  a new component, KR-1 to KR-13, in `kyubi-core::history::shared`
+  (`fetched_once`, `back`, `bottom`, `gives_more`, `keeper`, `leaves`,
+  `all_heard`, `asks`, `older_part`, `takes`, `heard_until`,
+  `together`), for [D895](architecture.md#decision-records).
+  `spec_cut_by_age`, `spec_floor_above` and `spec_cover_above` of
+  component 191 and `spec_within` of component 103 are visible to it
+  now; their meaning is the same.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification and proof by `claude-opus-5-6`,
+  the session that builds the feature, at a reasoning-effort setting of
+  8; both audits by `claude-fable-5-2`, the verus-auditor.
+- **Size**: 802 lines, of them 8 specification functions, 6 lemmas and
+  12 public functions.
+- **Effort**: with stubs, 3 errors at first and 7 after the first audit
+  had changed the design, each a quantifier without a trigger or a
+  function not visible here. With the bodies 30 verified and 3 errors,
+  then 31 and 2, then 33 and 0, within the default resource limit. The
+  errors were instances that the lemmas about the order had to name.
+  After the review of the code, `takes` with one more argument and
+  `heard_until`: 35 verified and 0 errors at the first run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: listed for each property in the section.
+- **Mutants**: 21 on 2026-12-27, all rejected: the number deciding
+  before how far an index has come; an account that can't do the work
+  keeping; ignored people compared the wrong way round; how long an
+  account keeps, and whom it ignores, not looked at; the one that has
+  come less far going first; the keeper's cover counting though it
+  begins after what its index has taken in, in the body and in both; the
+  part to ask for lacking its last moment, and reaching below the cut;
+  waiting past ten minutes; the gaps of the own syncs left to the keeper
+  too; the highest gap taken for the bottom one; and a room list said to
+  have heard of all an answer early. Four changed the body and the spec
+  functions together. The others were in `takes`: a deleted message
+  taken; one that the index had when it was looked through taken, or
+  only such a one; and in `heard_until`: what is missing not looked at,
+  the earlier of the two moments, and the way of an answer forgotten.
+- **Second check**: missing; the property test by neither Verus role is
+  in TODO.md. The tests of the shell use the functions as the app does.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: two audits (D89) before the proof. The first had ten
+  findings and changed the design: the keeper had closed the gaps of
+  everybody's syncs, and would have changed with each of them, and a
+  search would have claimed what a keeper that is offline never got. Now
+  each account closes its own, and only what is older than it followed
+  the room is shared. The second had eight, all taken in: up to when an
+  index has everything (`all_heard` came from that), what a bottom gap
+  may hold that is newer (`leaves` compares with the moment), and six
+  about the points for the shell. What came of the second is not audited
+  again, nor what the review of the code changed in `takes` and added
+  with `heard_until`.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what the shell supplies and does, listed as
+  points 1 to 7 of the section.
+
+### 2026-12-27, Letting go of old messages (the clock), verified
+
+- **Component and properties**:
+  [191. Letting go of old messages](verification.md#191-letting-go-of-old-messages),
+  HL-10, two new functions, `clock_holds` and `vouching`, after the
+  review of the shell found that the clock was trusted before anything
+  was answered (B1317).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entry below.
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  feature, at a reasoning-effort setting of 8.
+- **Size**: one constant, one enum and two functions of 4 and 5 lines.
+- **Effort**: one attempt each: the module, 40 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second check**: missing, as in the entry below. The unit tests
+  `nothing_is_deleted_before_the_homeserver_answered` and
+  `after_a_wake_nothing_is_deleted_before_a_new_answer` use them as the
+  app does.
+- **Human help**: none.
+- **Mutants**: none tried: the clauses give the result for every input.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: `clock_holds` audited by the `verus-auditor` on the
+  same day: no finding in the contract, two in what the shell gave it
+  (B1321) and one in the prose, which said "some days" for what can be
+  months. `vouching` is the answer to one of them and was not audited
+  itself.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that no connection outlives a sleep or a change
+  of the network.
+
+### 2026-12-27, Letting go of old messages, verified
+
+- **Component and properties**:
+  [191. Letting go of old messages](verification.md#191-letting-go-of-old-messages),
+  a new component, HL-1 to HL-9, in `kyubi-core::history::limits`
+  (`cut_by_age`, `limit`, `space_cut`, `wanted_cut`, `floor_above`,
+  `cover_above`, `shrink_to`, `may_keep`, `cut_to_fit`), for
+  [D894](architecture.md#decision-records).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: specification and proof by `claude-opus-5-6`,
+  the session that builds the feature, at a reasoning-effort setting of
+  8; the audit by `claude-fable-5-2`, the verus-auditor.
+- **Size**: 1,028 lines, of them 22 specification functions, 11 lemmas
+  and 9 public functions.
+- **Effort**: three attempts at the module. The first ended before any
+  proof: a quantifier had no trigger. The second: 34 verified, 1 error,
+  since the product in `may_keep` was not known to fit in 128 bits. The
+  third: 36 verified, 0 errors, within the default resource limit.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: listed for each property in the section.
+- **Mutants**: 15 on 2026-12-27, all rejected: an age a day too many;
+  following a room anew without the 30 days, whatever the floor, and by
+  the floor against the wanted cut; the space's cut going back when all
+  fits, and staying at a larger limit; the earlier of two floors, of two
+  covers and of two cuts; a room called whole in spite of a cut; each
+  account giving a twentieth of its own; a tenth below the limit in
+  place of a twentieth; an index one byte under the level counting as at
+  it; the newest day going; and one day more than fits. Twelve changed
+  the body and the spec functions together.
+- **Second check**: missing; the property test by neither Verus role is
+  in TODO.md. The unit tests of `limits.rs` in `kyubi-matrix` and the
+  runs against a pretended homeserver in its `tests/fetching.rs` use the
+  functions as the app does.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the audit (D89) had nine findings, all taken in
+  before the proof. `limit` now gets the floor of a room followed from
+  now on, so that *only what arrives* has nothing fetched again. The cut
+  for the space became a function, `space_cut`, where the shell had been
+  left to decide. An edit goes with its message. The others made the
+  points of the section say what they had left open: that the file gives
+  its space back, that a deletion cut short goes on at every look, which
+  rooms are looked at, what the task forgets, what a wrong clock does,
+  and when the first look is.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what the shell supplies and does, listed as
+  points 1 to 7 of the section.
 
 ### 2026-12-26, Redacted source, not verified
 

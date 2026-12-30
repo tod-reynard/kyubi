@@ -4480,6 +4480,8 @@ of the profile ([D892](architecture.md#decision-records), built
 | `a`; `alt-a` in the field | the search | the next of this room, this account and all accounts (`search::ToggleScope`); the buttons over the field go to each (`search::SetScope`) |
 | `shift-a` | the messages found | have the selected one open as the next of the accounts that found it (`search::NextAccount`); a click on an account's badge opens it as that one at once |
 | `b` | the messages found | load older messages of the room and search them (`search::LoadOlder`), as its button does |
+| `alt-d` | the search, while it asks how far back to fetch | the next answer (`search::NextDepth`); a click on one picks it (`search::PickDepth`) |
+| `alt-enter` | the same | give the answer picked (`search::StartFetching`), as its button does |
 | `enter`, `down` | the field | go to the messages found (`search::LeaveField`) |
 | `escape` | the field | clear the search and go to the list (`search::ClearField`) |
 
@@ -4500,6 +4502,23 @@ of the profile ([D892](architecture.md#decision-records), built
   what this computer holds, so a search of one room can load older
   messages, and a search of every room that finds nothing says where to
   do that.
+- **It asks how far back to fetch old messages**, once for each profile
+  ([D893](architecture.md#decision-records), built 2026-12-26), while
+  `search.history` is `ask`. The question stands under the field and
+  holds nothing up: what is typed is searched meanwhile. Its answers are
+  everything, 5 years, 1 year, 90 days, and only what arrives, which
+  asks the homeservers for nothing older than that moment, only for what
+  came while kyubi was not connected. The answer goes to the profile's
+  settings, and each account and room can have its own there. A policy
+  or the command line that holds the setting is said in the status line.
+- **It says since when nothing is missing** in the rooms it looked
+  through, once all of them were, and which rooms that is not said of:
+  those that the settings leave out, and those whose homeserver gives no
+  older messages. It says nothing of it while that is not known for one
+  of them, and that it holds up to the last connection while one of the
+  accounts has none. While old messages are fetched, while that is
+  paused and when there is no space left for them, a button beside it
+  says so and opens the [tasks](#tasks).
 - **Every word has to be in the message**, anywhere in it and in any
   case. `from:hana` finds one person's messages, and `has:image` those
   with an image; `has:` also takes `video`, `audio`, `file`, `link`,
@@ -4528,15 +4547,19 @@ of the profile ([D892](architecture.md#decision-records), built
   typed. A search of all accounts comes back as one of its own account.
 
 Key contexts `Navigation MessageSearch` and, in the field,
-`SearchField > Input`. Accessibility IDs `kyubi.panel.search.<p>`, its
+`SearchField > Input`; both have `depth_asking` while the view asks how
+far back to fetch. Accessibility IDs `kyubi.panel.search.<p>`, its
 `.field`, `.scope` (a `RadioGroup`, with `.scope.room`, `.scope.account`
 and `.scope.all`), `.state` (a `Status`), `.list` (a `List`),
 `.result.<k>` (each a `ListItem`), `.result.<k>.as.<n>` for account
-`n`'s badge, and `.older`. The snapshot's `search` model (automation
-protocol 43; the scope and the accounts, 74) has the counts and, for
-each message found, a `found:<k>` reference, its room by number and the
-accounts that found it; the query and the messages are redacted unless
-values are asked for.
+`n`'s badge, `.older`, `.here` (a `Status`: what is missing) with
+`.here.tasks`, and the question `.depth` with `.depth.choices` (a
+`RadioGroup`), `.depth.<value>` for each answer and `.depth.start`. The
+snapshot's `search` model (automation protocol 43; the scope and the
+accounts, 74; what is missing and the question, 83) has the counts and,
+for each message found, a `found:<k>` reference, its room by number and
+the accounts that found it; the query and the messages are redacted
+unless values are asked for.
 
 #### Room info
 

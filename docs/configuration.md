@@ -1406,6 +1406,9 @@ security-ordered, with the safe end first.
 | `composer.long_messages.send_as_file` | `automatic`, **`ask`**, `off` | room | replace | whether a long message goes as a file ([D670](architecture.md#decision-records)); built 2026-12-23 |
 | `composer.long_messages.characters`, `composer.long_messages.lines` | integers, default 4000 and 100; 0 for no limit | room | replace | a message with more is long ([D670](architecture.md#decision-records)) |
 | `composer.long_messages.file_type` | **`markdown`**, `text` | room | replace | `message.md`, unless the text was not read as Markdown, or always `message.txt` ([D670](architecture.md#decision-records)) |
+| `search.history` | **`ask`**, `everything`, `5-years`, `1-year`, `90-days`, `arriving`, `off` | room | replace | how far back Kyubi fetches old messages from the homeserver into the encrypted index that a search reads ([D893](architecture.md#decision-records)). With `ask` nothing old is fetched, and the search view asks once for the profile. `arriving` fetches nothing older, only what syncs leave out from the moment it is chosen. `off` keeps nothing of the room for the search and deletes what is there. Tag `privacy`; built 2026-12-26 |
+| `search.delete_after` | `30-days`, `90-days`, `1-year`, `5-years`, **`never`** | room | replace | after how long a message is deleted from what is kept for the search, counted from when it was sent ([D894](architecture.md#decision-records)). It stays on the homeserver and in the room, and nothing older is fetched. Keeping messages for longer again fetches the room anew. Tag `privacy`; built 2026-12-27 |
+| `search.max_disk` | whole number of megabytes, default **1000** | profile | replace | how much the indexes of all accounts of the profile may take together ([D893, D894](architecture.md#decision-records)). When they take more, the oldest messages of the largest are deleted, by whole days, and nothing older is fetched. The newest day of each account always stays, so 0 keeps one day. Built 2026-12-26, the deletion 2026-12-27 |
 | `broadcast.confirm_accounts` | **`ask`**, `allow` | profile | replace | ordered `ask` ⊑ `allow`; whether a broadcast through more than one account, or by a flag through another than the composer's, asks first ([D132, D230](architecture.md#decision-records)); built 2026-12-22 |
 | `broadcast.keep_out` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; the room gets no message, file or forward that goes to several rooms, through any account of the profile; for a space, every room it lists and those of the spaces it lists, also where it is not their primary parent, unless a room sets it itself. The account reads it again before each such send, for the room also where a thread is meant ([D237](architecture.md#decision-records)); built 2026-12-26 |
 | `broadcast.preselect` | **`room`**, `group`, `shown`, `open` | profile | replace | what the broadcast picker starts with checked ([D132](architecture.md#decision-records)); built 2026-12-22 |
@@ -2108,6 +2111,14 @@ These are not unreadable: a file that does not exist, a key that names
 no setting, a key its layer may not set, a condition kyubi does not
 know, a table keyed by an alias, an `extends` in `default`, and a base
 that is already in the chain. None of them could have been in force.
+
+Three settings have no safety order and still do harm where another
+layer answers for a lost one: `search.history`, `search.delete_after`
+and `search.max_disk` have messages deleted from the search index. Where
+a layer that may set one of them, or that key in it, could not be read,
+they have no value for the index, whatever the other layers say, until
+the file is mended: nothing is deleted or fetched by them (D894,
+`nothing_answers_for_a_lost_setting_that_deletes`).
 
 The layer takes its usual place, so the ordinary rules apply to it. A
 narrower layer that was read overrides a `replace` setting; a

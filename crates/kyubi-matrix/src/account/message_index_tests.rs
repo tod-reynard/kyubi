@@ -8,7 +8,7 @@
 //! What the event cache and the homeserver bring to it is tested in
 //! `tests/search.rs`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -32,7 +32,7 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use super::content::{Entry, Says, entry, fold};
-use super::table::{self, Looked, Opened, Query};
+use super::table::{self, Asks, Looked, Opened, Query};
 use super::{MessageIndex, Told, locked};
 use crate::account::search::Has;
 
@@ -172,7 +172,9 @@ fn model(events: &[Event], sights: &[(u8, Seen)]) -> (BTreeMap<u8, (String, Opti
 }
 
 fn look(connection: &mut Connection, query: &Query) -> Looked {
-    table::look(connection, query, &AtomicBool::new(false))
+    let none = BTreeSet::new();
+    let raised = AtomicBool::new;
+    table::look(connection, query, &none, &raised(false), &raised(false))
         .expect("the index is read")
         .expect("nothing stopped it")
 }
@@ -250,6 +252,7 @@ proptest! {
                 let names = |user: u8| vec![fold(&format!("from:p{user}"))];
                 let asked = Query {
                     rooms: scope.to_vec(),
+                    asks: Asks::Own(HashMap::new()),
                     words: fold(query),
                     narrows,
                     stretch,
@@ -518,6 +521,7 @@ fn a_search_nobody_waits_for_ends() {
     table::take_in(&mut connection, &room, &[]).expect("taken in");
     let query = Query {
         rooms: vec![room],
+        asks: Asks::Own(HashMap::new()),
         words: fold("tea"),
         narrows: false,
         stretch: Stretch {
@@ -527,7 +531,15 @@ fn a_search_nobody_waits_for_ends() {
         senders: HashMap::new(),
         ignored: Vec::new(),
     };
-    let stopped = table::look(&mut connection, &query, &AtomicBool::new(true));
+    let none = BTreeSet::new();
+    let raised = AtomicBool::new;
+    let stopped = table::look(
+        &mut connection,
+        &query,
+        &none,
+        &raised(true),
+        &raised(false),
+    );
     assert!(stopped.expect("read").is_none());
 }
 

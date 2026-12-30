@@ -50,11 +50,11 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kyubi_core::history::Cover;
 use kyubi_core::message_search::{
     Narrowing, Place, Stretch, excerpt, loads_on, narrowing, place_wanted, reads_senders,
     text_spans,
 };
-use matrix_sdk::ruma::events::ignored_user_list::IgnoredUserListEventContent;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomDisplayName};
 use matrix_sdk_base::event_cache::store::EventCacheStoreLockState;
@@ -65,13 +65,18 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::encrypted_state::room_name;
+use super::history::{Loads, ProfileIndexes, ignored};
 use super::links::LinkedEvent;
 use super::message_index::content::{fold, folded};
+pub use super::message_index::lines::Reaches;
 use super::message_index::table::{FoundRow, Looked, Query};
 use super::message_index::{IndexError, MessageIndex, StopWhenGone};
 use super::rows::{Keys, Person, RoomKey};
 use crate::fault::{self, Fault};
 use crate::log_events;
+use crate::storage::AcctId;
+
+mod others;
 
 /// How many results a search shows at most; it counts the rest.
 pub const RESULTS: usize = 200;
@@ -322,7 +327,7 @@ pub enum Older {
     Loading,
     /// The last request failed; it can be made again.
     Failed,
-    /// The start of the room is loaded.
+    /// All of the room is here, back to its start.
     Start,
 }
 
@@ -353,6 +358,9 @@ pub struct SearchResults {
     pub failed: bool,
     /// Whether older messages can be loaded.
     pub older: Older,
+    /// How much of the rooms looked through is here; `None` where nothing
+    /// was looked through.
+    pub reaches: Option<Reaches>,
 }
 
 /// What the actor tells the UI about searches.
@@ -411,7 +419,12 @@ pub struct Searches {
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
     index: MessageIndex,
+    /// Which account this is, and what it shares with the others of its
+    /// profile.
+    shares: Option<(AcctId, ProfileIndexes)>,
     numbers: Arc<Mutex<Numbers>>,
+    /// Noted in when the user loads messages here.
+    loads: Loads,
     open: HashMap<u64, Open>,
     /// The tasks of the open searches, and of closed ones until they ended.
     tasks: JoinSet<()>,
@@ -433,16 +446,33 @@ impl Searches {
             events,
             busy,
             index,
+            shares: None,
             numbers: Arc::default(),
+            loads: Loads::default(),
             open: HashMap::new(),
             tasks: JoinSet::new(),
         }
+    }
+
+    /// Asks the indexes of the other accounts in `indexes` too, for the rooms
+    /// that one of them fetches for `acct` (D895).
+    #[must_use]
+    pub(super) fn with_shares(mut self, acct: AcctId, indexes: Option<ProfileIndexes>) -> Self {
+        self.shares = indexes.map(|indexes| (acct, indexes));
+        self
     }
 
     /// Goes on with the numbers of the account's last actor (D541).
     #[must_use]
     pub(super) fn with_numbers(mut self, numbers: Arc<Mutex<Numbers>>) -> Self {
         self.numbers = numbers;
+        self
+    }
+
+    /// Notes in `loads` when the user loads messages here.
+    #[must_use]
+    pub(super) fn with_loads(mut self, loads: Loads) -> Self {
+        self.loads = loads;
         self
     }
 
@@ -458,6 +488,7 @@ impl Searches {
             events: self.events.clone(),
             busy: self.busy.clone(),
             numbers: Arc::clone(&self.numbers),
+            loads: self.loads.clone(),
             search,
             asked: 0,
             query: Vec::new(),
@@ -470,6 +501,7 @@ impl Searches {
             // Before the first look, so no change is missed between the two.
             changes: self.index.changes(),
             index: self.index.clone(),
+            shares: self.shares.clone(),
             people: HashMap::new(),
             unread: false,
         };
@@ -526,6 +558,7 @@ struct Run {
     hits: Vec<Found>,
     looked: Looked,
     failed: bool,
+    reaches: Option<Reaches>,
 }
 
 /// A sender of a room, and the words the `from:` filters find them by.
@@ -655,6 +688,28 @@ async fn change(changes: &mut broadcast::Receiver<OwnedRoomId>, room: &RoomId) {
     std::future::pending::<()>().await;
 }
 
+/// Looks for `query` in `index`; `None` when something newer is asked
+/// meanwhile.
+async fn look_in(
+    index: &MessageIndex,
+    query: Query,
+    asks: &mpsc::UnboundedReceiver<Asked>,
+) -> Result<Option<Looked>, IndexError> {
+    let stop = StopWhenGone::default();
+    let mut looking = std::pin::pin!(index.look(query, Arc::clone(&stop.0)));
+    loop {
+        tokio::select! {
+            biased;
+            looked = &mut looking => return looked,
+            () = tokio::time::sleep(NEWER) => {
+                if !asks.is_empty() {
+                    stop.0.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+}
+
 /// The task of one search.
 struct Task {
     client: Client,
@@ -662,7 +717,9 @@ struct Task {
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
     index: MessageIndex,
+    shares: Option<(AcctId, ProfileIndexes)>,
     numbers: Arc<Mutex<Numbers>>,
+    loads: Loads,
     search: u64,
     asked: u64,
     /// The query, with its case folded.
@@ -837,6 +894,7 @@ impl Task {
                 return;
             }
         };
+        let _load = self.loads.begin();
         self.index.settle().await;
         let before = self.index.added(room.room_id());
         self.older = Older::Loading;
@@ -973,12 +1031,12 @@ impl Task {
         }
         // The index still holds what they said before the account ignored
         // them, for when it no longer does.
-        let ignored = self.client.account().account_data().await;
-        let ignored: Option<IgnoredUserListEventContent> = ignored
-            .map_err(|_store| IndexError)?
-            .and_then(|list| list.deserialize().ok());
-        let query = Query {
+        let ignored = ignored(&self.client).await?;
+        // Before the look, which says what their indexes are asked for.
+        let keepers = self.keepers(&rooms).await;
+        let query = |rooms, senders| Query {
             rooms,
+            asks: keepers.asks(),
             words: self.narrowing.rest.clone(),
             narrows: self.narrowing.narrows,
             stretch: self.bounds.stretch.unwrap_or(Stretch {
@@ -986,25 +1044,27 @@ impl Task {
                 until: None,
             }),
             senders,
-            ignored: ignored.map_or_else(Vec::new, |list| list.ignored_users.into_keys().collect()),
+            ignored: ignored.clone(),
         };
-        let stop = StopWhenGone::default();
-        let index = self.index.clone();
-        let mut looking = std::pin::pin!(index.look(query, Arc::clone(&stop.0)));
-        let looked = loop {
-            tokio::select! {
-                biased;
-                looked = &mut looking => break looked?,
-                () = tokio::time::sleep(NEWER) => {
-                    if !asks.is_empty() {
-                        stop.0.store(true, Ordering::Relaxed);
-                    }
-                }
-            }
-        };
-        let Some(mut looked) = looked else {
+        let asked = query(rooms.clone(), senders);
+        let elsewhere = query(Vec::new(), HashMap::new());
+        let Some(mut looked) = look_in(&self.index, asked, asks).await? else {
             return Ok(None);
         };
+        if !self
+            .look_elsewhere(&keepers, &rooms, &elsewhere, &mut looked, asks)
+            .await?
+        {
+            return Ok(None);
+        }
+        let reaches = (!rooms.is_empty()).then(|| {
+            let mut reaches = Reaches::of(std::mem::take(&mut looked.holds));
+            if looked.lacks {
+                // Something is missing that no line says so of.
+                reaches.cover = None;
+            }
+            reaches
+        });
         let mut hits = Vec::with_capacity(looked.rows.len());
         for row in std::mem::take(&mut looked.rows) {
             let (person, _) = self.sender(&row.room, &row.sender).await;
@@ -1022,6 +1082,7 @@ impl Task {
             looked,
             // Nobody takes in what is written any more.
             failed: self.index.is_over(),
+            reaches,
         }))
     }
 
@@ -1060,7 +1121,16 @@ impl Task {
             unreadable: run.looked.unreadable,
             running,
             failed: run.failed,
-            older: self.older,
+            older: match (self.older, run.reaches) {
+                // All of the room is in the index, fetched for it (D893).
+                (Older::Can | Older::Failed, Some(reaches))
+                    if reaches.rooms == 1 && reaches.cover == Some(Cover::Whole) =>
+                {
+                    Older::Start
+                }
+                (older, _) => older,
+            },
+            reaches: run.reaches,
         };
         self.events
             .send(AccountEvent::Search(SearchEvent::Results(Box::new(

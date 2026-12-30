@@ -42,6 +42,7 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
 use super::everyone::MentionMarks;
+use super::history::Loads;
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
 use super::threads::ThreadKey;
 use crate::fault::{self, Cause};
@@ -152,6 +153,8 @@ pub struct Focused {
     events: mpsc::UnboundedSender<AccountEvent>,
     /// The account's seat in the key pool (D46).
     seat: Option<Seat>,
+    /// Noted in when the user loads messages here.
+    loads: Loads,
     open: HashMap<u64, Open>,
     opened: u64,
     /// The pages being loaded.
@@ -166,6 +169,7 @@ impl Focused {
             keys,
             events,
             seat: None,
+            loads: Loads::default(),
             open: HashMap::new(),
             opened: 0,
             pages: JoinSet::new(),
@@ -177,6 +181,13 @@ impl Focused {
     /// rows.
     pub(crate) fn with_seat(mut self, seat: Option<Seat>) -> Self {
         self.seat = seat;
+        self
+    }
+
+    /// Notes in `loads` when the user loads messages here.
+    #[must_use]
+    pub(super) fn with_loads(mut self, loads: Loads) -> Self {
+        self.loads = loads;
         self
     }
 
@@ -195,6 +206,7 @@ impl Focused {
         // Every option explicit (skill gotcha 10): no receipt tracking, so
         // opening it sends nothing; thread replies are shown, not hidden,
         // so the event is found whether or not it is in a thread.
+        let _load = self.loads.begin();
         let built = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Event {
                 target: target.clone(),
@@ -256,8 +268,10 @@ impl Focused {
         };
         let timeline = Arc::clone(&open.timeline);
         while self.pages.try_join_next().is_some() {}
+        let load = self.loads.begin();
         self.pages.spawn(
             async move {
+                let _load = load;
                 let answer = match timeline.paginate_backwards(PAGE).await {
                     Ok(reached_start) => PageAnswer::Loaded { reached_start },
                     Err(error) => {

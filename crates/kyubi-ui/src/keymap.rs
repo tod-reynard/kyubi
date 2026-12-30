@@ -1215,6 +1215,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::search_actions as search;
         const FOUND: &str = "MessageSearch && !Input";
         const FIELD: &str = "SearchField > Input";
+        const ASKING: &str = "MessageSearch && depth_asking && !Input";
+        const ASKING_FIELD: &str = "SearchField && depth_asking > Input";
         const INFO: &str = "RoomInfo && !Input";
         rows.extend([
             bare("/", search::InRoom, TL),
@@ -1237,6 +1239,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-a", search::NextAccount, FOUND),
             all("alt-a", search::ToggleScope, FIELD),
             bare("b", search::LoadOlder, FOUND),
+            all("alt-d", search::NextDepth, ASKING),
+            all("alt-d", search::NextDepth, ASKING_FIELD),
+            all("alt-enter", search::StartFetching, ASKING),
+            all("alt-enter", search::StartFetching, ASKING_FIELD),
             all("enter", search::LeaveField, FIELD),
             all("down", search::LeaveField, FIELD),
             all("escape", search::ClearField, FIELD),

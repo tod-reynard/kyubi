@@ -327,8 +327,10 @@ impl Workspace {
     }
 
     /// Another workspace of the window wrote a setting, which may be one of
-    /// every profile's: what does not touch the window is read again. The
-    /// rest is read when the workspace comes forward.
+    /// every profile's: what does not touch the window is read again, and the
+    /// accounts read theirs. The rest is read when the workspace comes
+    /// forward. A view that writes a setting of the accounts alone calls it
+    /// too.
     pub(crate) fn settings_written_elsewhere(&mut self, cx: &mut Context<'_, Self>) {
         self.refresh_markers(cx);
         self.notifications_settings_changed(cx);

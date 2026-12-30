@@ -1553,6 +1553,18 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         SEARCH,
+        "(MessageSearch && depth_asking) || (SearchField && depth_asking > Input)",
+        "search::NextDepth",
+        "Pick how far back to fetch old messages",
+    ),
+    one(
+        SEARCH,
+        "(MessageSearch && depth_asking) || (SearchField && depth_asking > Input)",
+        "search::StartFetching",
+        "Fetch old messages as far back as picked",
+    ),
+    one(
+        SEARCH,
         IN_SEARCH,
         "search::SelectFirst",
         "Select the newest message found",

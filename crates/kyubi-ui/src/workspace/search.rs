@@ -54,6 +54,7 @@ use kyubi_core::navigator::Step;
 use kyubi_core::person::{next_account, opens_as};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
+use kyubi_matrix::account::history::HistoryStands;
 use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::search::{
@@ -63,6 +64,7 @@ use kyubi_matrix::account::search::{
 
 use super::badges::Badged as _;
 use super::key_tip::Words;
+use super::search_history;
 use super::staged::InPlace as _;
 use super::whole_time::{self, SENT};
 use super::{PanelKind, ViewKind, Workspace, labels, move_in};
@@ -112,8 +114,55 @@ pub mod actions {
             NextAccount,
             /// Load older messages of the room and search them too.
             LoadOlder,
+            /// Pick the next answer to how far back old messages are fetched.
+            NextDepth,
+            /// Fetch old messages as far back as picked, for every account of
+            /// the profile.
+            StartFetching,
         ]
     );
+
+    /// How far back old messages are fetched. The names are the values of
+    /// the setting `search.history` (D893).
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        Default,
+        PartialEq,
+        Eq,
+        serde::Deserialize,
+        serde::Serialize,
+        schemars::JsonSchema,
+    )]
+    pub enum Depth {
+        /// Everything there is.
+        #[default]
+        #[serde(rename = "everything")]
+        Everything,
+        /// The last five years.
+        #[serde(rename = "5-years")]
+        Years5,
+        /// The last year.
+        #[serde(rename = "1-year")]
+        Year1,
+        /// The last 90 days.
+        #[serde(rename = "90-days")]
+        Days90,
+        /// Only what arrives from now on.
+        #[serde(rename = "arriving")]
+        Arriving,
+    }
+
+    /// Pick how far back old messages are to be fetched.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = search)]
+    pub struct PickDepth {
+        /// How far back.
+        pub depth: Depth,
+    }
 
     /// Go to a message found: the one named, or the selected one.
     #[derive(
@@ -204,9 +253,9 @@ const HINT_FURTHER: &str = "For messages that are not on this device yet, open t
 search there: that search can load older ones.";
 
 /// What one account does for a search panel.
-struct Part {
+pub(super) struct Part {
     /// The account.
-    account: usize,
+    pub(super) account: usize,
     /// The actor's number for its search ([`SearchUi::last`]); 0 while none
     /// runs, because the account is paused or stopped.
     search: u64,
@@ -248,13 +297,13 @@ struct Through {
 }
 
 /// One search panel's own state.
-struct PanelState {
+pub(super) struct PanelState {
     /// The panel's account.
-    account: usize,
+    pub(super) account: usize,
     /// How far it looks.
-    reach: Reach,
+    pub(super) reach: Reach,
     /// The accounts asked, rising.
-    parts: Vec<Part>,
+    pub(super) parts: Vec<Part>,
     input: Entity<InputState>,
     _changes: Subscription,
     /// The number of the last query sent, the same to every account.
@@ -279,13 +328,15 @@ struct PanelState {
     chosen: HashMap<u64, usize>,
     /// The selected result.
     selected: Option<u64>,
+    /// What is picked where the panel asks how far back to fetch.
+    pub(super) depth: actions::Depth,
     list: ListState,
 }
 
 impl PanelState {
     /// The accounts' answers to the newest query that any answered. What
     /// another found for one before it is not mixed in.
-    fn answers(&self) -> impl Iterator<Item = (&Part, &SearchResults)> {
+    pub(super) fn answers(&self) -> impl Iterator<Item = (&Part, &SearchResults)> {
         let newest = self
             .parts
             .iter()
@@ -426,7 +477,7 @@ impl PanelState {
     }
 
     /// Whether the results shown are not yet those of what is typed.
-    fn searching(&self) -> bool {
+    pub(super) fn searching(&self) -> bool {
         self.parts
             .iter()
             .filter(|part| part.search != 0)
@@ -472,7 +523,7 @@ pub(super) struct SearchUi {
     /// room for a search of the whole account.
     contexts: HashMap<u64, (usize, Option<RoomKey>)>,
     /// Each search panel's state, by `PanelId`.
-    panels: HashMap<u64, PanelState>,
+    pub(super) panels: HashMap<u64, PanelState>,
     /// The number of the last search started. A search never has the number
     /// of another, of any account: a loaded layout gives its panels numbers
     /// that closed ones had, and results of an ended search can still be on
@@ -481,6 +532,11 @@ pub(super) struct SearchUi {
     /// How far a search that is being opened looks, where that is not what
     /// one of its context does by itself.
     opening: Option<Reach>,
+    /// The accounts whose settings say to ask how far back old messages are
+    /// fetched, rising.
+    pub(super) asks: Vec<usize>,
+    /// Where the fetching of each account stands, as its actor said last.
+    pub(super) fetching: HashMap<usize, HistoryStands>,
 }
 
 impl SearchUi {
@@ -534,7 +590,7 @@ impl SearchUi {
 }
 
 /// `count` of something, in words.
-fn counted(count: usize, one: &str, many: &str) -> String {
+pub(super) fn counted(count: usize, one: &str, many: &str) -> String {
     if count == 1 {
         format!("1 {one}")
     } else {
@@ -843,6 +899,7 @@ impl Workspace {
                     last_number: 0,
                     chosen: HashMap::new(),
                     selected: None,
+                    depth: actions::Depth::default(),
                     list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
                 },
             );
@@ -906,6 +963,8 @@ impl Workspace {
     /// Notes that account `index` rests or stopped, so that no search waits
     /// for it, nor lists what it alone could open.
     pub(super) fn searches_stopped(&mut self, index: usize) {
+        // Its next actor says anew where its fetching stands.
+        self.search.fetching.remove(&index);
         let panels: Vec<u64> = self.search.panels.keys().copied().collect();
         for p in panels {
             self.search_part_gone(p, index);
@@ -1102,7 +1161,7 @@ impl Workspace {
 
     /// The focused search panel's state, or none, which the status line
     /// says.
-    fn focused_search(&mut self, cx: &mut Context<'_, Self>) -> Option<&mut PanelState> {
+    pub(super) fn focused_search(&mut self, cx: &mut Context<'_, Self>) -> Option<&mut PanelState> {
         let panel = self.layout.focused_panel().raw();
         if !self.search.panels.contains_key(&panel) {
             self.status = Some("Refused: go to a message search first".into());
@@ -1646,6 +1705,9 @@ impl Workspace {
         let in_vain = !state.searching() && state.shown.is_some() && state.total.most == 0;
         let hint: Option<String> = if state.no_date {
             Some(HINT_DATE.to_owned())
+        } else if self.search_asks_depth(p) {
+            // The question says enough at once.
+            None
         } else if !state.typed {
             let accounts = state.reach == Reach::All && self.several_accounts();
             Some(if accounts {
@@ -1657,7 +1719,11 @@ impl Workspace {
             (state.reach != Reach::Room && in_vain).then(|| HINT_FURTHER.to_owned())
         };
         let field = div()
-            .key_context("SearchField")
+            .key_context(if self.search_asks_depth(p) {
+                "SearchField depth_asking"
+            } else {
+                "SearchField"
+            })
             .relative()
             .child(crate::a11y::field_target(
                 format!("{id}.field"),
@@ -1722,6 +1788,8 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child(status),
             )
+            .children(self.render_search_here(p, state))
+            .children(self.render_depth_question(p, state))
             .children(hint.map(|hint| {
                 div()
                     .id(SharedString::from(format!("search-{p}-hint")))
@@ -1742,7 +1810,14 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .flex_grow(1.)
-                    .min_h_0()
+                    .map(|d| {
+                        // The question over it gives way to what is found.
+                        if state.lines.is_empty() {
+                            d.min_h_0()
+                        } else {
+                            d.min_h(scaled(2. * TALLEST))
+                        }
+                    })
                     .relative()
                     .overflow_hidden()
                     .child(rows)
@@ -1905,6 +1980,10 @@ impl Workspace {
             exact: state.total.exact,
             looked: through.looked,
             unreadable: through.unreadable,
+            here: search_history::here_text(&self.accounts, state),
+            asks_depth: self
+                .search_asks_depth(panel.raw())
+                .then(|| search_history::value(state.depth)),
             older: match state.older() {
                 None | Some(Older::Never) => "never",
                 Some(Older::Can) => "can",

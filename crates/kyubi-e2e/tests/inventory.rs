@@ -43,8 +43,9 @@ enum Class {
     /// client, under an `OwnReadPermit` (KS-45, D114).
     OwnRead,
     /// An account's call of `Room::decrypt_event` in its own client, for a
-    /// replied-to message it fetched (D690), or for the type of an event
-    /// that its search for messages to delete read (D467).
+    /// replied-to message it fetched (D690), for the type of an event that
+    /// its search for messages to delete read (D467), or for the index of
+    /// its own messages (D893).
     QuotedRead,
     /// The same of a room's encrypted state (D1090).
     StateRead,
@@ -160,6 +161,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     (
         "crates/kyubi-matrix/src/key_pool.rs",
         "read_type",
+        Class::QuotedRead,
+    ),
+    (
+        "crates/kyubi-matrix/src/key_pool.rs",
+        "read_indexed",
         Class::QuotedRead,
     ),
     (

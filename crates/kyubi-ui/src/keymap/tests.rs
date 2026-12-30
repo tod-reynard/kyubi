@@ -840,6 +840,7 @@ fn no_key_means_two_things_in_one_panel() {
         "Navigation Navigator",
         "Navigation ThreadList",
         "Navigation MessageSearch",
+        "Navigation MessageSearch depth_asking",
         "Navigation RoomInfo",
         "Navigation Members",
         "Navigation Members ticked",

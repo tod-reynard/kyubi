@@ -2074,6 +2074,7 @@ is open.
 | 68 | A room's history, read back for the messages a `/delete` names ([D467](architecture.md#decision-records), since 2026-12-26): `GET /_matrix/client/v3/rooms/{roomId}/messages`, newest first, one page after another until the command's span or number is reached, 200 events in a row lie before the span, or the user stops it; where the command names people by whole user IDs only, a filter names those, so that the homeserver sends nobody else's events. Encrypted events come back encrypted and are read here | the account's homeserver | TCP | To the homeserver: that the account reads the room's history back, how far, when and, by the filter, whose events; a pattern stays here | account slot | account slot | proxy | direct | only when the user runs `/delete` | P |
 | 69 | Deleting several messages ([D468](architecture.md#decision-records), since 2026-12-26): for each message the user selected in a timeline ([D1011](architecture.md#decision-records)) `GET /_matrix/client/v1/rooms/{roomId}/relations/{eventId}/m.replace`, a page after another, once it is deleted, for the edits that keep its text (what `/delete` found has its edits already, row 68); and `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` for each message and each of its edits, after the room's power levels were read, one after another, waiting as long as a 429 asks. Part of row 1, listed because others see it and it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver, the room's servers and its members: who deleted which events, when, and the reason typed. To the homeserver alone: that the account looks for edits of what it deleted | account slot | account slot | proxy | direct | only after the question, or with `--yes` | P |
 | 70 | The account's own name and picture in one room ([D469](architecture.md#decision-records), since 2026-12-26): `GET`, then `PUT /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{userId}` of the account's own event; before a picture `GET /_matrix/client/v1/media/config` and `POST /_matrix/media/v3/upload` of the file the user chose, unencrypted, cleaned as an attachment is by default and at most 1024 pixels a side, without a name; for `--clear` `GET /_matrix/client/v3/profile/{userId}` of the account itself | the account's homeserver, which tells the room's other servers and gives the picture to whoever asks for it | TCP | To the homeserver, the room's servers and its members: the name or the picture, and when it was changed. An uploaded picture stays on the server after `--clear` | account slot | account slot | proxy | direct | only when the user runs `/myroomnick` or `/myroomavatar` | P |
+| 71 | Old messages fetched for the search ([D893](architecture.md#decision-records), since 2026-12-26): `GET /_matrix/client/v3/rooms/{roomId}/messages`, backwards, up to 100 events each and without a filter, one request at a time for each account and 3 to 5 seconds or more apart, room after room; and `GET /_matrix/client/v3/rooms/{roomId}/context/{eventId}` with `limit=0`, where the token to go on from is missing or refused | the account's homeserver | TCP | To the homeserver: that this device reads the history of its rooms, how far, how fast and in which order, and so that the program keeps an archive. Where two accounts of one profile are on it, also that one of them leaves out rooms whose history the other reads, which can link the two ([D895](architecture.md#decision-records)). Nothing of a search | account slot | account slot | proxy | direct | `search.history`: nothing before the user chose (`ask`); with `arriving` only what a sync left out since that was chosen | P |
 
 **Row 43's review (2026-12-03).** Reporting sends new content, the
 reason, but only to the account's own homeserver, so D16 asks for its
@@ -2322,6 +2323,7 @@ it.
 | 68 | `kyubi_matrix::account::deleting::run_search`, from the actor's command to find messages, which `/delete` sends, on the account's own client |
 | 69 | `kyubi_matrix::account::deleting::run_batch` (the one function that deletes messages of a list, each as the core's `delete_step` answers right before it), from the actor's command to delete messages, which the question before it sends, on the account's own client |
 | 70 | `kyubi_matrix::account::own_member::change_own` (the one function that writes the account's own member event, as the core's `kyubi_core::own_member::step` and `carries` answer), and `kyubi_matrix::account::attachments::upload_own` under the core's `AttachmentPermit`, from the actor's command to change it, which `/myroomnick` and `/myroomavatar` send, on the account's own client |
+| 71 | `kyubi_matrix::account::history::ask`, from the one task of the account's actor that fetches (`Fetcher`), on the account's own client |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 | 27 | `kyubi_platform::received::write_received` (since 2026-12-22: writes a saved file and its mark from the internet, D300; kyubi opens no saved file) |
 
@@ -3677,9 +3679,8 @@ preview or avatar, and none in the clear but the file a user saves
 `media_on_disk` test and `kyubi-e2e`'s `inventory` test hold it to that.
 kyubi's own files would cover what the SDK does not store: decoded and
 resized images, and attachments kept for offline use (**proposed**, none
-is built). The message search keeps no file: it reads the messages of
-the SDK's encrypted event cache, and what it read is dropped when the
-search closes ([D360](architecture.md#decision-records)).
+is built). The message search reads the message index, one of the
+account's encrypted databases (below).
 
 - Encryption is XChaCha20-Poly1305 through `chacha20poly1305` (0.11.0 on
   crates.io on 2026-11-28), with a random 24-byte nonce per file.
@@ -3901,8 +3902,24 @@ and value sizes, which that one leaves readable, are no longer visible.
   among them, and what an edited message said before, as the event cache
   does. It keeps no text of a message once this computer has learned
   that it was deleted, nor of that message's edits, and it is deleted
-  with the account. A file beside it, `messages.behind`, says at most
-  that the index has to catch up or be made anew.
+  with the account. Since 2026-12-26 it also holds old messages fetched
+  for the search, as far back as `search.history` says, up to
+  `search.max_disk` ([D893](architecture.md#decision-records)); what is
+  older than `search.delete_after`, or has no space, is deleted and
+  overwritten ([D894](architecture.md#decision-records)); encrypted ones
+  without a key as they came, until the key arrives; and which stretches
+  of each room are missing. A room that is `off` has none of that, nor
+  has one that the account left, where the account is. A file beside it,
+  `messages.behind`, says at most that the index has to catch up or be
+  made anew.
+- **A search reads the index of another account too** (2026-12-27,
+  [D895](architecture.md#decision-records)), of the same profile and
+  only while that account runs: in a room that both are in, that is not
+  encrypted and whose history every member can always read, for what is
+  older than the searching account's own index. Nothing is copied from
+  one index to the other. In memory the accounts of a profile keep, for
+  each other, which rooms they are in, what their settings want of them,
+  and whom they ignore; none of it is logged or written to disk.
 - **The key** is derived from the account's store key. It is handed to
   SQLite for each connection as it opens, by `kyubi-sqlite`, and is in
   no file.

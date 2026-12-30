@@ -2,9 +2,12 @@
 
 Status: **accepted in outline** on 2026-12-25 as
 [D890](../architecture.md#decision-records); what is marked *proposed*
-is not decided yet. The first of the five steps under [Work](#work), the
-index, is built (2026-12-25,
-[D891](../architecture.md#decision-records)). Tracked in
+is not decided yet. Of the five steps under [Work](#work) three are
+built: the index (2026-12-25,
+[D891](../architecture.md#decision-records)), the search over all
+accounts ([D892](../architecture.md#decision-records)) and the fetching
+of old messages ([D893](../architecture.md#decision-records), both
+2026-12-26). Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans). It
 replaces the part of [D360](../architecture.md#decision-records) that
 keeps no index. Mockups:
@@ -62,19 +65,23 @@ Decided the same day:
   was fetched and sets the account to "only what arrives". A room the
   server refuses is a finished step that says so. Other errors are tried
   again without asking.
-- **Order** *(proposed)*. Direct messages and encrypted rooms first, the
-  most recently active first. Every room gets its last month, then every
-  room the month before, so recent history is complete early.
+- **Order** *(proposed)*. Every room gets its last month, then every
+  room the month before, so recent history is complete early. Within a
+  month direct messages and encrypted rooms go first, then the rooms
+  with the newest messages.
 - **Pace** *(proposed)*. One request at a time per account, up to 100
-  events each, at least 3 seconds apart, and slower when the server is
-  slow or says so. That is at most 120,000 events an hour, so a million
-  take at least 8 hours.
+  events each, 3 to 5 seconds apart, and slower when the server is slow
+  or says so. That is about 90,000 events an hour, so a million take
+  about 11 hours.
 - **It gives way** while the user opens a room or loads older messages.
-- **Gaps.** Each room has a record of which stretches of time are
-  complete. A gap that a sync after some time offline left is fetched
-  too, and the panel never claims a stretch it lacks.
+- **Gaps.** Kyubi notes every place where a room's history may lack
+  something, those that a sync after some time offline left included.
+  They are fetched too, and the panel never claims a stretch it lacks.
 - **Messages without a key** are kept in encrypted form and indexed when
   the key arrives.
+- **It does not go through matrix-sdk's event cache,** which would put
+  every page into the open room's timeline and keep it a second time
+  ([D893](../architecture.md#decision-records)).
 - **Media is not fetched.** File names and captions are searched.
 - **What the server learns:** that this device downloads the history of
   its rooms, which is what scrolling back tells it (egress row 1). It
@@ -82,41 +89,48 @@ Decided the same day:
 
 ## Rooms that several accounts are in
 
-*Proposed* (2026-12-26). The owner asked whether an index per account is
-wasteful, since accounts of one profile are often in the same rooms. It
-is, most of all in fetching. So each room is fetched once in a profile,
-and the databases stay one per account:
+*Proposed* (2026-12-26, narrowed 2026-12-27 as
+[D895](../architecture.md#decision-records)). The owner asked whether an
+index per account is wasteful, since accounts of one profile are often
+in the same rooms. It is, most of all in fetching. So such a room is
+fetched once in a profile, and the databases stay one per account:
 
 - **One account fetches a room's old messages** and keeps them in its
   own index. A search as any other account of the profile that is in the
-  room asks that index too, for this room alone. A result shows which
-  account it came from. New messages go into each account's index, as
-  they do now: every account receives them anyway.
-- **Who fetches:** the account whose `search.history` reaches furthest
-  back for the room, and of several the one that has been in it longest.
-- **Only what all may read is fetched once.** Under the
+  room asks that index too, for this room alone. What it finds there is
+  shown as its own: it could have fetched the same. New messages go into
+  each account's index, as they do now: every account receives them
+  anyway, and fetches what its own syncs leave out.
+- **Who fetches:** the account whose settings reach furthest back for
+  the room, and of several the one that has come furthest already. An
+  account for which that one would keep less, or would leave somebody
+  out, fetches for itself.
+- **Only what all may read is fetched once:** rooms that are not
+  encrypted and whose
   [history visibility](https://spec.matrix.org/v1.19/client-server-api/#room-history-visibility)
-  `shared` and `world_readable` every member may read everything. Under
-  `invited` and `joined` it depends on when each account came and went,
-  so where the fetching account meets such a stretch, every account that
-  was there fetches its own part of it.
-- **A message without a key** in the fetching account is tried with the
-  other accounts of the key pool, on this computer
-  ([D46](../architecture.md#decision-records)). No key is copied.
+  is `shared` or `world_readable`, now and wherever their known history
+  says. Under `invited` and `joined` it depends on when each account
+  came and went, and in an encrypted room on the keys it holds, so there
+  each account fetches for itself.
 - **Each account's settings and people hold for its own search.** A room
   that is `off` for an account is not in its search, whoever fetched it,
   and people it ignores are left out.
-- **An account that is paused has to stay searchable** without being
-  connected, or pausing it would hide the room from the others. So an
-  index can be opened without the account's client.
-- **When the fetching account is removed, moves to another profile or
-  leaves the room,** another one that is in it fetches the room again.
-  What the first one had goes with it.
+- **When the fetching account is disabled or removed, moves to another
+  profile or leaves the room,** another one that is in it fetches the
+  room again. What the first one had goes with it, or, where it is only
+  disabled, is there again with it.
 - **Tor makes no difference.** Each account asks its own homeserver over
   its own route, and none is told what another one has.
 - **What is not noticed:** a homeserver that leaves messages out, or
-  changes one that is not encrypted, does so for every account that
-  relies on it. Without this rule only its own account would be misled.
+  changes one, does so for every account that relies on it. Without this
+  rule only its own account would be misled.
+
+Two things can come later. Encrypted rooms could be fetched once too,
+where the fetching account tries a message that it has no key for with
+the other accounts of the key pool
+([D46](../architecture.md#decision-records)). And the index of a
+disabled account could be opened without its client, so that no other
+one has to fetch its rooms again.
 
 One store for the whole profile was weighed against this. It would also
 keep new messages once, about 290 MB for each million, and would not
@@ -179,8 +193,8 @@ have been much slower than any row here.
 
 | Setting | Values | Scopes | Default |
 |---|---|---|---|
-| `search.history`, how far back to fetch | `off`, `arriving`, 90 days, 1 year, 5 years, everything | profile, account, room | asked once per profile |
-| `search.delete_after` | never, or an age | profile, account, room | never |
+| `search.history`, how far back to fetch | everything, 5 years, 1 year, 90 days, `arriving`, `off` | profile, account, room | asked once per profile |
+| `search.delete_after` | 30 days, 90 days, 1 year, 5 years, never | profile, account, room | never |
 | `search.max_disk` | a size | profile | 1 GB, about 3.5 million messages |
 | `search.meaning` | off, on this computer | profile, account, room | off |
 
@@ -273,9 +287,14 @@ whatever order events arrive in, which edits count and which rooms are
 read again after a crash.
 [Component 103](../verification.md#103-message-search) decides which
 runs of letters a query is looked up by, so that the index never hides a
-message the search would find. Both are proved. Still to come: which
-stretches are complete; what is fetched next; what is deleted and when;
-and that no text of a room set to `off` is stored.
+message the search would find. Both are proved.
+[Component 187](../verification.md#187-fetching-old-messages),
+`kyubi-core::history`, decides which stretches are complete, what is
+fetched next and when, and whether a room's text may be stored. It is
+proved (2026-12-26).
+[Component 191](../verification.md#191-letting-go-of-old-messages),
+`kyubi-core::history::limits`, decides what is deleted for its age or to
+make room, and when a room is fetched anew. It is proved (2026-12-27).
 
 ## Prior art
 
@@ -304,7 +323,12 @@ code was taken from it.
 2. **All accounts at once**, with the new filters
    ([D892](../architecture.md#decision-records)). *Built 2026-12-26.*
 3. **Fetching old messages**, with the question, the settings, the space
-   and age limits, and the task.
+   and age limits, and the task
+   ([D893](../architecture.md#decision-records)). *Built 2026-12-26:*
+   the fetching, the question and two of the settings; fetching stops at
+   the space limit. *Built 2026-12-27:* deleting by age and to make room
+   ([D894](../architecture.md#decision-records)). Left: fetching a room
+   once for all accounts that are in it.
 4. **A measurement on the owner's accounts**: size, time, and how often
    words alone fail.
 5. **Finding by meaning**, with page vectors.

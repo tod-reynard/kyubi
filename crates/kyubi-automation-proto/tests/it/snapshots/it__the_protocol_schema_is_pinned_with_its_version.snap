@@ -1939,6 +1939,20 @@ expression: schema
                 "format": "uint",
                 "minimum": 0
               },
+              "here": {
+                "description": "What the view says of the messages that are not on this computer\n(D893). It names no room and nobody.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "asks_depth": {
+                "description": "Where the view asks how far back to fetch old messages, what is\npicked, as the setting `search.history` has it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "older": {
                 "description": "Whether older messages can be loaded: `never`, `can`,\n`loading`, `failed` or `start`, when the whole room is loaded.",
                 "type": "string"

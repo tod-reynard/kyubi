@@ -64,6 +64,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::removal::removal_actions as removal;
     use super::reporting::actions as report;
     use super::room_commands::actions as rooms;
+    use super::search::actions as search;
     use accounts::{long_message, paste, pooled_row, send_as};
     vec![
         Box::new(pooled_row::Continue),
@@ -164,6 +165,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(manage::Discard),
         Box::new(manage::Confirm),
         Box::new(manage::Cancel),
+        Box::new(search::StartFetching),
+        Box::new(search::NextDepth),
     ]
 }
 
@@ -280,6 +283,7 @@ impl Workspace {
             || self.person_block_asking(panel)
             || self.focused_manager().is_some()
             || self.manage.panel(panel).is_some()
+            || self.search_asks_depth(panel)
     }
 
     /// Whether a question about a link or a send stands under panel
@@ -492,6 +496,63 @@ impl Workspace {
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
             .child(text.into())
+    }
+
+    /// One of the choices of question `id`, of which one holds. `note` says
+    /// more of it, and `keys` is the action whose key picks it now.
+    pub(super) fn choice(
+        &self,
+        p: u64,
+        id: String,
+        (label, note): (&'static str, &'static str),
+        on: bool,
+        action: impl Action,
+        keys: Option<&dyn Action>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let keyed = self.layout.focused_panel().raw() == p;
+        let keys = keys
+            .filter(|_| keyed)
+            .and_then(|action| self.frame_keys.answer(action.name()));
+        let mark = div()
+            .flex_none()
+            .mt(scaled(2.))
+            .size(scaled(14.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border(OUTLINE)
+            .border_color(if on { t.link } else { t.border })
+            .children(on.then(|| div().size(scaled(6.)).rounded_full().bg(t.link)));
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::RadioButton)
+            .aria_label(label)
+            .aria_toggled(on.into())
+            .debug_selector(|| id.clone())
+            .on_mouse_down(MouseButton::Left, keep_focus)
+            .pressable(id, press(p, keyed, Box::new(action)))
+            .cursor_pointer()
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap(scaled(8.))
+            .px(scaled(6.))
+            .py(spaced(3.))
+            .rounded(RADIUS_CONTROL)
+            .hover(|d| d.bg(t.hover))
+            .text_size(scaled(12.5))
+            .child(mark)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(label)
+                    .children((!note.is_empty()).then(|| self.question_note(note))),
+            )
+            .children(keys.map(|keys| self.key_cap(&keys)))
+            .into_any_element()
     }
 }
 

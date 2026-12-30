@@ -1879,6 +1879,91 @@ impl Default for LongMessages {
     }
 }
 
+/// How far back old messages are fetched, so that a search finds them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum SearchHistory {
+    /// Not chosen yet: nothing old is fetched, and the first search asks.
+    #[default]
+    #[serde(rename = "ask")]
+    Ask,
+    /// Everything there is.
+    #[serde(rename = "everything")]
+    Everything,
+    /// The last five years.
+    #[serde(rename = "5-years")]
+    Years5,
+    /// The last year.
+    #[serde(rename = "1-year")]
+    Year1,
+    /// The last 90 days.
+    #[serde(rename = "90-days")]
+    Days90,
+    /// Only what arrives from now on, with what a sync left out.
+    #[serde(rename = "arriving")]
+    Arriving,
+    /// Keep nothing for the search, and delete what it has. Nothing of the
+    /// room is found then.
+    #[serde(rename = "off")]
+    Off,
+}
+
+/// After how long the search lets go of a message.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum SearchDeleteAfter {
+    /// After 30 days.
+    #[serde(rename = "30-days")]
+    Days30,
+    /// After 90 days.
+    #[serde(rename = "90-days")]
+    Days90,
+    /// After a year.
+    #[serde(rename = "1-year")]
+    Year1,
+    /// After five years.
+    #[serde(rename = "5-years")]
+    Years5,
+    /// Keep every message, as long as there is space.
+    #[default]
+    #[serde(rename = "never")]
+    Never,
+}
+
+/// # Search
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "search", order = 540)]
+pub struct Search {
+    /// # Fetch old messages
+    /// How far back Kyubi fetches old messages from the homeserver, so that
+    /// a search on this computer finds them. They are kept encrypted. The
+    /// homeserver sees that they are fetched, slowly and room by room.
+    #[setting(tags = ["privacy"], keywords = ["search", "history", "old messages", "index", "download", "crawl", "offline"])]
+    pub history: SearchHistory,
+    /// # Delete old messages
+    /// After how long a message is deleted from what is kept for the search.
+    /// A search finds it no more. It stays on the homeserver and in the room.
+    /// A room is not fetched further back than this.
+    #[setting(tags = ["privacy"], keywords = ["search", "delete", "expire", "retention", "old messages", "index", "age"])]
+    pub delete_after: SearchDeleteAfter,
+    /// # Space for the search
+    /// How many megabytes the messages kept for the search may take, for all
+    /// accounts of a profile together. When they take more, the oldest are
+    /// deleted from the search, those of the largest account first, and no
+    /// older ones are fetched. With 0 each account keeps one day.
+    #[setting(max_scope = "profile", keywords = ["search", "disk", "space", "size", "storage", "index", "limit"])]
+    pub max_disk: u32,
+}
+
+impl Default for Search {
+    /// Nothing fetched before the user was asked, and 1 GB (D893).
+    fn default() -> Self {
+        Self {
+            history: SearchHistory::default(),
+            delete_after: SearchDeleteAfter::default(),
+            max_disk: 1000,
+        }
+    }
+}
+
 /// # Spell checking
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "composer.spellcheck", order = 510)]

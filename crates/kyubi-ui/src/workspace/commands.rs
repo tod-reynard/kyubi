@@ -524,6 +524,10 @@ impl Workspace {
         );
         needs(self.several_accounts(), &["search::InAllAccounts"]);
         needs(self.search_can_load(panel.raw()), &["search::LoadOlder"]);
+        needs(
+            self.search_asks_depth(panel.raw()),
+            &["search::NextDepth", "search::StartFetching"],
+        );
         needs(self.info_has_address(panel), &["room_info::CopyAddress"]);
         needs(
             self.person_in_focus(),

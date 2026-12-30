@@ -391,9 +391,25 @@ pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
 pub const MESSAGE_INDEX_OPENED: &str = "message_index.opened";
 /// The message index could not be used; `stage` is `open`, `rooms` (which
 /// rooms it holds), `mark`, `unmark` or `miss` (noting that a room is written
-/// to), `write`, `stored` (the event cache's store) or `read`, and `why` as
-/// in [`ACCOUNT_COMMAND_FAILED`].
+/// to), `write`, `synced` (what a sync brought), `page` (what was fetched),
+/// `lines` (what is missing), `keys`, `keep` (the rooms it holds nothing of),
+/// `stored` (the event cache's store) or `read`, and `why` as in
+/// [`ACCOUNT_COMMAND_FAILED`].
 pub const MESSAGE_INDEX_FAILED: &str = "message_index.failed";
+/// The account's run ended (D893); `orderly` says whether the message index
+/// took in all that its syncs brought. If not, the next start asks for the
+/// newest messages of each room.
+pub const MESSAGE_INDEX_ENDED: &str = "message_index.ended";
+/// How the fetching of the account's old messages stands now (D893):
+/// `stands` is `unasked` (nobody chose how far back), `fetches`, `paused`,
+/// `offline`, `full` (no space is left for them) or `done`.
+pub const HISTORY_STANDS: &str = "history.stands";
+/// A request for old messages was answered after `ms`; `done` says
+/// whether the answer could be used.
+pub const HISTORY_FETCHED: &str = "history.fetched";
+/// A request for old messages failed; `why`, and `status` and `code` where
+/// the homeserver answered.
+pub const HISTORY_REFUSED: &str = "history.refused";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -1414,6 +1430,26 @@ pub const EVENTS: &[EventDecl] = &[
         name: MESSAGE_INDEX_FAILED,
         level: "warn",
         fields: &[("stage", "string"), ("why", "string")],
+    },
+    EventDecl {
+        name: MESSAGE_INDEX_ENDED,
+        level: "debug",
+        fields: &[("orderly", "boolean")],
+    },
+    EventDecl {
+        name: HISTORY_STANDS,
+        level: "info",
+        fields: &[("stands", "string")],
+    },
+    EventDecl {
+        name: HISTORY_FETCHED,
+        level: "debug",
+        fields: &[("ms", "number"), ("done", "boolean")],
+    },
+    EventDecl {
+        name: HISTORY_REFUSED,
+        level: "info",
+        fields: &[("why", "string"), ("status", "number"), ("code", "string")],
     },
     EventDecl {
         name: ACCOUNT_REPORT_SENT,

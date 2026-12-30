@@ -9896,6 +9896,89 @@ Backfilled on 2026-12-19 (issue 2).
   moderation pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, clippy on the deletion of old messages, slip
+
+- **Check**: `clippy` over the workspace, by hand, and `check.yml` on
+  the branch.
+- **Change under test**: D894, whose proofs and tests passed.
+- **What failed**: ten findings: casts, a length compared with zero, a
+  loop over an index and a cast that may truncate in
+  `kyubi-core::history::limits`; an `Option<Option<u32>>` in the task;
+  two in tests.
+- **Cause**: Verus and the tests ran while it was built, the lint only
+  at the end.
+- **Bug**: none.
+- **Follow-up**: the age has its own type, `Kept`; the module was
+  changed and verified again, 40 verified.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, `fetching::what_is_too_old_is_deleted_and_not_fetched`, wrong test
+
+- **Check**: the `fetching` tests of `kyubi-matrix` in a cloud
+  container, with a proof beside them. Earlier runs had passed.
+- **Change under test**: D895, which does not reach what the test looks
+  at.
+- **What failed**: a search found all 60 messages, and said that nothing
+  before today is known to be there.
+- **Cause**: a search reads what is there of a room before it looks for
+  the words, so that it never claims too much. The last page came in
+  between the two, and the test took the first answer with 60 messages.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test waits for the end of the fetching and searches
+  again, as the other tests of that file do.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, `fetching::only_what_arrives_counts_from_when_it_is_chosen`, bug and wrong test
+
+- **Check**: the same tests, 25 times over with a proof and a build
+  beside them; and again after a first repair, twelve at a time.
+- **Change under test**: D895, which does not reach it either.
+- **What failed**: in about every fourth run a page was asked for that
+  was missing before the user chose *only what arrives*. After the test
+  waited until the room's setting was read, still in every sixth.
+- **Cause**: two. The setting of a new room can be read before the index
+  has the room, and that more was wanted then was not noted. And the
+  test chose *only what arrives* as soon as the room's messages were
+  found, when what the same sync left out was not always on record: that
+  counts from when it is noted, as it should.
+- **Bug**: B1342.
+- **Follow-up**: the test waits until the gap is on record; it passed
+  240 times over. The first repair was made without a look at what else
+  could be behind it, and hid part of the bug.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, `fetching::no_more_goes_than_the_space_takes`, wrong test
+
+- **Check**: all tests of the fetching, 24 times over, sixteen at a time
+  on four cores.
+- **Change under test**: the version of D893 to D895 made to land.
+- **What failed**: twice the index took more than its space.
+- **Cause**: the test gave the deletion four seconds, which a machine
+  this busy needs more than.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test waits until the index fits, with another look
+  where the first was off by some percent, and then checks as before
+  that later looks have no more go.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, two accounts in one room both fetch it, wrong test
+
+- **Check**:
+  `fetching::shared::the_one_that_reaches_further_back_fetches` and
+  `the_one_that_ignores_somebody_does_not_fetch_for_both` of
+  `kyubi-matrix`, 25 times over with a proof and a build beside them.
+- **Change under test**: D895, by which one account fetches for both.
+- **What failed**: in about half of the runs each of the two had
+  fetched.
+- **Cause**: the tests started both at once. An account that is new, and
+  has not heard of its rooms yet, says that it is in none, so the other
+  one rightly began by itself, and the one that wants more came later.
+- **Bug**: none in kyubi: nothing is fetched twice but what the first
+  one had until then.
+- **Follow-up**: the tests start the second account once the first one
+  has the room; 12 runs of all 30 tests pass beside the same load.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, two `inventory` tests on `/delete` and an own picture, slip
 
 - **Check**: `inventory::inventory_rows_name_code_that_exists` and
@@ -9958,6 +10041,27 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none in kyubi.
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the pinned lists of `kyubi-e2e`, `kyubi-matrix` and the automation protocol, slip
+
+- **Check**: the full tests in a cloud container before a landing:
+  `inventory::inventory_rows_name_code_that_exists`,
+  `inventory::every_lint_exception_is_a_sanctioned_site`,
+  `log_events::declared_events_match_the_pinned_list` and
+  `the_protocol_schema_is_pinned_with_its_version`; and the type check
+  of `kyubi-automation`.
+- **Change under test**: the fetching of old messages (D893).
+- **What failed**: row 71 of the egress inventory named a type as if it
+  were a function. Two new calls of `Room::decrypt_event` stood outside
+  `key_pool.rs`. Four log events were not in the pinned list. The
+  snapshot of the search had two fields that `kyubi-automation` did not
+  pass on, so `kyubi-ctl` would not have shown them.
+- **Cause**: while the feature was built, only the tests of the changed
+  modules ran, and only the crates they need were built.
+- **Bug**: none in kyubi.
+- **Follow-up**: both calls go through `key_pool::read_indexed`, beside
+  the other sanctioned ones, and `kyubi-ctl` shows both fields.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-27, clippy on `source_copy::distance`, slip

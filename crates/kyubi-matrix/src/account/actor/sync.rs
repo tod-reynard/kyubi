@@ -15,7 +15,7 @@
 //! 2026-12-22 in the encryption's loop, stopped 4 ms after a start (B335).
 
 use std::ops::Deref;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
@@ -27,6 +27,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::super::arrivals::Starts;
+use super::super::message_index::Asks;
 use crate::fault::{self, Fault};
 use crate::log_events;
 
@@ -54,6 +55,10 @@ const READ_CONNECTION: &str = "notifications";
 /// wait itself.
 const SHORT_ANSWER: Duration = Duration::from_secs(30);
 
+/// How long a short sync may take in all: longer than its request, so that
+/// one without an answer ends by itself.
+const SHORT_SYNC: Duration = Duration::from_secs(35);
+
 /// The account's `SyncService` and when it was last started.
 pub(in crate::account) struct AccountSync {
     service: SyncService,
@@ -66,6 +71,9 @@ pub(in crate::account) struct AccountSync {
     /// The sync [`Self::send_replies`] asks with, made for the first of
     /// them, and held while a short sync runs, one at a time.
     replies: tokio::sync::Mutex<Option<SlidingSync>>,
+    /// Told of each room [`Self::read_again`] reads, for the message index's
+    /// record of what is missing; none without an index.
+    asks: OnceLock<Asks>,
 }
 
 impl AccountSync {
@@ -76,7 +84,14 @@ impl AccountSync {
             starts: Starts::default(),
             runs: watch::Sender::new(false),
             replies: tokio::sync::Mutex::new(None),
+            asks: OnceLock::new(),
         }
+    }
+
+    /// Has `asks` told of each room that is read beside the room list's
+    /// syncs. Before the first start.
+    pub(super) fn tell(&self, asks: Asks) {
+        let _told_once = self.asks.set(asks);
     }
 
     /// Starts the service; one that runs goes on as it is.
@@ -166,7 +181,14 @@ impl AccountSync {
             let mut last = RoomSubscription::default();
             last.timeline_limit = UInt::try_from(count).unwrap_or(UInt::MAX);
             sync.add_room_subscriptions(&[room], Some(last), false);
-            asked(&sync).await
+            let beside = self.asks.get().map(|asks| asks.begin(room));
+            let read = asked(&sync).await;
+            // Dropped before, it ends a while later: matrix-sdk may still
+            // handle the answer then.
+            if let Some(beside) = beside {
+                beside.ended();
+            }
+            read
         });
         match read.await {
             Some(Ok(())) => true,
@@ -178,7 +200,7 @@ impl AccountSync {
         }
     }
 
-    /// Runs a short sync for at most [`SHORT_ANSWER`], and says how it
+    /// Runs a short sync for at most [`SHORT_SYNC`], and says how it
     /// ended; `None` when the service is stopped or stops meanwhile.
     async fn unless_stopped(
         &self,
@@ -189,7 +211,7 @@ impl AccountSync {
             biased;
             // The sender lives as long as `self`.
             _ = runs.wait_for(|runs| !runs) => None,
-            answered = tokio::time::timeout(SHORT_ANSWER, sync) => {
+            answered = tokio::time::timeout(SHORT_SYNC, sync) => {
                 Some(answered.unwrap_or(Err(Fault::plain("timeout"))))
             }
         }

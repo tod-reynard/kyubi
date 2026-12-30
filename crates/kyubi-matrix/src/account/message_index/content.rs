@@ -16,12 +16,14 @@ use matrix_sdk::ruma::events::{
 };
 use matrix_sdk::ruma::room_version_rules::RedactionRules;
 use matrix_sdk::ruma::{OwnedEventId, OwnedUserId};
+use serde_json::Value;
 
 use kyubi_core::message_index::{Kind, Seen};
 
 use super::super::notify::html_body;
 use super::super::rows::{SPOILER_TEXT, may_hold_spoiler};
 use super::super::search::Has;
+use super::lines::{Came, Part};
 use crate::markdown::without_spoilers;
 
 /// The event types the index is made of, as the event cache's store names
@@ -62,6 +64,79 @@ pub(super) struct Says {
     /// The text on one line, and what else there is; `None` for an edit
     /// whose new content cannot be read.
     pub content: Option<(String, Option<Has>)>,
+}
+
+/// An event that could not be decrypted, as it came.
+pub(super) struct Locked {
+    pub event: OwnedEventId,
+    /// The session whose key opens it.
+    pub session: String,
+    /// When it says that it was sent.
+    pub time: u64,
+    pub json: String,
+}
+
+/// The type of the event that every room begins with.
+const CREATION: &str = "m.room.create";
+
+/// The type of the event that says who may read a room's history.
+const VISIBILITY: &str = "m.room.history_visibility";
+
+/// Whether every member may read all that is sent under this value of it.
+pub(in crate::account) fn is_open(value: Option<&str>) -> bool {
+    matches!(value, Some("shared" | "world_readable"))
+}
+
+/// Whether `event`, which says who may read the history, names something else
+/// than [`is_open`], or replaced something else, or something that is not
+/// said (point 4 of section 192).
+fn closes(event: &TimelineEvent) -> bool {
+    let value = |content: Option<Value>| {
+        let value = content?.get("history_visibility")?.as_str()?.to_owned();
+        Some(value)
+    };
+    let field = |name: &str| event.raw().get_field::<Value>(name).ok().flatten();
+    let unsigned = field("unsigned").unwrap_or_default();
+    let replaced = unsigned.get("prev_content").cloned();
+    let replaces = replaced.is_some() || unsigned.get("replaces_state").is_some();
+    !is_open(value(field("content")).as_deref()) || replaces && !is_open(value(replaced).as_deref())
+}
+
+/// Reads events of a room, whose version has these rules, that came together
+/// and in this order.
+pub(super) fn part(events: &[TimelineEvent], rules: &RedactionRules) -> Part {
+    let mut part = Part::default();
+    for event in events {
+        let id = event.event_id();
+        // One that does not say counts as new: nothing is taken for reached
+        // by it.
+        let time = event
+            .timestamp_raw()
+            .map_or(u64::MAX, |time| u64::from(time.get()));
+        let kept = concerns(event);
+        if kept {
+            part.entries.extend(entry(event, rules));
+        }
+        if let TimelineEventKind::UnableToDecrypt { utd_info, .. } = &event.kind
+            && let (Some(event_id), Some(session)) = (&id, &utd_info.session_id)
+        {
+            part.locked.push(Locked {
+                event: (*event_id).to_owned(),
+                session: session.clone(),
+                time,
+                json: event.raw().json().get().to_owned(),
+            });
+        }
+        let kind = event.raw().get_field::<String>("type").ok().flatten();
+        part.closes |= kind.as_deref() == Some(VISIBILITY) && closes(event);
+        part.events.push(Came {
+            event: id.map(ToOwned::to_owned),
+            time,
+            kept,
+            creation: kind.as_deref() == Some(CREATION),
+        });
+    }
+    part
 }
 
 /// Whether the index has to hear of an event: it is, or may turn out to be, a

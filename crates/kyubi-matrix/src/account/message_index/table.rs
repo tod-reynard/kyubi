@@ -9,11 +9,13 @@
 //! `message`. It holds no text of its own, so taking a message out needs the
 //! text it was put in with, which [`fold`](super::content::fold) makes again.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kyubi_core::history::Cover;
+use kyubi_core::history::shared::older_part;
 use kyubi_core::message_index::{
     Held, Kind, Sent, edit_may_change, event_step, reads_again, starts_over,
 };
@@ -25,6 +27,7 @@ use rusqlite::{Connection, OptionalExtension as _, Result, Row, params};
 
 use super::super::search::{HAS_LINK, Has, RESULTS};
 use super::content::{Entry, Says, fold, fold_into};
+use super::lines::{Holds, Lent};
 
 /// The index's file, in the account's cache directory.
 pub(in crate::account) const FILE: &str = "messages.sqlite3";
@@ -36,8 +39,11 @@ const BEHIND: &str = "messages.behind";
 
 const ANEW: &str = "anew";
 
-/// Raised whenever the tables change, or what a message is read as.
-const LAYOUT: u64 = 1;
+/// Raised whenever the tables change, or what a message is read as. An index
+/// of another layout gives way to an empty one, and what was fetched into it
+/// (D893) has to be fetched again: rather have [`open`] change the tables of
+/// the one before.
+const LAYOUT: u64 = 4;
 
 /// How many runs of three letters a query is looked up by at most; more of
 /// them rule out little more.
@@ -51,11 +57,10 @@ const FEW_ROOMS: usize = 8;
 /// search is still wanted.
 const STOP_EVERY: usize = 256;
 
-/// The version an index is written with: the layout, and the version of
-/// Unicode the texts are folded by.
-fn version() -> u64 {
+/// The version of Unicode that the words are folded by.
+fn folding() -> u64 {
     let (major, minor, patch) = char::UNICODE_VERSION;
-    (LAYOUT << 32) | (u64::from(major) << 16) | (u64::from(minor) << 8) | u64::from(patch)
+    (u64::from(major) << 16) | (u64::from(minor) << 8) | u64::from(patch)
 }
 
 const TABLES: &str = "
@@ -68,17 +73,38 @@ CREATE TABLE room (
     marked INTEGER NOT NULL DEFAULT 0,
     -- Raised when events were stored that nobody read, so that a reading
     -- under way does not count as whole.
-    missed INTEGER NOT NULL DEFAULT 0
+    missed INTEGER NOT NULL DEFAULT 0,
+    -- Whether the user wants nothing of it kept.
+    off INTEGER NOT NULL DEFAULT 0,
+    -- The number of its top line (`lines`), none while it is not followed;
+    -- since when what arrives in it counts, whether the line has an event, and
+    -- the line that the room's creation is in.
+    line INTEGER,
+    began INTEGER,
+    -- Since when only what arrives is wanted of it: 0 where more or nothing is,
+    -- none while its setting was never read.
+    arriving INTEGER,
+    noted INTEGER NOT NULL DEFAULT 0,
+    created INTEGER,
+    -- What is older than this moment was deleted (`limits`).
+    cut INTEGER NOT NULL DEFAULT 0,
+    -- Whether not every member could always read its history, and when a sync
+    -- last brought something of it (D895).
+    closed INTEGER NOT NULL DEFAULT 0,
+    synced INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE person (
     id INTEGER PRIMARY KEY,
     person TEXT NOT NULL UNIQUE
 ) STRICT;
 CREATE TABLE event (
-    id INTEGER PRIMARY KEY,
+    -- Never given twice: a search tells by it what came after it looked.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     room INTEGER NOT NULL,
     event TEXT NOT NULL,
     held INTEGER NOT NULL,
+    -- The line it came in; none for one that came another way.
+    line INTEGER,
     UNIQUE (room, event)
 ) STRICT;
 CREATE INDEX event_unreadable ON event (room) WHERE held = 1;
@@ -200,12 +226,15 @@ pub(super) fn open(dir: &Path) -> Result<(Connection, Opened)> {
             Err(error) if is_without_version(&error) => (None, None),
             Err(error) => return Err(error),
         };
-        if !starts_over(version(), kept)
-            && let Some(connection) = connection
+        if !starts_over(LAYOUT, kept)
+            && let Some(mut connection) = connection
         {
+            fold_again(&mut connection)?;
             if noted.is_some() {
                 on_disk(&connection, |connection| {
-                    connection.execute("UPDATE room SET whole = 0, missed = missed + 1", [])
+                    connection.execute("UPDATE room SET whole = 0, missed = missed + 1", [])?;
+                    // Nor did it hear of the syncs.
+                    connection.execute("UPDATE history SET orderly = 0", [])
                 })?;
                 note_done(&behind)?;
             }
@@ -221,19 +250,45 @@ pub(super) fn open(dir: &Path) -> Result<(Connection, Opened)> {
         }
     }
     let mut connection = connect(&path)?;
+    // What is deleted can be given back to the disk (`limits::give_back`).
+    // It only holds for a file that has no table yet.
+    connection.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM")?;
     let making = connection.transaction()?;
     making.execute_batch(TABLES)?;
+    making.execute_batch(super::lines::TABLES)?;
     // Last, so that an index half made has no version.
-    making.execute_batch("CREATE TABLE meta (version INTEGER NOT NULL) STRICT")?;
+    making.execute_batch(
+        "CREATE TABLE meta (version INTEGER NOT NULL, folded INTEGER NOT NULL) STRICT",
+    )?;
     making.execute(
-        "INSERT INTO meta (version) VALUES (?1)",
-        [number(version())],
+        "INSERT INTO meta (version, folded) VALUES (?1, ?2)",
+        [number(LAYOUT), number(folding())],
     )?;
     making.commit()?;
     // An empty index has every room read.
     note_done(&behind)?;
     let opened = if was_there { Opened::Anew } else { Opened::New };
     Ok((connection, opened))
+}
+
+/// Makes the words anew from the texts where another version of Unicode folded
+/// them: the texts of what was fetched are nowhere else on this computer.
+fn fold_again(connection: &mut Connection) -> Result<()> {
+    let folded: i64 = connection.query_row("SELECT folded FROM meta", [], |row| row.get(0))?;
+    if folded == number(folding()) {
+        return Ok(());
+    }
+    let work = connection.transaction()?;
+    work.execute("INSERT INTO words (words) VALUES ('delete-all')", [])?;
+    {
+        let mut texts = work.prepare("SELECT id, text FROM message")?;
+        let mut rows = texts.query([])?;
+        while let Some(row) = rows.next()? {
+            words_in(&work, row.get(0)?, row.get_ref(1)?.as_str()?)?;
+        }
+    }
+    work.execute("UPDATE meta SET folded = ?1", [number(folding())])?;
+    work.commit()
 }
 
 /// Takes the note away once what it asked for is done. One that stays only
@@ -249,7 +304,10 @@ fn note_done(behind: &Path) -> Result<()> {
 
 /// Runs `work`, whose changes are on the disk once this returns, whatever
 /// happens to the computer then.
-fn on_disk<T>(connection: &Connection, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+pub(super) fn on_disk<T>(
+    connection: &Connection,
+    work: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
     connection.pragma_update(None, "synchronous", "FULL")?;
     let done = work(connection);
     connection.pragma_update(None, "synchronous", "NORMAL")?;
@@ -257,7 +315,7 @@ fn on_disk<T>(connection: &Connection, work: impl FnOnce(&Connection) -> Result<
 }
 
 /// The database at `path`, and the files SQLite keeps beside it.
-fn files(path: &Path) -> [PathBuf; 3] {
+pub(super) fn files(path: &Path) -> [PathBuf; 3] {
     ["", "-wal", "-shm"].map(|end| {
         let mut file = path.as_os_str().to_owned();
         file.push(end);
@@ -266,11 +324,11 @@ fn files(path: &Path) -> [PathBuf; 3] {
 }
 
 /// A number as SQLite keeps it. None here comes near its greatest.
-fn number(value: u64) -> i64 {
+pub(super) fn number(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-fn whole_number(value: i64) -> u64 {
+pub(super) fn whole_number(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
@@ -411,7 +469,7 @@ pub(super) fn read_whole(connection: &Connection, room: &RoomId, missed: i64) ->
     Ok(rows == 1)
 }
 
-fn room_id(connection: &Connection, room: &RoomId) -> Result<i64> {
+pub(super) fn room_id(connection: &Connection, room: &RoomId) -> Result<i64> {
     let known = known_room(connection, room)?;
     if let Some(id) = known {
         return Ok(id);
@@ -421,7 +479,7 @@ fn room_id(connection: &Connection, room: &RoomId) -> Result<i64> {
         .insert([room.as_str()])
 }
 
-fn known_room(connection: &Connection, room: &RoomId) -> Result<Option<i64>> {
+pub(super) fn known_room(connection: &Connection, room: &RoomId) -> Result<Option<i64>> {
     connection
         .prepare_cached("SELECT id FROM room WHERE room = ?1")?
         .query_row([room.as_str()], |row| row.get(0))
@@ -460,13 +518,47 @@ pub(super) fn take_in(
     entries: &[Entry],
 ) -> Result<Change> {
     let work = connection.transaction()?;
-    let id = room_id(&work, room)?;
     let mut change = Change::default();
-    for entry in entries {
-        take(&work, id, entry, &mut change)?;
+    if !super::lines::is_off(&work, room)? {
+        let id = room_id(&work, room)?;
+        take_all(&work, id, entries, &mut change)?;
     }
     work.commit()?;
     Ok(change)
+}
+
+/// Takes events of `room` in, in the transaction of `work`.
+pub(super) fn take_all(
+    work: &Connection,
+    room: i64,
+    entries: &[Entry],
+    change: &mut Change,
+) -> Result<()> {
+    entries
+        .iter()
+        .try_for_each(|entry| take(work, room, entry, change))
+}
+
+/// Lets go of all that the index holds of `room`, overwritten, but for the
+/// words of many messages, which the next merge leaves out (`limits`).
+pub(super) fn empty(work: &Connection, room: i64) -> Result<()> {
+    let messages: i64 = work.query_row(
+        "SELECT count(*) FROM message WHERE room = ?1",
+        [room],
+        |row| row.get(0),
+    )?;
+    super::limits::words_go(work, whole_number(messages), || {
+        let mut texts = work.prepare("SELECT id, text FROM message WHERE room = ?1")?;
+        let mut rows = texts.query([room])?;
+        while let Some(row) = rows.next()? {
+            words_out(work, row.get(0)?, row.get_ref(1)?.as_str()?)?;
+        }
+        Ok(())
+    })?;
+    for table in ["message", "edit", "event"] {
+        work.execute(&format!("DELETE FROM {table} WHERE room = ?1"), [room])?;
+    }
+    Ok(())
 }
 
 fn take(work: &Connection, room: i64, entry: &Entry, change: &mut Change) -> Result<()> {
@@ -488,6 +580,10 @@ fn take(work: &Connection, room: i64, entry: &Entry, change: &mut Change) -> Res
         work.prepare_cached("INSERT INTO event (room, event, held) VALUES (?1, ?2, ?3)")?
             .insert(params![room, name, held_number(next)])?
     };
+    if matches!(next, Held::Read | Held::Gone) {
+        work.prepare_cached("DELETE FROM locked WHERE id = ?1")?
+            .execute([id])?;
+    }
     match (next, &entry.says) {
         (Held::Gone, _) => forget(work, room, id, name),
         (Held::Read, Some(says)) => match &says.edits {
@@ -674,7 +770,7 @@ fn words_in(work: &Connection, id: i64, text: &str) -> Result<()> {
         .map(|_rows| ())
 }
 
-fn words_out(work: &Connection, id: i64, text: &str) -> Result<()> {
+pub(super) fn words_out(work: &Connection, id: i64, text: &str) -> Result<()> {
     work.prepare_cached("INSERT INTO words (words, rowid, text) VALUES ('delete', ?1, ?2)")?
         .execute(params![id, folded_text(text)])
         .map(|_rows| ())
@@ -688,6 +784,7 @@ fn folded_text(text: &str) -> String {
 pub(in crate::account) struct Query {
     /// Where to look.
     pub rooms: Vec<OwnedRoomId>,
+    pub asks: Asks,
     /// What to look for, with its case folded: what is left of the query
     /// without its words on where and when (MS-15).
     pub words: Vec<u32>,
@@ -702,6 +799,48 @@ pub(in crate::account) struct Query {
     /// Whom the account ignores: their messages are not looked through.
     pub ignored: Vec<OwnedUserId>,
 }
+
+/// Which account asks.
+pub(in crate::account) enum Asks {
+    /// The index's own. The rooms whose older messages another account keeps
+    /// (D895), each with the moment before which this one would have deleted
+    /// them: what is not here of them is answered too.
+    Own(HashMap<OwnedRoomId, u64>),
+    /// Another account of the profile, for which this one keeps those rooms.
+    Other(HashMap<OwnedRoomId, Older>),
+}
+
+/// What an index cannot answer for of a room that another account keeps.
+#[derive(Clone)]
+pub(in crate::account) struct Older {
+    /// The moments, in place of the query's.
+    pub stretch: Stretch,
+    /// The messages that it has of them all the same.
+    pub known: HashSet<String>,
+    /// Since when it has everything.
+    pub cover: Cover,
+    /// What its account would have deleted for its age.
+    pub cut_ms: u64,
+}
+
+/// What an index holds of an event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::account) struct Holding {
+    /// Its number, which grows; 0 for one that is not here.
+    pub id: i64,
+    pub held: Held,
+    /// The edits of it.
+    pub edits: BTreeSet<String>,
+    /// Whether no other account may be shown it ([`SHOWN`]).
+    pub withheld: bool,
+}
+
+/// Which messages another account may be shown: such as were not sent
+/// encrypted and came in a line, with all edits by who sent them.
+const SHOWN: &str = "event.line IS NOT NULL AND NOT message.encrypted AND NOT EXISTS (
+    SELECT 1 FROM edit JOIN event AS its ON its.id = edit.id
+    WHERE edit.room = message.room AND edit.target = event.event
+        AND edit.sender = message.sender AND (edit.encrypted OR its.line IS NULL))";
 
 /// A message a search found.
 pub(in crate::account) struct FoundRow {
@@ -726,6 +865,21 @@ pub(in crate::account) struct Looked {
     pub oldest: Option<u64>,
     /// How many events of the rooms cannot be read, whenever they were sent.
     pub unreadable: usize,
+    /// How much of each of the query's rooms was here; none for another
+    /// account.
+    pub holds: Vec<Holds>,
+    /// What another index is to be asked for.
+    pub older: HashMap<OwnedRoomId, Older>,
+    /// Since when the index has all of each room that another account asked
+    /// for, and until when.
+    pub lent: HashMap<OwnedRoomId, Lent>,
+    /// The number of the last event that was here ([`Holding::id`]).
+    pub last: i64,
+    /// Whether something was missing that no line says so of.
+    pub lacks: bool,
+    /// Up to when the account's room list has heard of every room, with all
+    /// of it taken in.
+    pub heard_ms: u64,
 }
 
 /// The marks of a message, by who sent it to which room, what it has, and
@@ -735,7 +889,7 @@ type Marks = HashMap<(i64, i64, Option<i64>, bool), Vec<Vec<u32>>>;
 /// The candidates looked through so far.
 struct Looking<'a> {
     query: &'a Query,
-    rooms: &'a HashMap<i64, OwnedRoomId>,
+    rooms: &'a HashMap<i64, (OwnedRoomId, Stretch)>,
     ignored: &'a [i64],
     connection: &'a Connection,
     stop: &'a AtomicBool,
@@ -747,6 +901,23 @@ struct Looking<'a> {
 }
 
 impl Looking<'_> {
+    /// Whether the account that asks has the message itself, or may not be
+    /// shown it.
+    fn known(&self, room: &OwnedRoomId, id: i64) -> Result<bool> {
+        let Asks::Other(rooms) = &self.query.asks else {
+            return Ok(false);
+        };
+        let (event, shown): (String, bool) = self
+            .connection
+            .prepare_cached(&format!(
+                "SELECT event.event, {SHOWN}
+                 FROM event JOIN message ON message.id = event.id WHERE event.id = ?1",
+            ))?
+            .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let older = rooms.get(room);
+        Ok(!shown || older.is_none_or(|older| older.known.contains(&event)))
+    }
+
     /// Looks at each row of `rows`, which are messages: `id`, `room`,
     /// `time`, `sender`, `has`, `text`. Answers `false` when the search is no
     /// longer wanted.
@@ -757,7 +928,10 @@ impl Looking<'_> {
                 return Ok(false);
             }
             let (room, sender): (i64, i64) = (row.get(1)?, row.get(3)?);
-            if !self.rooms.contains_key(&room) || self.ignored.contains(&sender) {
+            let Some((named, stretch)) = self.rooms.get(&room) else {
+                continue;
+            };
+            if self.ignored.contains(&sender) {
                 continue;
             }
             let text = row.get_ref(5)?.as_str()?;
@@ -769,7 +943,7 @@ impl Looking<'_> {
                 std::collections::hash_map::Entry::Vacant(place) => place.insert(marks_of(
                     self.connection,
                     self.query,
-                    self.rooms.get(&room),
+                    named,
                     (sender, has, link),
                 )?),
             };
@@ -781,8 +955,9 @@ impl Looking<'_> {
                 &self.codes,
                 marks,
                 time,
-                query.stretch,
-            ) {
+                *stretch,
+            ) && !self.known(named, row.get(0)?)?
+            {
                 self.found += 1;
                 hit_put(
                     &mut self.hits,
@@ -802,7 +977,7 @@ impl Looking<'_> {
 fn marks_of(
     connection: &Connection,
     query: &Query,
-    room: Option<&OwnedRoomId>,
+    room: &OwnedRoomId,
     (sender, has, link): (i64, Option<i64>, bool),
 ) -> Result<Vec<Vec<u32>>> {
     let mut marks: Vec<Vec<u32>> = has
@@ -812,7 +987,7 @@ fn marks_of(
         .chain(link.then_some(HAS_LINK))
         .map(|has| fold(&format!("has:{has}")))
         .collect();
-    if let Some(room) = room.filter(|_| !query.senders.is_empty())
+    if !query.senders.is_empty()
         && let Some(person) = person(connection, sender)?
         && let Some(names) = query.senders.get(&(room.clone(), person))
     {
@@ -847,22 +1022,51 @@ fn asked_for(words: &[u32]) -> Option<String> {
     (!runs.is_empty()).then(|| runs.join(" AND "))
 }
 
-/// Looks for `query`; `None` when `stop` was raised meanwhile.
+/// Looks for `query`; `None` when `stop` was raised meanwhile. `given_up` are
+/// the rooms that the homeserver gives no more of, and `untaken` says whether
+/// something is missing that no line says so of.
 pub(super) fn look(
     connection: &mut Connection,
     query: &Query,
+    given_up: &BTreeSet<OwnedRoomId>,
     stop: &AtomicBool,
+    untaken: &AtomicBool,
 ) -> Result<Option<Looked>> {
-    // One state of the index for all the questions below.
+    let lacked = untaken.load(Ordering::Acquire);
+    // One state of the index for all the questions below, from the first.
     let work = connection.transaction()?;
-    let mut looked = Looked::default();
-    // The first and the last moment of the stretch.
-    let from = query.stretch.from.map_or(0, number);
-    let until = query
-        .stretch
-        .until
-        .map_or(i64::MAX, |until| until.checked_sub(1).map_or(-1, number));
-    let mut rooms: HashMap<i64, OwnedRoomId> = HashMap::new();
+    let last = work.query_row("SELECT ifnull(max(id), 0) FROM event", [], |row| row.get(0))?;
+    let mut looked = Looked {
+        last,
+        // Put on record just before that, or not yet.
+        lacks: lacked || untaken.load(Ordering::Acquire),
+        ..Looked::default()
+    };
+    if let Asks::Own(cuts) = &query.asks {
+        looked.holds = super::lines::covers(&work, &query.rooms, given_up)?;
+        for (room, hold) in query.rooms.iter().zip(&looked.holds) {
+            let Some(&cut_ms) = cuts.get(room) else {
+                continue;
+            };
+            let cover = match *hold {
+                Holds::Off => continue,
+                Holds::Since(cover) | Holds::GivenUp(cover) if !looked.lacks => cover,
+                // Nothing is known to be here.
+                _ => Cover::Since(u64::MAX),
+            };
+            if let Some(stretch) = older_part(query.stretch, cover, cut_ms) {
+                let older = Older {
+                    stretch,
+                    known: known(&work, room, stretch)?,
+                    cover,
+                    cut_ms,
+                };
+                looked.older.insert(room.clone(), older);
+            }
+        }
+    }
+    let (from, until) = ends(query.stretch);
+    let mut rooms: HashMap<i64, (OwnedRoomId, Stretch)> = HashMap::new();
     let mut ignored: Vec<i64> = Vec::new();
     for person in &query.ignored {
         ignored.extend(known_person(&work, person.as_str())?);
@@ -871,6 +1075,18 @@ pub(super) fn look(
         let Some(id) = known_room(&work, room)? else {
             continue;
         };
+        let stretch = match &query.asks {
+            Asks::Own(_) => query.stretch,
+            Asks::Other(rooms) => {
+                let stretch = rooms.get(room).map(|older| older.stretch);
+                let Some((lent, stretch)) = super::lines::lent(&work, room)?.zip(stretch) else {
+                    continue;
+                };
+                looked.lent.insert(room.clone(), lent);
+                stretch
+            }
+        };
+        let (from, until) = ends(stretch);
         let (count, oldest): (i64, Option<i64>) = work
             .prepare_cached(
                 "SELECT count(*), min(time) FROM message
@@ -886,16 +1102,22 @@ pub(super) fn look(
                 )?
                 .query_row([id, from, until, *person], |row| row.get::<_, i64>(0))?;
         }
-        let unreadable: i64 = work
-            .prepare_cached("SELECT count(*) FROM event WHERE room = ?1 AND held = 1")?
-            .query_row([id], |row| row.get(0))?;
-        looked.looked += usize::try_from(count - theirs).unwrap_or(0);
-        looked.unreadable += usize::try_from(unreadable).unwrap_or(0);
+        let count = usize::try_from(count - theirs).unwrap_or(0);
+        if let Asks::Other(rooms) = &query.asks {
+            let known = rooms.get(room).map_or(0, |older| older.known.len());
+            looked.looked += count.saturating_sub(known);
+        } else {
+            let unreadable: i64 = work
+                .prepare_cached("SELECT count(*) FROM event WHERE room = ?1 AND held = 1")?
+                .query_row([id], |row| row.get(0))?;
+            looked.looked += count;
+            looked.unreadable += usize::try_from(unreadable).unwrap_or(0);
+        }
         looked.oldest = match (looked.oldest, oldest.map(whole_number)) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
-        rooms.insert(id, room.clone());
+        rooms.insert(id, (room.clone(), stretch));
         if stop.load(Ordering::Relaxed) {
             return Ok(None);
         }
@@ -958,9 +1180,78 @@ pub(super) fn look(
     Ok(Some(looked))
 }
 
+/// The first and the last moment of a stretch.
+fn ends(stretch: Stretch) -> (i64, i64) {
+    let until = stretch
+        .until
+        .map_or(i64::MAX, |until| until.checked_sub(1).map_or(-1, number));
+    (stretch.from.map_or(0, number), until)
+}
+
+/// The messages that the index holds of `room` from this stretch.
+fn known(connection: &Connection, room: &RoomId, stretch: Stretch) -> Result<HashSet<String>> {
+    let Some(id) = known_room(connection, room)? else {
+        return Ok(HashSet::new());
+    };
+    let (from, until) = ends(stretch);
+    connection
+        .prepare_cached(
+            "SELECT event.event FROM message JOIN event ON event.id = message.id
+             WHERE message.room = ?1 AND message.time BETWEEN ?2 AND ?3",
+        )?
+        .query_map([id, from, until], |row| row.get(0))?
+        .collect()
+}
+
+/// What the index holds of each of `events`, from one state of it.
+pub(super) fn holdings(
+    connection: &mut Connection,
+    events: &[(OwnedRoomId, String)],
+) -> Result<Vec<Holding>> {
+    let work = connection.transaction()?;
+    let nothing = || Holding {
+        id: 0,
+        held: Held::Nothing,
+        edits: BTreeSet::new(),
+        withheld: true,
+    };
+    let hold = |(room, event): &(OwnedRoomId, String)| {
+        let Some(id) = known_room(&work, room)? else {
+            return Ok(nothing());
+        };
+        let held: Option<Holding> = work
+            .prepare_cached(&format!(
+                "SELECT event.id, event.held, ifnull({SHOWN}, 0)
+                 FROM event LEFT JOIN message ON message.id = event.id
+                 WHERE event.room = ?1 AND event.event = ?2",
+            ))?
+            .query_row(params![id, event], |row| {
+                Ok(Holding {
+                    id: row.get(0)?,
+                    held: held_of(row.get(1)?),
+                    withheld: !row.get::<_, bool>(2)?,
+                    ..nothing()
+                })
+            })
+            .optional()?;
+        let edits = work
+            .prepare_cached(
+                "SELECT event.event FROM edit JOIN event ON event.id = edit.id
+                 WHERE edit.room = ?1 AND edit.target = ?2",
+            )?
+            .query_map(params![id, event], |row| row.get(0))?
+            .collect::<Result<_>>()?;
+        Ok(Holding {
+            edits,
+            ..held.unwrap_or_else(nothing)
+        })
+    };
+    events.iter().map(hold).collect()
+}
+
 fn found_row(
     connection: &Connection,
-    rooms: &HashMap<i64, OwnedRoomId>,
+    rooms: &HashMap<i64, (OwnedRoomId, Stretch)>,
     id: i64,
 ) -> Result<Option<FoundRow>> {
     connection
@@ -974,7 +1265,7 @@ fn found_row(
             let has: Option<i64> = row.get(4)?;
             let named = rooms
                 .get(&row.get(0)?)
-                .cloned()
+                .map(|(room, _)| room.clone())
                 .zip(event.try_into().ok())
                 .zip(sender.try_into().ok());
             let Some(((room, event), sender)) = named else {

@@ -1129,6 +1129,10 @@ What M6 built is under Done. What is left of the rules in
     planned mutants are in "The message index, verified"; and MS-15 to
     MS-21, whose are in "Search in all accounts, verified".
   - Component 157, "The message index, verified".
+  - Component 187, "Fetching old messages": misreadings by another agent
+    than the specifier and the prover, both of whom ran the 55 planned
+    mutants, which are in "Fetching old messages, not verified" and
+    "Fetching old messages, amended after the audit, not verified".
   - Component 106, "Identity reset".
   - Component 111, "Person panel".
   - Component 112, "Message text" and "Message text, typed Matrix
@@ -3664,6 +3668,56 @@ What M6 built is under Done. What is left of the rules in
       test keeps of what came since the last look, the largest numbers
       are tried, the property-test table has a row that says so, and the
       test fails on the frozen stubs.
+
+- [ ] **The property test of fetching old messages** (HF-1 to HF-17,
+      [verification.md §187](docs/verification.md#187-fetching-old-messages)),
+      in `kyubi-matrix`, by neither Verus role (D77), from
+      [D893](docs/architecture.md#decision-records) and the prose of the
+      section without reading `history`'s specification functions. Done
+      when random rooms with a pretended homeserver (syncs that cut and
+      that do not, a limited one that comes late, updates that get lost,
+      crashes, pages of any size, empty ones, ones without a token short
+      of the room's creation, and ones that show several lines) are
+      checked after every step against the test's own list of what the
+      index was given, so that no message later than the claim is
+      missing and no gap closes that the page does not show; what
+      *only what arrives* fetches, before and after a cancel; forged
+      times, pages of fewer than five events, `next_room` against a sort
+      and over a run with a room that never ends, `trouble` for each
+      request and status, and `pace` on a clock that also goes back are
+      covered; the row in the property-test table says so; and the test
+      fails on the frozen stubs and passes on the proved bodies.
+
+- [ ] **The property test of letting go of old messages** (HL-1 to
+      HL-10,
+      [verification.md §191](docs/verification.md#191-letting-go-of-old-messages)),
+      in `kyubi-matrix`, by neither Verus role (D77), from
+      [D894](docs/architecture.md#decision-records) and the prose of the
+      section without reading `history::limits`'s specification
+      functions. Done when random rooms whose settings, space and clock
+      change are checked after every step against the test's own list of
+      messages: what is deleted, what the search claims, and that no
+      message the setting wants is neither here nor on record as
+      missing; `shrink_to` against a search over all levels,
+      `cut_to_fit` and `may_keep` against sums in 128 bits; the row in
+      the property-test table says so; and the test fails on the frozen
+      stubs and passes on the proved bodies.
+
+- [ ] **The property test of which account keeps a shared room** (KR-1
+      to KR-13,
+      [verification.md §192](docs/verification.md#192-which-account-keeps-a-shared-room)),
+      in `kyubi-matrix`, by neither Verus role (D77), from
+      [D895](docs/architecture.md#decision-records) and the prose of the
+      section without reading `history::shared`'s specification
+      functions. Done when up to four accounts with random settings,
+      ignored people, records and homeservers that answer or don't are
+      asked in every order of the board: exactly the messages that each
+      would have fetched alone are in its own index or in that of its
+      keeper; `older_part` and `together` against a set of moments
+      written out; `takes` over every case; `all_heard` against a
+      pretended room list that asks for 20 rooms and then 100 more each
+      time; the row in the property-test table says so; and the test
+      fails on the frozen stubs and passes on the proved bodies.
 
 - [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
       [verification.md §152](docs/verification.md#152-the-taskbars-icon)),
@@ -6419,9 +6473,24 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       fetched in the background to a depth the user chooses, limits on
       age and disk space, and finding by meaning on this computer. The
       index is built (D891, 2026-12-25), and so is the search over all
-      accounts (D892, 2026-12-26); the other three are not. *Done when*
-      the steps are built and tested, and the fourth, a measurement on
-      the owner's accounts, has said whether the fifth is needed.
+      accounts (D892, 2026-12-26), the fetching (D893, 2026-12-26) and
+      the deletion by age and for space (D894, 2026-12-27); the other
+      two are not, nor that one account fetches a shared room for all.
+      *Done when* the steps are built and tested, and the fourth, a
+      measurement on the owner's accounts, has said whether the fifth is
+      needed.
+
+- [ ] Search what a person wrote while they were ignored
+      ([D893](docs/architecture.md#decision-records)). *Problem:* a
+      homeserver leaves the messages of an ignored person out of syncs
+      and pages (Synapse does, read in its source on 2026-12-26), and
+      nothing says that it did. Once they are no longer ignored, those
+      messages are not in the index, and the search says all the same
+      that nothing is missing. *Intended outcome:* the stretch in which
+      somebody was ignored is on record as a gap in the rooms shared
+      with them, and is fetched again when they no longer are.
+      *Done when* a test ignores a person, stops, and finds what they
+      wrote in between.
 
 - [ ] Privacy-first in-app AI agent ([plan](docs/plans/ai-agent.md),
       [design mockup](docs/design/mockups/workspace.html),

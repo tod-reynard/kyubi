@@ -1178,6 +1178,12 @@ pub enum PanelModel {
         looked: usize,
         /// How many could not be decrypted.
         unreadable: usize,
+        /// What the view says of the messages that are not on this computer
+        /// (D893). It names no room and nobody.
+        here: Option<String>,
+        /// Where the view asks how far back to fetch old messages, what is
+        /// picked, as the setting `search.history` has it.
+        asks_depth: Option<String>,
         /// Whether older messages can be loaded: `never`, `can`,
         /// `loading`, `failed` or `start`, when the whole room is loaded.
         older: String,

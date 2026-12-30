@@ -2111,6 +2111,22 @@ pub(crate) async fn read_quoted(
     room.decrypt_event(raw, None).await.ok()
 }
 
+/// A message for the account's index of its own (D893): an old one that it
+/// fetched, or one that waited there for its key, decrypted in its own client
+/// with the keys it holds. No other account has a part in it, so it takes no
+/// permit. `None` where the client's store cannot be read; what has no key is
+/// answered as such.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an account's own fetched message in its own client, as read_quoted (D893)"
+)]
+pub(crate) async fn read_indexed(
+    room: &matrix_sdk::Room,
+    raw: &Raw<OriginalSyncRoomEncryptedEvent>,
+) -> Option<TimelineEvent> {
+    room.decrypt_event(raw, None).await.ok()
+}
+
 /// A state event of a room, decrypted by the account that has it, in its own
 /// client (D1090). As for [`read_quoted`], no other account has a part in it.
 /// `None` if the account's store failed; without the key the answer is the

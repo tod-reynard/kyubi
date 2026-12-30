@@ -97,6 +97,10 @@ account.quote_answered debug|warn answer:string
 account.focus_failed warn stage:string,why:string,status:number,code:string
 message_index.opened info outcome:string
 message_index.failed warn stage:string,why:string
+message_index.ended debug orderly:boolean
+history.stands info stands:string
+history.fetched debug ms:number,done:boolean
+history.refused info why:string,status:number,code:string
 account.report_sent info subject:string
 account.report_failed warn subject:string,error:string,why:string,status:number,code:string
 account.exposure_checked debug|warn devices:boolean,profile:boolean,bound:boolean

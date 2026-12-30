@@ -433,7 +433,7 @@ impl Reporter {
 }
 
 /// The rooms a sync's changes are about.
-fn touched(updates: &RoomUpdates) -> Vec<OwnedRoomId> {
+pub(super) fn touched(updates: &RoomUpdates) -> Vec<OwnedRoomId> {
     let joined = updates.joined.keys();
     joined.chain(updates.left.keys()).cloned().collect()
 }

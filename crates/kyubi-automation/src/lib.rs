@@ -2150,6 +2150,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             exact,
             looked,
             unreadable,
+            here,
+            asks_depth,
             older,
             results,
             selected,
@@ -2166,6 +2168,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             exact: *exact,
             looked: *looked,
             unreadable: *unreadable,
+            here: here.clone(),
+            asks_depth: asks_depth.map(str::to_owned),
             older: (*older).to_owned(),
             results: results
                 .iter()
@@ -3688,6 +3692,8 @@ mod reveal {
             exact: true,
             looked: 1,
             unreadable: 0,
+            here: None,
+            asks_depth: None,
             older: "can",
             results: vec![kyubi_ui::snapshot::FoundSnap {
                 result: 1,

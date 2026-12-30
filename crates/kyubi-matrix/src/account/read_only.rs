@@ -38,6 +38,7 @@ use super::broadcast::{
 use super::crypto::CryptoError;
 use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
+use super::history::HistoryCommand;
 use super::identities::Identities;
 use super::keep_out::{Keeping, Unheard, unsure};
 use super::knocking::{KnockCommand, KnockError};
@@ -349,6 +350,9 @@ fn asks(command: &Command) -> Asks<'_> {
             | PersonCommand::Block { .. }
             | PersonCommand::BlockTurn { .. }
             | PersonCommand::EndBlock { .. },
+        )
+        | Command::History(
+            HistoryCommand::Pause | HistoryCommand::GoOn | HistoryCommand::Cancel,
         )
         | Command::RoomPreview(
             PreviewCommand::Open { .. }

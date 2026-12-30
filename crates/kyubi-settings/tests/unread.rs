@@ -260,6 +260,63 @@ fn a_value_that_nothing_stands_in_for_is_lost() {
     assert!(!settings.stack(&account()).expect("a stack").is_lost(APART));
 }
 
+/// What the accounts delete by has no answer where a file may have set it and
+/// could not be read: neither the default nor a broader layer's value stands in,
+/// since what those had deleted would not come back with the file (D894).
+#[test]
+fn nothing_answers_for_a_lost_setting_that_deletes() {
+    const KEYS: [&str; 3] = ["search.history", "search.delete_after", "search.max_disk"];
+    let keys = KEYS.map(ToOwned::to_owned);
+    let facts = Facts {
+        os: System::Linux,
+        direct: false,
+        encrypted: false,
+        join_rule: JoinRule::Invite,
+        membership: Membership::Join,
+        low_priority: false,
+        favourite: false,
+        thread: false,
+    };
+    let answers = |test: &str, files: &[(&str, &str)]| {
+        let mut settings = load(&config(test, files));
+        settings
+            .set_rooms(ACCT, RoomsText::Text("{}".to_owned()))
+            .expect("the store takes it");
+        let graph = SpaceGraph { rooms: Vec::new() };
+        let of_account = settings.account_values(ACCT, &keys);
+        let of_room = KEYS.map(|key| {
+            let mut found = settings.in_rooms(ACCT, &[(ROOM, facts)], &graph, key);
+            found.remove(0).map(|found| found.value)
+        });
+        assert_eq!(of_account, of_room, "{test}");
+        of_room
+    };
+    let good = r#"{ "search.delete_after": "30-days", "search.max_disk": 50 }"#;
+    let read = [json!("ask"), json!("30-days"), json!(50)].map(Some);
+    let profile = "profiles/work/settings.jsonc";
+    assert_eq!(answers("deletes-read", &[(profile, good)]), read);
+    assert_eq!(
+        answers("deletes-lost", &[(profile, "{")]),
+        [None, None, None]
+    );
+    let files = [("settings.jsonc", "{"), (profile, good)];
+    assert_eq!(answers("deletes-above", &files), [None, None, None]);
+    let one = r#"{ "search.delete_after": 30, "search.max_disk": 50 }"#;
+    let one = answers("deletes-one", &[(profile, one)]);
+    assert_eq!(one, [Some(json!("ask")), None, Some(json!(50))]);
+
+    // What the room itself says may be lost alone.
+    let mut settings = load(&config("deletes-room", &[(profile, good)]));
+    settings
+        .set_rooms(ACCT, RoomsText::Unread)
+        .expect("the store takes it");
+    let graph = SpaceGraph { rooms: Vec::new() };
+    assert_eq!(
+        settings.room_values(ACCT, ROOM, facts, &graph, &keys),
+        [None, None, Some(json!(50))]
+    );
+}
+
 /// One setting that cannot be read counts as the safest in its own layer,
 /// and the settings beside it keep their values.
 #[test]

@@ -16,8 +16,9 @@
 use super::{Cover, DAY_MS, Floor, Happening, MONTH_MS, Room};
 #[cfg(verus_only)]
 use super::{
-    GapAt, spec_above, spec_can, spec_clock_right, spec_covers, spec_due, spec_followed,
-    spec_in_order, spec_on_record, spec_step,
+    GapAt, lemma_hf1_nothing_is_missing_unnoticed, lemma_hf2_the_claim_is_true, spec_above,
+    spec_can, spec_can_run, spec_clock_right, spec_clock_right_run, spec_covers, spec_due,
+    spec_followed, spec_in_order, spec_missing, spec_on_record, spec_run, spec_step,
 };
 use vstd::prelude::*;
 
@@ -574,8 +575,38 @@ pub fn shrink_to(own: u64, sizes: &[u64], limit: u64) -> (to: Option<u64>)
                 None => own <= level,
             },
 {
-    let _ = (own, sizes, limit);
-    None
+    if fits(sizes, u64::MAX, limit) {
+        proof {
+            lemma_all(sizes@, u64::MAX as int);
+        }
+        return None;
+    }
+    proof {
+        lemma_all(sizes@, u64::MAX as int);
+        lemma_none(sizes@);
+    }
+    // The first keeps to the limit, the second does not.
+    let mut level: u64 = 0;
+    let mut over: u64 = u64::MAX;
+    while over - level > 1
+        invariant
+            level < over,
+            spec_levelled(sizes@, level as int) <= limit < spec_levelled(sizes@, over as int),
+        decreases over - level,
+    {
+        let middle = level + (over - level) / 2;
+        if fits(sizes, middle, limit) {
+            level = middle;
+        } else {
+            over = middle;
+        }
+    }
+    assert(spec_level(sizes@, limit, level as int));
+    if own > level {
+        Some(level - level / 20)
+    } else {
+        None
+    }
 }
 
 /// Says how many of an account's messages fit into `to` bytes, where `messages` of
@@ -583,13 +614,42 @@ pub fn shrink_to(own: u64, sizes: &[u64], limit: u64) -> (to: Option<u64>)
 ///
 /// HL-6: in proportion, rounded down; all of them where they fit already. HL-9: the
 /// function has no precondition and never panics.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the share is at most `messages`, a `u64`, which the proof shows"
+)]
 pub fn may_keep(messages: u64, size: u64, to: u64) -> (most: u64)
     ensures
         size <= to ==> most == messages,
         size > to ==> most * size <= messages * to < (most + 1) * size,
 {
-    let _ = (size, to);
-    messages
+    if size <= to {
+        return messages;
+    }
+    assert(messages as int * to as int <= u64::MAX * u64::MAX) by (nonlinear_arith)
+        requires
+            messages <= u64::MAX,
+            to <= u64::MAX,
+    ;
+    let all = u128::from(messages) * u128::from(to);
+    let most = all / u128::from(size);
+    proof {
+        let (m, t, z) = (messages as int, to as int, size as int);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(m * t, z);
+        vstd::arithmetic::div_mod::lemma_mod_bound(m * t, z);
+        assert(most * z <= m * t < (most + 1) * z) by (nonlinear_arith)
+            requires
+                m * t == z * (most as int) + (m * t) % z,
+                0 <= (m * t) % z < z,
+        ;
+        assert(most <= m) by (nonlinear_arith)
+            requires
+                most * z <= m * t,
+                0 <= t < z,
+                0 <= m,
+        ;
+    }
+    most as u64
 }
 
 /// Says where the cut goes for an account to keep at most so many messages: at the
@@ -605,8 +665,31 @@ pub fn cut_to_fit(days: &[Day], most: u64) -> (cut_ms: u64)
         days@.len() > 0 ==> exists|at: int| #[trigger]
             spec_fits_from(days@, most, at) && cut_ms == days@[at].since_ms,
 {
-    let _ = (days, most);
-    0
+    if days.is_empty() {
+        return 0;
+    }
+    let mut at = days.len() - 1;
+    let mut have = days[at].messages;
+    proof {
+        assert(spec_from(days@, at + 1) == 0);
+    }
+    while at > 0 && have <= most && days[at - 1].messages <= most - have
+        invariant
+            at < days@.len(),
+            have == spec_from(days@, at as int),
+            have <= most || at == days@.len() - 1,
+        decreases at,
+    {
+        at -= 1;
+        have += days[at].messages;
+    }
+    proof {
+        if at > 0 {
+            assert(spec_from(days@, at - 1) == days@[at - 1].messages + have);
+        }
+        assert(spec_fits_from(days@, most, at as int));
+    }
+    days[at].since_ms
 }
 
 /// HL-2. What was decided once is not decided again: after a cut moved, or a room
@@ -660,6 +743,19 @@ pub proof fn lemma_hl7_nothing_is_missing_unnoticed(
                     || spec_older(limited, limited.cut_ms, place)
         }),
 {
+    lemma_run(times, seen, now_ms, of, steps);
+    let limited = spec_limiting_run(spec_limited(times, seen, now_ms, of), steps);
+    let (began, goes) = choose|began: (Seq<u64>, int, u64), goes: Seq<Happening>| #[trigger]
+        spec_since(limited.room, began, goes, steps.len() as int);
+    lemma_hf1_nothing_is_missing_unnoticed(began.0, began.1, began.2, goes);
+    assert forall|place: int| #[trigger] spec_not_there(limited, place) implies spec_on_record(
+        limited.room,
+        place,
+    ) || spec_older(limited, limited.cut_ms, place) by {
+        if !(limited.gone)(place) {
+            assert(spec_missing(limited.room, place));
+        }
+    }
 }
 
 /// HL-8. After every run in which the clock was right and the events' times were in
@@ -689,6 +785,23 @@ pub proof fn lemma_hl8_the_claim_is_true(
                 limited.room.times[place] <= moment || spec_older(limited, moment, place)))
         }),
 {
+    lemma_run(times, seen, now_ms, of, steps);
+    lemma_clock(times, seen, now_ms, of, steps);
+    let limited = spec_limiting_run(spec_limited(times, seen, now_ms, of), steps);
+    let (began, goes) = choose|began: (Seq<u64>, int, u64), goes: Seq<Happening>| #[trigger]
+        spec_since(limited.room, began, goes, steps.len() as int) && spec_clock_since(began, goes);
+    lemma_hf2_the_claim_is_true(began.0, began.1, began.2, goes);
+    let claim = spec_cover_above(spec_covers(limited.room.record.gaps), limited.cut_ms);
+    assert forall|place: int| #[trigger] spec_not_there(limited, place) implies (
+    claim matches Cover::Since(moment) && (limited.room.times[place] <= moment || spec_older(
+        limited,
+        moment,
+        place,
+    ))) by {
+        if !(limited.gone)(place) {
+            assert(spec_missing(limited.room, place));
+        }
+    }
 }
 
 /// HL-1 to HL-4 in values: a room of a year's age limit, from which the limit is
@@ -742,6 +855,13 @@ pub proof fn lemma_hl5_three_accounts_in_values()
         // Of a limit of nothing, everybody has nothing.
         spec_level(seq![100, 300], 0, 0),
 {
+    reveal_with_fuel(spec_levelled, 4);
+    let sizes = seq![100u64, 300, 900];
+    assert(sizes.drop_last() =~= seq![100u64, 300]);
+    assert(seq![100u64, 300].drop_last() =~= seq![100u64]);
+    assert(seq![100u64].drop_last() =~= seq![]);
+    assert(seq![800u64, 800].drop_last() =~= seq![800u64]);
+    assert(seq![800u64].drop_last() =~= seq![]);
 }
 
 /// HL-6 in values: three days with 5, 7 and 4 messages.
@@ -760,6 +880,215 @@ pub proof fn lemma_hl6_three_days_in_values(days: Seq<Day>)
         // The newest day stays, however many there are.
         forall|at: int| #[trigger] spec_fits_from(days, 0, at) <==> at == 2,
 {
+    reveal_with_fuel(spec_from, 4);
+    assert(spec_from(days, 0) == 16 && spec_from(days, 1) == 11 && spec_from(days, 2) == 4);
+    assert(spec_fits_from(days, 16, 0) && spec_fits_from(days, 15, 1));
+    assert(spec_fits_from(days, 11, 1) && spec_fits_from(days, 10, 2));
+    assert(spec_fits_from(days, 0, 2));
+}
+
+/// Whether indexes of these sizes take no more than `limit` once none is larger
+/// than `level`.
+fn fits(sizes: &[u64], level: u64, limit: u64) -> (fits: bool)
+    ensures
+        fits <==> spec_levelled(sizes@, level as int) <= limit,
+{
+    // A `while` loop: clippy's `needless_range_loop` refuses a `for` over a
+    // range that only indexes one slice.
+    let mut left = limit;
+    let mut at: usize = 0;
+    while at < sizes.len()
+        invariant
+            at <= sizes@.len(),
+            left + spec_levelled(sizes@.take(at as int), level as int) == limit,
+        decreases sizes@.len() - at,
+    {
+        let size = sizes[at];
+        let takes = if size <= level {
+            size
+        } else {
+            level
+        };
+        proof {
+            assert(sizes@.take(at + 1).drop_last() =~= sizes@.take(at as int));
+            lemma_levelled_grows(sizes@, at + 1, level as int);
+        }
+        if takes > left {
+            return false;
+        }
+        left -= takes;
+        at += 1;
+    }
+    proof {
+        assert(sizes@.take(sizes@.len() as int) =~= sizes@);
+    }
+    true
+}
+
+/// More indexes take no less.
+proof fn lemma_levelled_grows(sizes: Seq<u64>, at: int, level: int)
+    requires
+        0 <= at <= sizes.len(),
+        0 <= level,
+    ensures
+        spec_levelled(sizes.take(at), level) <= spec_levelled(sizes, level),
+    decreases sizes.len() - at,
+{
+    if at == sizes.len() {
+        assert(sizes.take(at) =~= sizes);
+    } else {
+        lemma_levelled_grows(sizes, at + 1, level);
+        assert(sizes.take(at + 1).drop_last() =~= sizes.take(at));
+    }
+}
+
+/// A level that no size is above changes nothing.
+proof fn lemma_all(sizes: Seq<u64>, level: int)
+    requires
+        level >= u64::MAX,
+    ensures
+        spec_levelled(sizes, level) == spec_total(sizes),
+    decreases sizes.len(),
+{
+    if sizes.len() > 0 {
+        lemma_all(sizes.drop_last(), level);
+    }
+}
+
+/// At the level 0 nothing is left.
+proof fn lemma_none(sizes: Seq<u64>)
+    ensures
+        spec_levelled(sizes, 0) == 0,
+    decreases sizes.len(),
+{
+    if sizes.len() > 0 {
+        lemma_none(sizes.drop_last());
+    }
+}
+
+/// Whether a room is what steps of component 187 made of one that was first
+/// followed with `began`: its events, how many of them went by in syncs, and the
+/// clock.
+spec fn spec_since(
+    room: Room,
+    began: (Seq<u64>, int, u64),
+    goes: Seq<Happening>,
+    most: int,
+) -> bool {
+    &&& 0 <= began.1 <= began.0.len()
+    &&& goes.len() <= most
+    &&& spec_can_run(spec_followed(began.0, began.1, began.2), goes)
+    &&& room == spec_run(spec_followed(began.0, began.1, began.2), goes)
+}
+
+/// Whether the clock was right all through those steps.
+spec fn spec_clock_since(began: (Seq<u64>, int, u64), goes: Seq<Happening>) -> bool {
+    &&& spec_in_order(began.0)
+    &&& forall|place: int| 0 <= place < began.0.len() ==> #[trigger] began.0[place] <= began.2
+    &&& spec_clock_right_run(spec_followed(began.0, began.1, began.2), goes)
+}
+
+/// After every run the room is what component 187 made of it since it was last
+/// followed anew, and what was deleted is older than the cut.
+proof fn lemma_run(
+    times: Seq<u64>,
+    seen: int,
+    now_ms: u64,
+    of: spec_fn(int) -> int,
+    steps: Seq<Limiting>,
+)
+    requires
+        0 <= seen <= times.len(),
+        spec_limiting_can_run(spec_limited(times, seen, now_ms, of), steps),
+    ensures
+        ({
+            let limited = spec_limiting_run(spec_limited(times, seen, now_ms, of), steps);
+            &&& exists|began: (Seq<u64>, int, u64), goes: Seq<Happening>| #[trigger]
+                spec_since(limited.room, began, goes, steps.len() as int)
+            &&& 0 <= limited.room.seen <= limited.room.times.len()
+            &&& forall|place: int| #[trigger]
+                (limited.gone)(place) ==> spec_older(limited, limited.cut_ms, place)
+        }),
+    decreases steps.len(),
+{
+    let start = spec_limited(times, seen, now_ms, of);
+    if steps.len() == 0 {
+        assert(spec_since(start.room, (times, seen, now_ms), seq![], 0));
+        return;
+    }
+    let before = spec_limiting_run(start, steps.drop_last());
+    lemma_run(times, seen, now_ms, of, steps.drop_last());
+    let (began, goes) = choose|began: (Seq<u64>, int, u64), goes: Seq<Happening>| #[trigger]
+        spec_since(before.room, began, goes, steps.len() - 1);
+    let after = spec_limiting_run(start, steps);
+    match steps.last() {
+        Limiting::Goes(happening) => {
+            assert(goes.push(happening).drop_last() =~= goes);
+            assert(spec_since(after.room, began, goes.push(happening), steps.len() as int));
+        },
+        Limiting::Moves { .. } => {
+            assert(spec_since(after.room, began, goes, steps.len() as int));
+        },
+        Limiting::Anew { now_ms, .. } => {
+            let anew = (before.room.times, before.room.seen, now_ms);
+            assert(spec_since(after.room, anew, seq![], steps.len() as int));
+        },
+    }
+}
+
+/// The same, where the clock was right.
+proof fn lemma_clock(
+    times: Seq<u64>,
+    seen: int,
+    now_ms: u64,
+    of: spec_fn(int) -> int,
+    steps: Seq<Limiting>,
+)
+    requires
+        0 <= seen <= times.len(),
+        spec_limiting_can_run(spec_limited(times, seen, now_ms, of), steps),
+        spec_in_order(times),
+        forall|place: int| 0 <= place < times.len() ==> #[trigger] times[place] <= now_ms,
+        spec_limiting_clock_right(spec_limited(times, seen, now_ms, of), steps),
+    ensures
+        ({
+            let limited = spec_limiting_run(spec_limited(times, seen, now_ms, of), steps);
+            &&& exists|began: (Seq<u64>, int, u64), goes: Seq<Happening>| #[trigger]
+                spec_since(limited.room, began, goes, steps.len() as int) && spec_clock_since(
+                    began,
+                    goes,
+                )
+            &&& spec_in_order(limited.room.times)
+        }),
+    decreases steps.len(),
+{
+    let start = spec_limited(times, seen, now_ms, of);
+    if steps.len() == 0 {
+        let began = (times, seen, now_ms);
+        assert(spec_since(start.room, began, seq![], 0) && spec_clock_since(began, seq![]));
+        return;
+    }
+    let before = spec_limiting_run(start, steps.drop_last());
+    lemma_run(times, seen, now_ms, of, steps.drop_last());
+    lemma_clock(times, seen, now_ms, of, steps.drop_last());
+    let (began, goes) = choose|began: (Seq<u64>, int, u64), goes: Seq<Happening>| #[trigger]
+        spec_since(before.room, began, goes, steps.len() - 1) && spec_clock_since(began, goes);
+    let after = spec_limiting_run(start, steps);
+    match steps.last() {
+        Limiting::Goes(happening) => {
+            assert(goes.push(happening).drop_last() =~= goes);
+            assert(spec_since(after.room, began, goes.push(happening), steps.len() as int));
+            assert(spec_clock_since(began, goes.push(happening)));
+        },
+        Limiting::Moves { .. } => {
+            assert(spec_since(after.room, began, goes, steps.len() as int));
+        },
+        Limiting::Anew { now_ms, .. } => {
+            let anew = (before.room.times, before.room.seen, now_ms);
+            assert(spec_since(after.room, anew, seq![], steps.len() as int));
+            assert(spec_clock_since(anew, seq![]));
+        },
+    }
 }
 
 } // verus!

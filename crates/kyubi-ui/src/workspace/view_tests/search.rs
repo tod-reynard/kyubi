@@ -44,7 +44,7 @@ use crate::a11y::Pressables;
 use crate::snapshot::ModelSnap;
 
 /// What the fake heard: each search and room info command, written out.
-type Heard = Arc<Mutex<Vec<String>>>;
+pub(super) type Heard = Arc<Mutex<Vec<String>>>;
 
 /// An actor that records those commands, and says of every message found
 /// that it is row 5 of room 1, except message 9, which is not loaded.
@@ -104,6 +104,7 @@ impl AccountHandle for Searching {
                 format!("locate {hit}")
             }
             Command::LoadAvatars { .. } => "avatars".to_owned(),
+            Command::RefreshRoomSettings => "settings".to_owned(),
             Command::RoomInfo(RoomInfoCommand::Open { room }) => format!("info {}", room.0),
             Command::RoomInfo(RoomInfoCommand::Close { room }) => format!("info over {}", room.0),
             _ => return Ok(()),
@@ -119,7 +120,7 @@ impl AccountHandle for Searching {
     }
 }
 
-fn fake() -> (Arc<dyn AccountHandle>, Heard) {
+pub(super) fn fake() -> (Arc<dyn AccountHandle>, Heard) {
     pausing(&Arc::default())
 }
 
@@ -137,14 +138,14 @@ fn pausing(paused: &Arc<AtomicBool>) -> (Arc<dyn AccountHandle>, Heard) {
 }
 
 /// What was heard since the last call.
-fn said(heard: &Heard) -> Vec<String> {
+pub(super) fn said(heard: &Heard) -> Vec<String> {
     heard
         .lock()
         .map_or_else(|_| Vec::new(), |mut h| std::mem::take(&mut *h))
 }
 
 /// Opens room 1's timeline.
-fn in_room(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+pub(super) fn in_room(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });
@@ -158,7 +159,7 @@ fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelKi
     })
 }
 
-fn found(hit: u64, text: &str) -> Found {
+pub(super) fn found(hit: u64, text: &str) -> Found {
     Found {
         hit,
         message: MessageRef::of("!r:example.org", &format!("$m{hit}"), text).expect("IDs"),
@@ -213,6 +214,7 @@ fn answer(
             running: false,
             failed: false,
             older,
+            reaches: None,
         };
         ws.search_event(account, SearchEvent::Results(Box::new(results)), cx);
     });
@@ -679,6 +681,7 @@ fn a_search_waits_for_no_account_that_stopped(cx: &mut TestAppContext) {
             running: false,
             failed: true,
             older: Older::Never,
+            reaches: None,
         };
         ws.search_event(1, SearchEvent::Results(Box::new(results)), cx);
     });
@@ -1134,6 +1137,7 @@ fn results_of_another_search_are_not_shown(cx: &mut TestAppContext) {
                 running: false,
                 failed: false,
                 older: Older::Can,
+                reaches: None,
             };
             ws.search_event(account, SearchEvent::Results(Box::new(results)), cx);
         });

@@ -56,6 +56,7 @@ pub use super::adding::{
     AddControl, AddError, AddFailed, AddFailure, AddNews, AddRun, LoginBy, NewLogin, PasswordLogin,
     Started, left_name,
 };
+use super::history::ProfileIndexes;
 use super::layouts::{Op, WindowsWriter};
 use super::linked::{Linked, Links, Of, Place, number};
 use super::notify::ProfileInterners;
@@ -64,6 +65,7 @@ use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::restart::Restarts;
 use super::room_settings::RoomSettingsLookups;
 use super::runtime::Runtimes;
+use super::shared_rooms::Boards;
 use super::tor_service::{AccountTor, TorService};
 use super::{
     AccountDirs, BackupDownload, BuildError, ClientSpec, KeyExchange, LoginError, ReceiveFrom,
@@ -326,6 +328,8 @@ pub(super) struct Shared {
     /// The user IDs of the accounts whose session was read in this run, by
     /// profile (KV-13 to KV-16).
     pub(super) own_users: OwnUsers,
+    /// What the accounts of each profile say of the rooms they share (D895).
+    pub(super) boards: Boards,
     /// What the accounts that ran have in common (D590).
     pub(super) linked: Linked,
     /// The accounts that still wait for their start delay: nothing of them
@@ -481,6 +485,7 @@ impl Manager {
                 room_settings: None,
                 notify: ProfileInterners::default(),
                 own_users: OwnUsers::new(),
+                boards: Boards::default(),
                 linked: Linked::default(),
                 waiting: Arc::default(),
                 held: Arc::default(),
@@ -849,6 +854,7 @@ impl Manager {
             if written {
                 shared.key_pool.forget(acct);
                 shared.own_users.moved(acct, &profile);
+                shared.boards.forget(acct);
                 shared.linked.touch();
                 if let Some(entry) = shared.book.registry().ok().and_then(|registry| {
                     let mut accounts = registry.accounts.into_iter();
@@ -1107,6 +1113,7 @@ impl Manager {
         if matches!(next, RemovalNext::Finished) {
             self.shared.key_pool.forget(acct);
             self.shared.own_users.forget(acct);
+            self.shared.boards.forget(acct);
             self.shared.linked.forget(acct);
             self.shared.unsaved(acct, None);
             self.shared
@@ -1735,10 +1742,17 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         own_users: Some(shared.own_users.profile(&profile)),
         linked: Some(shared.linked.clone()),
         restart_bounds: None,
+        history_times: None,
         threading: settings.threading,
         halt,
         tor,
         index: Some(index),
+        indexes: Some(ProfileIndexes::new(
+            Arc::clone(&shared.book),
+            shared.cache.clone(),
+            profile.clone(),
+            shared.boards.profile(&profile),
+        )),
         decoder: shared.decoder.clone(),
     };
     if let Err(error) = actor::start_prepared(pending, state.clone(), client, writer, options).await

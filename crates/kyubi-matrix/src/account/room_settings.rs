@@ -983,6 +983,23 @@ impl ManyInputs {
         inputs
     }
 
+    /// Reads what a setting depends on in these rooms, whether the account is
+    /// in them or was.
+    pub(crate) async fn read_of(client: &Client, rooms: Vec<Room>) -> Self {
+        let mut inputs = Self {
+            rooms: BTreeMap::new(),
+            spaces: Spaces::read(client).await,
+        };
+        for room in rooms {
+            let read = (
+                facts(&room, LookupFor::Room).await,
+                node(client, &room).await,
+            );
+            inputs.rooms.insert(room.room_id().to_owned(), read);
+        }
+        inputs
+    }
+
     /// Reads one room again, or drops it where the account is not in it or it
     /// is a space.
     async fn read_room(&mut self, client: &Client, room: &Room) {

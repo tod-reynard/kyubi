@@ -338,6 +338,7 @@ mod row_readers;
 mod runs;
 mod saved_layouts;
 mod search;
+mod search_history;
 mod select;
 #[cfg(test)]
 mod select_tests;
@@ -1984,6 +1985,7 @@ impl Workspace {
                 Err(_) => failed = true,
             }
         }
+        self.search.asks = search_history::undecided(&self.accounts, &settings.0);
         if failed {
             self.status = Some(StatusLine::failed(
                 "An account marker could not be read from the settings",
@@ -3876,6 +3878,9 @@ impl Workspace {
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
                 PanelKind::Manage(..) => "Manage",
+                PanelKind::Search(..) if self.search_asks_depth(panel.raw()) => {
+                    "Navigation MessageSearch depth_asking"
+                }
                 PanelKind::Search(..) => "Navigation MessageSearch",
                 PanelKind::RoomInfo(..) if self.link_asking(panel.raw()) => self.link_context(
                     [
@@ -6062,6 +6067,17 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &search::actions::LoadOlder, _, cx| {
                 this.load_older_found(cx);
             }))
+            .on_action(cx.listener(|this, a: &search::actions::PickDepth, _, cx| {
+                this.pick_search_depth(Some(a.depth), cx);
+            }))
+            .on_action(cx.listener(|this, _: &search::actions::NextDepth, _, cx| {
+                this.pick_search_depth(None, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &search::actions::StartFetching, _, cx| {
+                    this.start_fetching(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &topic::actions::ShowTopic, _, cx| {
                 this.show_topic(cx);
             }))
@@ -7083,6 +7099,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Search(event) => {
                 this.search_event(index, event, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::History(now) => {
+                this.search_history_event(index, now.stands, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::RoomInfo(event) => {

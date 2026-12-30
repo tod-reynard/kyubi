@@ -98,6 +98,7 @@ use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::heard::Heard;
 use super::held::{self, Held, HeldSends};
+use super::history::{self, History, HistoryCommand, HistoryNow, Loads, ProfileIndexes};
 use super::identities::{Identities, IdentityCommand, IdentityNotice};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
@@ -112,7 +113,7 @@ use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::mentions::{self, DraftText};
 use super::message_acts::{self, MessagesAct, MessagesCommand};
-use super::message_index::MessageIndex;
+use super::message_index::{Following, MessageIndex};
 use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
 use super::network_map::{self, NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse};
 use super::new_room::{self, CreateRoom};
@@ -937,6 +938,9 @@ pub enum Command {
     /// Do one thing to several messages of a room, one request after the
     /// other (`super::message_acts`, D1011).
     Messages(MessagesCommand),
+    /// Pause, go on with or cancel the fetching of the account's old messages
+    /// (`super::history`, D893).
+    History(HistoryCommand),
     /// Send a report to the account's homeserver (features-and-mscs.md,
     /// Reporting).
     Report(ReportCommand),
@@ -1117,6 +1121,9 @@ pub struct Options {
     /// `kyubi_core::sync_restart::RESTART_BOUNDS`. The send queue's tries
     /// take the same ones (D320). Only a test passes others.
     pub restart_bounds: Option<RestartBounds>,
+    /// How many times faster than the time the waits of fetching old messages
+    /// pass (`super::history`). Only a test passes one.
+    pub history_times: Option<u32>,
     /// The threading support the account's client was built with, which
     /// the client does not give back.
     pub threading: Threading,
@@ -1135,6 +1142,10 @@ pub struct Options {
     /// search says that it could not look. The account manager gives every
     /// account one.
     pub index: Option<MessageIndex>,
+    /// The index files of the profile's accounts, whose space one setting
+    /// limits (D893); none, and they count as empty. The account manager
+    /// gives every account those of its profile.
+    pub indexes: Option<ProfileIndexes>,
     /// What decodes the pictures the account receives (D850); the default
     /// one decodes none. The account manager gives every account the
     /// application's.
@@ -1226,6 +1237,8 @@ pub enum AccountEvent {
     State(AccountState),
     /// Where a reset of the account's identity stands.
     IdentityReset(ResetReport),
+    /// What changed about the fetching of the account's old messages (D893).
+    History(HistoryNow),
     /// The recovery key a reset ended with, the one time it is given out.
     NewRecoveryKey(RecoveryKey),
     /// When the messages of rows came in, where that is known (D709): of a
@@ -2632,6 +2645,11 @@ pub async fn start_prepared(
 
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
+    let loads = Loads::default();
+    // Before the first sync, so that the index hears of every one (D893).
+    let index = options.index.clone().unwrap_or_else(MessageIndex::none);
+    let following = index.follow(&client).await;
+    sync.tell(following.asks());
     // An account told to end while it started sends nothing: the command
     // loop hears the same signal first and stops the actor.
     if !halts.given() {
@@ -2682,6 +2700,7 @@ pub async fn start_prepared(
     .with_polls(polls.watch())
     .with_seat(seat.clone())
     .with_numbers(options.notify.clone())
+    .with_loads(loads.clone())
     .with_kept(Some(kept.clone()))
     .with_settings(acct, options.room_settings.clone())
     .with_levels(levels.clone(), threaded);
@@ -2713,7 +2732,6 @@ pub async fn start_prepared(
         busy.clone(),
         options.send_to,
     );
-    let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     index.attend(client.clone());
     let searches = Searches::new(
         client.clone(),
@@ -2722,9 +2740,12 @@ pub async fn start_prepared(
         busy.clone(),
         index.clone(),
     )
-    .with_numbers(found);
-    let focused =
-        Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
+    .with_numbers(found)
+    .with_shares(acct, options.indexes.clone())
+    .with_loads(loads.clone());
+    let focused = Focused::new(client.clone(), keys.clone(), events.clone())
+        .with_seat(seat.clone())
+        .with_loads(loads.clone());
     let threaded = !matches!(options.threading, Threading::Off);
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone())
         .with_kept(threaded, Some(kept.clone()));
@@ -2741,6 +2762,23 @@ pub async fn start_prepared(
         sent: receipts.sent(),
     };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
+    let history = {
+        let _entered = span.enter();
+        History::start(history::Parts {
+            client: client.clone(),
+            acct,
+            keys: keys.clone(),
+            events: events.clone(),
+            index: index.clone(),
+            lookups: options.room_settings.clone(),
+            indexes: options.indexes.clone(),
+            turns: turns.clone(),
+            loads: loads.clone(),
+            sync: sync.state(),
+            answers: sync.room_list_service().state(),
+            times: options.history_times,
+        })
+    };
     let moderation = Moderation::new(
         client.clone(),
         acct,
@@ -2876,6 +2914,9 @@ pub async fn start_prepared(
             members,
             moderation,
             turns,
+            loads,
+            history,
+            following: Some(following),
             join_requests,
             room_infos,
             people,
@@ -3035,6 +3076,13 @@ struct Actor {
     moderation: Moderation,
     /// The turns of what acts on many rooms or people (D681).
     turns: Turns,
+    /// When the user loads messages, which the fetching of old ones gives
+    /// way to.
+    loads: Loads,
+    /// What fetches the account's old messages (D893).
+    history: History,
+    /// The message index's hold on the syncs of this run.
+    following: Option<Following>,
     /// Who asks to join the account's rooms, and its own requests (D742).
     join_requests: Requests,
     /// The rooms the room info views follow.
@@ -4132,6 +4180,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 };
                 let _gone = done.send(answer);
             }
+            Command::History(command) => actor.history.command(command),
             Command::RoomPreview(command) => match command {
                 PreviewCommand::Open { preview, of, done } => {
                     let target = match of {
@@ -4339,7 +4388,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 }));
             }
             Command::Stop { done } => return Some(done),
-            Command::Wake => actor.restart.wake(),
+            Command::Wake => {
+                actor.restart.wake();
+                actor.history.wake();
+            }
             Command::Shutdown => return None,
         }
     }
@@ -4401,6 +4453,7 @@ async fn serve(mut actor: Actor) {
     actor.people.stop().await;
     actor.room_previews.stop().await;
     actor.searches.stop().await;
+    actor.history.stop().await;
     actor.focused.stop();
     actor.avatars.stop().await;
     actor.previews.stop().await;
@@ -4459,7 +4512,13 @@ async fn serve(mut actor: Actor) {
     // `SyncWrapper::drop`), which the deletions wait out
     // (`super::removal`).
     let commands = std::mem::replace(&mut actor.commands, Commands::none());
+    let following = actor.following.take();
     drop(actor);
+    // Once the last clone of the client is gone, no sync is still being
+    // handled (D893). The index's own connection closes here.
+    if let Some(following) = following {
+        following.end().await;
+    }
     // Answers them, those that came while the actor was ending too, or
     // leaves them to who ends the account's runtime.
     drop(commands);
@@ -4642,6 +4701,7 @@ impl Actor {
     fn settings_changed(&self) {
         self.gate.refresh_room_settings();
         self.join_requests.settings_changed();
+        self.history.settings_changed();
     }
 
     /// [`Command::ChangeRoomSettings`], [`Command::ResetRoomSettings`] and
@@ -5703,6 +5763,7 @@ impl Actor {
             typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
             sdk_room: sdk_room.clone(),
+            loads: self.loads.clone(),
             timeline: Arc::downgrade(&timeline),
             fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
@@ -5751,7 +5812,9 @@ impl Actor {
         // command waits for that.
         let (filled, fills) = oneshot::channel();
         let busy = self.busy.raise();
+        let load = self.loads.begin();
         self.beside(async move {
+            let _load = load;
             let older = fill(room, &opened).await;
             drop(busy);
             let _heard = filled.send(());
@@ -5796,9 +5859,11 @@ impl Actor {
         };
         let timeline = Arc::clone(&open.timeline);
         let busy = self.busy.raise();
+        let load = self.loads.begin();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _load = load;
                 let began = Instant::now();
                 let answer = match timeline.paginate_backwards(PAGE).await {
                     Ok(reached_start) => {
@@ -5899,9 +5964,11 @@ impl Actor {
         };
         let keys = self.keys.clone();
         let busy = self.busy.raise();
+        let load = self.loads.begin();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _load = load;
                 let since = Instant::now();
                 let item = links::reach(&timeline, &event, PAGE, &done).await;
                 log_events::ended!(
@@ -7175,6 +7242,8 @@ struct Forward {
     pinned: std::sync::Mutex<Vec<OwnedEventId>>,
     /// The room, to read its thread roots' facts.
     sdk_room: Room,
+    /// Noted in when the first screen is filled again.
+    loads: Loads,
     /// The timeline, to fill its first screen again after the SDK resets
     /// it. Weak, so a closed timeline is not kept alive by its own task.
     timeline: std::sync::Weak<Timeline>,
@@ -7296,8 +7365,10 @@ impl Forward {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         while fills.try_join_next().is_some() {}
+        let load = self.loads.begin();
         fills.spawn(
             async move {
+                let _load = load;
                 if fill(room, &timeline).await {
                     let empty = Arc::downgrade(&timeline);
                     drop(timeline);

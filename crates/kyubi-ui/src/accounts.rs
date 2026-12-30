@@ -1083,6 +1083,7 @@ impl AccountModel {
             | AccountEvent::Answered(_)
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
+            | AccountEvent::History(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
             // And an event-focused timeline to its event panel.

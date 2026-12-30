@@ -3340,6 +3340,92 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "search.delete_after": {
+      "description": "After how long a message is deleted from what is kept for the search.\nA search finds it no more. It stays on the homeserver and in the room.\nA room is not fetched further back than this.",
+      "type": "string",
+      "enum": [
+        "30-days",
+        "90-days",
+        "1-year",
+        "5-years",
+        "never"
+      ],
+      "enumDescriptions": [
+        "After 30 days.",
+        "After 90 days.",
+        "After a year.",
+        "After five years.",
+        "Keep every message, as long as there is space."
+      ],
+      "markdownEnumDescriptions": [
+        "After 30 days.",
+        "After 90 days.",
+        "After a year.",
+        "After five years.",
+        "Keep every message, as long as there is space."
+      ],
+      "title": "Delete old messages",
+      "markdownDescription": "After how long a message is deleted from what is kept for the search.\nA search finds it no more. It stays on the homeserver and in the room.\nA room is not fetched further back than this.",
+      "default": "never",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "search.history": {
+      "description": "How far back Kyubi fetches old messages from the homeserver, so that\na search on this computer finds them. They are kept encrypted. The\nhomeserver sees that they are fetched, slowly and room by room.",
+      "type": "string",
+      "enum": [
+        "ask",
+        "everything",
+        "5-years",
+        "1-year",
+        "90-days",
+        "arriving",
+        "off"
+      ],
+      "enumDescriptions": [
+        "Not chosen yet: nothing old is fetched, and the first search asks.",
+        "Everything there is.",
+        "The last five years.",
+        "The last year.",
+        "The last 90 days.",
+        "Only what arrives from now on, with what a sync left out.",
+        "Keep nothing for the search, and delete what it has. Nothing of the\nroom is found then."
+      ],
+      "markdownEnumDescriptions": [
+        "Not chosen yet: nothing old is fetched, and the first search asks.",
+        "Everything there is.",
+        "The last five years.",
+        "The last year.",
+        "The last 90 days.",
+        "Only what arrives from now on, with what a sync left out.",
+        "Keep nothing for the search, and delete what it has. Nothing of the\nroom is found then."
+      ],
+      "title": "Fetch old messages",
+      "markdownDescription": "How far back Kyubi fetches old messages from the homeserver, so that\na search on this computer finds them. They are kept encrypted. The\nhomeserver sees that they are fetched, slowly and room by room.",
+      "default": "ask",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "search.max_disk": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Space for the search",
+      "description": "How many megabytes the messages kept for the search may take, for all\naccounts of a profile together. When they take more, the oldest are\ndeleted from the search, those of the largest account first, and no\nolder ones are fetched. With 0 each account keeps one day.",
+      "markdownDescription": "How many megabytes the messages kept for the search may take, for all\naccounts of a profile together. When they take more, the oldest are\ndeleted from the search, those of the largest account first, and no\nolder ones are fetched. With 0 each account keeps one day.",
+      "default": 1000,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "tabs.keep_previews": {
       "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
       "type": "string",
@@ -8941,6 +9027,98 @@ expression: s
       },
       "additionalProperties": false
     },
+    "search": {
+      "type": "object",
+      "properties": {
+        "delete_after": {
+          "description": "After how long a message is deleted from what is kept for the search.\nA search finds it no more. It stays on the homeserver and in the room.\nA room is not fetched further back than this.",
+          "type": "string",
+          "enum": [
+            "30-days",
+            "90-days",
+            "1-year",
+            "5-years",
+            "never"
+          ],
+          "enumDescriptions": [
+            "After 30 days.",
+            "After 90 days.",
+            "After a year.",
+            "After five years.",
+            "Keep every message, as long as there is space."
+          ],
+          "markdownEnumDescriptions": [
+            "After 30 days.",
+            "After 90 days.",
+            "After a year.",
+            "After five years.",
+            "Keep every message, as long as there is space."
+          ],
+          "title": "Delete old messages",
+          "markdownDescription": "After how long a message is deleted from what is kept for the search.\nA search finds it no more. It stays on the homeserver and in the room.\nA room is not fetched further back than this.",
+          "default": "never",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "history": {
+          "description": "How far back Kyubi fetches old messages from the homeserver, so that\na search on this computer finds them. They are kept encrypted. The\nhomeserver sees that they are fetched, slowly and room by room.",
+          "type": "string",
+          "enum": [
+            "ask",
+            "everything",
+            "5-years",
+            "1-year",
+            "90-days",
+            "arriving",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Not chosen yet: nothing old is fetched, and the first search asks.",
+            "Everything there is.",
+            "The last five years.",
+            "The last year.",
+            "The last 90 days.",
+            "Only what arrives from now on, with what a sync left out.",
+            "Keep nothing for the search, and delete what it has. Nothing of the\nroom is found then."
+          ],
+          "markdownEnumDescriptions": [
+            "Not chosen yet: nothing old is fetched, and the first search asks.",
+            "Everything there is.",
+            "The last five years.",
+            "The last year.",
+            "The last 90 days.",
+            "Only what arrives from now on, with what a sync left out.",
+            "Keep nothing for the search, and delete what it has. Nothing of the\nroom is found then."
+          ],
+          "title": "Fetch old messages",
+          "markdownDescription": "How far back Kyubi fetches old messages from the homeserver, so that\na search on this computer finds them. They are kept encrypted. The\nhomeserver sees that they are fetched, slowly and room by room.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "max_disk": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Space for the search",
+          "description": "How many megabytes the messages kept for the search may take, for all\naccounts of a profile together. When they take more, the oldest are\ndeleted from the search, those of the largest account first, and no\nolder ones are fetched. With 0 each account keeps one day.",
+          "markdownDescription": "How many megabytes the messages kept for the search may take, for all\naccounts of a profile together. When they take more, the oldest are\ndeleted from the search, those of the largest account first, and no\nolder ones are fetched. With 0 each account keeps one day.",
+          "default": 1000,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
     "tabs": {
       "type": "object",
       "properties": {
@@ -10136,6 +10314,80 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "search.delete_after": {
+          "description": "After how long a message is deleted from what is kept for the search.\nA search finds it no more. It stays on the homeserver and in the room.\nA room is not fetched further back than this.",
+          "type": "string",
+          "enum": [
+            "30-days",
+            "90-days",
+            "1-year",
+            "5-years",
+            "never"
+          ],
+          "enumDescriptions": [
+            "After 30 days.",
+            "After 90 days.",
+            "After a year.",
+            "After five years.",
+            "Keep every message, as long as there is space."
+          ],
+          "markdownEnumDescriptions": [
+            "After 30 days.",
+            "After 90 days.",
+            "After a year.",
+            "After five years.",
+            "Keep every message, as long as there is space."
+          ],
+          "title": "Delete old messages",
+          "markdownDescription": "After how long a message is deleted from what is kept for the search.\nA search finds it no more. It stays on the homeserver and in the room.\nA room is not fetched further back than this.",
+          "default": "never",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "search.history": {
+          "description": "How far back Kyubi fetches old messages from the homeserver, so that\na search on this computer finds them. They are kept encrypted. The\nhomeserver sees that they are fetched, slowly and room by room.",
+          "type": "string",
+          "enum": [
+            "ask",
+            "everything",
+            "5-years",
+            "1-year",
+            "90-days",
+            "arriving",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Not chosen yet: nothing old is fetched, and the first search asks.",
+            "Everything there is.",
+            "The last five years.",
+            "The last year.",
+            "The last 90 days.",
+            "Only what arrives from now on, with what a sync left out.",
+            "Keep nothing for the search, and delete what it has. Nothing of the\nroom is found then."
+          ],
+          "markdownEnumDescriptions": [
+            "Not chosen yet: nothing old is fetched, and the first search asks.",
+            "Everything there is.",
+            "The last five years.",
+            "The last year.",
+            "The last 90 days.",
+            "Only what arrives from now on, with what a sync left out.",
+            "Keep nothing for the search, and delete what it has. Nothing of the\nroom is found then."
+          ],
+          "title": "Fetch old messages",
+          "markdownDescription": "How far back Kyubi fetches old messages from the homeserver, so that\na search on this computer finds them. They are kept encrypted. The\nhomeserver sees that they are fetched, slowly and room by room.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
         },
         "timeline.event_visibility": {
           "type": "object",
@@ -11806,6 +12058,86 @@ expression: s
                 }
               },
               "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "search": {
+          "type": "object",
+          "properties": {
+            "delete_after": {
+              "description": "After how long a message is deleted from what is kept for the search.\nA search finds it no more. It stays on the homeserver and in the room.\nA room is not fetched further back than this.",
+              "type": "string",
+              "enum": [
+                "30-days",
+                "90-days",
+                "1-year",
+                "5-years",
+                "never"
+              ],
+              "enumDescriptions": [
+                "After 30 days.",
+                "After 90 days.",
+                "After a year.",
+                "After five years.",
+                "Keep every message, as long as there is space."
+              ],
+              "markdownEnumDescriptions": [
+                "After 30 days.",
+                "After 90 days.",
+                "After a year.",
+                "After five years.",
+                "Keep every message, as long as there is space."
+              ],
+              "title": "Delete old messages",
+              "markdownDescription": "After how long a message is deleted from what is kept for the search.\nA search finds it no more. It stays on the homeserver and in the room.\nA room is not fetched further back than this.",
+              "default": "never",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "history": {
+              "description": "How far back Kyubi fetches old messages from the homeserver, so that\na search on this computer finds them. They are kept encrypted. The\nhomeserver sees that they are fetched, slowly and room by room.",
+              "type": "string",
+              "enum": [
+                "ask",
+                "everything",
+                "5-years",
+                "1-year",
+                "90-days",
+                "arriving",
+                "off"
+              ],
+              "enumDescriptions": [
+                "Not chosen yet: nothing old is fetched, and the first search asks.",
+                "Everything there is.",
+                "The last five years.",
+                "The last year.",
+                "The last 90 days.",
+                "Only what arrives from now on, with what a sync left out.",
+                "Keep nothing for the search, and delete what it has. Nothing of the\nroom is found then."
+              ],
+              "markdownEnumDescriptions": [
+                "Not chosen yet: nothing old is fetched, and the first search asks.",
+                "Everything there is.",
+                "The last five years.",
+                "The last year.",
+                "The last 90 days.",
+                "Only what arrives from now on, with what a sync left out.",
+                "Keep nothing for the search, and delete what it has. Nothing of the\nroom is found then."
+              ],
+              "title": "Fetch old messages",
+              "markdownDescription": "How far back Kyubi fetches old messages from the homeserver, so that\na search on this computer finds them. They are kept encrypted. The\nhomeserver sees that they are fetched, slowly and room by room.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
             }
           },
           "additionalProperties": false

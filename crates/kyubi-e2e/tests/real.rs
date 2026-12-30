@@ -405,6 +405,7 @@ impl Kyubi {
                 | AccountEvent::Members(_)
                 | AccountEvent::Moderation(_)
                 | AccountEvent::Search(_)
+                | AccountEvent::History(_)
                 | AccountEvent::RoomInfo(_)
                 | AccountEvent::Person(_)
                 | AccountEvent::Typing { .. }
