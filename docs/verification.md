@@ -26113,7 +26113,7 @@ pub fn element_paint(on: bool, seed: Option<u64>) -> (paint: Paint);
   colour of the room its active tab shows, and the accent when that tab
   shows no room, in every theme. With `off` and with `dim` no group has
   a frame. A lone centre group and a group in a dock have no frame, as
-  the built shell draws it since `180f62839`
+  the built shell draws it since `96738206b`
   ([configuration.md](configuration.md), `appearance.focus_mark`).
   Second statement: the first clauses say exactly when there is a frame
   and which each setting gives the focused group; the last clause,

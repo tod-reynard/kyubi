@@ -398,7 +398,7 @@ found is answered under I or V, which would have come before it.
   `workspace::NewTab` gives each new-tab panel a context of its own; two
   restored new tabs shared one context, and none was in the set the
   shell knows new-tab panels by.
-- **Since**: the merge of `fb79c1978` into the new-tab branch, unlanded.
+- **Since**: the merge of `119279b80` into the new-tab branch, unlanded.
 - **Would have caught it first**: the workspace walk's round trip
   ([W](#checks-the-entries-call-for)): after any sequence, saving and
   restoring gives the same workspace, each panel's context included. It
@@ -1508,7 +1508,7 @@ found is answered under I or V, which would have come before it.
   `Window::painted_quads`); which element a quad belongs to is the hard
   part. It does not exist; it is being built with the workspace walk.
 - **Regression test**: none; the fix was checked in screenshots.
-- **Fixed by**: `180f62839` ("Give the app the Suzuri look, its
+- **Fixed by**: `96738206b` ("Give the app the Suzuri look, its
   navigator and avatars"), before it landed: the ring is a layer of its
   own beneath the marks.
 
@@ -1951,7 +1951,7 @@ found is answered under I or V, which would have come before it.
   as narrow as the right dock the row could not hold them, and the
   marker hung past the row's right edge, its border drawn across the
   edge of the row's selection fill.
-- **Since**: `27efb3186` ("Add the new-tab panel: secondary-t and the
+- **Since**: `e520bfdb4` ("Add the new-tab panel: secondary-t and the
   splits open it").
 - **Would have caught it first**: the paint-order check ("nothing is
   painted over an element but its descendants and overlays") over random
@@ -1974,7 +1974,7 @@ found is answered under I or V, which would have come before it.
   whenever one had been made, also when the navigator was closed or
   another panel had focus. The field is drawn only with its navigator,
   so the keys went into a field no frame drew, until a press.
-- **Since**: `180f62839` ("Give the app the Suzuri look, its navigator
+- **Since**: `96738206b` ("Give the app the Suzuri look, its navigator
   and avatars").
 - **Would have caught it first**: the workspace walk, judged by "the
   focused element is in the frame drawn", over random actions after
@@ -2004,7 +2004,7 @@ found is answered under I or V, which would have come before it.
   `walk_tests::the_keys_stay_with_what_is_drawn_after_a_zoom` replays
   the steps. It has never failed: the bug was gone when it was written.
 - **Fixed by**: not traced. On 2026-12-23 the steps pass, also on
-  `master` at 2a55ef8c9, and so does the walk at 200 cases from seeds 1
+  `master` at eb3de89ea, and so does the walk at 200 cases from seeds 1
   and 3. Which dock the first step named is not recorded, so all three
   are tried.
 
@@ -2186,7 +2186,7 @@ found is answered under I or V, which would have come before it.
   announcer says and the semantic snapshot, all of which D92 keeps free
   of identifiers.
 - **Since**: D92 (2026-12-17), which took user IDs out of every label
-  while rows kept naming such a sender by their ID (180f62839 and
+  while rows kept naming such a sender by their ID (96738206b and
   earlier).
 - **Would have caught it first**: planted data
   ([L](#checks-the-entries-call-for)): fixture accounts and senders
@@ -2216,7 +2216,7 @@ found is answered under I or V, which would have come before it.
   sizes, so their line boxes differed in height and, bottoms aligned, so
   did their baselines; the time beside them was centred on the head
   instead.
-- **Since**: D123 (`69e2fd54f`, 2026-12-20).
+- **Since**: D123 (`84e633f2c`, 2026-12-20).
 - **Would have caught it first**: text geometry
   ([G](#checks-the-entries-call-for)): rows of texts in faces of
   different sizes, judged by every text on a line standing on one
@@ -2225,7 +2225,7 @@ found is answered under I or V, which would have come before it.
   `view_tests::timeline_look::a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge`,
   which compared laid-out boxes and font metrics within half a pixel;
   replaced (see *Reopened*).
-- **Fixed by**: D125 (`26f6e62d6`), in part: every text of the head had
+- **Fixed by**: D125 (`a1d77eb50`), in part: every text of the head had
   one line height and was moved down by the distance from its baseline
   to the lowest one, from the text system's metrics
   (`workspace/head_line.rs`). GPUI's own `TextSystem::baseline_offset`
@@ -2258,7 +2258,7 @@ found is answered under I or V, which would have come before it.
   wide as the name and the ID it held, so the ID was held to three
   fifths of a box that existed to hold it, whatever the row's free
   space.
-- **Since**: D123 (`69e2fd54f`, 2026-12-20).
+- **Since**: D123 (`84e633f2c`, 2026-12-20).
 - **Would have caught it first**: text geometry
   ([G](#checks-the-entries-call-for)): random names, IDs and widths,
   judged by no text being cut where its whole width fits the space it is
@@ -2310,7 +2310,7 @@ found is answered under I or V, which would have come before it.
   narrower than that padding, the marks and the gap between them, as in
   a narrow split panel at a large text size, draws the time and the
   marks past the head's right edge, where the panel cuts them.
-- **Since**: D125 (`26f6e62d6`, 2026-12-21).
+- **Since**: D125 (`a1d77eb50`, 2026-12-21).
 - **Would have caught it first**: text geometry
   ([G](#checks-the-entries-call-for)) at panel widths down to the least
   a panel may have, judged by every text of a line lying within the
@@ -2321,7 +2321,7 @@ found is answered under I or V, which would have come before it.
 
 ### B86. 2026-12-21, a short display name is padded out to 40 px before its user ID
 
-- **Found by**: the owner, in the installed build (`26f6e62d6`): after a
+- **Found by**: the owner, in the installed build (`a1d77eb50`): after a
   two-character display name the user ID stood about 50 px on, not at
   the usual small gap.
 - **Where**: `kyubi-ui`'s `workspace/timeline_view.rs`, the sender line
@@ -2333,7 +2333,7 @@ found is answered under I or V, which would have come before it.
   on names that were never cut. The ID's room was also held to the line
   less 40 px rather than less the short name, so a long ID after a short
   name was cut with room to spare.
-- **Since**: D125 (`26f6e62d6`, 2026-12-21).
+- **Since**: D125 (`a1d77eb50`, 2026-12-21).
 - **Would have caught it first**: text geometry
   ([G](#checks-the-entries-call-for)): random name lengths, judged by
   the gap between two texts of a line being the same constant whatever
@@ -2364,8 +2364,8 @@ found is answered under I or V, which would have come before it.
   and the composer's accent bar and avatar, drew the marker's colour
   until the profile came, even though the user ID was known earlier from
   the stored session, and changed colour when it came.
-- **Since**: D116's elements (`6bff8f10d`, 2026-12-20); the dot's colour
-  is older (`180f62839`, 2026-12-17).
+- **Since**: D116's elements (`eba296bcf`, 2026-12-20); the dot's colour
+  is older (`96738206b`, 2026-12-17).
 - **Would have caught it first**: the workspace walk
   ([W](#checks-the-entries-call-for)) with an account's facts (its user
   ID from its keys, its own profile, its marker read again) among the
@@ -2392,7 +2392,7 @@ found is answered under I or V, which would have come before it.
   historical user ID's), so the tooltip drew a second line the
   identifier wrote itself, which could read as another "As written"
   line; a bidirectional control could reorder the line.
-- **Since**: D124's tooltip (`26f6e62d6`, 2026-12-21).
+- **Since**: D124's tooltip (`a1d77eb50`, 2026-12-21).
 - **Would have caught it first**: hostile text
   ([U](#checks-the-entries-call-for)): identifiers holding controls and
   bidirectional characters through every tooltip, judged by the
@@ -2448,7 +2448,7 @@ found is answered under I or V, which would have come before it.
   break inside a paragraph was drawn as one, where HTML draws neither:
   outside `pre` and `code` a run of white space is one space, and white
   space at the edges of a block is not drawn.
-- **Since**: the first rich-text renderer (`3b594ae`, 2026-12-18) or
+- **Since**: the first rich-text renderer (`4567ef1`, 2026-12-18) or
   earlier.
 - **Would have caught it first**: the `formatted_body` fuzzer and the
   corpus ([F](#checks-the-entries-call-for)), judged also by a layout
@@ -2500,7 +2500,7 @@ found is answered under I or V, which would have come before it.
   (`tests/integration/encryption/room_creation.rs` and the crypto
   crate's machine and verification tests).
 - **Fixed by**: upstream in the matrix-sdk family 0.20.1, locked in
-  `ec69e3e`; the commit of this entry raises the workspace requirements
+  `c52c382`; the commit of this entry raises the workspace requirements
   to 0.20.1 so no resolve can fall back to 0.20.0.
 
 ### B92. 2026-12-21, avatars and thumbnails are drawn jagged
@@ -2731,7 +2731,7 @@ found is answered under I or V, which would have come before it.
   room for its tab and its fields and hardly a record, until the dock is
   resized. The session keeps the size, so an existing window keeps its
   own.
-- **Since**: `f69baa1` (2026-12-18), the first `layouts.rs`.
+- **Since**: `0e57705` (2026-12-18), the first `layouts.rs`.
 - **Would have caught it first**: a test of each built-in layout's sizes
   against the design's table, written with the change
   ([E](#checks-the-entries-call-for)). The golden test of the default
@@ -3255,7 +3255,7 @@ found is answered under I or V, which would have come before it.
   `navigator::FindRoom` (`secondary-k`, from anywhere) and
   `navigator::FocusFilter` focused the filter all the same, so what was
   typed went into a field no frame drew.
-- **Since**: `24b4b49a` ("Sort the navigator, preview its rooms, and
+- **Since**: `dd0428f1` ("Sort the navigator, preview its rooms, and
   create or join from it").
 - **Would have caught it first**: the walk that found it, with more
   cases than a landing runs; master's own passed with the same seed.
@@ -4323,7 +4323,7 @@ found is answered under I or V, which would have come before it.
   the name it is offered. A text sent as `.yarnrc.yml` behind a space
   keeps its name in the core and is saved as `.yarnrc.yml`, which a
   program reads without anyone opening it.
-- **Since**: 97100acb (D300).
+- **Since**: 1299661f (D300).
 - **Would have caught it first**: hostile names
   ([U](#checks-the-entries-call-for)) put through each system's own save
   dialog, judged by "the dialog answers the name it was offered". It
@@ -4341,7 +4341,7 @@ found is answered under I or V, which would have come before it.
   variables into the name it is offered. `%APPDATA%.txt` is saved as
   `Roaming.txt` in the folder above that one, not in the folder shown,
   if the user accepts the name.
-- **Since**: 97100acb (D300).
+- **Since**: 1299661f (D300).
 - **Would have caught it first**: the same check as B244's.
 - **Regression test**: `at36_the_designs_cases`, and AT-41's proof.
 - **Fixed by**: this entry's commit (D302).
@@ -4358,7 +4358,7 @@ found is answered under I or V, which would have come before it.
   no row had drawn yet. A preview whose sender declared no size, or the
   size before the photo was turned upright, also stood at another size
   than its image.
-- **Since**: 97100acb (D301).
+- **Since**: 1299661f (D301).
 - **Would have caught it first**: the workspace walk
   ([W](#checks-the-entries-call-for)), judged by "a part of the window
   that showed an image shows one in every frame until what it shows
@@ -4377,7 +4377,7 @@ found is answered under I or V, which would have come before it.
   of its own under the image. When a file was saved, the line came and
   the image was fitted to less room; some seconds later it went and the
   image grew again.
-- **Since**: 97100acb (D301); that it went by itself, since D420.
+- **Since**: 1299661f (D301); that it went by itself, since D420.
 - **Would have caught it first**: the workspace walk
   ([W](#checks-the-entries-call-for)), judged by "a message that comes
   or goes by itself changes the bounds of no element but its own".
@@ -5181,7 +5181,7 @@ found is answered under I or V, which would have come before it.
 
 - **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
   by its stale-frame check, with seeds 1 and 3 and 200 cases; the same
-  on `master` at 3602e09e.
+  on `master` at c5ab9159.
 - **Where**: seen in the navigator's space rail, the create-or-join
   button; the cause is not traced.
 - **What goes wrong**: a window's first pointer move, to the button's
@@ -5378,7 +5378,7 @@ found is answered under I or V, which would have come before it.
   name, the settings button and part of the dock buttons, and took their
   clicks. In a low window the words of an empty room list were drawn
   over the list of what is on screen below them.
-- **Since**: 2026-12-20 (b2d85970), both.
+- **Since**: 2026-12-20 (22209379), both.
 - **Would have caught it first**: the paint order check
   ([Z](#checks-the-entries-call-for)), had the walk drawn a window this
   small and read text as well as quads.
@@ -5398,7 +5398,7 @@ found is answered under I or V, which would have come before it.
   scrolls, but only by the wheel. A panel opened or chosen by key, from
   the menu or from a button had its tab out of sight, so the bar showed
   no tab as the open one.
-- **Since**: 2026-12-20 (b2d85970).
+- **Since**: 2026-12-20 (22209379).
 - **Would have caught it first**: the workspace walk
   ([W](#checks-the-entries-call-for)), judged by "the shown tab of every
   group is drawn within its bar".
@@ -7225,7 +7225,7 @@ found is answered under I or V, which would have come before it.
   first account's requests left seconds late, at the turn of the next
   account, so two accounts asked about one person at about the same
   time.
-- **Since**: e47a447b; that two accounts asked, only with D442.
+- **Since**: 72c035bf; that two accounts asked, only with D442.
 - **Would have caught it first**: account timing
   ([T](#checks-the-entries-call-for)): two accounts, one action, a store
   read of random length, judged by the instants their requests leave.
@@ -7371,7 +7371,7 @@ found is answered under I or V, which would have come before it.
   name all the width it may take, two fifths of the line, and the cut
   name is narrower. An emoji of several characters makes it worse, since
   GPUI counts each of them as wide as an emoji when it cuts.
-- **Since**: 700da9ca1 (D452).
+- **Since**: 5dcae9139 (D452).
 - **Would have caught it first**: rows of random names
   ([G](#checks-the-entries-call-for)), judged by "a text begins where
   the one before it ends".
@@ -10505,8 +10505,8 @@ found is answered under I or V, which would have come before it.
   had set, and `shift-u` lifted a ban nobody had, instead of opening the
   selected member's profile as the documents say. The palette and the
   member's menu still opened it.
-- **Since**: e47a447b (D440), which bound both keys an hour after
-  afbfb788 (D473) had bound them in the same list. The later row of the
+- **Since**: 72c035bf (D440), which bound both keys an hour after
+  7e564e98 (D473) had bound them in the same list. The later row of the
   table wins, and the startup check compares contexts as texts, so two
   contexts that hold in one place pass it.
 - **Would have caught it first**: a check that at one depth of each
@@ -11498,7 +11498,7 @@ found is answered under I or V, which would have come before it.
   place for it until it is laid out again. The editor took a row without
   a place for one far away, and went to it as to a jump. In a narrow
   panel the line that says what was changed also pushed the rows down.
-- **Since**: a70fbdd71, which built the list.
+- **Since**: 0bbc6c221, which built the list.
 - **Would have caught it first**: The workspace walk, with a second rule
   about what is selected: a press on something drawn whole leaves it
   where it is drawn. ([W](#checks-the-entries-call-for)). The walk
@@ -11750,7 +11750,7 @@ found is answered under I or V, which would have come before it.
 - **What goes wrong**: on a system without a keyring the first window is
   the one that asks for a passphrase. The taskbar, the window switcher
   and a screen reader have no name for it.
-- **Since**: 7f6e472, which added the window.
+- **Since**: ef824e2, which added the window.
 - **Would have caught it first**: clean machines
   ([Q](#checks-the-entries-call-for)), which looks for the window by its
   title on a system without a keyring.
@@ -11830,7 +11830,7 @@ found is answered under I or V, which would have come before it.
 - **What goes wrong**: `git fetch --depth 1` of `refs/tags/v*` ends with
   exit code 1 and no word while the repository has no such tag, so every
   run stops before it packs anything.
-- **Since**: 635699c2, which added the workflow.
+- **Since**: 7d844165, which added the workflow.
 - **Would have caught it first**: the change's own tests
   ([E](#checks-the-entries-call-for)): a run of the workflow as it
   lands. The run that passed before the landing was of the file without
@@ -11849,7 +11849,7 @@ found is answered under I or V, which would have come before it.
   locked screen, D636), `wer.dll` (no crash reports, D632) and, some
   landings later, `shlwapi.dll`. Every Windows since Vista has them, but
   the list does not, so the program is refused.
-- **Since**: bcdff16b, which landed after the last run that worked. B815
+- **Since**: 9359b3ff, which landed after the last run that worked. B815
   hid it for a day.
 - **Would have caught it first**: the change's own tests
   ([E](#checks-the-entries-call-for)): the packer's check of the DLLs,
@@ -12206,7 +12206,7 @@ found is answered under I or V, which would have come before it.
   tooltip, but draws nothing, and so do the icons beside "Emoji" and
   "Stickers" in the composer's picker. GPUI draws an icon only in a
   colour set on the icon itself; it takes none from its parent.
-- **Since**: 64924b576 (2026-12-23) for the log's.
+- **Since**: 75f6e676b (2026-12-23) for the log's.
 - **Would have caught it first**: a rule read from the sources: every
   icon that is made has a colour. No family fits, since nothing is run.
   It exists since this entry: `a11y::tests::every_icon_has_a_colour`.
@@ -12277,7 +12277,7 @@ found is answered under I or V, which would have come before it.
   maximized window in front gave it its smaller size instead of
   minimizing it, whichever program it belonged to, until Explorer was
   restarted.
-- **Since**: 92d1cc8af.
+- **Since**: 9d2b7dd8e.
 - **Would have caught it first**: the same tests on every OS
   ([O](#checks-the-entries-call-for)), with a second program's window on
   the real desktop that must answer clicks on its button in the same way
@@ -17196,7 +17196,7 @@ found is answered under I or V, which would have come before it.
   had never been fetched held only recent senders, with no indicator of
   partial member coverage and no opt-in action to sync missing member
   lists.
-- **Since**: `797d54792` / `48f26a441` (D1070).
+- **Since**: `da745b054` / `f6991689b` (D1070).
 - **Would have caught it first**: a spec audit against the design intent
   checking that capping the number of shown people never drops known
   memberships between already-emitted people and already-emitted rooms,
@@ -17305,7 +17305,7 @@ found is answered under I or V, which would have come before it.
 
 ### B1219. 2026-12-29, pointer events on `NetworkMapCanvas` panic with a re-entrant entity update
 
-- **Found by**: user running the installed build (`8aeed6eb4`) on a live
+- **Found by**: user running the installed build (`324b154b0`) on a live
   multi-room profile.
 - **Where**: `kyubi-ui::workspace::network_map::paint`
   (`NetworkMapCanvas::render`, `TriangleBatch`) and `network_map`
@@ -17322,7 +17322,7 @@ found is answered under I or V, which would have come before it.
   `paint_workspace_canvas` placed every member edge into one unbounded
   `PathBuilder::fill()` path rather than chunking contours
   (`MAX_CONTOURS = 512`).
-- **Since**: `8aeed6eb4` (Network Map isolated canvas entity & batched
+- **Since**: `324b154b0` (Network Map isolated canvas entity & batched
   renderer).
 - **Would have caught it first**: a workspace pointer-walk over every
   open view's interactive canvas (hover, drag, wheel) asserting no
@@ -17979,7 +17979,7 @@ found is answered under I or V, which would have come before it.
   does (0x800106ba) on a runner whose Defender service does not run. The
   step only makes the job faster. No app was built for that commit, and
   `just app-install --wait` would have ended with an error.
-- **Since**: `325393b7f`.
+- **Since**: `556d929b5`.
 - **Would have caught it first**: the change's own tests
   ([E](#checks-the-entries-call-for)): the script run with an
   `Add-MpPreference` that fails, judging that it exits 0.
@@ -17999,7 +17999,7 @@ found is answered under I or V, which would have come before it.
   and takes the new room for joined, so it stands in the navigator. At
   the next connection the homeserver doesn't name it, and it is told
   like the end of a stay, as a mention, by a name a stranger chose.
-- **Since**: D438 (44bed323e); before it the room stayed in the
+- **Since**: D438 (9b0c16a5e); before it the room stayed in the
   navigator for good. That a homeserver passes such an event on is
   inferred, not tried.
 - **Would have caught it first**: A fuzzer over the events the shell
@@ -18020,7 +18020,7 @@ found is answered under I or V, which would have come before it.
   over the people listed, so an account that may only let people in, and
   has read seven, went before a moderator whose list had two. The row
   then offered "Let in" alone, and the answer went out as that account.
-- **Since**: D742 (e51c328e8), on master for a day; nothing used the
+- **Since**: D742 (6c3841e73), on master for a day; nothing used the
   list yet but a snapshot.
 - **Would have caught it first**: the audit, had the rule been in the
   core: a decision over plain data stood in the shell (D15)
@@ -18039,7 +18039,7 @@ found is answered under I or V, which would have come before it.
   the person down without the reason, and the `a` after it let in the
   next person in the list. In the members view the same keys do the
   same.
-- **Since**: D742 (e51c328e8) in the members view.
+- **Since**: D742 (6c3841e73) in the members view.
 - **Would have caught it first**: the workspace walk
   ([W](#checks-the-entries-call-for)), if it typed whole sentences
   wherever a field is drawn and asked that no letter of them sends
@@ -18059,7 +18059,7 @@ found is answered under I or V, which would have come before it.
   invited all the same. And the key that agreed to turn one person down,
   pressed once more, a held `a` or a double click on "Let in" met the
   next person, whose row had moved up.
-- **Since**: D742 (e51c328e8) in the members view; the rest never
+- **Since**: D742 (6c3841e73) in the members view; the rest never
   landed.
 - **Would have caught it first**: the workspace walk
   ([W](#checks-the-entries-call-for)), with answers of the homeserver

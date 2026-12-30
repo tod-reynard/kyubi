@@ -7881,7 +7881,7 @@ to a verified rule begins with the verus-specifier.
       the code, the tests, the ledger, CI's runs and the Git history
       (2026-12-23). Finished items came here with a line of evidence,
       and the others were cut to what is left. What was cut, history of
-      the work included, is in `TODO.md` at `f95a3d63`. Not checked by
+      the work included, is in `TODO.md` at `3bd7712e`. Not checked by
       running anything: the tests named are those CI runs on
       `origin/master`.
 
@@ -9579,9 +9579,9 @@ to a verified rule begins with the verus-specifier.
       80 colours; `kyubi-matrix` pins the seed's layout. Left: the
       mutation pass (D84), the property tests below, and timing the
       growth at theme load on CI (a debug build pays it once per process
-      for each theme and switch). Done 2026-12-20: landed as `ba809a3c7`
-      (the frozen spec), `b2d85970d` (the proof and D120) and
-      `9887d4dd3` (the shell), each through `just land` with CI whole,
+      for each theme and switch). Done 2026-12-20: landed as `a8b711722`
+      (the frozen spec), `222093798` (the proof and D120) and
+      `e1347d85a` (the shell), each through `just land` with CI whole,
       and installed; the mutation pass (D84) rejected 38 of 38 planned
       mutants (`77b0938ea`, ledger entry "Identity colours, the mutation
       pass"). What is left is in "Identity colours: follow-ups" and
@@ -9625,7 +9625,7 @@ to a verified rule begins with the verus-specifier.
       reported as a syntax error (bug B17 in
       [bug-ledger.md](docs/bug-ledger.md), 2026-12-19). The nightly fuzz
       runs 49709356962 (2026-12-16, on `6720f32c9`, not `62a688f1` as
-      this item first said) and 50436711571 (2026-12-19, on `fb79c1978`)
+      this item first said) and 50436711571 (2026-12-19, on `119279b80`)
       stopped in toml_edit 0.25.21's `parser/document.rs` ("setting a
       key should set a suffix" or "prefix"): an inline table whose
       dotted key runs to the recursion limit with no value, then a table
@@ -9983,7 +9983,7 @@ to a verified rule begins with the verus-specifier.
       full run of `ci.yml` in its new form (run 49998423702: every job
       passed, trial jobs included, `gate` after 13.8 minutes with several
       caches missing). The quick check took 93 s.
-      After landing (23399c8f): `on-ci.yml` on Linux and Windows (runs
+      After landing (b40e0859): `on-ci.yml` on Linux and Windows (runs
       50005338968 and 50005344495), and `just ctl-fetch` of the Windows
       build.
 

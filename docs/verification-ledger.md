@@ -32468,7 +32468,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   The revision itself had not been audited when this was written. Added
   later on 2026-12-17: the auditor of the entry "Drops and layout tree
   (a whole tab group, D102)" read component 44 as it was frozen here
-  (`a8c53c977`) in full, with no new finding. Not reviewed by a person.
+  (`dcc4dfc4c`) in full, with no new finding. Not reviewed by a person.
   Neither component is on the high-stakes list.
 
 - **Upgrade breakage**: none.
@@ -32593,8 +32593,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Spec review**: the audit of the first freeze, in the entry before
   this one. The revision that was proved had not been audited when this
   was written, nor has a person reviewed it. Added later on 2026-12-17:
-  the auditor of the next entry read component 44 of it (`a8c53c977`,
-  proved in `7925e7c40`) in full, with no new finding. The proof found
+  the auditor of the next entry read component 44 of it (`dcc4dfc4c`,
+  proved in `ab54be151`) in full, with no new finding. The proof found
   no statement that is wrong. Neither component is on the high-stakes
   list.
 
@@ -32792,7 +32792,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      [TODO.md](../TODO.md).
 
   The same audit read component 44's freeze before this one
-  (`a8c53c977`, proved in `7925e7c40`) in full, with no new finding. The
+  (`dcc4dfc4c`, proved in `ab54be151`) in full, with no new finding. The
   second freeze has not been audited. Nothing here was reviewed by a
   person. Neither component is on the high-stakes list.
 
@@ -38948,7 +38948,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   Fable audit of 2026-12-19 had covered; the others whole. The record,
   with every finding and where it went, is
   [audits/2026-12-19-fable-second-look.md](audits/2026-12-19-fable-second-look.md).
-  Read at `3541d61e7`, whose tree landed as `0c26abd4c`; four reports at
+  Read at `3541d61e7`, whose tree landed as `92226de02`; four reports at
   `602e9dd87` and two at `cb5691a58`, which differ from it under
   `crates/` and `tor/` only in the layout's `props.rs`. Nothing was
   specified or proved.
@@ -39170,7 +39170,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     and the narrow-palette lemma kept for grown palettes.
   - Wrong 2: UC-12's reading called the design silent on when the frame
     shows, where ui-and-keyboard.md's Focus rules (proposed) frame the
-    focused group always and the built shell, since `180f62839`, frames
+    focused group always and the built shell, since `96738206b`, frames
     no lone group and none in a dock. The built rule stays in the spec,
     since when the frame shows is outside this work; the reading is
     corrected to say it follows the built shell and conflicts with the
@@ -39366,7 +39366,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**: no proof. The independent mutation pass
   ([D84](architecture.md#decision-records)) over the identity colours as
-  landed on `master` at `9887d4dd3`:
+  landed on `master` at `e1347d85a`:
   [42. User colours](verification.md#42-user-colours), UC-7 to UC-13 in
   `kyubi-core::identity`, and
   [47. Palette expansion](verification.md#47-palette-expansion), PX-1 to
@@ -39374,8 +39374,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   entry "Identity colours, not verified" above (36 at the freeze, 37 and
   38 after the audit) and none of its own. All 38 are rejected; no
   planned mutant survives. The frozen statements were read at the
-  freezing commit `ba809a3c7`: no `spec fn`, `requires`, `ensures` or
-  type invariant of the two modules differs between it and `9887d4dd3`,
+  freezing commit `a8b711722`: no `spec fn`, `requires`, `ensures` or
+  type invariant of the two modules differs between it and `e1347d85a`,
   where only bodies, proofs and doc comments changed.
 
 - **Kind**: core (`kyubi-core`).
@@ -39392,7 +39392,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   body is a clone of the function as proved, so the clones carry the
   exec bodies with their `proof` blocks and loop invariants, copied by a
   script, and those were read. The proofs of the lemmas were not read;
-  their statements were, at `ba809a3c7`.
+  their statements were, at `a8b711722`.
 
 - **Size**: no line of `master` changed. The clones lived in scratch
   copies of `identity.rs` and `palette.rs`, appended inside each
@@ -39451,7 +39451,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     37;
   - 10 slips refused by the gate in a private helper's contract (the
     prover's, not frozen: the helpers came with the proof commit
-    `b2d85970d`), in a loop invariant of the prover's, or by the
+    `222093798`), in a loop invariant of the prover's, or by the
     resource limit, each with an input from the model on which a frozen
     statement is false: 1 to 9 and 12;
   - 11 misreadings by an argument alone, an input from the model on
@@ -39632,7 +39632,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: the frozen spec, unchanged, read at `ba809a3c7`.
+- **Spec review**: the frozen spec, unchanged, read at `a8b711722`.
 
 - **Upgrade breakage**: none.
 
@@ -39976,7 +39976,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   a stub again (D71), returning no pieces, and its five exec helpers
   (`one`, `plain`, `escape`, `push_hex`, `digit`), which the stub leaves
   unused and the erased build would refuse as dead code, are removed;
-  their proved form is in `26f6e62d6` for the prover to take back.
+  their proved form is in `a1d77eb50` for the prover to take back.
 
 - **Effort**: one session, about 08:21 to 08:50 UTC. The draft commit
   `ba5a21370`, pushed at 08:30 UTC, holds the frozen commit's
@@ -40189,7 +40189,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Size**: `id_escape.rs` grows from 1,190 to 1,643 lines; the diff
   adds 459 lines and removes 6. Exec: the body of `escape_identifier`
   and the five helpers `one`, `plain`, `escape`, `push_hex` and `digit`,
-  taken back from `26f6e62d6`; the body's only change is its plain test,
+  taken back from `a1d77eb50`; the body's only change is its plain test,
   `0x20 <= c && c <= 0x7E` where it was `c < 0x80`, with the proof
   blocks' IE-1, IE-4 and IE-5 clauses restated to match the contract.
   Proof: the private `lemma_escape` now ensures each character of an
@@ -52969,7 +52969,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Joined, `lemma_runs_new` of `log_filter.rs`, which no line of this
     change touches, met the resource limit; the steadier proof that
     landed on master meanwhile verifies. No limit was raised.
-  - The gate over the join with master (97100acb),
+  - The gate over the join with master (1299661f),
     `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`:
     5,847 verified, 0 errors. `scripts/verus-api-check.py`: 512 files, 0
     findings.

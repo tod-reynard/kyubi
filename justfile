@@ -510,6 +510,13 @@ merge-records:
 attention:
     uv run --no-project python scripts/attention.py
 
+# Say where the settings of origin's GitHub repository differ from
+# .github/repository.json, and set them with `--apply`: for a new repository,
+# once it exists and again once CodeQL has run (scripts/github_setup.py).
+[doc("Compare the GitHub repository's settings with the file, or set them")]
+github-setup *args:
+    uv run --no-project python scripts/github_setup.py {{ args }}
+
 # What kyubi waits for in other projects, from docs/upstream.toml: what has
 # come, and what to do then (scripts/upstream.py, D760). upstream.yml runs it
 # each week. It only reads. With names, those entries alone.

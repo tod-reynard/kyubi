@@ -742,5 +742,5 @@ account; polls and other module content stay out for now.
   event follows from the event format and was not re-read today.
 - fzf `master`, `man/man1/fzf.1`: `tab` is `toggle+down`, `shift-tab`
   `toggle+up`.
-- Kyubi at `origin/master` `07a3c7e`: the documents and code paths named
+- Kyubi at `origin/master` `cb5db31`: the documents and code paths named
   above.

@@ -15,7 +15,7 @@ and mksquashfs for the AppImage, makensis for the installer.
 
 The version is the workspace's, and for a build between two releases the
 commit's time and hash too, so that a later build has a higher version:
-0.0.0+20261223141923.f95a3d63d. A build of the tag v<version> has the
+0.0.0+20261223141923.3bd7712ea. A build of the tag v<version> has the
 version alone.
 
 Before it packs anything, it refuses programs that hold a path of the

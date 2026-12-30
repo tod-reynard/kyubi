@@ -1446,7 +1446,7 @@ Three refinements of the classes:
 ### The audit of 2026-12-18
 
 Every locked crate of both workspaces was sorted into the classes on
-2026-12-18, at `origin/master` `fac93d23b`. That was a sorting by
+2026-12-18, at `origin/master` `fd907e3ed`. That was a sorting by
 numbers: the crates in Review that others bring in were not judged one
 by one, and the move to the official `gpui` on 2026-12-21
 ([D137](architecture.md#decision-records)) came after it. The full

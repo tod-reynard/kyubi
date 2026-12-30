@@ -3,7 +3,7 @@
 Status: **accepted in outline** on 2026-12-21 as D145 and D146
 ([decision records](../architecture.md#decision-records)), with Q420 and
 Q421 answered; the details those records list as proposed are proposed.
-Researched the same day at master ce5895f. Nothing of it is built. It
+Researched the same day at master dfdc606. Nothing of it is built. It
 covers where a setting may be set and where the values of a single room
 are stored. The settings editor's look, search and widgets are separate
 work. D134, which makes profiles the boundary between accounts that must

@@ -194,6 +194,17 @@ def sandbox():
         yield Sandbox(Path(tmp))
 
 
+def test_a_session_link_stays_out() -> None:
+    with sandbox() as box:
+        box.commit("step one", b="b1\n")
+        before = box.git("ls-remote", "origin")
+        for line in ("Claude-Session: https://claude.ai/code/session_x", "See https://claude.ai/code/session_x."):
+            (box.tmp / "message").write_text(f"Land the feature\n\n{line}\n", encoding="utf-8")
+            status, report = box.land()
+            expect("a message with a session link does not land", (status, "account" in report), (2, True))
+        expect("and nothing was pushed", box.git("ls-remote", "origin"), before)
+
+
 def test_landing() -> None:
     with sandbox() as box:
         box.commit("step one", b="b1\n")
@@ -1383,7 +1394,7 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-BOTH = (test_landing, test_local_master, test_failure, test_unanswered, test_lock, test_free, test_refusals, test_two_commits,
+BOTH = (test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
 TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_unblocks, test_prepared,
                                    test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure,

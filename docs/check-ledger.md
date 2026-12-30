@@ -603,7 +603,7 @@ this ledger existed.
 - **Check**: clippy with warnings denied, the landing's CI run on
   `ci/landing` for 14d5fd703 (job 155618293821, Linux).
 - **Change under test**: the branch `t3/wake-sync-on-resume-network`
-  merged with `origin/master` fb79c1978, the platform's wake hooks
+  merged with `origin/master` 119279b80, the platform's wake hooks
   (D111).
 - **What failed**: `clippy::drop_non_drop` on `drop(watch)` in
   `wake.rs`'s test `the_watch_registers_and_ends`: off Windows the watch
@@ -621,7 +621,7 @@ this ledger existed.
 - **Check**: the build in the landing's CI run 50435746606 (job
   `a11y-linux`, the first to compile `kyubi-matrix`) for 4e7aa39ad.
 - **Change under test**: the branch `t3/wake-sync-on-resume-network`
-  merged with `origin/master` fb79c1978, which had added the layout log
+  merged with `origin/master` 119279b80, which had added the layout log
   events beside this branch's wake events.
 - **What failed**: E0062, the fields `name`, `level` and `fields`
   specified more than once in `log_events.rs`'s `EVENTS`.
@@ -801,7 +801,7 @@ this ledger existed.
 
 - **Check**: Verus on `kyubi-core`, `check-verus` run 50436422314,
   Linux, on the new-tab branch after its merge of `origin/master` at
-  `fb79c1978` (the restored window, D110): 4661 verified, 1 error.
+  `119279b80` (the restored window, D110): 4661 verified, 1 error.
 - **Change under test**: LT-57 and `open_in_place` (D112), merged with
   master's restored-window loaders; both verified apart, the branch in
   run 50433438096 and master in its landing CI run 50433050444.
@@ -842,9 +842,9 @@ Backfilled on 2026-12-19 (issue 2).
 
 - **Check**: the view test
   `kyubi-ui::workspace::preset_tests::the_start_panel_names_the_presets_own_keys`,
-  the nightly `ci-macos` run 50439735656 on master at `37bc25e8e`, its
+  the nightly `ci-macos` run 50439735656 on master at `e8b5dbb38`, its
   `test` job; also run 50428482839 on `t3/wake-sync-on-resume-network`.
-- **Change under test**: master; the test came with `7925e7c40` (the
+- **Change under test**: master; the test came with `ab54be151` (the
   kyubi keymap), the first commit under it that a macOS run tested.
 - **What failed**:
   `leads.contains(&("ctrl-h j k l", "move between panels"))` was false.
@@ -885,7 +885,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-19, fuzz target `settings_toml`, upstream
 
 - **Check**: the fuzzer `settings_toml`, the nightly `fuzz` run
-  50436711571 (job 155622977281) on master at `fb79c1978`.
+  50436711571 (job 155622977281) on master at `119279b80`.
 - **Change under test**: master, still on toml_edit 0.25.21; the fix of
   the entry above was released on 2026-12-17 and not yet pinned.
 - **What failed**: the same panic at `src/parser/document.rs:198`,
@@ -922,7 +922,7 @@ Backfilled on 2026-12-19 (issue 2).
   `kyubi-e2e::it outage::a_wake_brings_an_offline_account_back_before_its_delay`,
   mock tier, the landing's `e2e` job 155730060870 (`ci` run 50470402889)
   on `ff72fd8cf`, the landing commit of `t3/fix-toml-parser-panic` on
-  master `837f04655`.
+  master `35e602d4c`.
 - **Change under test**: toml_edit 0.25.22 and D113's guard on the
   settings readers, which this test does not reach: it drives a
   `kyubi-matrix` account actor through a mock relay and reads no
@@ -1555,7 +1555,7 @@ Backfilled on 2026-12-19 (issue 2).
 
 - **Check**: the `fmt` job of the landing CI (`just fmt-check`, its
   `cargo verus fmt --check --all`), job 155744440664, on b54bb0083, the
-  landing of `t3/verified-core-spec-audit-fixes` on master b52122473.
+  landing of `t3/verified-core-spec-audit-fixes` on master 5f1659665.
 - **Change under test**: the one-time audit's spec fixes, proofs and
   shells.
 - **What failed**: `crates/kyubi-core/src/layout/props.rs` was not as
@@ -1577,7 +1577,7 @@ Backfilled on 2026-12-19 (issue 2).
 
 - **Check**: the same end-to-end test, the landing's `test` job
   155745822028 on 0b17047dd, the landing commit of
-  `t3/verified-core-spec-audit-fixes` on master b52122473: 1312 of 1313
+  `t3/verified-core-spec-audit-fixes` on master 5f1659665: 1312 of 1313
   passed.
 - **Change under test**: the one-time audit's spec fixes, proofs and
   shells. Its key-pool answers moved the account actor's forwarders to
@@ -1601,7 +1601,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Check**: the read-back test of secret copies, run by name in the
   landing's `test (ubuntu-26.04)` job 155748665697 on a884b8455, the
   landing commit of `t3/verified-core-spec-audit-fixes` on master
-  b52122473; the workspace's own tests had passed, 1313 of 1313.
+  5f1659665; the workspace's own tests had passed, 1313 of 1313.
 - **Change under test**: the one-time audit's spec fixes, proofs and
   shells; nothing in `kyubi-ui`'s `secret_clipboard` or its dependencies
   changed.
@@ -1773,7 +1773,7 @@ Backfilled on 2026-12-19 (issue 2).
   `kyubi-e2e::it outage::a_recovered_account_starts_its_delays_over`,
   mock tier, the landing's `test (windows-2025)` job 156212282895 on
   `58db650a1`, the landing commit of the Windows icon and the window
-  bar's `Kyubi` on master `160b1ba8e`: 1 of 1337 failed.
+  bar's `Kyubi` on master `b1c70d5f2`: 1 of 1337 failed.
 - **Change under test**: a build script that embeds an icon resource in
   the `kyubi` binary, an SVG asset and two strings in `kyubi-ui`, none
   of which this test reaches: it drives a `kyubi-matrix` account actor
@@ -1932,7 +1932,7 @@ Backfilled on 2026-12-19 (issue 2).
   `kyubi-ui workspace::session_tests::a_read_file_is_restored_set_aside_and_saved`,
   the landing's `test-ui (windows-2025)` job 156242169825 on
   `0a01cdfcc`, the landing commit of the identity-colour switches on
-  master `314bf7f7a`: it failed at seed 18 of the 50-seed run.
+  master `ef9144445`: it failed at seed 18 of the 50-seed run.
 - **Change under test**: per-element identity-colour switches and the
   focused frame's colour (D116, D117), drawing code and settings, none
   of which this test reaches: it restores, sets aside and saves a
@@ -1958,7 +1958,7 @@ Backfilled on 2026-12-19 (issue 2).
 
 - **Check**: `a11y-linux` (`just e2e --tier a11y`), run 50656235848 of
   `just land` on `5897121b1`, the landing commit of D118 and D119 on
-  master `6bff8f10d`.
+  master `eba296bcf`.
 - **Change under test**: the `kyubi` preset without a leader (D119).
 - **What failed**: `a11y::every_view_meets_the_accessibility_contract`:
   "which-key: no \"Pending keys\" status with hints after `space`".
@@ -1994,7 +1994,7 @@ Backfilled on 2026-12-19 (issue 2).
   `kyubi-e2e::it outage::a_recovered_account_starts_its_delays_over`,
   mock tier, the landing's `test (windows-2025)` job 156327104355 on
   `d39227f86`, the landing commit of bug B80's fix on master
-  `eef2dc4b6`: 1 of 1362 failed.
+  `c9f4149a7`: 1 of 1362 failed.
 - **Change under test**: the page size of the account actor's room-list
   views (`WHOLE_LIST`), which this test does not reach: its account
   holds one room, so the entry streams are the same under either page
@@ -2158,7 +2158,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Check**: clippy with warnings denied on the test target
   `layout_props`, the landing's `clippy` jobs on Linux and Windows
   (156356357934, 156356357954) on landing commit `ecb6c5080` over master
-  `b2d85970d`.
+  `222093798`.
 - **Change under test**: the shell's calls into the verified identity
   colours, with the new `tests/core/identity_colours.rs`.
 - **What failed**: `clippy::assert_is_empty` on
@@ -2178,7 +2178,7 @@ Backfilled on 2026-12-19 (issue 2).
   `cargo verus focus ... --verify-only-module palette`), on scratch
   commits of the identity colours' mutation pass on
   `ci/identity-mutants` (`b606369db`, `fad56007f`): `master`'s
-  `palette.rs` at `9887d4dd3` with mutant clones, controls and a
+  `palette.rs` at `e1347d85a` with mutant clones, controls and a
   refutation appended to its `verus!` block.
 - **Change under test**: none to `lemma_expansion_says` or anything it
   calls; the module gained functions only.
@@ -2383,7 +2383,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-20, `cargo deny` on the monospace identifiers' landing, slip
 
 - **Check**: `cargo deny` in the clippy job of the landing CI run of
-  `ecb4620a6` (the branch's one commit on master `28e86a99c`).
+  `ecb4620a6` (the branch's one commit on master `58029c1db`).
 - **Change under test**: D123's font check, which made `ttf-parser`
   0.25.1 a dev-dependency of `kyubi-ui`.
 - **What failed**: `error[unmaintained]`, RUSTSEC-2026-0192, on
@@ -2480,7 +2480,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Check**: the kyubi-ui view test
   `a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge`,
   which passed in on-ci run 50702554760 and in the landing of
-  `26f6e62d6`.
+  `a1d77eb50`.
 - **Change under test**: D125's row head on one baseline (bug B82).
 - **What failed**: nothing failed, and that was the failure. The owner
   measured the CI screenshot of the same build by ink profile: the user
@@ -2767,7 +2767,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-21, emoji branch fails to resolve on gpui 0.3.0, conflict
 
 - **Check**: `cargo clippy -q -p kyubi-ui --all-targets` in the cloud
-  container, on a trial merge of `origin/master` at `fe4151a` into the
+  container, on a trial merge of `origin/master` at `1809115` into the
   emoji branch, before landing.
 - **Change under test**: D133's shell in `kyubi-ui`, which asked for
   `unicode-properties` `^0.1.5`.
@@ -2796,7 +2796,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Cause**: found on 2026-12-22: matrix-sdk drops a request whose
   sending device it has not stored yet (Q247). Landed again unchanged,
   as AGENTS.md allows once for a test the change cannot reach, the same
-  test passed (`ec4b654b8`).
+  test passed (`1d8ad1557`).
 - **Bug**: none known.
 - **Follow-up**: the [TODO.md](../TODO.md) item on this test's timeout.
 - **Model**: `claude-opus-5-5`, in Claude Code.
@@ -2825,7 +2825,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Check**: `cargo deny` (the `deny` recipe) in the clippy job
   156977561284 of a landing run on Linux, at `23b2c98ef`.
 - **Change under test**: D138's row notes, merged with master at
-  `fe4151adc`; neither changed a dependency.
+  `1809115d4`; neither changed a dependency.
 - **What failed**: six advisories published against the locked
   `matrix-sdk` and `matrix-sdk-crypto` 0.20.0, RUSTSEC-2026-0699 to
   RUSTSEC-2026-0704, among them a homeserver injecting a master signing
@@ -3044,7 +3044,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Check**: `just land`'s CI, the `test-ui` job (ubuntu-26.04) on the
   landing commit `b95f5c520`, job 157225969334, with `ITERATIONS=50`.
 - **Change under test**: D143, raster images drawn one pixel to one
-  device pixel, merged with master at `dc493eca2`.
+  device pixel, merged with master at `cf528a001`.
 - **What failed**: "nothing yet" at `picture.rs:288` on seed 1; seed 0
   passed.
 - **Cause**: the test's. The thumbnail cache is thread-local, and GPUI
@@ -3060,8 +3060,8 @@ Backfilled on 2026-12-19 (issue 2).
 
 ### 2026-12-21, clippy on the test of a window's own settings, slip
 
-- **Check**: clippy, the `check` run 50917966796 on
-  a branch of its own at `3b86e7e`.
+- **Check**: clippy, the `check` run 50917966796 on a branch of its own
+  at `3b86e7e`.
 - **Change under test**: settings read in their own profile (D145).
 - **What failed**: `assertions_on_result_states` on
   `assert!(switched.is_ok())` in a new view test.
@@ -3433,8 +3433,8 @@ Backfilled on 2026-12-19 (issue 2).
 
 ### 2026-12-22, clippy on the zoom's profile test, slip
 
-- **Check**: clippy, the `check` run on a branch of its own
-  at `640059e8`.
+- **Check**: clippy, the `check` run on a branch of its own at
+  `640059e8`.
 - **Change under test**: the merge of the zoom (D170) with D145 and
   D150.
 - **What failed**: `semicolon_if_nothing_returned` on the last statement
@@ -3621,7 +3621,7 @@ Backfilled on 2026-12-19 (issue 2).
   device pixel.
 - **What failed**: no verdict; the job reached its 150-minute limit
   while CBMC was solving and was cancelled. The harness landed with D143
-  (`14f702e48`) before its result was read.
+  (`c561533f4`) before its result was read.
 - **Cause**: the harness compares a quotient of symbolic `f32`s with its
   bounds, which is too hard for the solver. The nightly runs every
   harness in one job, so this one would have used up its time.
@@ -3651,7 +3651,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-22, `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line` after the zoom, wrong check
 
 - **Check**: `cargo test -p kyubi-ui --lib` in the cloud container, on
-  the merge of master at `19a6cde4`.
+  the merge of master at `a806468d`.
 - **Change under test**: the sender's avatar over a row's two lines,
   merged with the interface zoom (D170).
 - **What failed**: at a text size of 20 the avatar ended 1.5 pixels
@@ -4400,7 +4400,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-22, the end-to-end tests of room settings and thread receipts, slips
 
 - **Check**: the `e2e` job (real tier) of the shared landing run on
-  `3b69fcc4`, which held the sealed room settings (D146).
+  `afb49035`, which held the sealed room settings (D146).
 - **Change under test**: the sealed room settings.
 - **What failed**:
   `room_settings::a_rooms_own_flag_value_comes_back_by_room_key` hung
@@ -4813,7 +4813,7 @@ Backfilled on 2026-12-19 (issue 2).
   `kyubi-matrix`, run by another session in a loaded cloud container; it
   failed once, and five runs of it alone passed.
 - **Change under test**: none that reaches it; it is on master since
-  97100acb (D300).
+  1299661f (D300).
 - **What failed**: the account counted one piece of work after the last
   answer, and the test expects none.
 - **Cause**: a flaky test. The task answers first and leaves the count
@@ -5331,7 +5331,7 @@ Backfilled on 2026-12-19 (issue 2).
 
 ### 2026-12-23, the a11y tier on Windows after a landing, bug
 
-- **Check**: `gui-windows` of `ci.yml` on master at `8586d960`, run
+- **Check**: `gui-windows` of `ci.yml` on master at `405f69e8`, run
   51213287486, which no landing waits for.
 - **Change under test**: none that reaches it; the same commit had
   passed the same job before it landed (run 51205690004).
@@ -5730,7 +5730,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: both run unconstrained, as the tests of pins do. The
   TODO item on mock servers dropped by themselves holds the rest.
-- **Model**: not looked up; the first came with b2d85970 or before it.
+- **Model**: not looked up; the first came with 22209379 or before it.
 
 ### 2026-12-23, `e2ee::sign_out_ends_the_device_on_the_server_and_stop_ends_the_actor`, flake
 
@@ -9325,7 +9325,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-26, fuzz target `attachment`, bug
 
 - **Check**: the fuzzer `attachment`, the nightly `fuzz` run 51889575749
-  (job 160427598818) on master at `987af2bb8`.
+  (job 160427598818) on master at `3d0514c3a`.
 - **Change under test**: master; the target, `image` 0.25.10 and
   `image-webp` 0.2.4 had been in it unchanged.
 - **What failed**: "out-of-memory (malloc(3841982632))" on a synthetic
@@ -9447,7 +9447,7 @@ Backfilled on 2026-12-19 (issue 2).
   more arguments.
 - **What failed**: `the_file_watchers_records_are_not_kept` calls it
   with the two it took before.
-- **Cause**: that test came to master with the settings files (e314a515)
+- **Cause**: that test came to master with the settings files (435bfbfa)
   after the request was filed. Git merged the two without a conflict,
   and a request that waits is not compiled with what lands before it.
 - **Bug**: none.
@@ -9672,7 +9672,7 @@ Backfilled on 2026-12-19 (issue 2).
 
 - **Check**: `packages.yml`, run 51945860002, the step that makes the
   packages.
-- **Change under test**: master at 6b13b340e, after some thirty other
+- **Change under test**: master at b850fcfc3, after some thirty other
   features had landed.
 - **What failed**: `kyubi.exe` needs `wtsapi32.dll` and `wer.dll`, which
   the packer's list lacked, and `shlwapi.dll` from run 51980259559 on.
@@ -10404,7 +10404,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-26, CI's `fmt` job on two landings with D444, slip
 
 - **Check**: CI's `fmt` job (`cargo verus fmt --check`), in the shared
-  landing runs `7711f85f2` and `25d0cc1d8`.
+  landing runs `c089c47b7` and `25d0cc1d8`.
 - **Change under test**: D444, and the features that waited with it.
 - **What failed**: the layout of `crates/kyubi-core/src/person.rs`,
   which stopped both runs.
@@ -10420,7 +10420,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-27, a link into a room before the leave was synced, flake
 
 - **Check**: the tests of `kyubi-matrix` on Windows, in the landing run
-  43d82c6de.
+  ade501040.
 - **Change under test**: none that the test reaches.
 - **What failed**:
   `quotes::a_linked_message_of_a_room_left_since_is_not_asked_for`: the
@@ -10993,7 +10993,7 @@ Backfilled on 2026-12-19 (issue 2).
   `clippy (ubuntu-26.04)` job 162265045646 of landing run 52453459899 on
   `ci/landing`, at `f08ed394b`.
 - **Change under test**: D1070's 2D profile network map merged onto
-  `origin/master` (`ad3c7fd9e`); neither changed `zbus`.
+  `origin/master` (`dcf0afc3b`); neither changed `zbus`.
 - **What failed**: RUSTSEC-2026-0724 (published 2026-12-26 against
   `zbus <5.19.1` and `<6.9.0`): a peer on D-Bus sending a message with
   an unknown header field or unknown flag cuts the program off from the
@@ -11159,7 +11159,7 @@ Backfilled on 2026-12-19 (issue 2).
   `clippy (ubuntu-26.04)` job 162906354673 of landing run 52642037902 on
   `ci/landing`, at `6fc452b01`.
 - **Change under test**: B1219's `NetworkMapCanvas` re-entrancy fix
-  merged onto `origin/master` (`ed382d0ab`); it changed no manifest.
+  merged onto `origin/master` (`48aaa7b7e`); it changed no manifest.
 - **What failed**: RUSTSEC-2026-0740 (published 2026-12-29 against
   `zbus <5.19.2` and `<6.10.0`) and RUSTSEC-2026-0741 (against
   `zvariant` 5.0.0 to 5.15.1). `just clippy` itself passed.
@@ -11267,7 +11267,7 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-30, `app.yml` on a runner without Defender, bug
 
 - **Check**: `app.yml` run 52654532376 on `master`, job
-  `build (windows-2025, kyubi)`, at `00bb25203`.
+  `build (windows-2025, kyubi)`, at `e420f186a`.
 - **Change under test**: none of its own: the same files had been built
   an hour before, at another commit.
 - **What failed**: "Exclude build paths from Windows Defender", with
@@ -11284,7 +11284,7 @@ Backfilled on 2026-12-19 (issue 2).
 
 - **Check**: "needs only what every Windows 10 has" in
   `ci-windows.yml`'s job `test` (`scripts/windows_needs.py`), run
-  52682458414 on `master` at `63108a194`, and the one before it.
+  52682458414 on `master` at `ec9ce3a66`, and the one before it.
 - **Change under test**: a theme's fonts go through the sanitizer
   (D1005), which is C++.
 - **What failed**: `kyubi.exe` and `kyubi-decoder.exe` need
@@ -11390,8 +11390,8 @@ Backfilled on 2026-12-19 (issue 2).
 ### 2026-12-30, a socket is taken for a file that removing left, wrong check
 
 - **Check**: `packages.yml`'s `try-linux` (`packaging/linux/try.sh`), on
-  all seven distributions, runs of `master` at `b15c0376c` and
-  `33315e643` (52739041447).
+  all seven distributions, runs of `master` at `491f00ab8` and
+  `0ae2a9846` (52739041447).
 - **Change under test**: links from outside kyubi (D711), whose second
   start gives a link to the first over a socket.
 - **What failed**: "removing left files": `run/kyubi-*.sock`.

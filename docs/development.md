@@ -52,6 +52,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/package.py`, `scripts/third_party.py`, `packaging/` | Make the Windows installer and the Linux AppImage from the built programs, with the licences of others, and try them on clean machines (D800; `packaging/windows/try.ps1`, `packaging/linux/try.py`) |
 | `scripts/attention.py` | Lists what no landing waits for: failed nightlies, issues workflows filed, security alerts (`just attention`) |
 | `docs/upstream.toml`, `scripts/upstream.py` | What kyubi waits for in other projects, and the check of it (D760; `just upstream`); `scripts/upstream-test.py` tests it (`just upstream-test`) |
+| `scripts/github_setup.py`, `.github/repository.json` | The GitHub repository's settings, its Pages, environment and labels, and the security alerts that were dismissed, with why: compared, or set in a new repository (`just github-setup [--apply]`) |
 | `scripts/origin_repo.py` | Names this clone's own repository to `gh`, in a fork too (`just gh`) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | The full CI for Windows and Linux (macOS nightly, in `ci-macos.yml`); its `gate` job decides whether a commit may reach `origin/master` (D93) |
@@ -184,6 +185,9 @@ checks (D25), are in
   `just upstream-lint`, part of `just lint`, finds a wait that is not on
   the list
   ([testing-and-automation.md](testing-and-automation.md#what-kyubi-waits-for-in-other-projects)).
+- `just github-setup` says where the GitHub repository's settings differ
+  from `.github/repository.json`, and `--apply` sets them. Change a
+  setting in the file, and then with this.
 - `just gh <args>` is `gh` on this clone's `origin`. Use it for every
   `gh` call, so that a fork's clone uses the fork.
 - `just ctl-fetch [<commit>]` downloads CI's automation build of a

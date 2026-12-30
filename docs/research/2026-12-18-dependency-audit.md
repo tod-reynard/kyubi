@@ -22,7 +22,7 @@ here from those; **[S]** from a search result not otherwise checked;
   registry packages, of which 1,066 are built for some target and 125
   are locked but never built (optional dependencies no feature turns on,
   for any target); `tor/Cargo.lock` holds 528, of which 478 are built.
-  Locked at commit `fac93d23b` (`origin/master`, 2026-12-18) [V].
+  Locked at commit `fd907e3ed` (`origin/master`, 2026-12-18) [V].
 
 - **By class** (the rule's first match; the "not built" column is
   outside the rule) [V]:
@@ -2210,4 +2210,4 @@ All read 2026-12-18.
     <https://www.torproject.org/static/findoc/code_audits/Cure53_audit_jul_2025.pdf>.
 11. Local: `Cargo.lock`, `tor/Cargo.lock`, `deny.toml`, the workspace
     manifests, and the locked sources in the cargo registry, at
-    `fac93d23b`.
+    `fd907e3ed`.

@@ -3,7 +3,7 @@
 Read-only research for the question "why is the heart a text symbol on
 Windows, which emoji and icon sets could Kyubi bundle, and could icons
 be switchable themes". Nothing in the repository was changed. Checked
-against kyubi `master` at `b2f96a1`, the locked `gpui-pre` 0.3.14
+against kyubi `master` at `f601859`, the locked `gpui-pre` 0.3.14
 sources from crates.io, and the font files themselves (fontTools and
 HarfBuzz). Claims that rest on search or recall are marked.
 
@@ -89,7 +89,7 @@ Notes on licences:
 
 `crates/kyubi-ui/assets/icons/` holds 33 hand-written SVGs (16 px grid,
 stroke 1.6, `currentColor`-style masks), 14.9 KB in all, SPDX "The Kyubi
-contributors". They were added in `901d337` (2026-12-18, Co-Authored-By
+contributors". They were added in `6a7b59a` (2026-12-18, Co-Authored-By
 Claude Opus 5.5) for the Suzuri design. So yes: drawn by an AI, not
 taken from a set. `assets.rs` exposes them as an `Icon` enum; `icon()`
 draws them with GPUI's `svg()`, which paints a mask in the text colour.

@@ -10,7 +10,7 @@
 
 Labels: **[R]** read on 2026-12-26 in the linked source or in the
 crate's own source; **[C]** from the crates.io or PyPI API that day;
-**[M]** measured in kyubi's tree at `16c91da`; **[S]** seen only in a
+**[M]** measured in kyubi's tree at `fdf637e`; **[S]** seen only in a
 search result or in a tool's summary of the page; **[I]** inferred.
 Nothing here was compiled against kyubi, and no library was run.
 
@@ -365,7 +365,7 @@ By 2015 Telepathy's libraries were unmaintained ([KDE list][ktp])
 
 ## Kyubi's own code
 
-Measured at `16c91da` on 2026-12-26 **[M]**.
+Measured at `fdf637e` on 2026-12-26 **[M]**.
 
 **By dependency.** These crates don't reach matrix-sdk or ruma:
 `kyubi-core`, `kyubi-net`, `kyubi-settings`, `kyubi-media`,

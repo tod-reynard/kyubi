@@ -5876,7 +5876,7 @@ palette listed every action in the registry a handler stood ready for,
 sorted by the action's name, and drew the first twelve without
 scrolling. With a room open that was about 320 entries, and of the first
 45 only "Add an account" did anything from there (counted 2026-12-21 at
-`ce5895f`).
+`dfdc606`).
 
 - **What it is for.** The palette answers "what can I do from here": a
   command found by typing a few letters of what it does, with its key

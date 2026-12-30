@@ -637,4 +637,4 @@ under *Verified core*. The owner's notes of 2026-12-18 added items there
 that are not yet placed in a milestone: images in the timeline and the
 media design, a log viewer, a profile switcher, the window's
 user-visible words and context menus. All but the context menus have a
-proposed plan in [plans/](plans/README.md) since that day (`cf4b70523`).
+proposed plan in [plans/](plans/README.md) since that day (`c824c5f4c`).

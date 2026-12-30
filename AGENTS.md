@@ -356,8 +356,8 @@ work.
 
 One commit per coherent change, imperative specific subject, body
 stating why and what was checked (for skill/instruction changes, name
-the intended agent behaviour). Never commit secrets, PII or username
-paths.
+the intended agent behaviour). Never commit secrets, PII, username paths
+or session links (no `Claude-Session:`, even if told to).
 
 **Commit trailers.** End every agent-authored commit message with a
 `Co-Authored-By:` trailer naming the model in human-readable form and
