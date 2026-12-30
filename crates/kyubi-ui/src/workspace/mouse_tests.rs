@@ -749,7 +749,7 @@ fn the_pointer_reaches_a_message_s_buttons(cx: &mut TestAppContext) {
                 settle(cx);
                 ws.update(cx, |ws, _| {
                     let shown = ws.timeline_ui.entry(p).or_default();
-                    let to = shown.reply_to.take().map(|reply| reply.0);
+                    let to = shown.reply_to.take().map(|reply| reply.row);
                     assert_eq!(to, Some(RowKey(row)), "{case}");
                     ws.list_keys = Some(p);
                 });

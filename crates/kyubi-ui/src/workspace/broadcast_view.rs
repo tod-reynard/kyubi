@@ -25,7 +25,7 @@ use super::badges::Badged as _;
 use super::broadcast::{BroadcastStep, Flow, ForwardRoom, SeveralFile, actions, rooms_text};
 use super::broadcast_tree::{Kind, Node, index};
 use super::forward::{Tick, actions as forward};
-use super::key_tip::Words;
+use super::key_tip::{ButtonLook as _, Words};
 use super::tick::{tick_box, whole};
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Text;
@@ -934,13 +934,7 @@ impl Workspace {
             .px(scaled(12.))
             .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
-            .border_color(if strong { t.accent } else { t.divider })
-            .bg(t.surface_raised)
-            .hover(|d| d.border_color(t.border))
-            .text_size(scaled(12.5))
-            .when(strong, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .button_look(t, strong)
             .child(label)
             .into_any_element()
     }

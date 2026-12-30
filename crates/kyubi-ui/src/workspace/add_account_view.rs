@@ -27,10 +27,10 @@ use super::add_account::{
     left_text,
 };
 use super::badges::Badged as _;
-use super::key_tip::Words;
+use super::key_tip::{ButtonLook as _, Words};
 use super::timeline_view::click_all;
 use crate::a11y::Pressable as _;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// A connection's name on its button.
 pub(super) fn connection_label(policy: NetworkPolicy) -> &'static str {
@@ -193,9 +193,23 @@ impl Workspace {
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
+        self.plain_text_button(panel, places, accessibility_id, label, strong, actions)
+            .into_any_element()
+    }
+
+    /// The button of [`Self::text_button_in`], to be added to.
+    pub(super) fn plain_text_button(
+        &self,
+        panel: u64,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: impl Into<SharedString>,
+        strong: bool,
+        actions: Vec<Box<dyn Action>>,
+    ) -> gpui::Stateful<gpui::Div> {
         let named = actions.last().map(|action| action.boxed_clone());
         let press = click_all(panel, actions);
-        self.text_button_pressed(places, accessibility_id, label, strong, named, press)
+        self.plain_button_pressed(places, accessibility_id, label, strong, named, press)
     }
 
     /// [`Self::text_button_in`] with a press of its own, which runs `named`.
@@ -208,6 +222,19 @@ impl Workspace {
         named: Option<Box<dyn Action>>,
         press: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
     ) -> AnyElement {
+        self.plain_button_pressed(places, accessibility_id, label, strong, named, press)
+            .into_any_element()
+    }
+
+    fn plain_button_pressed(
+        &self,
+        places: Vec<FocusHandle>,
+        accessibility_id: String,
+        label: impl Into<SharedString>,
+        strong: bool,
+        named: Option<Box<dyn Action>>,
+        press: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
         let t = &self.tokens;
         let label = label.into();
         let tip = self.badge_tip_in(Words::OnButton(label.clone()), places, move |_| {
@@ -224,15 +251,8 @@ impl Workspace {
             .px(scaled(12.))
             .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
-            .border_color(if strong { t.accent } else { t.divider })
-            .bg(t.surface_raised)
-            .hover(|d| d.border_color(t.border))
-            .text_size(scaled(12.5))
-            .when(strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+            .button_look(t, strong)
             .child(label)
-            .into_any_element()
     }
 
     /// One field of a form under its label, in key context `context`.

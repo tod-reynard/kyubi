@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
-use kyubi_core::attachment::{AttachmentPermit, Unstrippable};
+use kyubi_core::attachment::Unstrippable;
 use kyubi_core::bot_button::Why;
 use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
@@ -71,7 +71,7 @@ use tracing::Instrument as _;
 
 use super::arrivals;
 use super::attachments::{
-    self, Attachment, AttachmentSend, Drawn, Items, NotSent, PrepareError, Review,
+    self, Attachment, AttachmentSend, Drawn, FileRelation, Items, NotSent, PrepareError, Review,
 };
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
@@ -295,6 +295,9 @@ pub enum Command {
     PrepareAttachment {
         /// The room the panel shows.
         room: RoomKey,
+        /// The thread, for a file attached in a thread's panel: its settings
+        /// are a thread's.
+        thread: Option<ThreadKey>,
         /// The file as the user gave it.
         attachment: Attachment,
         /// Whether the review panel asks for original quality; `None` before
@@ -306,15 +309,23 @@ pub enum Command {
     },
     /// Upload a prepared item and queue its media event, under the send-as
     /// check and the core's attachment permit (AT-6, AT-7). The item is
-    /// kept when the send is refused, so the user can confirm and send
-    /// again, and given up once it is queued.
+    /// kept until it is queued, so the user can confirm or try again.
     SendAttachment {
         /// The composer's account, and the user's confirmation.
         send_as: SendAs,
-        /// The room; its timeline must be open.
+        /// The room; its timeline, or its thread's, must be open.
         room: RoomKey,
+        /// The context of the panel it is sent from, or of the row it
+        /// answers.
+        target: Target,
+        /// The thread it goes to.
+        thread: Option<ThreadKey>,
+        /// The row of the room's timeline it answers; nothing in a thread.
+        answers: Option<RowKey>,
         /// What the user chose in the review panel.
         send: AttachmentSend,
+        /// Whether the user confirmed answering a pooled row.
+        confirmed: bool,
         /// Answered when queued.
         done: oneshot::Sender<Result<(), SendError>>,
     },
@@ -3599,37 +3610,15 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Broadcast(command) => actor.broadcast(command).await,
             Command::PrepareAttachment {
                 room,
+                thread,
                 attachment,
                 original_quality,
                 done,
             } => {
+                let target = LookupFor::of(thread.as_ref());
                 actor
-                    .prepare_attachment(room, attachment, original_quality, done)
+                    .prepare_attachment((room, target), attachment, original_quality, done)
                     .await;
-            }
-            Command::SendAttachment {
-                send_as,
-                room,
-                send,
-                done,
-            } => {
-                let _busy = actor.busy.raise();
-                let result = match actor
-                    .send_checks
-                    .check(
-                        &actor.client,
-                        &actor.keys,
-                        send_as,
-                        room,
-                        LookupFor::Room,
-                        None,
-                    )
-                    .await
-                {
-                    Ok(permit) => actor.send_attachment(permit, &send).await,
-                    Err(e) => Err(e),
-                };
-                let _answered = done.send(sent_logged(result));
             }
             Command::DiscardAttachment { item } => actor.items.discard(item),
             Command::BrowseTab { tab } => {
@@ -3649,8 +3638,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Quotes(command) => {
                 let _unheard = actor.keys.quotes().command(command);
             }
-            // Before the arms of the same two, which look in the timeline.
-            command @ (Command::SendReply { .. } | Command::SendSticker(_))
+            // Before the arms of the same three, which look in the timeline.
+            command @ (Command::SendReply { .. }
+            | Command::SendSticker(_)
+            | Command::SendAttachment { .. })
                 if actor.answers_held(&command) =>
             {
                 Box::pin(actor.send_held(command)).await;
@@ -3673,6 +3664,34 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _answered = send.done.send(sent_logged(result));
             }
             Command::HeldImagePacks { room } => actor.packs.load(room, true, false),
+            Command::SendAttachment {
+                send_as,
+                room,
+                target,
+                thread,
+                answers,
+                send,
+                confirmed,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = match (thread, answers) {
+                    (Some(thread), _) => {
+                        let file = InThread::File(send);
+                        actor
+                            .send_in_thread(send_as, room, thread, target, file, confirmed)
+                            .await
+                    }
+                    (None, Some(row)) => {
+                        let action = RowAction::File(send);
+                        actor
+                            .check_and_act(send_as, in_room(room, row), target, action, confirmed)
+                            .await
+                    }
+                    (None, None) => actor.attachment(send_as, room, target, &send).await,
+                };
+                let _answered = done.send(sent_logged(result));
+            }
             Command::SendSticker(send) => {
                 let _busy = actor.busy.raise();
                 let StickerSend {
@@ -3688,8 +3707,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let sticker = Box::new(image.as_sticker());
                 let result = match (thread, answers) {
                     (Some(thread), _) => {
+                        let sticker = InThread::Sticker(sticker);
                         actor
-                            .sticker_in_thread(send_as, room, thread, target, sticker, confirmed)
+                            .send_in_thread(send_as, room, thread, target, sticker, confirmed)
                             .await
                     }
                     (None, Some(row)) => {
@@ -4453,17 +4473,20 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
-                let timelines = &actor.timelines;
+                let (timelines, threads) = (&actor.timelines, &actor.threads);
+                let focused = &actor.focused;
                 links::command(
                     &actor.client,
                     &actor.keys,
                     actor.marks.ids.as_ref(),
                     &mut actor.links,
                     (&actor.read_only, &actor.reaches),
-                    |room| {
-                        timelines
+                    |room, shown| match shown {
+                        Shown::Room => timelines
                             .get(&room)
-                            .map(|open| (Arc::clone(&open.timeline), open.generation))
+                            .map(|open| (Arc::clone(&open.timeline), open.generation)),
+                        Shown::Thread(thread) => threads.open_timeline(room, thread),
+                        Shown::Event(focus) => focused.open_timeline(focus),
                     },
                     command,
                 )
@@ -4799,6 +4822,16 @@ enum RowAction {
     React(Press),
     /// Reply with this sticker.
     Sticker(Box<StickerEventContent>),
+    /// Reply with this prepared file.
+    File(AttachmentSend),
+}
+
+/// What is sent in a thread beside the text of its composer.
+enum InThread {
+    /// A sticker.
+    Sticker(Box<StickerEventContent>),
+    /// A prepared file.
+    File(AttachmentSend),
 }
 
 /// The press of a reaction.
@@ -6418,26 +6451,17 @@ impl Actor {
     ) -> Result<(), SendError> {
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
         let sdk_room = open.timeline.room();
-        let reply = || {
-            answers.map(|event| Reply {
-                event_id: event.to_owned(),
-                // As the timeline answers with a text.
-                enforce_thread: EnforceThread::MaybeThreaded,
-                add_mentions: AddMentions::Yes,
-            })
+        let answer = match answers {
+            Some(event) => {
+                let made = FileRelation::to(sdk_room, quoted::answer_to(event.to_owned())).await;
+                Some(made.map_err(|e| SendError::Queue(Box::new(e.into())))?)
+            }
+            None => None,
         };
-        if let Some(reply) = reply() {
-            // The SDK stores the file before it makes the relation, and
-            // leaves it there when that fails: what fails, fails here.
-            let empty = RoomMessageEventContentWithoutRelation::text_plain("");
-            Box::pin(sdk_room.make_reply_event(empty, reply))
-                .await
-                .map_err(|e| SendError::Queue(Box::new(e.into())))?;
-        }
         let (file, item, mentions) = file.permit(self.send_checks.acct(), room)?;
         Box::pin(attachments::upload(
             sdk_room,
-            reply(),
+            answer,
             permit,
             file,
             item.item(),
@@ -6650,7 +6674,7 @@ impl Actor {
     /// nothing is prepared.
     async fn prepare_attachment(
         &self,
-        room: RoomKey,
+        (room, target): (RoomKey, LookupFor),
         attachment: Attachment,
         original_quality: Option<bool>,
         done: oneshot::Sender<PrepareOutcome>,
@@ -6661,7 +6685,7 @@ impl Actor {
             self.send_checks.lookups(),
             self.send_checks.acct(),
             room,
-            LookupFor::Room,
+            target,
         )
         .await;
         let ready = match (resolved, self.gate.policy()) {
@@ -6694,36 +6718,56 @@ impl Actor {
         );
     }
 
-    /// Uploads the prepared item `send` names to the room `permit` names,
-    /// once the core's `attachment_permit` issues its permit over the
-    /// item's inventory, the user's confirmations and
-    /// `privacy.attachments.unstrippable` as read for the room. A refusal
-    /// keeps the item.
+    /// Checks and sends a prepared item that answers nothing.
+    async fn attachment(
+        &mut self,
+        send_as: SendAs,
+        room: RoomKey,
+        relation: Target,
+        send: &AttachmentSend,
+    ) -> Result<(), SendError> {
+        let permit = self
+            .send_checks
+            .check(
+                &self.client,
+                &self.keys,
+                send_as,
+                room,
+                LookupFor::Room,
+                Some(relation),
+            )
+            .await?;
+        self.send_attachment(permit, None, send).await
+    }
+
+    /// Uploads the prepared item `send` names to the room `permit` names, as
+    /// `answer`, if it answers anything, once the core's `attachment_permit` issues
+    /// its permit over the item's inventory, the user's confirmations and
+    /// `privacy.attachments.unstrippable` as read for the room. Whatever
+    /// fails keeps the item.
     async fn send_attachment(
         &self,
         permit: SendPermit,
+        answer: Option<FileRelation>,
         send: &AttachmentSend,
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
         let policy = self.unstrippable(room, LookupFor::Room).await?;
         let sdk_room = open.timeline.room();
-        let nobody = Mentions::new();
-        let fits = |permit: &AttachmentPermit| {
-            long_messages::file_fits(sdk_room, permit.name(), permit.body(), &nobody)
-        };
         let acct = self.send_checks.acct();
-        let (attachment_permit, item) = self.items.permit(acct, room, send, policy, fits)?;
+        let (attachment_permit, item) = self.items.permit(acct, room, send, policy)?;
         attachments::upload(
             sdk_room,
-            None,
+            answer,
             permit,
             attachment_permit,
             item.item(),
-            nobody,
+            Mentions::new(),
         )
-        .await
-        .map(|_handle| ())
+        .await?;
+        self.items.discard(send.item);
+        Ok(())
     }
 
     /// `privacy.attachments.unstrippable` as it holds now for `room`, or for
@@ -6755,7 +6799,9 @@ impl Actor {
             item.content().is_unable_to_decrypt(),
         );
         let action = match action {
-            RowAction::Reply(_) | RowAction::Sticker(_) => kyubi_core::key_pool::RowAction::Reply,
+            RowAction::Reply(_) | RowAction::Sticker(_) | RowAction::File(_) => {
+                kyubi_core::key_pool::RowAction::Reply
+            }
             RowAction::React(_) => kyubi_core::key_pool::RowAction::React,
         };
         kyubi_core::key_pool::needs_confirmation(action, provenance)
@@ -6788,7 +6834,7 @@ impl Actor {
                 let composed = self.compose(place.room, LookupFor::Room, body).await;
                 Some(asked_first(composed)?)
             }
-            RowAction::Sticker(_) | RowAction::React(_) => None,
+            RowAction::Sticker(_) | RowAction::File(_) | RowAction::React(_) => None,
         };
         let permit = self
             .send_checks
@@ -6969,6 +7015,12 @@ impl Actor {
                     .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
+            RowAction::File(send) => {
+                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+                let answer = FileRelation::to(timeline.room(), quoted::answer_to(event)).await;
+                let answer = answer.map_err(|e| SendError::Queue(Box::new(e.into())))?;
+                Box::pin(self.send_attachment(permit, Some(answer), &send)).await
+            }
             RowAction::React(press) => self.press_reaction(&timeline, &item, press).await,
         }
     }
@@ -7081,6 +7133,21 @@ fn asked_first(
     }
 }
 
+/// Why something was not queued in a thread, as the composer is told.
+fn unqueued(error: ThreadError) -> SendError {
+    match error {
+        ThreadError::SendAs(error) => error,
+        ThreadError::Queue(error) => SendError::Queue(error),
+        ThreadError::NeedsConfirmation => SendError::NeedsConfirmation,
+        ThreadError::Gone => SendError::Gone,
+        ThreadError::Unknown
+        | ThreadError::NotOpen
+        | ThreadError::Unavailable
+        | ThreadError::Request(_)
+        | ThreadError::NoPermit => SendError::NotOpen,
+    }
+}
+
 /// The relation of a message that answers `event`: the one the SDK gives a
 /// text, a thread's where the event is in one.
 async fn answering(
@@ -7096,21 +7163,6 @@ async fn answering(
     let empty = RoomMessageEventContentWithoutRelation::text_plain("");
     let message = Box::pin(room.make_reply_event(empty, reply)).await?;
     Ok(quoted::sticker_relation(message))
-}
-
-/// Why something was not queued in a thread, as the composer is told.
-fn unqueued(error: ThreadError) -> SendError {
-    match error {
-        ThreadError::SendAs(error) => error,
-        ThreadError::Queue(error) => SendError::Queue(error),
-        ThreadError::NeedsConfirmation => SendError::NeedsConfirmation,
-        ThreadError::Gone => SendError::Gone,
-        ThreadError::Unknown
-        | ThreadError::NotOpen
-        | ThreadError::Unavailable
-        | ThreadError::Request(_)
-        | ThreadError::NoPermit => SendError::NotOpen,
-    }
 }
 
 impl Actor {
@@ -7143,15 +7195,15 @@ impl Actor {
             .map_err(|e| SendError::Queue(Box::new(e)))
     }
 
-    /// Checks and sends a sticker in a thread. The key pool's question comes
-    /// before the send-as check, as in [`Self::check_and_act`].
-    async fn sticker_in_thread(
+    /// Checks and sends a sticker or a file in a thread. The key pool's
+    /// question comes before the send-as check, as in [`Self::check_and_act`].
+    async fn send_in_thread(
         &mut self,
         send_as: SendAs,
         room: RoomKey,
         thread: ThreadKey,
         relation: Target,
-        sticker: Box<StickerEventContent>,
+        what: InThread,
         confirmed: bool,
     ) -> Result<(), SendError> {
         let main = self.timelines.get(&room);
@@ -7173,11 +7225,25 @@ impl Actor {
             )
             .await?;
         self.permitted_room(&permit)?;
-        let sticker = ThreadMessage::Sticker(sticker);
+        let mut file = None;
+        let message = match what {
+            InThread::Sticker(sticker) => ThreadMessage::Sticker(sticker),
+            InThread::File(send) => {
+                let policy = self.unstrippable(room, target).await?;
+                let acct = self.send_checks.acct();
+                let (permit, item) = self.items.permit(acct, room, &send, policy)?;
+                file = Some(send.item);
+                ThreadMessage::File(permit, item, Mentions::new())
+            }
+        };
         self.threads
-            .queue_reply(permit, thread, sticker, confirmed, main)
+            .queue_reply(permit, thread, message, confirmed, main)
             .await
-            .map(|_handle| ())
+            .map(|_handle| {
+                if let Some(item) = file {
+                    self.items.discard(item);
+                }
+            })
             .map_err(unqueued)
     }
 

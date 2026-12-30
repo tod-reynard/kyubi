@@ -1695,6 +1695,18 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "attachment": {
+                "description": "The attachment review dialog, while it is open (protocol 85).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AttachmentReviewSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -4594,7 +4606,7 @@ expression: schema
         ]
       },
       "AttachmentReviewSnapshot": {
-        "description": "A timeline's open attachment review dialog, without the file's name\nor the caption.",
+        "description": "The open attachment review dialog of a timeline or a thread, without the\nfile's name or the caption.",
         "type": "object",
         "properties": {
           "stage": {
@@ -4689,6 +4701,11 @@ expression: schema
             "type": "integer",
             "format": "uint",
             "minimum": 0
+          },
+          "replies": {
+            "description": "Whether it goes as the answer to the message the composer replies to\n(protocol 85).",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [

@@ -1207,7 +1207,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g b", accounts::ReturnToRow, THREAD_ROW),
             bare("g shift-u", accounts::MarkRead, TL),
             bare("g @", accounts::GoToNextMention, TL),
-            bare("g o", accounts::GoToReplied::default(), TL),
+            bare("g o", accounts::GoToReplied::default(), MESSAGES),
             all("enter", report::Send, REPORT),
             all("escape", report::Cancel, REPORT),
         ]);
@@ -1909,10 +1909,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     }
     // Attaching a file from the composer (ui-and-keyboard.md, Composer),
     // and the attachment review dialog, whose caption field pushes `Input`
-    // inside `AttachmentCaption`.
+    // inside `AttachmentCaption`, and each of whose buttons and boxes is an
+    // `AttachmentControl`. In the caption `enter` sends, as it does in the
+    // composer, and `shift-enter` is the field's own new line. `space`
+    // has no row, since it leads the sequences of Vim's keys.
     {
         use crate::workspace::attachment_review_actions as review;
         const CAPTION: &str = "AttachmentCaption > Input";
+        const CONTROL: &str = "AttachmentControl";
         rows.extend([
             all(
                 "secondary-u",
@@ -1920,18 +1924,27 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 "Composer",
             ),
             standard("secondary-u", accounts::composer::Attach::default(), TL),
-            all("ctrl-enter", review::Send, CAPTION),
-            all("secondary-shift-enter", review::SendToRooms, CAPTION),
-            all("escape", review::Cancel, CAPTION),
-            all("alt-1", review::NameByType, CAPTION),
-            all("alt-2", review::NameRandom, CAPTION),
-            all("alt-3", review::NameHash, CAPTION),
-            all("alt-4", review::NameOriginal, CAPTION),
-            all("alt-n", review::NextName, CAPTION),
-            all("alt-q", review::ToggleOriginalQuality, CAPTION),
-            all("alt-c", review::ConfirmFindings, CAPTION),
-            all("alt-p", review::PlayPicture, CAPTION),
+            all("enter", review::PressControl, CONTROL),
         ]);
+        rows.extend([CAPTION, CONTROL].into_iter().flat_map(|at| {
+            [
+                all("ctrl-enter", review::Send, at),
+                all("secondary-shift-enter", review::SendToRooms, at),
+                all("escape", review::Cancel, at),
+                all("alt-1", review::NameByType, at),
+                all("alt-2", review::NameRandom, at),
+                all("alt-3", review::NameHash, at),
+                all("alt-4", review::NameOriginal, at),
+                all("alt-n", review::NextName, at),
+                all("alt-q", review::ToggleOriginalQuality, at),
+                all("alt-c", review::ConfirmFindings, at),
+                all("alt-p", review::PlayPicture, at),
+                all("tab", review::NextControl, at),
+                all("shift-tab", review::PrevControl, at),
+            ]
+        }));
+        // Last, so that the button's tooltip names it.
+        rows.push(all("enter", review::Send, CAPTION));
     }
     // The account manager: its list, and its device-rename dialog, whose
     // warning keeps the keys on the panel (`renaming`) and whose name field

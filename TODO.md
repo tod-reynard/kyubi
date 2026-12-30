@@ -2527,7 +2527,10 @@ What M6 built is under Done. What is left of the rules in
     blurhash or thumbnail is sent;
   - whether the platform's file dialog records the file in the OS's
     recent files (egress row 46, item 15), and a GUI-tier test of the
-    dialog.
+    dialog;
+  - no test sends anything through a running account as the answer to a
+    message, or in a thread whose root, another local account's keys
+    decrypted, and sees it held back (KS-24): a text, a sticker, a file.
 
 - [ ] Callers for the components verified without one. All but one have
       theirs. Left: the voice-message and location texts of
@@ -3242,6 +3245,15 @@ What M6 built is under Done. What is left of the rules in
       the specification. What it covers is in verification.md,
       *Property tests in the shell*, "Reactions of one meaning". Done
       when it stands in `kyubi-matrix` and passes on the proved bodies.
+
+- [ ] The property test of emoji that are found
+      ([verification.md](docs/verification.md#193-emoji-that-are-found)),
+      by neither Verus role and by an agent that has not read
+      `emoji_search`'s specification functions (D77), and its mutation
+      pass (D84). What the test covers is in verification.md,
+      *Property tests in the shell*, "Emoji that are found". Done when
+      the test stands in `kyubi-ui` and passes on the proved body, and
+      the ledger says what became of each mutant.
 
 - [ ] The property test of emoji that are found
       ([verification.md](docs/verification.md#193-emoji-that-are-found)),

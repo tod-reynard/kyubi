@@ -13,9 +13,9 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot, IdentitySnapshot, LinkAskSnapshot,
-    LongMessageSnapshot, NodeSnapshot, PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot,
-    Snapshot, UnsentSnapshot, VimSnapshot,
+    AttachmentReviewSnapshot, CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot,
+    IdentitySnapshot, LinkAskSnapshot, LongMessageSnapshot, NodeSnapshot, PanelModel,
+    PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -577,17 +577,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 );
             }
             if let Some(review) = attachment {
-                panel = panel.child(
-                    Node::new("dialog", "attachment")
-                        .attr("stage", review.stage.clone())
-                        .attr_opt("done", review.done.clone())
-                        .attr_opt("name", review.name.clone())
-                        .attr("findings", review.findings.join(","))
-                        .flag("confirmed", review.confirmed)
-                        .attr("naming", review.naming.clone())
-                        .flag("original-quality", review.original_quality)
-                        .attr("caption", format!("{} chars", review.caption_chars)),
-                );
+                panel = panel.child(review_node(review));
             }
             if let Some(invite) = invite {
                 panel = panel.child(
@@ -814,6 +804,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             put_out,
             paste,
             link,
+            attachment,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -841,6 +832,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(link) = link {
                 panel = panel.child(link_node(link));
+            }
+            if let Some(review) = attachment {
+                panel = panel.child(review_node(review));
             }
             if let Some(deletion) = deletion {
                 panel = panel.child(
@@ -2174,6 +2168,20 @@ fn command_node(command: &CommandSnapshot) -> Node {
 /// A count worth saying.
 fn some_of(count: usize) -> Option<String> {
     (count > 0).then(|| count.to_string())
+}
+
+/// A panel's attachment review dialog.
+fn review_node(review: &AttachmentReviewSnapshot) -> Node {
+    Node::new("dialog", "attachment")
+        .attr("stage", review.stage.clone())
+        .attr_opt("done", review.done.clone())
+        .attr_opt("name", review.name.clone())
+        .attr("findings", review.findings.join(","))
+        .flag("confirmed", review.confirmed)
+        .attr("naming", review.naming.clone())
+        .flag("original-quality", review.original_quality)
+        .flag("replies", review.replies)
+        .attr("caption", format!("{} chars", review.caption_chars))
 }
 
 /// The question before rooms are joined or left by a command.

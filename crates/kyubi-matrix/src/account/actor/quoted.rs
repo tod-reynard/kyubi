@@ -7,6 +7,8 @@
 
 use kyubi_core::key_pool::ConfirmRead;
 use kyubi_core::replied::{DraftStep, draft_step};
+use matrix_sdk::room::reply::{EnforceThread, Reply};
+use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk::ruma::events::AnyMessageLikeEventContent;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, Relation, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
@@ -16,6 +18,7 @@ use matrix_sdk::ruma::events::sticker::StickerEventContentWithoutRelation;
 use super::{
     Actor, Command, LookupFor, RowAction, SendAs, SendError, StickerSend, Target, sent_logged,
 };
+use crate::account::attachments::FileRelation;
 use crate::account::quotes::Answered;
 use crate::account::rows::{RoomKey, RowKey};
 
@@ -28,6 +31,12 @@ impl Actor {
             Command::SendSticker(send) if send.thread.is_none() => {
                 send.answers.map(|row| (send.room, row))
             }
+            Command::SendAttachment {
+                room,
+                thread: None,
+                answers,
+                ..
+            } => answers.map(|row| (*room, row)),
             _ => None,
         };
         let quotes = self.keys.quotes();
@@ -63,6 +72,19 @@ impl Actor {
                 let sticker = Box::new(image.as_sticker());
                 let to = (send_as, room, target);
                 (to, row, RowAction::Sticker(sticker), confirmed, done)
+            }
+            Command::SendAttachment {
+                send_as,
+                room,
+                target,
+                answers: Some(row),
+                send,
+                confirmed,
+                done,
+                ..
+            } => {
+                let to = (send_as, room, target);
+                (to, row, RowAction::File(send), confirmed, done)
             }
             // `answers_held` holds for no other.
             _ => return,
@@ -114,6 +136,13 @@ impl Actor {
                 sticker.relates_to = sticker_relation(reply.ok_or(SendError::NoSuchRow)?);
                 (*sticker).into()
             }
+            RowAction::File(send) => {
+                let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+                let reply = quote.reply(own, empty, AddMentions::Yes);
+                let answer = reply.as_ref().and_then(FileRelation::of);
+                let answer = answer.ok_or(SendError::NoSuchRow)?;
+                return Box::pin(self.send_attachment(permit, Some(answer), &send)).await;
+            }
             // Nobody reacts to a message of a draft's reply line.
             RowAction::React(_) => return Err(SendError::NoSuchRow),
         };
@@ -140,6 +169,16 @@ impl Actor {
             DraftStep::AskFirst => Err(SendError::NeedsConfirmation),
             DraftStep::Wait | DraftStep::Refuse => Err(SendError::NoSuchRow),
         }
+    }
+}
+
+/// The answer to `event` as the SDK gives a text one: in the thread `event`
+/// is in, if any, and with a mention of who sent it.
+pub(super) const fn answer_to(event_id: OwnedEventId) -> Reply {
+    Reply {
+        event_id,
+        enforce_thread: EnforceThread::MaybeThreaded,
+        add_mentions: AddMentions::Yes,
     }
 }
 

@@ -149,7 +149,7 @@ fn first() -> Value {
 }
 
 /// A started account whose room is open and that may send and redact.
-async fn start(name: &str) -> (Account, Queue) {
+pub(crate) async fn start(name: &str) -> (Account, Queue) {
     start_with(name, slow()).await
 }
 
@@ -474,7 +474,7 @@ fn in_threads(confirm: &'static str) -> RoomSettingsLookups {
 
 /// The thread under "a text" opened, with its two replies loaded: its root's
 /// row in the room, and the thread.
-async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
+pub(crate) async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
     let room = account.room;
     let event = |id: &str, body: &str, thread: bool| {
         let mut content = json!({ "msgtype": "m.text", "body": body });
@@ -528,7 +528,7 @@ async fn open_thread(account: &mut Account) -> (RowKey, ThreadKey) {
 }
 
 /// The row of the open thread that says `text`.
-fn reply(account: &Account, text: &str) -> Option<RowKey> {
+pub(crate) fn reply(account: &Account, text: &str) -> Option<RowKey> {
     let mut rows = account.thread_rows.iter();
     let found =
         rows.find(|r| matches!(&r.content, RowContent::Message { body, .. } if body == text));
@@ -1217,6 +1217,7 @@ async fn a_file_is_sent_under_the_name_that_was_shown() {
         let (done, review) = oneshot::channel();
         account.command(Command::PrepareAttachment {
             room,
+            thread: None,
             attachment: Attachment {
                 bytes: b"a note".to_vec(),
                 name: "note.txt".to_owned(),
@@ -1230,12 +1231,19 @@ async fn a_file_is_sent_under_the_name_that_was_shown() {
         account.command(Command::SendAttachment {
             send_as: SendAs::new(account.handle.acct()),
             room,
+            target: Target {
+                acct: account.handle.acct(),
+                room,
+            },
+            thread: None,
+            answers: None,
             send: AttachmentSend {
                 item: review.item,
                 caption: None,
                 name,
                 confirmed: review.findings.iter().map(|f| f.id).collect(),
             },
+            confirmed: false,
             done,
         });
         account.answer(queued).await.expect("it is queued");
@@ -1409,6 +1417,7 @@ async fn attach(account: &mut Account) {
     let (done, review) = oneshot::channel();
     account.command(Command::PrepareAttachment {
         room,
+        thread: None,
         attachment: Attachment {
             bytes: b"a note".to_vec(),
             name: "note.txt".to_owned(),
@@ -1422,12 +1431,19 @@ async fn attach(account: &mut Account) {
     account.command(Command::SendAttachment {
         send_as: SendAs::new(account.handle.acct()),
         room,
+        target: Target {
+            acct: account.handle.acct(),
+            room,
+        },
+        thread: None,
+        answers: None,
         send: AttachmentSend {
             item: review.item,
             caption: Some("a file".to_owned()),
             name: NameMode::Neutral,
             confirmed,
         },
+        confirmed: false,
         done,
     });
     account.answer(queued).await.expect("it is queued");

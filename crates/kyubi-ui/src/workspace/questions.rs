@@ -12,13 +12,14 @@
 use std::collections::HashMap;
 
 use super::Workspace;
+use super::key_tip::ButtonLook as _;
 use super::navigator_view::id_wrap;
 use super::tick::{tick_box, whole};
 use super::timeline_view::click_all;
 use crate::a11y::{Pressable as _, shortcut};
 use crate::accounts::{self, AccountModel, Text};
 use crate::assets::{Icon, icon};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Div, InteractiveElement as _, IntoElement as _,
@@ -435,24 +436,9 @@ impl Workspace {
             .px(scaled(12.))
             .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
-            .border_color(if answer.strong && !answer.faint {
-                t.accent
-            } else {
-                t.divider
-            })
+            // Filled only once pressing it carries on.
+            .button_look(t, answer.strong && !answer.faint)
             .when(answer.faint, |d| d.text_color(t.text_disabled))
-            .bg(t.surface_raised)
-            .hover(move |d| {
-                if answer.strong {
-                    d.bg(t.hover)
-                } else {
-                    d.bg(t.hover).border_color(t.border)
-                }
-            })
-            .text_size(scaled(12.5))
-            .when(answer.strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
             .child(id_wrap(&answer.text.drawn, ids, &name).min_w_0())
             .children(keys.map(|keys| self.key_cap(&keys)))
             .into_any_element()

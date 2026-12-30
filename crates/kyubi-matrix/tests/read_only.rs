@@ -289,12 +289,16 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             put!(r, gate, |done| Command::SendAttachment {
                 send_as,
                 room,
+                target,
+                thread: None,
+                answers: None,
                 send: AttachmentSend {
                     item: 1,
                     caption: None,
                     name: NameMode::Neutral,
                     confirmed: Vec::new(),
                 },
+                confirmed: false,
                 done
             }),
         ),

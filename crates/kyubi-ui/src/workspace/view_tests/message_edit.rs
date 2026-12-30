@@ -147,7 +147,7 @@ fn edit_to(text: &str) -> Change {
 }
 
 /// The account's own text message `key`.
-pub(super) fn own(key: u64) -> TimelineRow {
+fn own(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
     row.own = true;
     row.source = Some(Arc::new(RowSource {
