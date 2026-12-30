@@ -950,6 +950,12 @@ safer of two values, or their greatest lower bound.
 | allow-list set | `safe = "subset"` | intersection |
 | block-list set | `safe = "superset"` | union |
 
+The order in which a setting's choices are offered is another matter:
+from the most to the least, with "off" or "never" last
+([D414](architecture.md#decision-records)). An enum whose safety order
+begins with "never" or "paused" is turned round for the settings editor
+and the schemas by `#[schemars(transform = crate::schema::off_last)]`.
+
 A setting with a safety order is **security-ordered**. Every
 security-ordered setting must carry the tag `privacy` or `security`; a
 registry test checks this.
@@ -1230,19 +1236,23 @@ replacing the subschema, as Zed does with `replace_subschema`
 **As built** (M3, 2026-12-01). The derive in `kyubi-settings-macros`
 takes the attribute names of the example above. An enum field's safety
 order is declared on the field as `safe = "variants"`, which requires
-the enum to derive `SafeOrder`, so a missing order is a compile error.
-Each `SettingMeta` carries function pointers for its default (serialized
-from the group's `Default`), its value schema and a typed check through
-`serde_path_to_error`. The `x-kyubi-*` keywords, `markdownDescription`,
-`enumDescriptions` and `default` are added by the schema generator
-(`kyubi_settings::schema`) rather than through schemars' `extend`, so
-the derive emits no schema keywords of its own. The generator takes the
-`permits` answer as an argument, because that answer is `kyubi-core`'s
-(D15). The rules the attributes alone decide (tighten-only needs an
-order, union and deep-merge have none, application implies
-`sync = never`, the `nonempty_scopes` and `third-party` rules, the
-privacy or security tag on a security-ordered key) fail the build; the
-rules that need the type or the default are registry tests.
+the enum to derive `SafeOrder`, so a missing order is a compile error. A
+setting that gets a new name is listed in `kyubi_settings::RENAMED` with
+its old one, which files may go on using: it is read as the new one,
+without a problem reported, and an edit changes the line where it stands
+(D414). Each `SettingMeta` carries function pointers for its default
+(serialized from the group's `Default`), its value schema and a typed
+check through `serde_path_to_error`. The `x-kyubi-*` keywords,
+`markdownDescription`, `enumDescriptions` and `default` are added by the
+schema generator (`kyubi_settings::schema`) rather than through
+schemars' `extend`, so the derive emits no schema keywords of its own.
+The generator takes the `permits` answer as an argument, because that
+answer is `kyubi-core`'s (D15). The rules the attributes alone decide
+(tighten-only needs an order, union and deep-merge have none,
+application implies `sync = never`, the `nonempty_scopes` and
+`third-party` rules, the privacy or security tag on a security-ordered
+key) fail the build; the rules that need the type or the default are
+registry tests.
 
 ## Initial registry outline
 
@@ -1291,11 +1301,12 @@ security-ordered, with the safe end first.
 | `appearance.window.picture` | path of a file, or in a theme the name of one in its `images` folder; default empty: the theme's; `none` for no picture | profile | replace | a picture behind everything in the window, on Windows only from a drive of this computer ([D1004, D1007](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | `appearance.window.picture_fit` | **`fill`**, `tile` | profile | replace | whether the picture fills the window or is repeated |
 | `appearance.custom.<scheme>.<token>` | a colour, default unset | profile | deep-merge | the user's own colours over any theme's, for `light`, `dark`, `light_high_contrast` and `dark_high_contrast`, with the tokens of a theme file. Read since 2026-12-25 |
-| `appearance.focus_border` | **`room`**, `accent`, `neutral`, `off`, `dim` | profile | replace | how the focused panel is marked while the centre is split. By a border: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). By no border (`off`), or by dimming the centre's other groups instead (`dim`; in a high-contrast theme an accent border), both since 2026-12-23 ([D493](architecture.md#decision-records)). Read since 2026-12-20 |
+| `appearance.focus_mark` | **`room`**, `accent`, `neutral`, `dim`, `off` | profile | replace | how the focused panel is marked. By a border while the centre is split: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). By no border (`off`), or by dimming every other panel of the centre instead (`dim`, in a high-contrast theme too, and all of them while a dock has the focus), both since 2026-12-23 ([D493, D414](architecture.md#decision-records)). Read since 2026-12-20. Called `appearance.focus_border` until 2026-12-26; a file may still say so |
 | `appearance.expand_palette` | **`true`**, `false` | profile | replace | whether the theme's identity palette grows from its anchors to as many colours as the theme allows (the built-in themes: about 80, at least 0.04 apart in OKLab), so that fewer people, rooms and spaces share one; off, the anchors are the palette ([D117, D120](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.smooth_scrolling` | **`true`**, `false` | profile | replace | whether the mouse wheel and jumps to a message glide instead of being there at once ([D1040](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#smooth-scrolling)); while the system asks for less motion nothing glides. Read since 2026-12-26 |
 | `appearance.emoji` | **`system`**, `twemoji`, `openmoji`, `noto`, `blobmoji` | profile | replace | the face emoji are drawn in: the platform's own (with Twemoji's flags where it has none), or the bundled Twemoji, OpenMoji, Noto or Blobmoji ([D133, D212](architecture.md#decision-records)). On macOS and Linux the bundled faces draw as `system` until they are shown to draw in colour there (`TODO.md`). Read since 2026-12-21; `noto` and `blobmoji` since 2026-12-22 |
 | `appearance.icon_stroke` | whole number from 50 to 200, default **100** | profile | replace | how thick the lines of the icons are, in percent of what Lucide draws them with, a stroke of 2 on its grid of 24 ([D600, D601](architecture.md#decision-records)); applied at once. As for the emoji face, of two windows whose profiles differ the last to apply its own wins. Read since 2026-12-23 |
+| `appearance.identity_colours.avatars` | **`true`**, `false` | profile | replace | whether an avatar without a picture has its identity colour, for people, rooms, spaces and accounts wherever they are drawn ([D499](architecture.md#decision-records)). Read since 2026-12-23. It replaces the `…_avatar` and `…_avatars` switches that the row of `appearance.identity_colours.<element>` below still names: they are unknown keys now |
 | `appearance.status_bar.shown` | **`true`**, `false` | profile | replace | whether the status bar is drawn ([D420](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)); hidden, it is still drawn while it has a message. Read since 2026-12-22, as are the next three |
 | `appearance.status_bar.keys` | **`true`**, `false` | profile | replace | whether it names keys that lead on from where the keyboard is |
 | `appearance.status_bar.log` | **`true`**, `false` | profile | replace | whether it has the button that shows the log and hides it again ([D436](architecture.md#decision-records)). Read since 2026-12-23 |
@@ -1336,9 +1347,9 @@ security-ordered, with the safe end first.
 | `privacy.attachments.max_dimension` | pixels, 1 to 16384, default 2048 | room | replace | long-edge cap when re-encoding ([D85](architecture.md#decision-records)). Registered 2026-12-13; the bounds are the schema's `minimum` and `maximum`, and a typed read refuses a value outside them too. Applied since 2026-12-22 (D290); a value that cannot be read stops the attachment |
 | `privacy.attachments.jpeg_quality` | 1 to 100, default 85 | room | replace | the quality a re-encoded image is written at as JPEG ([D85](architecture.md#decision-records)). Registered 2026-12-13, bounded as `max_dimension` is, and applied since 2026-12-22 (D290) with the same refusal |
 | `privacy.attachments.ffmpeg_path` | path or `none`, default unset | application | replace | restricted. Unset, kyubi looks for `ffmpeg` on `PATH` when an image needs it (HEIC or AVIF, [D51](architecture.md#decision-records)) and uses it only after the user approves its full path once; the answer is written here, a path or `none`, so it is asked once. Never used for `tor` and `tor-external` accounts until a test shows ffmpeg's whitelists stop all network access ([Q107](open-questions.md#settled-by-a-test-or-prototype)). ffmpeg's egress inventory row is 48 ([privacy-and-security.md](privacy-and-security.md#the-inventory)). Registered 2026-12-12 as text: a path, `none`, or empty for unset, the default; not applied yet: `kyubi-media` can run the ffmpeg it names, but the account actor gives it none until the re-encode is built (AT-22 and AT-23 change first for [D85](architecture.md#decision-records)) and [Q300](open-questions.md#for-the-user) is answered ([TODO.md](../TODO.md), "HEIC and AVIF through the user's ffmpeg") |
-| `privacy.media.autoload` | `never`, **`joined`**, `all` | room | replace | ordered; also limited by `m.media_preview_config`. Registered 2026-12-16 and read for every avatar; a message's media is not shown yet |
+| `privacy.media.autoload` | `all`, **`joined`**, `never` | room | replace | ordered; also limited by `m.media_preview_config`. Registered 2026-12-16 and read for every avatar; a message's media is not shown yet |
 | `privacy.media.autoload_other_servers` | `false`, **`true`** | room | replace | ordered; `false` holds back what another server than the account's own hosts until it is clicked ([D78](architecture.md#decision-records), Q160). Registered 2026-12-16 |
-| `privacy.media.check_own` | `never`, **`downloaded`**, `fetch` | room | replace | ordered; whether kyubi looks for metadata in the files the account sent, and whether it downloads its pictures for that, once each and slowly ([D581](architecture.md#decision-records), [Q870](open-questions.md#for-the-user)). Read by the account actor for each file that is drawn. Registered 2026-12-23 |
+| `privacy.media.check_own` | `fetch`, **`downloaded`**, `never` | room | replace | ordered; whether kyubi looks for metadata in the files the account sent, and whether it downloads its pictures for that, once each and slowly ([D581](architecture.md#decision-records), [Q870](open-questions.md#for-the-user)). Read by the account actor for each file that is drawn. Registered 2026-12-23 |
 | `privacy.media.mark_exposed` | **`false`**, `true` | room | replace | ordered; marks messages whose file gives something away, where the account may delete other people's messages ([D582](architecture.md#decision-records)). Registered 2026-12-23 |
 | `privacy.receipts.send` | `none`, **`private`**, `public` | room | replace | ordered; what tells others how far the account read. With `none` nothing is sent, the homeserver is told nothing either, and how far a room was read is kept on this computer ([D522](architecture.md#decision-records)). Registered 2026-12-23 in place of `privacy.receipts.public` (`true` is `public`, `false` is `private`), which is an unknown setting since |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
@@ -1372,7 +1383,7 @@ security-ordered, with the safe end first.
 | `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
 | `notifications.badge` | **`number`**, `dot`, `off` | application | replace | [D830](architecture.md#decision-records): what kyubi's icon in the taskbar or the dock shows of the unread messages that notify. On Linux `dot` shows the number, since the docks draw no dot (D832) |
 | `notifications.badge_profiles` | **`active`**, `shown` | application | replace | [D830](architecture.md#decision-records): whether the badge and the window's title count every profile whose accounts run, or only the one the window shows |
-| `notifications.flash` | **`brief`**, `until-opened`, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
+| `notifications.flash` | `until-opened`, **`brief`**, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
 | `notifications.room_mentions` | **`mention`**, `message` | room | replace | [D506](architecture.md#decision-records): what a message to everyone in the room (`@room`) counts as: a mention, or an ordinary message that the level decides about. One that names the user too, or holds a keyword, is a mention either way; sealed for a room or a space |
@@ -1388,7 +1399,7 @@ security-ordered, with the safe end first.
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
 | `composer.silly_commands` | `true`, **`false`** | account | replace | offers `/shrug`, `/tableflip`, `/unflip` and `/lenny` ([D469](architecture.md#decision-records)); built 2026-12-26 |
 | `composer.markdown` | **`true`**, `false` | room | replace | |
-| `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
+| `composer.confirm_send` | `always`, `first-in-session`, **`never`** | room | replace | |
 | `composer.read_only` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; nothing others would see is done there as this account ([D350](architecture.md#decision-records)) |
 | `composer.paste_check` | `other-account`, **`other-profile`**, `never` | room | replace | ordered `other-account` ⊑ `other-profile` ⊑ `never`; which pastes of text copied as another account ask first ([D351](architecture.md#decision-records)) |
 | `composer.long_messages.send_as_file` | `automatic`, **`ask`**, `off` | room | replace | whether a long message goes as a file ([D670](architecture.md#decision-records)); built 2026-12-23 |
@@ -1427,7 +1438,7 @@ security-ordered, with the safe end first.
 | `threads.open_in` | **`split`**, `tab` | profile | replace | a module's own setting, under its `<id>.` prefix. `split` opens a thread in its timeline's thread place, a tab group beside the timeline: another one the centre has, or a new one when it has none ([D615](architecture.md#decision-records)); `tab` opens it as a tab in the timeline's own tab group ([ui-and-keyboard.md](ui-and-keyboard.md)). There is no `replace` value, which would put the thread in the timeline's place and take away the timeline whose thread place [D17](architecture.md#decision-records) keeps |
 | `threads.tab_replaces` | **`true`**, `false` | profile | replace | with `threads.open_in = "tab"`: whether a thread takes the place of its timeline's earlier thread tab (`true`) or opens as another tab ([D60](architecture.md#decision-records); the core's `open_thread_tab`, LT-43) |
 | `threads.subscriptions` | **`true`**, `false` | account | replace | use thread subscriptions (MSC4306, MSC4308) where the homeserver advertises `org.matrix.msc4306`; on by default ([D49](architecture.md#decision-records)). Read when an account's client is built, so a change applies at its next start ([features-and-mscs.md](features-and-mscs.md#threads)) |
-| `threads.notify` | **`subscribed`**, `all`, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
+| `threads.notify` | `all`, **`subscribed`**, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
 | `application.start_profile` | **`last`**, `ask`, or a profile's name | application | replace | which profile launch activates ([D241](architecture.md#decision-records)) |
 | `profile.label` | text, default empty | profile | replace | what the switcher calls the profile; empty shows its name (D241) |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |

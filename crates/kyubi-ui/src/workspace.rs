@@ -42,7 +42,7 @@ use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState, UserKey};
 use kyubi_settings::theme::Token;
 
 use self::context_menu::HasMenu as _;
@@ -97,6 +97,7 @@ pub use add_account::AddSnap;
 mod add_account_tests;
 pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
+mod arrived;
 mod attachment_review;
 mod avatars;
 #[cfg(test)]
@@ -172,6 +173,7 @@ mod inbox;
 mod inbox_requests;
 mod inbox_view;
 mod into_composer;
+mod invite_people;
 mod invites;
 pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
@@ -258,6 +260,7 @@ pub use pausing::start_mode;
 mod drawings;
 mod network_map;
 mod people;
+mod people_lines;
 mod person;
 pub use network_map::actions as network_map_actions;
 pub use network_map::{NetworkMapSnap, SelectedNodeSnap};
@@ -425,6 +428,7 @@ mod vim;
 mod walk_tests;
 mod wheel;
 mod who_reacted;
+mod whole_time;
 mod window_buttons;
 pub(crate) mod window_geometry;
 mod window_place;
@@ -625,8 +629,6 @@ pub struct Workspace {
     list_keys: Option<u64>,
     /// How many frames `render` has drawn (`frames`).
     frames: u64,
-    /// What the pointer is over in a message's text.
-    named_under: Option<rich_rows::NamedUnder>,
     /// What the links that were looked at name (D713).
     link_tips: link_tips::LinkTips,
     /// How far each text of a row's head is moved down to share one
@@ -641,8 +643,8 @@ pub struct Workspace {
     /// What was wrong with the themes the settings name when the colours were
     /// last applied, so that it is said once.
     theme_faults: Vec<crate::theme::library::Fault>,
-    /// `appearance.focus_border` (D117), as of the last read.
-    focus_border: kyubi_settings::groups::FocusBorder,
+    /// `appearance.focus_mark` (D117), as of the last read.
+    focus_mark: kyubi_settings::groups::FocusMark,
     /// The picture behind the window, where there is one (D1004).
     behind: crate::theme::behind::BehindWindow,
     /// The fonts of a theme that the settings name (D1006).
@@ -702,6 +704,8 @@ pub struct Workspace {
     previews: previews::PreviewsUi,
     /// The first lines of text files in messages (`texts.rs`).
     texts: texts::TextsUi,
+    /// When the messages came in (`arrived.rs`).
+    arrived: arrived::Arrived,
     /// What the files of messages give away (`file_facts.rs`).
     file_facts: file_facts::FileFactsUi,
     /// The image packs of the rooms (`custom_emoji.rs`).
@@ -796,6 +800,8 @@ pub struct Workspace {
     /// The messages' text the window's selection takes in
     /// (`text_select.rs`).
     picked: text_select::Picked,
+    /// The text that ends the row drawn last (`row_notes.rs`).
+    text_end: row_notes::TextEnd,
     /// The emoji picker, while it is open (D411).
     emoji_picker: Option<emoji_picker::OpenPicker>,
     /// The emoji picked since the window opened, the last first.
@@ -1085,14 +1091,13 @@ impl Workspace {
             focus_handles: HashMap::new(),
             list_keys: None,
             frames: 0,
-            named_under: None,
             link_tips: link_tips::LinkTips::default(),
             head_baseline: head_line::HeadBaseline::default(),
             mode: ThemeMode::Light,
             tokens: Tokens::for_look(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
             theme_faults: Vec::new(),
-            focus_border: kyubi_settings::groups::FocusBorder::default(),
+            focus_mark: kyubi_settings::groups::FocusMark::default(),
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
@@ -1123,6 +1128,7 @@ impl Workspace {
             avatars: avatars::AvatarsUi::new(cx),
             previews: previews::PreviewsUi::new(cx),
             texts: texts::TextsUi::new(cx),
+            arrived: arrived::Arrived::default(),
             file_facts: file_facts::FileFactsUi::new(cx),
             packs: custom_emoji::PacksUi::new(cx),
             media: media::MediaUi::default(),
@@ -1164,6 +1170,7 @@ impl Workspace {
             drag: drag::DragUi::default(),
             held_keys,
             picked: text_select::Picked::default(),
+            text_end: row_notes::TextEnd::default(),
             emoji_picker: None,
             recent_emoji: Vec::new(),
             emoji_tone: 0,
@@ -1458,7 +1465,7 @@ impl Workspace {
         self.identity_colours = identity;
         self.status_bar = status_bar;
         let setting = &wanted.appearance;
-        self.focus_border = setting.focus_border;
+        self.focus_mark = setting.focus_mark;
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
         let zoom = setting.zoom;
@@ -2768,9 +2775,10 @@ impl Workspace {
 
     /// Whether `panel` draws its selected row as selected: only while its
     /// list holds the keys. The selection itself is kept, so `j` and `k`
-    /// go on from it and a reply still names its row.
+    /// go on from it and a reply still names its row. It is shown too while a
+    /// reaction to it is picked.
     pub(crate) fn selection_shown(&self, panel: u64) -> bool {
-        self.list_keys == Some(panel)
+        self.list_keys == Some(panel) || self.reacting_in(panel)
     }
 
     /// Whether timeline panel `panel` draws a dialog over its messages.
@@ -3088,7 +3096,7 @@ impl Workspace {
                 .filter(|e| e.on(&self.identity_colours))
                 .map(identity::Element::key)
                 .collect(),
-            focus_border: identity::focus_border_name(self.focus_border),
+            focus_mark: identity::focus_mark_name(self.focus_mark),
             regions,
             focus_group: node_name(self.layout.focus()),
             focus_panel: self.layout.focused_panel().raw(),
@@ -4144,7 +4152,7 @@ impl Workspace {
     /// entries pass the tag where one is set and the user ID otherwise
     /// ([`Self::marker_text`]); headers and the composer pass the ID.
     /// `ids` are the identifiers `text` may be, drawn in the monospace face
-    /// (D123).
+    /// (D123). In less room than it needs, the text is cut short.
     fn marker(&self, account: usize, text: &str, strong: bool, ids: &[&str]) -> gpui::Div {
         let t = &self.tokens;
         let colour = self.account_colour(identity::Element::AccountMarker, account);
@@ -4166,7 +4174,11 @@ impl Workspace {
                     .bg(colour)
                     .debug_selector(|| format!("marker-{account}-swatch")),
             )
-            .child(navigator_view::id_wrap(text, ids, "marker"))
+            .child(navigator_view::id_line(
+                text.to_owned(),
+                ids,
+                ids.contains(&text),
+            ))
     }
 
     /// The marks of [`Self::crypto_marks`] for an accessible label: each
@@ -4264,7 +4276,7 @@ impl Workspace {
                         )
                         .menu_of(Subject::Account { account: i + 1 })
                         .child(
-                            self.account_avatar(i, 28., identity::Element::AccountManagerAvatar)
+                            self.account_face(i, 28.)
                                 .debug_selector(|| format!("account-{p}-{i}-avatar")),
                         )
                         .child(
@@ -5610,6 +5622,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
                 this.show_reactions(cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::ShowReaders, _, cx| {
+                this.show_readers(cx);
+            }))
             .on_action(cx.listener(|this, _: &reactions_actions::Close, _, cx| {
                 this.close_reactions(cx);
             }))
@@ -6194,6 +6209,19 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &invites::actions::NextField, w, cx| {
                 this.next_invite_field(w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &invites::actions::SelectNext, _, cx| {
+                    this.step_invitee(MenuStep::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &invites::actions::SelectPrev, _, cx| {
+                    this.step_invitee(MenuStep::Previous, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &invites::actions::Take, w, cx| {
+                this.take_invitee(a.user.map(UserKey), w, cx);
             }))
             .on_action(
                 cx.listener(|this, action: &invites::actions::RetryWithHistory, _, cx| {
@@ -7002,6 +7030,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Deleted(event) => {
                 this.inbox.deleted(event);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Arrived(times) => {
+                this.arrived.told(index, times);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Activity(rooms) => {

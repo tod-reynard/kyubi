@@ -260,6 +260,8 @@ pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
 /// The thread memory learnt something; `written` says whether the store
 /// took it, and `why` why not.
 pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
+/// The record of when a room's messages came in could not be stored (D709).
+pub const ACCOUNT_ARRIVALS_NOT_KEPT: &str = "account.arrivals.not_kept";
 /// The stored drafts were asked for; `read` says whether the store could be
 /// read.
 pub const ACCOUNT_DRAFTS_READ: &str = "account.drafts_read";
@@ -1152,6 +1154,11 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_THREAD_MEMORY,
         level: "debug|warn",
+        fields: &[("written", "boolean"), ("why", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ARRIVALS_NOT_KEPT,
+        level: "warn",
         fields: &[("written", "boolean"), ("why", "string")],
     },
     EventDecl {

@@ -26,6 +26,7 @@ use matrix_sdk_ui::sync_service::{State, SyncService};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use super::super::arrivals::Starts;
 use crate::fault::{self, Fault};
 use crate::log_events;
 
@@ -57,6 +58,8 @@ const SHORT_ANSWER: Duration = Duration::from_secs(30);
 pub(in crate::account) struct AccountSync {
     service: SyncService,
     started: Mutex<Option<Instant>>,
+    /// Counts the starts, for the times messages come in (D709).
+    starts: Starts,
     /// Whether the service is meant to run: false from the moment a stop
     /// begins, which ends [`Self::send_replies`].
     runs: watch::Sender<bool>,
@@ -70,6 +73,7 @@ impl AccountSync {
         Self {
             service,
             started: Mutex::new(None),
+            starts: Starts::default(),
             runs: watch::Sender::new(false),
             replies: tokio::sync::Mutex::new(None),
         }
@@ -77,9 +81,15 @@ impl AccountSync {
 
     /// Starts the service; one that runs goes on as it is.
     pub(super) async fn start(&self) {
+        self.starts.add();
         self.service.start().await;
         *self.started.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         self.runs.send_replace(true);
+    }
+
+    /// What counts the starts of the service.
+    pub(super) fn starts(&self) -> Starts {
+        self.starts.clone()
     }
 
     /// Whether the service has ended or failed since it last started, or was

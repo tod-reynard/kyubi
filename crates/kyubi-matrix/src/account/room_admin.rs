@@ -32,14 +32,14 @@ use kyubi_core::moderation::server_acl::{
 };
 use kyubi_core::moderation::{
     Edit, EditRefusal, EditStep, History, LevelEdit, LevelRefusal, LevelsAgreed, LevelsStep, Need,
-    Own, Power, RoomNow, Warning, edit_step, levels_step,
+    Own, RoomNow, Warning, edit_step, levels_step,
 };
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
 use matrix_sdk::ruma::events::room::join_rules::RoomJoinRulesEventContent;
-use matrix_sdk::ruma::events::room::power_levels::{RoomPowerLevels, UserPowerLevel};
+use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::room::server_acl::RoomServerAclEventContent;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType, SyncStateEvent};
@@ -52,6 +52,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
+use super::members::{Role, role};
 use super::moderation::{
     Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, newest, once,
     patiently, room_of, state, stopper, unread, write_state,
@@ -444,8 +445,13 @@ pub struct MemberServer {
     pub name: String,
     /// How many of the room's members it has.
     pub members: u64,
-    /// The highest power among them.
-    pub power: Power,
+    /// How many of them are creators of the room (MSC4289).
+    pub creators: u64,
+    /// How many are administrators, as the member list counts them
+    /// ([`Role`]).
+    pub admins: u64,
+    /// How many are moderators, likewise.
+    pub moderators: u64,
     /// Whether it is this account's own.
     pub own: bool,
 }
@@ -782,34 +788,43 @@ async fn present(room: &Room, anew: bool) -> Result<Vec<(MemberServer, Host)>, F
         .members(RoomMemberships::JOIN)
         .await
         .map_err(|_unread| Failure::Unreadable)?;
-    let own = room.own_user_id().server_name();
-    let mut counted: BTreeMap<&ServerName, (u64, UserPowerLevel)> = BTreeMap::new();
-    for member in &members {
-        let (count, top) = counted
-            .entry(member.user_id().server_name())
-            .or_insert((0, member.power_level()));
-        *count += 1;
-        *top = (*top).max(member.power_level());
+    let people = members.iter().map(|member| {
+        let role = role(&member.suggested_role_for_power_level());
+        (member.user_id().server_name(), role)
+    });
+    Ok(by_server(people, room.own_user_id().server_name()))
+}
+
+/// The servers of `people`, the most people first, with how many of them
+/// lead the room. `own` is this account's server.
+fn by_server<'a>(
+    people: impl Iterator<Item = (&'a ServerName, Role)>,
+    own: &ServerName,
+) -> Vec<(MemberServer, Host)> {
+    let mut counted: BTreeMap<&ServerName, MemberServer> = BTreeMap::new();
+    for (name, role) in people {
+        let server = counted.entry(name).or_insert_with(|| MemberServer {
+            name: name.to_string(),
+            members: 0,
+            creators: 0,
+            admins: 0,
+            moderators: 0,
+            own: name == own,
+        });
+        server.members += 1;
+        match role {
+            Role::Creator => server.creators += 1,
+            Role::Administrator => server.admins += 1,
+            Role::Moderator => server.moderators += 1,
+            Role::User => {}
+        }
     }
     let mut servers: Vec<_> = counted
         .into_iter()
-        .map(|(name, (members, top))| {
-            (
-                MemberServer {
-                    name: name.to_string(),
-                    members,
-                    power: match top {
-                        UserPowerLevel::Int(level) => Power::Level(level.into()),
-                        _ => Power::Creator,
-                    },
-                    own: name == own,
-                },
-                host(name),
-            )
-        })
+        .map(|(name, server)| (server, host(name)))
         .collect();
     servers.sort_by_key(|(server, _)| std::cmp::Reverse(server.members));
-    Ok(servers)
+    servers
 }
 
 /// The joined spaces that list `room`, from the store.
@@ -1710,7 +1725,7 @@ pub async fn run_edits(
 
 #[cfg(test)]
 mod tests {
-    use super::{Servers, ServersEdit, entry_of, fault_of};
+    use super::{Role, ServerName, Servers, ServersEdit, by_server, entry_of, fault_of};
 
     fn strings(entries: &[&str]) -> Vec<String> {
         entries.iter().map(|&entry| entry.to_owned()).collect()
@@ -1755,5 +1770,39 @@ mod tests {
         assert!(fault_of("*.example.org").is_none());
         assert!(fault_of("").is_some());
         assert!(fault_of("example.org:8448").is_some());
+    }
+
+    /// Each person who leads the room counts, not only the highest.
+    #[test]
+    fn a_server_counts_everyone_who_leads_the_room() {
+        let [here, there] = ["a.example", "b.example"].map(|s| ServerName::parse(s).expect("name"));
+        let people = [
+            (&here, Role::Moderator),
+            (&there, Role::Administrator),
+            (&there, Role::User),
+            (&there, Role::Administrator),
+            (&there, Role::Creator),
+        ];
+        let servers = by_server(people.into_iter().map(|(s, r)| (&**s, r)), &here);
+        let counts: Vec<_> = servers
+            .iter()
+            .map(|(s, _)| {
+                (
+                    s.name.as_str(),
+                    s.members,
+                    s.creators,
+                    s.admins,
+                    s.moderators,
+                    s.own,
+                )
+            })
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                ("b.example", 4, 1, 2, 0, false),
+                ("a.example", 1, 0, 0, 1, true)
+            ]
+        );
     }
 }

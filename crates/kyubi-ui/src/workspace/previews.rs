@@ -687,6 +687,9 @@ impl Workspace {
         let drawn = self.previews.drawn_as(place);
         let misses = drawn.is_some_and(|drawn| drawn.missing_text);
         let texted = shows_text(image.captioned, &shown);
+        if !texted {
+            self.body_ends((p, row.key), None);
+        }
         div()
             .flex()
             .flex_col()

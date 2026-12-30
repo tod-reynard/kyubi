@@ -91,7 +91,7 @@ identity = [
 spacing = 125
 lines = 2
 corners = 6
-focus_border = "accent"
+focus_mark = "accent"
 
 [icons]
 lines = 130

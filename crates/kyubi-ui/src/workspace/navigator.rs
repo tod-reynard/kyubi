@@ -536,7 +536,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let Some(row) = self.nav_selected() else {
-            self.status = Some("Refused: no room selected".into());
+            self.status = Some("Refused: select a room first".into());
             cx.notify();
             return;
         };
@@ -698,7 +698,7 @@ impl Workspace {
     /// the core's (RT-8 to RT-10). Focus stays where it is.
     pub(super) fn reveal_focused(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some((account, room)) = self.room_in_view() else {
-            self.status = Some("Refused: no room is open".into());
+            self.status = Some("Refused: open a room first".into());
             cx.notify();
             return;
         };
@@ -906,7 +906,7 @@ impl Workspace {
     /// chords that open one count. Says in the status line why not.
     fn nav_lists_rooms(&mut self, cx: &mut Context<'_, Self>) -> bool {
         let refused = if self.layout.find(ViewKind::Navigator.key()).is_none() {
-            "Refused: no navigator is open"
+            "Refused: open the navigator first"
         } else if !self.nav_rows_here() {
             "Refused: the navigator's rooms are not here yet"
         } else {

@@ -18,9 +18,6 @@ use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId
 use kyubi_core::navigator::Step;
 use kyubi_settings::schema::FileFormat;
 
-use kyubi_settings::groups::LinkBrowser;
-
-use super::identity::Element;
 use super::key_tip::Words;
 use super::link_settings::BROWSERS;
 use super::navigator_view::id_text;
@@ -37,6 +34,7 @@ use crate::settings_editor::{
 use crate::snapshot::{ModelSnap, SettingRowSnap, TextEditSnap};
 use crate::theme::scaled;
 use crate::views::ViewKind;
+use kyubi_settings::groups::LinkBrowser;
 
 /// What the search field says while it is empty.
 const SEARCH: &str = "Search settings";
@@ -658,7 +656,7 @@ impl Workspace {
                 settings_editor::target_label(target).into()
             };
             let account = model.map(|(a, model)| {
-                let avatar = self.account_avatar(a, 16., Element::TabAccountAvatar);
+                let avatar = self.account_face(a, 16.);
                 let ids = model.drawn_id();
                 (
                     avatar.into_any_element(),

@@ -358,7 +358,7 @@ corners = 0
 spacing = 40
 lines = 1.5
 raised = true
-focus_border = "dim"
+focus_mark = "dim"
 zoom = 200
 [icons]
 lines = 130
@@ -374,7 +374,7 @@ emoji = "smoke-signals"
     assert_eq!(mistakes(&read), expected);
     let settings = read.theme.expect("a theme").settings;
     let expected = [
-        ("appearance.focus_border", json!("dim")),
+        ("appearance.focus_mark", json!("dim")),
         ("appearance.icon_stroke", json!(130)),
         ("appearance.shape.corners", json!(0)),
         ("appearance.shape.raised", json!(true)),
@@ -566,11 +566,11 @@ fn a_saved_change_keeps_the_rest_of_the_file() {
         Change::Colour(SchemeKind::Light, Token::Accent, Some(Colour([0, 0xaa, 0]))),
         Change::Colour(SchemeKind::Dark, Token::Text, Some(Colour([255; 3]))),
         Change::Setting("appearance.shape.corners", Some(json!(9))),
-        Change::Setting("appearance.focus_border", Some(json!("dim"))),
+        Change::Setting("appearance.focus_mark", Some(json!("dim"))),
     ];
     assert_eq!(
         changed(toml, FileFormat::Toml, &changes).expect("changed"),
-        "# Mine\nname = \"Mine\"\n\n[palette]\nsea = \"#003366\"\n\n[light]\n# the sea\nlink = \"sea\"\naccent = \"#00aa00\" # red\n\n[dark]\ntext = \"#ffffff\"\n\n[shape]\ncorners = 9\nfocus_border = \"dim\"\n"
+        "# Mine\nname = \"Mine\"\n\n[palette]\nsea = \"#003366\"\n\n[light]\n# the sea\nlink = \"sea\"\naccent = \"#00aa00\" # red\n\n[dark]\ntext = \"#ffffff\"\n\n[shape]\ncorners = 9\nfocus_mark = \"dim\"\n"
     );
     let jsonc = "{\n  // Mine\n  \"name\": \"Mine\",\n  \"light\": {\n    \"accent\": \"#aa0000\" // red\n  }\n}\n";
     let new = changed(jsonc, FileFormat::Jsonc, &changes).expect("changed");

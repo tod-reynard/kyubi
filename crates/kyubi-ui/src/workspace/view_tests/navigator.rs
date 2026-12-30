@@ -681,7 +681,7 @@ fn a_room_chord_without_a_navigator_is_refused(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), before);
     let status = cx.update(|_, cx| workspace.read(cx).status.clone());
-    assert_eq!(status.as_deref(), Some("Refused: no navigator is open"));
+    assert_eq!(status.as_deref(), Some("Refused: open the navigator first"));
     cx.simulate_keystrokes(next);
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), before);

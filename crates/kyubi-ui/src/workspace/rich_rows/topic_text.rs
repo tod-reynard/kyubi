@@ -137,12 +137,14 @@ impl Workspace {
                 revealed,
                 picked: &self.picked,
                 presses: &presses,
+                account: Some(account),
                 actor: HighlightStyle::default(),
                 emoji: &|_| None,
                 workspace: &workspace,
                 links_in: Some((account, room, IN_THE_CLEAR)),
             };
-            let line = self.draw_block(rich, block, &spot, cx).ml(left);
+            let (line, _layout) = self.draw_block(rich, block, &spot, cx);
+            let line = line.ml(left);
             let line = if block.fold.summary.is_some() {
                 line.font_weight(FontWeight::BOLD)
             } else {

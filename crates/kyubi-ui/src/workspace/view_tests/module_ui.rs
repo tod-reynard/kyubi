@@ -84,7 +84,7 @@ fn a_long_source_scrolls_by_key(cx: &mut TestAppContext) {
     cx.dispatch_action(ScrollDown);
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: the focused panel shows no source, room info, profile or invitation")
+        Some("Refused: go to a message's source, a room's info, a profile or an invitation first")
     );
     workspace.update(cx, |ws, _| {
         ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));

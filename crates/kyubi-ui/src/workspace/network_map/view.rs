@@ -39,7 +39,6 @@ use crate::theme::{
     OUTLINE, PILL, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, fonts, scaled, spaced,
 };
 use crate::workspace::Workspace;
-use crate::workspace::identity::Element;
 use crate::workspace::tasks::actions::Open as OpenTasks;
 use crate::workspace::timeline_view::click_all;
 
@@ -175,7 +174,7 @@ impl Workspace {
                     }),
                 )
                 .role(Role::Tab)
-                .child(self.account_avatar(idx, 13., Element::TabAccountAvatar))
+                .child(self.account_face(idx, 13.))
                 .child(crate::emoji::text(self.account_name(idx, Reader::Eye)))
             });
             self.nm_segment_track()
@@ -1191,7 +1190,7 @@ impl Workspace {
                         }),
                     )
                     .child(format!("{}.", i + 1))
-                    .child(self.account_avatar(acct_idx, 13., Element::TabAccountAvatar))
+                    .child(self.account_face(acct_idx, 13.))
                     .child(crate::emoji::text(display))
                 });
                 div()
@@ -1265,7 +1264,7 @@ impl Workspace {
                         .flex_row()
                         .items_center()
                         .gap(scaled(4.))
-                        .child(self.account_avatar(idx, 12., Element::TabAccountAvatar))
+                        .child(self.account_face(idx, 12.))
                         .child(crate::emoji::text(self.account_name(idx, Reader::Eye)))
                         .into_any_element();
                 }
@@ -1284,7 +1283,7 @@ impl Workspace {
                     false,
                     action,
                 )
-                .child(self.account_avatar(idx, 12., Element::TabAccountAvatar))
+                .child(self.account_face(idx, 12.))
                 .child(crate::emoji::text(self.account_name(idx, Reader::Eye)))
                 .into_any_element()
             });

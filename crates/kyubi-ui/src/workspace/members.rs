@@ -105,13 +105,13 @@ use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use super::acting::{ROLES, RoleWords, Target, Wanted, role_words};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
-use super::navigator_view::{id_text, id_tip};
+use super::navigator_view::{id_text, tip};
 use super::questions::Answer;
 use super::room_sidebar::MEMBERS_WIDTH;
 use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::{CLEAR_FILTER, PanelKind, Workspace, move_in};
+use super::{CLEAR_FILTER, PanelKind, Workspace, id_draw, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
 use crate::palette::fold;
@@ -1371,7 +1371,7 @@ impl Workspace {
     pub(super) fn select_member(&mut self, member: u64, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.members_of(panel) else {
-            self.status = Some("Refused: the focused panel shows no members".into());
+            self.status = Some("Refused: go to a member list first".into());
             cx.notify();
             return;
         };
@@ -1428,7 +1428,7 @@ impl Workspace {
     pub(super) fn show_membership(&mut self, list: actions::List, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         if self.members_of(panel).is_none() {
-            self.status = Some("Refused: the focused panel shows no members".into());
+            self.status = Some("Refused: go to a member list first".into());
             cx.notify();
             return;
         }
@@ -1476,7 +1476,7 @@ impl Workspace {
                 .any(|m| m.user.0 == *key)
         });
         let Some(key) = listed else {
-            self.status = Some("Refused: no member selected".into());
+            self.status = Some("Refused: select a member first".into());
             cx.notify();
             return;
         };
@@ -1624,7 +1624,7 @@ impl Workspace {
     ) {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.members_of(panel) else {
-            self.status = Some("Refused: the focused panel shows no members".into());
+            self.status = Some("Refused: go to a member list first".into());
             cx.notify();
             return;
         };
@@ -1648,7 +1648,7 @@ impl Workspace {
             self.status = Some(StatusLine::refused(if lost {
                 "Refused: whoever was selected is not in this list any more"
             } else {
-                "Refused: no member selected"
+                "Refused: select a member first"
             }));
             cx.notify();
             return;
@@ -1748,7 +1748,7 @@ impl Workspace {
             return;
         }
         let Some(member) = self.selected_member(panel.raw()).map(|m| m.user) else {
-            self.status = Some("Refused: no member selected".into());
+            self.status = Some("Refused: select a member first".into());
             cx.notify();
             return;
         };
@@ -2051,10 +2051,20 @@ impl Workspace {
         let power = member_power(member);
         let holds_keys = !self.members_shown(panel) || self.active_sidebar(panel).is_some();
         let label = name.as_deref().unwrap_or(UNNAMED);
-        let tooltip = name.as_ref().map_or_else(
-            || member.user_id.clone(),
-            |name| format!("{name} \u{b7} {}", member.user_id),
-        );
+        let id = member.user_id.as_str();
+        let mut tooltip = match &name {
+            Some(name) => {
+                let at = name.len() + " \u{b7} ".len();
+                let said = format!("{name} \u{b7} {id}");
+                id_draw::tip_text(&said, std::slice::from_ref(&(at..said.len())))
+            }
+            None => id_draw::tip_text(id, std::slice::from_ref(&(0..id.len()))),
+        };
+        // A display name has its person's colour, and the ID after it none
+        // (D123).
+        if let Some(name) = &name {
+            tooltip.people = vec![(0..name.len(), member.face.seed)];
+        }
         let named = name.is_some();
         let group = SharedString::from(format!("members-{panel}-{key}-row"));
         let names = div()
@@ -2088,10 +2098,10 @@ impl Workspace {
         let reason = (member.membership == Membership::Asking)
             .then(|| member.reason.as_deref().and_then(shown_reason))
             .flatten();
-        let tooltip = match &reason {
-            Some(reason) => format!("{tooltip}\n{}", with_end(reason)),
-            None => tooltip,
-        };
+        if let Some(reason) = &reason {
+            tooltip.text.push('\n');
+            tooltip.text.push_str(&with_end(reason));
+        }
         let names = names.children(reason.as_ref().map(|reason| {
             div()
                 .truncate()
@@ -2154,7 +2164,7 @@ impl Workspace {
                 },
             )
             .menu_of(Subject::Member { panel, member: key })
-            .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
+            .tooltip(self.drawn_tip(tooltip))
             .cursor_pointer()
             .group(group.clone())
             .relative()
@@ -2188,13 +2198,12 @@ impl Workspace {
                 })
             }))
             .child(
-                self.person_avatar(
+                self.sender_face(
                     account,
                     room,
                     member.face,
                     member.display_name.as_deref().unwrap_or(&member.user_id),
                     24.,
-                    None,
                 )
                 .id(SharedString::from(format!("members-{panel}-{key}-avatar")))
                 .debug_selector(|| format!("members-{panel}-{key}-avatar"))
@@ -2426,6 +2435,14 @@ impl Workspace {
                             .flex_row()
                             .items_center()
                             .child(self.icon_button(
+                                format!("{id}.invite"),
+                                Icon::Plus,
+                                "Invite someone",
+                                false,
+                                Some(p),
+                                Box::new(super::invites::actions::Open),
+                            ))
+                            .child(self.icon_button(
                                 format!("{id}.manage"),
                                 Icon::Settings,
                                 "Manage",
@@ -2524,7 +2541,9 @@ impl Workspace {
     }
 
     /// The room's member lists that have somebody, to go from one to the
-    /// other by mouse; nothing while everybody has joined.
+    /// other by mouse; nothing while everybody has joined. Each is an icon
+    /// and a count, so that all of them stand on one line of a sidebar. The
+    /// heading says in words which one is shown, and a tooltip what each is.
     fn render_member_lists(
         &self,
         p: u64,
@@ -2547,15 +2566,16 @@ impl Workspace {
             return None;
         }
         let tabs = lists.into_iter().map(|(list, count)| {
-            let (word, which) = match list {
-                Membership::Joined => ("Joined", actions::List::Joined),
-                Membership::Invited => ("Invited", actions::List::Invited),
-                Membership::Asking => ("Asking to join", actions::List::Asking),
-                Membership::Left => ("Left", actions::List::Left),
-                Membership::Banned => ("Banned", actions::List::Banned),
+            let (picture, word, which) = match list {
+                Membership::Joined => (Icon::Members, "Joined", actions::List::Joined),
+                Membership::Invited => (Icon::Invited, "Invited", actions::List::Invited),
+                Membership::Asking => (Icon::Asking, "Asking to join", actions::List::Asking),
+                Membership::Left => (Icon::Left, "Left", actions::List::Left),
+                Membership::Banned => (Icon::Banned, "Banned", actions::List::Banned),
             };
             let on = list == shown;
             let waits = list == Membership::Asking;
+            let ink = if on || waits { t.text } else { t.text_muted };
             let tab = format!("{id}.show.{}", list.name());
             div()
                 .id(SharedString::from(tab.clone()))
@@ -2566,15 +2586,22 @@ impl Workspace {
                     tab,
                     crate::a11y::click_handler(Some(p), Box::new(actions::Show { list: which })),
                 )
+                .debug_selector(|| format!("members-show-{}", list.name()))
                 .cursor_pointer()
-                .px(scaled(6.))
+                .px(scaled(4.))
                 .py(spaced(2.))
                 .rounded(RADIUS_CONTROL)
                 .text_size(scaled(11.))
-                .text_color(if on || waits { t.text } else { t.text_muted })
+                .text_color(ink)
                 .when(on, |d| d.bg(t.selection))
                 .when(!on, |d| d.hover(|d| d.bg(t.hover)))
-                .child(format!("{word} {count}"))
+                .tooltip(tip(format!("{word}: {count}")))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(3.))
+                .child(icon(picture, 13.).text_color(ink))
+                .child(count.to_string())
         });
         Some(
             div()
@@ -2587,7 +2614,7 @@ impl Workspace {
                 .flex()
                 .flex_row()
                 .flex_wrap()
-                .gap(scaled(2.))
+                .gap(scaled(1.))
                 .children(tabs)
                 .into_any_element(),
         )

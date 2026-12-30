@@ -195,7 +195,7 @@ impl Workspace {
     pub(super) fn toggle_pinned(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            self.status = Some("Refused: pinned messages show in a room's timeline".into());
+            self.status = Some("Refused: go to the room first".into());
             cx.notify();
             return;
         };
@@ -761,14 +761,7 @@ impl Workspace {
             .rounded(RADIUS_CONTROL)
             .when(selected, |d| d.bg(t.selection))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .child(self.person_avatar(
-                shown.account,
-                shown.room,
-                r.face,
-                &r.sender_name,
-                20.,
-                Some(Element::TimelineAvatars),
-            ))
+            .child(self.sender_face(shown.account, shown.room, r.face, &r.sender_name, 20.))
             .child(
                 div()
                     .flex_none()
@@ -789,12 +782,14 @@ impl Workspace {
                     .child(crate::emoji::text(text.replace('\n', " "))),
             )
             .children(r.time.and_then(labels::moment).map(|time| {
-                div()
+                let drawn = div()
                     .flex_none()
                     .font_family(fonts::code())
                     .text_size(scaled(10.5))
                     .text_color(t.text_muted)
-                    .child(time)
+                    .child(time);
+                let id = format!("pinned-{p}-{}-time", r.key.0);
+                self.message_time(drawn, id, shown.account, r)
             }))
             .child(unpin)
             .into_any_element()

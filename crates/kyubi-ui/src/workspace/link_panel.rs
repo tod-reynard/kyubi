@@ -57,7 +57,7 @@ use self::settings::{BROWSERS, LEAVE_UNASKED, OPEN_WITH};
 use super::link_address::Address;
 use super::link_browsers::{self, LinkBrowsers, Listed, browser_icon, for_core};
 use super::link_opener::{Agreed, Handed, Handing, LinkAsk, actions, facts, hand_over};
-use super::pointed::pointed;
+use super::pointed::{Thing, pointed};
 use super::questions::keep_focus;
 use super::room_settings::in_words;
 use super::staged::InPlace as _;
@@ -239,8 +239,8 @@ pub(super) struct LinkPanel {
     copied: bool,
     /// Whether it is over the media viewer.
     in_viewer: bool,
-    /// The place in the window it points at.
-    at: Point<Pixels>,
+    /// What it stands beside and points at.
+    at: Thing,
 }
 
 impl LinkPanel {
@@ -1645,10 +1645,11 @@ fn write(target: File, key: &str, op: EditOp, cx: &mut App) -> Result<(), String
         .map_err(|e| format!("Not saved: {e}"))
 }
 
-/// The place in the window that the panel for the link drawn under an ID
-/// that ends in `drawn` points at: the pointer, where it is on the link; the
-/// link's end, where a key opened it; else the middle of the window.
-fn place_of(drawn: &str, window: &Window, cx: &App) -> Point<Pixels> {
+/// What the panel for the link drawn under an ID that ends in `drawn`
+/// stands beside and points at: the pointer, where it is on the link; the
+/// link, where a key opened it; else the middle of the window.
+fn place_of(drawn: &str, window: &Window, cx: &App) -> Thing {
+    let unit = window.rem_size() / 16.;
     let link = Pressables::drawn(window, cx)
         .into_iter()
         .find(|pressed| pressed.id.ends_with(drawn))
@@ -1657,13 +1658,16 @@ fn place_of(drawn: &str, window: &Window, cx: &App) -> Point<Pixels> {
     let by_key = window.last_input_was_keyboard();
     match link {
         Some(link) if by_key || !link.contains(&pointer) && beside(link, pointer) => {
-            point(link.right(), link.center().y)
+            Thing::whole(link, unit)
         }
         None if by_key => {
             let size = window.viewport_size();
-            point(size.width / 2., size.height / 3.)
+            Thing::pointer(point(size.width / 2., size.height / 3.), None, unit)
         }
-        _ => pointer,
+        _ => {
+            let line = link.filter(|link| link.contains(&pointer));
+            Thing::pointer(pointer, line, unit)
+        }
     }
 }
 

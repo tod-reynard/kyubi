@@ -38,19 +38,19 @@ expression: s
       "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
       "type": "string",
       "enum": [
-        "paused",
+        "auto",
         "on-demand",
-        "auto"
+        "paused"
       ],
       "enumDescriptions": [
-        "Stay paused each time, until you connect the account yourself.",
+        "Connect together with the profile.",
         "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
-        "Connect together with the profile."
+        "Stay paused each time, until you connect the account yourself."
       ],
       "markdownEnumDescriptions": [
-        "Stay paused each time, until you connect the account yourself.",
+        "Connect together with the profile.",
         "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
-        "Connect together with the profile."
+        "Stay paused each time, until you connect the account yourself."
       ],
       "title": "When the account connects",
       "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
@@ -766,32 +766,32 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.focus_border": {
-      "description": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
+    "appearance.focus_mark": {
+      "description": "What tells the panel your keys go to from the others beside it: a\nborder while the window is split, or the others dimmed.",
       "type": "string",
       "enum": [
         "room",
         "accent",
         "neutral",
-        "off",
-        "dim"
+        "dim",
+        "off"
       ],
       "enumDescriptions": [
-        "The colour of the room the panel shows, or the theme's accent where\nit shows none.",
-        "The theme's accent.",
-        "A neutral grey.",
-        "No border.",
-        "No border, and the other panels are dimmed. In a high-contrast theme\na border in the accent, and nothing is dimmed."
+        "A border in the colour of the room the panel shows, or in the theme's\naccent where it shows none.",
+        "A border in the theme's accent.",
+        "A grey border.",
+        "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+        "No border, and nothing is dimmed."
       ],
       "markdownEnumDescriptions": [
-        "The colour of the room the panel shows, or the theme's accent where\nit shows none.",
-        "The theme's accent.",
-        "A neutral grey.",
-        "No border.",
-        "No border, and the other panels are dimmed. In a high-contrast theme\na border in the accent, and nothing is dimmed."
+        "A border in the colour of the room the panel shows, or in the theme's\naccent where it shows none.",
+        "A border in the theme's accent.",
+        "A grey border.",
+        "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+        "No border, and nothing is dimmed."
       ],
-      "title": "Focused panel's border",
-      "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
+      "title": "How the focused panel stands out",
+      "markdownDescription": "What tells the panel your keys go to from the others beside it: a\nborder while the window is split, or the others dimmed.",
       "default": "room",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -912,31 +912,11 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.account_manager_avatar": {
-      "type": "boolean",
-      "title": "Account manager avatar",
-      "description": "An account's fallback avatar in the account manager.",
-      "markdownDescription": "An account's fallback avatar in the account manager.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "appearance.identity_colours.account_marker": {
       "type": "boolean",
       "title": "Account marker",
       "description": "The swatch beside an account's tag or ID in lists and headers.",
       "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "appearance.identity_colours.account_rail_avatar": {
-      "type": "boolean",
-      "title": "Account rail avatar",
-      "description": "An account's fallback avatar in the account rail.",
-      "markdownDescription": "An account's fallback avatar in the account rail.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -962,21 +942,21 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.composer_accent": {
+    "appearance.identity_colours.avatars": {
       "type": "boolean",
-      "title": "Composer accent",
-      "description": "The accent bar down the left of the composer, in the account's\ncolour.",
-      "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
+      "title": "Avatars",
+      "description": "Every fallback avatar: what stands for a person, a room, a space or\nan account without a picture, wherever it is drawn.",
+      "markdownDescription": "Every fallback avatar: what stands for a person, a room, a space or\nan account without a picture, wherever it is drawn.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.composer_avatar": {
+    "appearance.identity_colours.composer_accent": {
       "type": "boolean",
-      "title": "Composer avatar",
-      "description": "The account's fallback avatar in the composer.",
-      "markdownDescription": "The account's fallback avatar in the composer.",
+      "title": "Composer accent",
+      "description": "The accent bar down the left of the composer, in the account's\ncolour.",
+      "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1002,26 +982,6 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.on_screen_avatar": {
-      "type": "boolean",
-      "title": "On screen avatar",
-      "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
-      "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "appearance.identity_colours.room_list_avatar": {
-      "type": "boolean",
-      "title": "Room list avatar",
-      "description": "A room's fallback avatar in the room list.",
-      "markdownDescription": "A room's fallback avatar in the room list.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "appearance.identity_colours.room_list_indicator": {
       "type": "boolean",
       "title": "Room list indicator",
@@ -1042,31 +1002,11 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.room_list_space_avatar": {
-      "type": "boolean",
-      "title": "Room list space avatar",
-      "description": "The space's fallback avatar at the top of the room list.",
-      "markdownDescription": "The space's fallback avatar at the top of the room list.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "appearance.identity_colours.room_list_space_name": {
       "type": "boolean",
       "title": "Room list space name",
       "description": "The space's name at the top of the room list.",
       "markdownDescription": "The space's name at the top of the room list.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "appearance.identity_colours.room_list_subspace_avatar": {
-      "type": "boolean",
-      "title": "Room list subspace avatar",
-      "description": "A subspace's fallback avatar in the room list.",
-      "markdownDescription": "A subspace's fallback avatar in the room list.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1092,16 +1032,6 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.space_rail_avatar": {
-      "type": "boolean",
-      "title": "Space rail avatar",
-      "description": "A space's fallback avatar in the space rail.",
-      "markdownDescription": "A space's fallback avatar in the space rail.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "appearance.identity_colours.space_rail_indicator": {
       "type": "boolean",
       "title": "Space rail indicator",
@@ -1122,41 +1052,11 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.status_bar_avatar": {
-      "type": "boolean",
-      "title": "Status bar avatar",
-      "description": "An account's fallback avatar in the status bar.",
-      "markdownDescription": "An account's fallback avatar in the status bar.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "appearance.identity_colours.tab_account_avatar": {
-      "type": "boolean",
-      "title": "Tab account avatar",
-      "description": "An account's fallback avatar on the tab of a panel it is in.",
-      "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "appearance.identity_colours.tab_account_indicator": {
       "type": "boolean",
       "title": "Tab account indicator",
       "description": "The second half of that mark, where the tabs of a group are of more\nthan one account: the account's.",
       "markdownDescription": "The second half of that mark, where the tabs of a group are of more\nthan one account: the account's.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "appearance.identity_colours.tab_avatar": {
-      "type": "boolean",
-      "title": "Tab avatar",
-      "description": "A room's fallback avatar on its tab.",
-      "markdownDescription": "A room's fallback avatar on its tab.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1177,16 +1077,6 @@ expression: s
       "title": "Tab name",
       "description": "A room's name on its tab.",
       "markdownDescription": "A room's name on its tab.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "appearance.identity_colours.timeline_avatars": {
-      "type": "boolean",
-      "title": "Timeline avatars",
-      "description": "People's fallback avatars in the timeline.",
-      "markdownDescription": "People's fallback avatars in the timeline.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1222,31 +1112,11 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.title_bar_avatar": {
-      "type": "boolean",
-      "title": "Title bar avatar",
-      "description": "The room's fallback avatar in its title bar.",
-      "markdownDescription": "The room's fallback avatar in its title bar.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "appearance.identity_colours.title_bar_name": {
       "type": "boolean",
       "title": "Title bar name",
       "description": "The room's name in its title bar.",
       "markdownDescription": "The room's name in its title bar.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "appearance.identity_colours.verification_avatar": {
-      "type": "boolean",
-      "title": "Verification avatar",
-      "description": "An account's fallback avatar in the verification panel.",
-      "markdownDescription": "An account's fallback avatar in the verification panel.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1788,19 +1658,19 @@ expression: s
       "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
       "type": "string",
       "enum": [
-        "never",
+        "always",
         "first-in-session",
-        "always"
+        "never"
       ],
       "enumDescriptions": [
-        "Never ask.",
+        "Ask before every send.",
         "Ask before the first send of the session.",
-        "Ask before every send."
+        "Never ask."
       ],
       "markdownEnumDescriptions": [
-        "Never ask.",
+        "Ask before every send.",
         "Ask before the first send of the session.",
-        "Ask before every send."
+        "Never ask."
       ],
       "title": "Confirm before sending",
       "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -2798,18 +2668,18 @@ expression: s
       "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
       "type": "string",
       "enum": [
-        "brief",
         "until-opened",
+        "brief",
         "off"
       ],
       "enumDescriptions": [
-        "A few flashes.",
         "Until you open Kyubi.",
+        "A few flashes.",
         "Not at all."
       ],
       "markdownEnumDescriptions": [
-        "A few flashes.",
         "Until you open Kyubi.",
+        "A few flashes.",
         "Not at all."
       ],
       "title": "Flash the taskbar icon",
@@ -3410,19 +3280,19 @@ expression: s
       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "type": "string",
       "enum": [
-        "never",
+        "all",
         "joined",
-        "all"
+        "never"
       ],
       "enumDescriptions": [
-        "Never load media until you click it.",
+        "Load media everywhere, including invites and previews.",
         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-        "Load media everywhere, including invites and previews."
+        "Never load media until you click it."
       ],
       "markdownEnumDescriptions": [
-        "Never load media until you click it.",
+        "Load media everywhere, including invites and previews.",
         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-        "Load media everywhere, including invites and previews."
+        "Never load media until you click it."
       ],
       "title": "Load media automatically",
       "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -3463,19 +3333,19 @@ expression: s
       "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
       "type": "string",
       "enum": [
-        "never",
+        "fetch",
         "downloaded",
-        "fetch"
+        "never"
       ],
       "enumDescriptions": [
-        "Never look.",
+        "Also download pictures you sent to look at them.",
         "Look at files that are on this computer anyway.",
-        "Also download pictures you sent to look at them."
+        "Never look."
       ],
       "markdownEnumDescriptions": [
-        "Never look.",
+        "Also download pictures you sent to look at them.",
         "Look at files that are on this computer anyway.",
-        "Also download pictures you sent to look at them."
+        "Never look."
       ],
       "title": "Check your own media for metadata",
       "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -3883,19 +3753,19 @@ expression: s
           "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
           "type": "string",
           "enum": [
-            "paused",
+            "auto",
             "on-demand",
-            "auto"
+            "paused"
           ],
           "enumDescriptions": [
-            "Stay paused each time, until you connect the account yourself.",
+            "Connect together with the profile.",
             "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
-            "Connect together with the profile."
+            "Stay paused each time, until you connect the account yourself."
           ],
           "markdownEnumDescriptions": [
-            "Stay paused each time, until you connect the account yourself.",
+            "Connect together with the profile.",
             "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
-            "Connect together with the profile."
+            "Stay paused each time, until you connect the account yourself."
           ],
           "title": "When the account connects",
           "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
@@ -4623,32 +4493,32 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "focus_border": {
-          "description": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
+        "focus_mark": {
+          "description": "What tells the panel your keys go to from the others beside it: a\nborder while the window is split, or the others dimmed.",
           "type": "string",
           "enum": [
             "room",
             "accent",
             "neutral",
-            "off",
-            "dim"
+            "dim",
+            "off"
           ],
           "enumDescriptions": [
-            "The colour of the room the panel shows, or the theme's accent where\nit shows none.",
-            "The theme's accent.",
-            "A neutral grey.",
-            "No border.",
-            "No border, and the other panels are dimmed. In a high-contrast theme\na border in the accent, and nothing is dimmed."
+            "A border in the colour of the room the panel shows, or in the theme's\naccent where it shows none.",
+            "A border in the theme's accent.",
+            "A grey border.",
+            "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+            "No border, and nothing is dimmed."
           ],
           "markdownEnumDescriptions": [
-            "The colour of the room the panel shows, or the theme's accent where\nit shows none.",
-            "The theme's accent.",
-            "A neutral grey.",
-            "No border.",
-            "No border, and the other panels are dimmed. In a high-contrast theme\na border in the accent, and nothing is dimmed."
+            "A border in the colour of the room the panel shows, or in the theme's\naccent where it shows none.",
+            "A border in the theme's accent.",
+            "A grey border.",
+            "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+            "No border, and nothing is dimmed."
           ],
-          "title": "Focused panel's border",
-          "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
+          "title": "How the focused panel stands out",
+          "markdownDescription": "What tells the panel your keys go to from the others beside it: a\nborder while the window is split, or the others dimmed.",
           "default": "room",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4769,31 +4639,11 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.account_manager_avatar": {
-          "type": "boolean",
-          "title": "Account manager avatar",
-          "description": "An account's fallback avatar in the account manager.",
-          "markdownDescription": "An account's fallback avatar in the account manager.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "identity_colours.account_marker": {
           "type": "boolean",
           "title": "Account marker",
           "description": "The swatch beside an account's tag or ID in lists and headers.",
           "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "identity_colours.account_rail_avatar": {
-          "type": "boolean",
-          "title": "Account rail avatar",
-          "description": "An account's fallback avatar in the account rail.",
-          "markdownDescription": "An account's fallback avatar in the account rail.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4819,21 +4669,21 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.composer_accent": {
+        "identity_colours.avatars": {
           "type": "boolean",
-          "title": "Composer accent",
-          "description": "The accent bar down the left of the composer, in the account's\ncolour.",
-          "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
+          "title": "Avatars",
+          "description": "Every fallback avatar: what stands for a person, a room, a space or\nan account without a picture, wherever it is drawn.",
+          "markdownDescription": "Every fallback avatar: what stands for a person, a room, a space or\nan account without a picture, wherever it is drawn.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.composer_avatar": {
+        "identity_colours.composer_accent": {
           "type": "boolean",
-          "title": "Composer avatar",
-          "description": "The account's fallback avatar in the composer.",
-          "markdownDescription": "The account's fallback avatar in the composer.",
+          "title": "Composer accent",
+          "description": "The accent bar down the left of the composer, in the account's\ncolour.",
+          "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4859,26 +4709,6 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.on_screen_avatar": {
-          "type": "boolean",
-          "title": "On screen avatar",
-          "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
-          "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "identity_colours.room_list_avatar": {
-          "type": "boolean",
-          "title": "Room list avatar",
-          "description": "A room's fallback avatar in the room list.",
-          "markdownDescription": "A room's fallback avatar in the room list.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "identity_colours.room_list_indicator": {
           "type": "boolean",
           "title": "Room list indicator",
@@ -4899,31 +4729,11 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.room_list_space_avatar": {
-          "type": "boolean",
-          "title": "Room list space avatar",
-          "description": "The space's fallback avatar at the top of the room list.",
-          "markdownDescription": "The space's fallback avatar at the top of the room list.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "identity_colours.room_list_space_name": {
           "type": "boolean",
           "title": "Room list space name",
           "description": "The space's name at the top of the room list.",
           "markdownDescription": "The space's name at the top of the room list.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "identity_colours.room_list_subspace_avatar": {
-          "type": "boolean",
-          "title": "Room list subspace avatar",
-          "description": "A subspace's fallback avatar in the room list.",
-          "markdownDescription": "A subspace's fallback avatar in the room list.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -4949,16 +4759,6 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.space_rail_avatar": {
-          "type": "boolean",
-          "title": "Space rail avatar",
-          "description": "A space's fallback avatar in the space rail.",
-          "markdownDescription": "A space's fallback avatar in the space rail.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "identity_colours.space_rail_indicator": {
           "type": "boolean",
           "title": "Space rail indicator",
@@ -4979,41 +4779,11 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.status_bar_avatar": {
-          "type": "boolean",
-          "title": "Status bar avatar",
-          "description": "An account's fallback avatar in the status bar.",
-          "markdownDescription": "An account's fallback avatar in the status bar.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "identity_colours.tab_account_avatar": {
-          "type": "boolean",
-          "title": "Tab account avatar",
-          "description": "An account's fallback avatar on the tab of a panel it is in.",
-          "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "identity_colours.tab_account_indicator": {
           "type": "boolean",
           "title": "Tab account indicator",
           "description": "The second half of that mark, where the tabs of a group are of more\nthan one account: the account's.",
           "markdownDescription": "The second half of that mark, where the tabs of a group are of more\nthan one account: the account's.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "identity_colours.tab_avatar": {
-          "type": "boolean",
-          "title": "Tab avatar",
-          "description": "A room's fallback avatar on its tab.",
-          "markdownDescription": "A room's fallback avatar on its tab.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -5034,16 +4804,6 @@ expression: s
           "title": "Tab name",
           "description": "A room's name on its tab.",
           "markdownDescription": "A room's name on its tab.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "identity_colours.timeline_avatars": {
-          "type": "boolean",
-          "title": "Timeline avatars",
-          "description": "People's fallback avatars in the timeline.",
-          "markdownDescription": "People's fallback avatars in the timeline.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -5079,31 +4839,11 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.title_bar_avatar": {
-          "type": "boolean",
-          "title": "Title bar avatar",
-          "description": "The room's fallback avatar in its title bar.",
-          "markdownDescription": "The room's fallback avatar in its title bar.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "identity_colours.title_bar_name": {
           "type": "boolean",
           "title": "Title bar name",
           "description": "The room's name in its title bar.",
           "markdownDescription": "The room's name in its title bar.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "identity_colours.verification_avatar": {
-          "type": "boolean",
-          "title": "Verification avatar",
-          "description": "An account's fallback avatar in the verification panel.",
-          "markdownDescription": "An account's fallback avatar in the verification panel.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -6270,31 +6010,11 @@ expression: s
         "identity_colours": {
           "type": "object",
           "properties": {
-            "account_manager_avatar": {
-              "type": "boolean",
-              "title": "Account manager avatar",
-              "description": "An account's fallback avatar in the account manager.",
-              "markdownDescription": "An account's fallback avatar in the account manager.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "account_marker": {
               "type": "boolean",
               "title": "Account marker",
               "description": "The swatch beside an account's tag or ID in lists and headers.",
               "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "account_rail_avatar": {
-              "type": "boolean",
-              "title": "Account rail avatar",
-              "description": "An account's fallback avatar in the account rail.",
-              "markdownDescription": "An account's fallback avatar in the account rail.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -6320,21 +6040,21 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "composer_accent": {
+            "avatars": {
               "type": "boolean",
-              "title": "Composer accent",
-              "description": "The accent bar down the left of the composer, in the account's\ncolour.",
-              "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
+              "title": "Avatars",
+              "description": "Every fallback avatar: what stands for a person, a room, a space or\nan account without a picture, wherever it is drawn.",
+              "markdownDescription": "Every fallback avatar: what stands for a person, a room, a space or\nan account without a picture, wherever it is drawn.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "composer_avatar": {
+            "composer_accent": {
               "type": "boolean",
-              "title": "Composer avatar",
-              "description": "The account's fallback avatar in the composer.",
-              "markdownDescription": "The account's fallback avatar in the composer.",
+              "title": "Composer accent",
+              "description": "The accent bar down the left of the composer, in the account's\ncolour.",
+              "markdownDescription": "The accent bar down the left of the composer, in the account's\ncolour.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -6360,26 +6080,6 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "on_screen_avatar": {
-              "type": "boolean",
-              "title": "On screen avatar",
-              "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
-              "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "room_list_avatar": {
-              "type": "boolean",
-              "title": "Room list avatar",
-              "description": "A room's fallback avatar in the room list.",
-              "markdownDescription": "A room's fallback avatar in the room list.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "room_list_indicator": {
               "type": "boolean",
               "title": "Room list indicator",
@@ -6400,31 +6100,11 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "room_list_space_avatar": {
-              "type": "boolean",
-              "title": "Room list space avatar",
-              "description": "The space's fallback avatar at the top of the room list.",
-              "markdownDescription": "The space's fallback avatar at the top of the room list.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "room_list_space_name": {
               "type": "boolean",
               "title": "Room list space name",
               "description": "The space's name at the top of the room list.",
               "markdownDescription": "The space's name at the top of the room list.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "room_list_subspace_avatar": {
-              "type": "boolean",
-              "title": "Room list subspace avatar",
-              "description": "A subspace's fallback avatar in the room list.",
-              "markdownDescription": "A subspace's fallback avatar in the room list.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -6450,16 +6130,6 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "space_rail_avatar": {
-              "type": "boolean",
-              "title": "Space rail avatar",
-              "description": "A space's fallback avatar in the space rail.",
-              "markdownDescription": "A space's fallback avatar in the space rail.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "space_rail_indicator": {
               "type": "boolean",
               "title": "Space rail indicator",
@@ -6480,41 +6150,11 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "status_bar_avatar": {
-              "type": "boolean",
-              "title": "Status bar avatar",
-              "description": "An account's fallback avatar in the status bar.",
-              "markdownDescription": "An account's fallback avatar in the status bar.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "tab_account_avatar": {
-              "type": "boolean",
-              "title": "Tab account avatar",
-              "description": "An account's fallback avatar on the tab of a panel it is in.",
-              "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "tab_account_indicator": {
               "type": "boolean",
               "title": "Tab account indicator",
               "description": "The second half of that mark, where the tabs of a group are of more\nthan one account: the account's.",
               "markdownDescription": "The second half of that mark, where the tabs of a group are of more\nthan one account: the account's.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "tab_avatar": {
-              "type": "boolean",
-              "title": "Tab avatar",
-              "description": "A room's fallback avatar on its tab.",
-              "markdownDescription": "A room's fallback avatar on its tab.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -6535,16 +6175,6 @@ expression: s
               "title": "Tab name",
               "description": "A room's name on its tab.",
               "markdownDescription": "A room's name on its tab.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "timeline_avatars": {
-              "type": "boolean",
-              "title": "Timeline avatars",
-              "description": "People's fallback avatars in the timeline.",
-              "markdownDescription": "People's fallback avatars in the timeline.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -6580,31 +6210,11 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "title_bar_avatar": {
-              "type": "boolean",
-              "title": "Title bar avatar",
-              "description": "The room's fallback avatar in its title bar.",
-              "markdownDescription": "The room's fallback avatar in its title bar.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "title_bar_name": {
               "type": "boolean",
               "title": "Title bar name",
               "description": "The room's name in its title bar.",
               "markdownDescription": "The room's name in its title bar.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "verification_avatar": {
-              "type": "boolean",
-              "title": "Verification avatar",
-              "description": "An account's fallback avatar in the verification panel.",
-              "markdownDescription": "An account's fallback avatar in the verification panel.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -7133,19 +6743,19 @@ expression: s
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
           "enum": [
-            "never",
+            "always",
             "first-in-session",
-            "always"
+            "never"
           ],
           "enumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "markdownEnumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -8418,18 +8028,18 @@ expression: s
           "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
           "type": "string",
           "enum": [
-            "brief",
             "until-opened",
+            "brief",
             "off"
           ],
           "enumDescriptions": [
-            "A few flashes.",
             "Until you open Kyubi.",
+            "A few flashes.",
             "Not at all."
           ],
           "markdownEnumDescriptions": [
-            "A few flashes.",
             "Until you open Kyubi.",
+            "A few flashes.",
             "Not at all."
           ],
           "title": "Flash the taskbar icon",
@@ -9036,19 +8646,19 @@ expression: s
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
-            "never",
+            "all",
             "joined",
-            "all"
+            "never"
           ],
           "enumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "markdownEnumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "title": "Load media automatically",
           "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -9089,19 +8699,19 @@ expression: s
           "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
           "type": "string",
           "enum": [
-            "never",
+            "fetch",
             "downloaded",
-            "fetch"
+            "never"
           ],
           "enumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "markdownEnumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "title": "Check your own media for metadata",
           "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -9661,19 +9271,19 @@ expression: s
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
-                "never",
+                "all",
                 "joined",
-                "all"
+                "never"
               ],
               "enumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "markdownEnumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -9714,19 +9324,19 @@ expression: s
               "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
               "type": "string",
               "enum": [
-                "never",
+                "fetch",
                 "downloaded",
-                "fetch"
+                "never"
               ],
               "enumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "markdownEnumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "title": "Check your own media for metadata",
               "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -10212,19 +9822,19 @@ expression: s
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
           "enum": [
-            "never",
+            "always",
             "first-in-session",
-            "always"
+            "never"
           ],
           "enumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "markdownEnumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -10964,19 +10574,19 @@ expression: s
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
-            "never",
+            "all",
             "joined",
-            "all"
+            "never"
           ],
           "enumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "markdownEnumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "title": "Load media automatically",
           "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -11017,19 +10627,19 @@ expression: s
           "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
           "type": "string",
           "enum": [
-            "never",
+            "fetch",
             "downloaded",
-            "fetch"
+            "never"
           ],
           "enumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "markdownEnumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "title": "Check your own media for metadata",
           "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -11329,19 +10939,19 @@ expression: s
               "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "type": "string",
               "enum": [
-                "never",
+                "always",
                 "first-in-session",
-                "always"
+                "never"
               ],
               "enumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "markdownEnumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "title": "Confirm before sending",
               "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -12227,19 +11837,19 @@ expression: s
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
-                "never",
+                "all",
                 "joined",
-                "all"
+                "never"
               ],
               "enumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "markdownEnumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -12280,19 +11890,19 @@ expression: s
               "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
               "type": "string",
               "enum": [
-                "never",
+                "fetch",
                 "downloaded",
-                "fetch"
+                "never"
               ],
               "enumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "markdownEnumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "title": "Check your own media for metadata",
               "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -12613,19 +12223,19 @@ expression: s
                   "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "all",
                     "joined",
-                    "all"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "title": "Load media automatically",
                   "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -12666,19 +12276,19 @@ expression: s
                   "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "fetch",
                     "downloaded",
-                    "fetch"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "title": "Check your own media for metadata",
                   "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",

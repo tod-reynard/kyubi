@@ -863,6 +863,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // And what its links open (D713).
         bare("g k", accounts::ShowLinks, TL),
         bare("g k", accounts::ShowLinks, THREAD_ROW),
+        // And who has read up to it, in the same card.
+        bare("g v", accounts::ShowReaders, TL),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -1447,6 +1449,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space i r", invite::RetryWithHistory::default(), TL),
             vim("space i w", invite::SendWithoutHistory::default(), TL),
             all("enter", invite::Send, DIALOG),
+            all("down", invite::SelectNext, DIALOG),
+            all("up", invite::SelectPrev, DIALOG),
+            all("ctrl-n", invite::SelectNext, DIALOG),
+            all("ctrl-p", invite::SelectPrev, DIALOG),
             all("escape", invite::Cancel, DIALOG),
             all("tab", invite::NextField, DIALOG),
             all("shift-tab", invite::NextField, DIALOG),

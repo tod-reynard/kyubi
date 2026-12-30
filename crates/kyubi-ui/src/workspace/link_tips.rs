@@ -309,6 +309,8 @@ impl Workspace {
         let id = person.user_id();
         let at = 0..id.len();
         let drawn = id_draw::tip_text(id, std::slice::from_ref(&at));
+        let id_colour = self.people_colours(&drawn);
+        let colour = self.identity(Element::TimelineNames, person.face.seed);
         let name = person.display_name().map(plain_name);
         let name = name.filter(|name| !name.is_empty());
         div()
@@ -330,13 +332,14 @@ impl Workspace {
                             .truncate()
                             .text_size(scaled(NAME))
                             .font_weight(FontWeight::MEDIUM)
+                            .when_some(colour, gpui::Styled::text_color)
                             .child(crate::emoji::text(name))
                     }))
                     .child(
                         div()
                             .text_size(scaled(BESIDE))
                             .text_color(t.text_muted)
-                            .child(id_draw::styled(drawn, &[])),
+                            .child(id_draw::styled(drawn, &id_colour)),
                     ),
             )
             .into_any_element()
@@ -443,8 +446,8 @@ impl Workspace {
     /// `timeline::ShowLinks`: shows what each link of the selected message
     /// names, or closes that where it is open.
     pub(super) fn show_links(&mut self, cx: &mut Context<'_, Self>) {
-        self.show_card(CardOf::Links, cx, |this, panel, row| {
-            let any = !this.links_of(panel, row).is_empty();
+        self.show_card(CardOf::Links, cx, |this, panel, row, _| {
+            let any = !this.links_of(panel.raw(), row).is_empty();
             any.then_some(()).ok_or("The selected message has no links")
         });
     }

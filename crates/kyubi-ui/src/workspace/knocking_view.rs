@@ -15,7 +15,6 @@ use kyubi_core::knocking::{Outcome, shown_reason};
 use kyubi_matrix::account::membership::{MembershipAsk, shown_name};
 use kyubi_matrix::account::rows::RoomKey;
 
-use super::identity::Element;
 use super::knocking::actions;
 use super::membership::actions::WithdrawRequest;
 use super::questions::Answer;
@@ -139,14 +138,7 @@ impl Workspace {
             format!("{HEADING}: {name}, for {}. {ABOUT}", model.label),
         )
         .child(muted(HEADING.into()))
-        .child(self.room_avatar(
-            account,
-            room,
-            entry.map_or_default(|e| e.face),
-            &name,
-            64.,
-            Element::TitleBarAvatar,
-        ))
+        .child(self.room_face(account, room, entry.map_or_default(|e| e.face), &name, 64.))
         .child(
             div()
                 .max_w_full()

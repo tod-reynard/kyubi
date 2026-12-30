@@ -140,11 +140,13 @@ path = [
   "crates/kyubi-ui/assets/icons/lucide/download.svg",
   "crates/kyubi-ui/assets/icons/lucide/info.svg",
   "crates/kyubi-ui/assets/icons/lucide/lock.svg",
+  "crates/kyubi-ui/assets/icons/lucide/log-out.svg",
   "crates/kyubi-ui/assets/icons/lucide/minus.svg",
   "crates/kyubi-ui/assets/icons/lucide/pause.svg",
   "crates/kyubi-ui/assets/icons/lucide/plus.svg",
   "crates/kyubi-ui/assets/icons/lucide/search.svg",
   "crates/kyubi-ui/assets/icons/lucide/square.svg",
+  "crates/kyubi-ui/assets/icons/lucide/trash-2.svg",
   "crates/kyubi-ui/assets/icons/lucide/x.svg",
 ]
 precedence = "override"

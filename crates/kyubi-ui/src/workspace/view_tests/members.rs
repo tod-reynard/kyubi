@@ -22,9 +22,12 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
 
+use super::super::identity::{self, Element};
 use super::super::link_opener::LINK_WAITS;
 use super::super::members::actions as members;
 use super::super::{PanelKind, Workspace};
+use super::identity::same;
+use super::navigator::painted_over;
 use super::workspace;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
 
@@ -200,6 +203,37 @@ fn type_filter(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, text: 
     cx.run_until_parked();
 }
 
+/// The list's fallback avatars obey the one switch of every avatar (D499):
+/// in the member's colour with it on, a plain tile with it off.
+#[gpui::test]
+fn the_lists_avatars_obey_the_switch_of_all_avatars(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Heard::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let listed = room_members();
+    let seed = listed.first().expect("a member").face.seed;
+    open_with(&workspace, cx, listed);
+    for on in [true, false] {
+        let (panel, want) = workspace.update(cx, |ws, cx| {
+            ws.identity_colours = identity::only(Element::Avatars, on);
+            cx.notify();
+            let t = &ws.tokens;
+            let want = if on { t.hashed(seed) } else { t.surface_raised };
+            (ws.layout.focused_panel().raw(), want)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let selector: &'static str = format!("members-{panel}-1-avatar").leak();
+        let got = painted_over(cx, selector);
+        assert!(
+            got.iter().any(|c| same(*c, want)),
+            "the switch is {on}: {got:?}"
+        );
+    }
+}
+
 /// The members view follows its room through the panel's account, lists
 /// the joined members first in the core's order (the creator, then by
 /// power, a member without a name in its place by power), with their
@@ -340,6 +374,48 @@ fn the_members_view_orders_filters_and_follows_its_list(cx: &mut TestAppContext)
         ["open 1", "refresh 1", "close 1"],
         "read again on refresh, and no longer followed once closed"
     );
+}
+
+/// The lists that have somebody stand on one line of the sidebar, with
+/// hundreds of people in two of them.
+#[gpui::test]
+fn the_lists_tabs_fit_on_one_line_of_the_sidebar(cx: &mut TestAppContext) {
+    use Membership::{Asking, Banned, Invited, Joined, Left};
+    let handle = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Heard::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let lists = [
+        (Joined, 159),
+        (Invited, 1),
+        (Asking, 2),
+        (Left, 310),
+        (Banned, 4),
+    ];
+    let people = lists
+        .into_iter()
+        .flat_map(|(list, n)| (0..n).map(move |_| list));
+    let people = (1..)
+        .zip(people)
+        .map(|(user, list)| member(user, None, list, Power::Level(0), Role::User))
+        .collect();
+    open_with(&workspace, cx, people);
+    let tabs = [
+        "members-show-joined",
+        "members-show-invited",
+        "members-show-asking",
+        "members-show-left",
+        "members-show-banned",
+    ]
+    .map(|tab| {
+        cx.debug_bounds(tab)
+            .unwrap_or_else(|| panic!("{tab} is drawn"))
+    });
+    let [first, .., last] = tabs;
+    assert!(tabs.iter().all(|tab| tab.top() == first.top()), "{tabs:?}");
+    let room = gpui::px(super::super::room_sidebar::MEMBERS - 16.);
+    assert!(last.right() - first.left() <= room, "{tabs:?}");
 }
 
 /// `members::OpenChat` asks the panel's account for the selected member's

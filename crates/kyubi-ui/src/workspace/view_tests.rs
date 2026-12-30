@@ -1835,7 +1835,7 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
             ask(cx, request, 0),
             (
                 Err(HostError::NothingSelected),
-                Some("Refused: no room selected".to_owned()),
+                Some("Refused: select a room first".to_owned()),
                 None,
                 in_browser,
             ),

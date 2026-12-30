@@ -20,7 +20,6 @@ use kyubi_core::tasks::{Item, Over, Phase, Summary};
 use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
-use super::identity::Element;
 use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::navigator_view::id_text;
@@ -293,7 +292,7 @@ impl Workspace {
             let whom = Self::marker_text(Reader::Eye, model);
             let whom = Words::naming(&whom, model.user_id.as_deref().as_slice());
             body.push(
-                self.account_avatar(at, 14., Element::TabAccountAvatar)
+                self.account_face(at, 14.)
                     .id(SharedString::from(format!(
                         "tasks-{p}-account-{}",
                         row.task

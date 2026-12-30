@@ -470,7 +470,8 @@ The interface's icons ([D210](architecture.md#decision-records)), added
 2026-12-22, are unmodified files of
 [Lucide](https://github.com/lucide-icons/lucide) in
 `crates/kyubi-ui/assets/icons/lucide/`, compiled into the binary by
-`kyubi_ui::assets`. Kyubi's own mark, `kamon.svg` beside them, is not
+`kyubi_ui::assets`. `history`, added 2026-12-23, was not among those
+compared below. Kyubi's own mark, `kamon.svg` beside them, is not
 Lucide's.
 
 | Item | Value |

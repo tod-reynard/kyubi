@@ -969,7 +969,7 @@ fn closes(byte: u8) -> (r: bool)
     matches!(
         byte,
         0x20 | 0x09 | 0x0a | 0x0d | b')' | b']' | b'}' | b'>' | b'"' | b'\'' | b',' | b'.' | b';'
-        | b':' | b'!' | b'?' | b'*' | b'_' | b'~' | b'|' | b'`' | b'-' | b'/'
+        | b':' | b'!' | b'?' | b'*' | b'_' | b'~' | b'|' | b'`' | b'-' | b'/' | b'='
     )
 }
 
@@ -998,6 +998,53 @@ pub fn space_after(text: &[u8], caret: usize) -> (r: bool)
         },
 {
     caret >= text.len() || !closes(text[caret])
+}
+
+/// Whether a byte ends the word that stands before it.
+fn breaks(byte: u8) -> (r: bool)
+    ensures
+        r == spec_breaks(byte),
+{
+    matches!(
+        byte,
+        0x20 | 0x09 | 0x0a | 0x0d | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>' | b'"'
+        | b'\'' | b'`' | b',' | b';' | b'!' | b'?' | b'/' | b'=' | b'*' | b'~' | b'|'
+        | 0xc2 | 0xe2..=0xe9 | 0xef..=0xff
+    )
+}
+
+/// Whether a byte belongs to a word only where more of it comes behind.
+fn joins(byte: u8) -> (r: bool)
+    ensures
+        r == spec_joins(byte),
+{
+    matches!(byte, b'.' | b':' | b'-' | b'_')
+}
+
+/// Where the first mention from `caret` on starts, or `len` when there is
+/// none.
+fn ceiling_of(len: usize, caret: usize, mentions: &[Mention]) -> (r: usize)
+    requires
+        spec_fits(len as int, caret as int, mentions@),
+    ensures
+        caret <= r <= len,
+        r == len || spec_mention_starts(mentions@, r as int),
+        forall|at: int| caret <= at < r ==> !spec_mention_starts(mentions@, at),
+{
+    let mut i: usize = 0;
+    while i < mentions.len()
+        invariant
+            i <= mentions@.len(),
+            spec_fits(len as int, caret as int, mentions@),
+            forall|j: int| 0 <= j < i ==> (#[trigger] mentions@[j]).start < caret,
+        decreases mentions.len() - i,
+    {
+        if mentions[i].start >= caret {
+            return mentions[i].start;
+        }
+        i += 1;
+    }
+    len
 }
 
 /// Decides where the bytes that a completion replaces end: behind the word
@@ -1041,7 +1088,63 @@ pub fn word_end(text: &[u8], caret: usize, mentions: &[Mention], kind: Completes
         // What ends a sentence or a clause stays.
         !(kind is Emoji) && r > caret ==> text@[r - 1] != b'.' && text@[r - 1] != b':',
 {
-    caret
+    if floor_of(text.len(), caret, mentions).is_none() {
+        return caret;
+    }
+    let emoji = matches!(kind, Completes::Emoji);
+    let ceiling = ceiling_of(text.len(), caret, mentions);
+    let mut end = caret;
+    while end < ceiling && (if emoji {
+        code(text[end])
+    } else {
+        !breaks(text[end])
+    })
+        invariant
+            caret <= end <= ceiling <= text@.len(),
+            emoji == (kind is Emoji),
+            forall|at: int| caret <= at < ceiling ==> !spec_mention_starts(mentions@, at),
+            forall|i: int| caret <= i < end ==> #[trigger] spec_goes_on(text@, mentions@, emoji, i),
+            spec_reach(text@, mentions@, emoji, end as int) == spec_reach(
+                text@,
+                mentions@,
+                emoji,
+                caret as int,
+            ),
+        decreases ceiling - end,
+    {
+        assert(spec_goes_on(text@, mentions@, emoji, end as int));
+        end += 1;
+    }
+    let ghost reach = end as int;
+    proof {
+        assert(!spec_goes_on(text@, mentions@, emoji, reach));
+        assert forall|i: int| caret <= i < reach implies !spec_space(#[trigger] text@[i])
+            && text@[i] != b'(' && text@[i] != b')' && text@[i] != b',' && (emoji ==> text@[i]
+            < 0x80u8) by {
+            assert(spec_goes_on(text@, mentions@, emoji, i));
+        }
+        assert forall|i: int| 0 <= i < mentions@.len() implies (#[trigger] mentions@[i]).end
+            <= caret || ceiling <= mentions@[i].start by {
+            assert(spec_mention_starts(mentions@, mentions@[i].start as int));
+        }
+    }
+    if emoji && end < ceiling && text[end] == b':' {
+        return end + 1;
+    }
+    while end > caret && joins(text[end - 1])
+        invariant
+            caret <= end <= reach <= ceiling <= text@.len(),
+            end == reach || spec_joins(text@[end as int]),
+            spec_before_joints(text@, caret as int, end as int) == spec_before_joints(
+                text@,
+                caret as int,
+                reach,
+            ),
+        decreases end - caret,
+    {
+        end -= 1;
+    }
+    end
 }
 
 /// The first row from `from` on that has a cell.
@@ -1531,6 +1634,34 @@ proof fn lemma_answer(text: Seq<u8>, caret: int, mentions: Seq<Mention>, editing
                 assert(spec_mention_ends(mentions, mentions[i].end as int));
             }
         }
+    }
+}
+
+/// CM-14. The word ends no further back than where it is looked at from, and
+/// not past the draft's end.
+proof fn lemma_reach(text: Seq<u8>, mentions: Seq<Mention>, code: bool, from: int)
+    requires
+        0 <= from <= text.len(),
+    ensures
+        from <= spec_reach(text, mentions, code, from) <= text.len(),
+    decreases text.len() - from,
+{
+    if spec_goes_on(text, mentions, code, from) {
+        lemma_reach(text, mentions, code, from + 1);
+    }
+}
+
+/// CM-14. A byte at `letter` that is not only a joint stays in the word.
+proof fn lemma_before_joints(text: Seq<u8>, caret: int, upto: int, letter: int)
+    requires
+        0 <= caret <= letter < upto <= text.len(),
+        !spec_joins(text[letter]),
+    ensures
+        letter < spec_before_joints(text, caret, upto) <= upto,
+    decreases upto,
+{
+    if spec_joins(text[upto - 1]) {
+        lemma_before_joints(text, caret, upto - 1, letter);
     }
 }
 
@@ -2214,6 +2345,8 @@ pub proof fn lemma_cm14_in_values()
         ) == 8,
         spec_word_end(seq![b'-', b'-', b'a', b's', b'=', b'x'], 3, seq![], Completes::Command) == 4,
 {
+    reveal_with_fuel(spec_reach, 8);
+    reveal_with_fuel(spec_before_joints, 8);
 }
 
 /// CM-14, of a short code, in values: `:ta|da`, `:ta|da: x`, `:tada|: x`,
@@ -2253,6 +2386,8 @@ pub proof fn lemma_cm14_of_a_short_code()
             Completes::Emoji,
         ) == 6,
 {
+    reveal_with_fuel(spec_reach, 6);
+    reveal_with_fuel(spec_before_joints, 6);
 }
 
 /// CM-14 beside a mention, in values: a word ends at `Bob`, a mention, in
@@ -2269,6 +2404,13 @@ pub proof fn lemma_cm14_beside_a_mention()
             &&& spec_word_end(text, 2, bob, Completes::Emoji) == 3
         }),
 {
+    let text = seq![b'@', b'c', b'a', b'B', b'o', b'b'];
+    let bob = seq![Mention { start: 3, end: 6 }];
+    assert(bob[0].start == 3);
+    assert(spec_mention_starts(bob, 3));
+    assert(!spec_mention_starts(bob, 2));
+    reveal_with_fuel(spec_reach, 4);
+    reveal_with_fuel(spec_before_joints, 4);
 }
 
 /// CM-14. A letter behind the caret goes with the word, whatever follows it.
@@ -2286,6 +2428,10 @@ pub proof fn lemma_cm14_a_letter_goes_with_its_word(
     ensures
         spec_word_end(text, caret, mentions, kind) > caret,
 {
+    lemma_reach(text, mentions, kind is Emoji, caret + 1);
+    let reach = spec_reach(text, mentions, kind is Emoji, caret + 1);
+    assert(spec_goes_on(text, mentions, kind is Emoji, caret));
+    lemma_before_joints(text, caret, reach, caret);
 }
 
 /// CM-8. `Left` and `Right` step through every cell in reading order: with

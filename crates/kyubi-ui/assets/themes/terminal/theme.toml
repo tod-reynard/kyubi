@@ -89,7 +89,7 @@ identity = [
 corners = 0
 spacing = 80
 shadows = 0
-focus_border = "accent"
+focus_mark = "accent"
 
 [fonts]
 interface = "Source Code Pro"

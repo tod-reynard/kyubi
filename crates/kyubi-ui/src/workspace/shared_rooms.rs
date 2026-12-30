@@ -42,7 +42,6 @@ use kyubi_matrix::account::spaces::SpaceRef;
 
 use super::Workspace;
 use super::acting::role_words;
-use super::identity::Element;
 use super::key_tip::Words;
 use super::people::plain_name;
 use super::person::{Followed, Whom, one_line};
@@ -750,10 +749,9 @@ impl Workspace {
         let role = shared
             .role()
             .map(|there| role_words(there.role, there.power, there.everyone));
-        let element = Element::RoomListAvatar;
         let picture = match shared.seen_by(own) {
-            Some(seen) => self.room_avatar(own, seen.room, seen.face, &title, 24., element),
-            None => self.held_room_avatar(as_account, seen.face, &title, 24., element),
+            Some(seen) => self.room_face(own, seen.room, seen.face, &title, 24.),
+            None => self.held_room_face(as_account, seen.face, &title, 24.),
         };
         let nick = shared.nick(name).map(|nick| format!("as {nick}"));
         // A screen reader is told in words what the badges and the role's
@@ -903,7 +901,7 @@ impl Workspace {
                         .hover(|d| d.border_color(t.text_muted))
                         // One that is not here yet is not asked for: the row
                         // may stand for what the user looked for (D892).
-                        .child(self.held_account_avatar(account, BADGE, Element::TabAccountAvatar)),
+                        .child(self.held_account_face(account, BADGE)),
                 )
             }))
             .children((more > 0).then(|| {

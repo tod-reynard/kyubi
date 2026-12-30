@@ -651,7 +651,8 @@ impl Workspace {
                             .children(lines),
                     )
                     .children(readers.as_ref().map(|readers| {
-                        self.readers_column(view, (p, key), (account, room), readers)
+                        let sending = Vec::new();
+                        self.readers_column(view, (p, key), (account, room), Some(readers), sending)
                     }))
                     .children(time.map(|time| {
                         div()

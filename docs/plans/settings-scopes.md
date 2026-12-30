@@ -99,7 +99,7 @@ Nothing is `application` because only one value has been needed so far.
 
 | Setting | Proposed | Why, and what it needs |
 |---|---|---|
-| `appearance.mode`, `.focus_border`, `.expand_palette`, `.emoji` | `profile` | A window has one profile. Two open windows need Q424 |
+| `appearance.mode`, `.focus_mark`, `.expand_palette`, `.emoji` | `profile` | A window has one profile. Two open windows need Q424 |
 | `appearance.identity_colours.*` (32) | `profile` | As above |
 | `network.require_tor` | `profile` | It is `tighten-only`: "all profiles" on cannot be turned off by a profile, and a profile can require Tor for its own accounts. Resolved for each account at launch, not once for all; a value that does not resolve stops the launch, as before |
 | `network.direct.ipv4_only` | `account` | The network policy it refines is per account. Never a room or space |

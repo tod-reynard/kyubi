@@ -144,6 +144,14 @@ icons! {
     ShieldWarning => "lucide/shield-alert",
     /// Several people: the member sidebar.
     Members => "lucide/users",
+    /// An envelope: people who are invited.
+    Invited => "lucide/mail",
+    /// A raised hand: people who ask to join (D740).
+    Asking => "lucide/hand",
+    /// An arrow out of a door: people who left.
+    Left => "lucide/log-out",
+    /// A circle struck through: people who are banned.
+    Banned => "lucide/ban",
     /// A frame divided left and right.
     SplitRight => "lucide/columns-2",
     /// A frame divided top and bottom.
@@ -183,6 +191,9 @@ icons! {
     Pencil => "lucide/pencil",
     /// A clock face: a message being sent (D138).
     Clock => "lucide/clock",
+    /// A clock with an arrow that turns back: a message that arrived late
+    /// (D701).
+    Late => "lucide/history",
     /// A gear: the settings.
     Settings => "lucide/settings",
     /// A check mark: a ticked box.

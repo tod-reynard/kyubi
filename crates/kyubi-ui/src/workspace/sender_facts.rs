@@ -25,7 +25,6 @@ use kyubi_matrix::account::person::Verified;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
-use super::identity::Element;
 use super::key_tip::Words;
 use super::membership::CommonSnap;
 use super::people::label_of;
@@ -399,12 +398,11 @@ impl Workspace {
         let number = shared.number;
         let name = shown_name(&shared.name()).unwrap_or_default();
         let public = rule_of(shared) == JoinRule::Public;
-        let element = Element::RoomListAvatar;
         let picture = if let Some(seen) = shared.seen_by(account) {
-            self.room_avatar(account, seen.room, seen.face, &name, 20., element)
+            self.room_face(account, seen.room, seen.face, &name, 20.)
         } else {
             let face = shared.seen_by(shared.opens).map(|seen| seen.face);
-            self.held_room_avatar(shared.opens, face.unwrap_or_default(), &name, 20., element)
+            self.held_room_face(shared.opens, face.unwrap_or_default(), &name, 20.)
         };
         let accounts = shared.accounts();
         let badges = self
@@ -476,7 +474,7 @@ impl Workspace {
                 accounts
                     .iter()
                     .take(BADGES)
-                    .map(|at| self.held_account_avatar(*at, BADGE, Element::TabAccountAvatar)),
+                    .map(|at| self.held_account_face(*at, BADGE)),
             )
             .children((more > 0).then(|| {
                 div()

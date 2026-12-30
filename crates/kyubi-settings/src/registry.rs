@@ -362,11 +362,20 @@ pub enum RegistryError {
 }
 
 /// Settings that had another key before, as (former key, key). A settings
-/// file that still says the former one is read as if it said the new one,
-/// with a warning; giving both is giving the setting twice.
+/// file that still says the former one is read as if it said the new one, and
+/// an edit of the setting changes or removes the line where it stands; giving
+/// both is giving the setting twice. A former key gets a warning, but for
+/// those in `STAYS`.
 ///
+/// `appearance.focus_border` became `appearance.focus_mark` (D414), and
 /// `features.*` became `labs.*` (D651).
-const RENAMED: [(&str, &str); 1] = [("features.bots", "labs.bots")];
+pub const RENAMED: &[(&str, &str)] = &[
+    ("appearance.focus_border", "appearance.focus_mark"),
+    ("features.bots", "labs.bots"),
+];
+
+/// The former keys that a file may go on using without a warning (D414).
+pub(crate) const STAYS: [&str; 1] = ["appearance.focus_border"];
 
 /// Every registered setting, sorted by key so schemas and listings do not
 /// depend on link order.

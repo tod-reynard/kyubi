@@ -700,7 +700,9 @@ pub(super) fn room(own: i64) -> RoomAdmin {
     let server = |name: &str, members, own| MemberServer {
         name: name.to_owned(),
         members,
-        power: moderation::Power::Level(0),
+        creators: 0,
+        admins: 0,
+        moderators: 0,
         own,
     };
     RoomAdmin {

@@ -19,6 +19,8 @@ mod actor_timelines;
 mod adding;
 #[path = "../app_links.rs"]
 mod app_links;
+#[path = "../arrivals.rs"]
+mod arrivals;
 #[path = "../attachments.rs"]
 mod attachments;
 #[path = "../avatars.rs"]

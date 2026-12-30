@@ -37,6 +37,7 @@ use super::super::context_menu_tests::{click, drawn};
 use super::super::reroute::{For, Next};
 use super::super::room_info::actions as info;
 use super::super::search::actions as search;
+use super::super::whole_time;
 use super::super::{PanelKind, SettingsOf, Workspace};
 use super::{vim_workspace as workspace, vim_workspace_of as workspace_of, workspace_in};
 use crate::a11y::Pressables;
@@ -1082,6 +1083,30 @@ fn results_are_as_tall_as_their_text(cx: &mut TestAppContext) {
     assert_eq!(after.offset_in_item, top.offset_in_item);
     deliver(&workspace, cx, 4, Older::Never, hits(1));
     assert_eq!(list.logical_scroll_top().item_ix, 0);
+}
+
+/// D702: the time beside a message found is short, and its tooltip gives it
+/// whole, as that of a message in its room does.
+#[gpui::test]
+fn the_time_of_a_result_has_the_whole_one_in_its_tooltip(cx: &mut TestAppContext) {
+    let (handle, _heard) = fake();
+    let (workspace, cx) = workspace(cx, handle);
+    in_room(&workspace, cx);
+    cx.simulate_keystrokes("/");
+    cx.simulate_input("tea");
+    deliver(&workspace, cx, 3, Older::Never, vec![found(1, "tea")]);
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    let time: &'static str = format!("search-{panel}-1-time").leak();
+    let at = cx.debug_bounds(time).expect("the time is drawn").center();
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    let _before = crate::emoji::drawn::take();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let drawn = crate::emoji::drawn::take();
+    let whole = whole_time::said(whole_time::SENT, 1_700_000_000_000).expect("a time");
+    assert!(drawn.contains(&whole), "{whole:?} in {drawn:?}");
 }
 
 /// Results come to a panel only from its own account and for its own

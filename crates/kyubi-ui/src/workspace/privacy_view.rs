@@ -20,7 +20,6 @@ use kyubi_core::privacy_audit::{Finding, Section, Severity, section};
 use kyubi_matrix::account::actor::AccountState;
 
 use super::badges::Badged as _;
-use super::identity::Element;
 use super::key_tip::Words;
 use super::privacy::actions::{
     Check, CheckAll, Dismiss, Fix, MarkHomeNetwork, OpenDashboard, Select, SetFilter, SeverityArg,
@@ -172,7 +171,7 @@ impl Workspace {
                     }),
                 )
                 .role(Role::Tab)
-                .child(self.account_avatar(*index, 14., Element::TabAccountAvatar))
+                .child(self.account_face(*index, 14.))
                 .child(crate::emoji::text(self.account_name(*index, Reader::Eye)))
             });
             div()
@@ -426,7 +425,7 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .gap(scaled(7.))
-                    .child(self.account_avatar(index, 18., Element::TabAccountAvatar))
+                    .child(self.account_face(index, 18.))
                     .child(
                         div()
                             .min_w_0()

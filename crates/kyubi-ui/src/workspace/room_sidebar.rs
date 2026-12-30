@@ -32,7 +32,7 @@ use super::{PanelKind, Workspace};
 use crate::theme::{OUTLINE, scaled, shape::Depth as _};
 
 /// How wide the member list is, in [`scaled`]'s pixels.
-const MEMBERS: f32 = 204.;
+pub(super) const MEMBERS: f32 = 204.;
 pub(super) const MEMBERS_WIDTH: Rems = scaled(MEMBERS);
 /// How wide the thread list is: its entries hold two lines of a message.
 const THREADS_LIST: f32 = 264.;
@@ -329,7 +329,7 @@ impl Workspace {
         if let PanelKind::Timeline(account, room) = self.panel_kind(panel) {
             return Some((panel.raw(), account, room));
         }
-        self.status = Some("Refused: the focused panel is no timeline".into());
+        self.status = Some("Refused: go to a room first".into());
         cx.notify();
         None
     }

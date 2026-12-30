@@ -16,6 +16,7 @@ use std::time::Duration;
 use eyeball_im::{Vector, VectorDiff};
 use kyubi_core::attachment::NameMode;
 use kyubi_core::egress::Stage;
+use kyubi_core::message_arrivals::Came;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
 use kyubi_core::send::PrivacyRead;
@@ -45,7 +46,9 @@ use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoEvent};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
+use kyubi_matrix::account::rows::{
+    Keys, RoomEntry, RoomKey, RowContent, RowKey, SpaceTab, TimelineRow,
+};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::account::{
@@ -319,6 +322,8 @@ pub(crate) struct Account {
     pub(crate) uses: Vec<Vec<String>>,
     /// The spaces the actor lists.
     pub(crate) spaces: Vector<SpaceTab>,
+    /// When the messages of rows came in, as the actor said it.
+    pub(crate) came: Vec<(RowKey, Came)>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
     /// The rows of the one event panel a test opens.
@@ -459,6 +464,7 @@ impl Account {
             packs: Vec::new(),
             other_packs: Vec::new(),
             spaces: Vector::new(),
+            came: Vec::new(),
             resets: Vec::new(),
             focus_rows: Vector::new(),
             details: None,
@@ -524,6 +530,10 @@ impl Account {
             AccountEvent::ReactionUses(uses) => {
                 let uses = uses.iter().map(ToString::to_string);
                 self.uses.push(uses.collect());
+                return;
+            }
+            AccountEvent::Arrived(times) => {
+                self.came.extend(times);
                 return;
             }
             AccountEvent::ImagePacks { room, packs } => {
@@ -1002,7 +1012,6 @@ async fn a_message_is_reached_only_once_its_row_is_here() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_row_s_sent_event_is_asked_of_the_homeserver() {
     use kyubi_matrix::account::actor::SentEvent;
-    use kyubi_matrix::account::rows::RowKey;
     use matrix_sdk::test_utils::wiremock::Mock;
     use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 

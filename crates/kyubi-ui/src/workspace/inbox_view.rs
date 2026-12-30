@@ -31,6 +31,7 @@ use super::membership_view::waiting_text;
 use super::nav_style::LatestLine;
 use super::status_bar::Ways;
 use super::timeline_view::{RoundEdge, account_edge};
+use super::whole_time::{self, SENT};
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
@@ -649,10 +650,10 @@ impl Workspace {
         let mut body = Vec::new();
         if several {
             body.push(
-                self.account_avatar(account, 14., Element::TabAccountAvatar)
+                self.account_face(account, 14.)
                     .id(SharedString::from(format!("inbox-{p}-account-{key}")))
                     .debug_selector(|| format!("inbox-{p}-account-{key}"))
-                    .tooltip(super::navigator_view::id_tip(
+                    .tooltip(self.id_tip(
                         Self::marker_text(Reader::Eye, model),
                         model.user_id.as_deref().as_slice(),
                     ))
@@ -660,16 +661,9 @@ impl Workspace {
             );
         }
         body.push(
-            self.room_avatar(
-                account,
-                room,
-                entry.face,
-                &entry.name,
-                18.,
-                Element::RoomListAvatar,
-            )
-            .flex_none()
-            .into_any_element(),
+            self.room_face(account, room, entry.face, &entry.name, 18.)
+                .flex_none()
+                .into_any_element(),
         );
         body.push(
             div()
@@ -713,7 +707,7 @@ impl Workspace {
             return None;
         }
         Some(
-            self.account_avatar(account, 14., Element::TabAccountAvatar)
+            self.account_face(account, 14.)
                 .id(SharedString::from(format!("inbox-{p}-account-{key}")))
                 .debug_selector(|| format!("inbox-{p}-account-{key}"))
                 .tooltip(super::navigator_view::tip(Self::marker_text(
@@ -781,16 +775,9 @@ impl Workspace {
             });
         let mut body = Vec::from_iter(self.inbox_account(p, key, account));
         body.push(
-            self.room_avatar(
-                account,
-                room,
-                entry.face,
-                &entry.name,
-                26.,
-                Element::RoomListAvatar,
-            )
-            .flex_none()
-            .into_any_element(),
+            self.room_face(account, room, entry.face, &entry.name, 26.)
+                .flex_none()
+                .into_any_element(),
         );
         body.push(
             div()
@@ -1081,14 +1068,15 @@ impl Workspace {
                 .child(crate::emoji::text(said.shown().to_owned()))
                 .into_any_element(),
         );
-        body.extend(labels::lately(time).map(|time| {
-            div()
+        body.extend(labels::lately(time).map(|short| {
+            let drawn = div()
                 .flex_none()
                 .font_family(fonts::code())
                 .text_size(scaled(11.))
                 .text_color(t.text_muted)
-                .child(time)
-                .into_any_element()
+                .child(short);
+            let id = format!("inbox-{p}-time-{event}");
+            whole_time::timed(drawn, id, SENT, Some(time)).into_any_element()
         }));
         Some((label, body))
     }

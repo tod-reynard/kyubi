@@ -58,6 +58,7 @@ use super::row_actions::Act;
 use super::text_page::{self, Go, Page, Width};
 use super::texts::claims_text;
 use super::view_place::{Pair, drawn, expected, fit, kept, on_image, zoomed};
+use super::whole_time::{self, SENT};
 use crate::a11y::Pressable as _;
 use crate::accounts;
 use crate::assets::{Icon, icon};
@@ -347,7 +348,7 @@ pub(crate) struct MediaViewer {
 struct Viewed {
     sender: AnyElement,
     said: String,
-    time: Option<String>,
+    time: Option<u64>,
     name: String,
     caption: Option<String>,
     /// The image's place among the panel's, from 1, and how many there are.
@@ -644,7 +645,7 @@ impl Workspace {
             sender: super::id_draw::name_on_one_line(&row.sender_name, row.named_by_id())
                 .into_any_element(),
             said: accounts::sender_label(row).to_owned(),
-            time: row.time.and_then(super::labels::moment),
+            time: row.time,
             name: file.name.to_string(),
             caption,
             nth: images.iter().position(|image| *image == at)? + 1,
@@ -1715,7 +1716,11 @@ impl MediaViewer {
                         .truncate()
                         .child(v.sender),
                 )
-                .children(v.time.map(muted))
+                .children(v.time.and_then(|at| {
+                    let short = super::labels::moment(at)?;
+                    let id = "viewer-time";
+                    Some(whole_time::timed(muted(short), id, SENT, Some(at)))
+                }))
                 .child(
                     div()
                         .min_w_0()

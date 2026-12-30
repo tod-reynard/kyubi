@@ -60,6 +60,7 @@ use kyubi_matrix::account::threads::{
     ThreadKey, subscription_name,
 };
 
+use super::arrived::Arrived;
 use super::composer_marks::new_composer;
 use super::focused_row::Shows;
 use super::long_message::{self, LongAsk};
@@ -534,7 +535,7 @@ impl ThreadsUi {
     /// messages, where `places` holds the rows it draws; the rows that
     /// gained or lost their head since the last frame are measured again
     /// (D264).
-    pub(super) fn runs(&self, panel: u64, places: &[Option<usize>]) -> Vec<Run> {
+    pub(super) fn runs(&self, panel: u64, places: &[Option<usize>], arrived: &Arrived) -> Vec<Run> {
         let Some(shown) = self.shown.get(&panel) else {
             return Vec::new();
         };
@@ -542,8 +543,12 @@ impl ThreadsUi {
         let Some(rows) = self.rows(account, room, thread) else {
             return Vec::new();
         };
-        let drawn = |ix, _: &TimelineRow| places.get(ix).copied().flatten().is_some();
-        let runs = runs::runs(rows, None, drawn, |_| true);
+        let drawn = |ix, row: &TimelineRow| {
+            matches!(row.content, RowContent::Virtual(Divider::Day(_)))
+                || places.get(ix).copied().flatten().is_some()
+        };
+        let reached = |row| arrived.reached(account, row);
+        let runs = runs::runs(rows, None, drawn, |_| true, reached);
         shown.runs.settle(&shown.list, rows, &runs);
         runs
     }
@@ -1549,7 +1554,7 @@ impl Workspace {
     pub(super) fn select_thread_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
-            self.status = Some("Refused: the focused panel is no thread panel".into());
+            self.status = Some("Refused: go to a thread first".into());
             cx.notify();
             return;
         };
@@ -1631,7 +1636,7 @@ impl Workspace {
     pub(super) fn select_thread_entry(&mut self, thread: u64, cx: &mut Context<'_, Self>) -> bool {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.thread_list_of(panel) else {
-            self.status = Some("Refused: the focused panel shows no thread list".into());
+            self.status = Some("Refused: go to a room's list of threads first".into());
             cx.notify();
             return false;
         };
@@ -3030,7 +3035,11 @@ impl Workspace {
             return empty();
         };
         if let RowContent::Virtual(day @ Divider::Day(_)) = r.content {
-            return self.render_divider_row(day);
+            return if run.rule {
+                self.render_divider_row(day)
+            } else {
+                empty()
+            };
         }
         let Some(at) = places.get(ix).copied().flatten() else {
             return empty();

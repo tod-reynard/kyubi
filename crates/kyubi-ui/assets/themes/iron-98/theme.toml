@@ -94,4 +94,4 @@ lines = 1
 shadows = 0
 raised = true
 round_people = false
-focus_border = "accent"
+focus_mark = "accent"

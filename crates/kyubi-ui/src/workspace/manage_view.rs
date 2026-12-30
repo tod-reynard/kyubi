@@ -17,8 +17,8 @@ use gpui::{
 };
 use gpui_base::input::{Input, Textarea};
 use kyubi_core::layout::PanelId;
-use kyubi_core::moderation::{EditRefusal, Power};
-use kyubi_matrix::account::room_admin::{EditKind, LevelName, Question, RoomAdmin};
+use kyubi_core::moderation::EditRefusal;
+use kyubi_matrix::account::room_admin::{EditKind, LevelName, MemberServer, Question, RoomAdmin};
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::acting::counted;
@@ -239,16 +239,9 @@ impl Workspace {
                             .flex_row()
                             .items_center()
                             .gap(scaled(9.))
-                            .children(face.map(|face| {
-                                self.room_avatar(
-                                    account,
-                                    room,
-                                    face,
-                                    &name,
-                                    30.,
-                                    Element::TitleBarAvatar,
-                                )
-                            }))
+                            .children(
+                                face.map(|face| self.room_face(account, room, face, &name, 30.)),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -475,11 +468,11 @@ impl Workspace {
                                 .font_family(fonts::code())
                                 .child(id_text(server.name.clone(), &[server.name.as_str()])),
                         )
-                        .child(div().text_color(t.text_muted).child(server_people(
-                            admin,
-                            server.members,
-                            server.power,
-                        )))
+                        .child(
+                            div()
+                                .text_color(t.text_muted)
+                                .child(server_people(server, admin.levels.users_default)),
+                        )
                 }),
             Line::Level(name) if !level_known(name) => Some(
                 div().flex().flex_row().gap(scaled(5.)).child("Send").child(
@@ -1213,30 +1206,54 @@ fn section_lock(admin: &RoomAdmin, room: RoomKey, section: Section) -> Option<St
         .then_some(first)
 }
 
-/// How many people a server has in the room, and the highest role among
-/// them.
-fn server_people(admin: &RoomAdmin, members: u64, power: Power) -> String {
-    let people = counted(
-        usize::try_from(members).unwrap_or(usize::MAX),
-        "person",
-        "people",
-    );
-    match power {
-        Power::Creator => format!("{people}, with the creator"),
-        Power::Level(level) if level >= 100 => format!("{people}, with an admin"),
-        Power::Level(level) if level >= 50 && level > admin.levels.users_default => {
-            format!("{people}, with a moderator")
-        }
-        Power::Level(_) => people,
-    }
+/// How many people a server has in the room, and how many of them lead it.
+/// A role that `everyone`'s own level gives says nothing of anyone.
+fn server_people(server: &MemberServer, everyone: i64) -> String {
+    let count = |n: u64, one, many| counted(usize::try_from(n).unwrap_or(usize::MAX), one, many);
+    let led = [
+        (server.creators, true, "creator", "creators"),
+        (server.admins, everyone < 100, "admin", "admins"),
+        (server.moderators, everyone < 50, "moderator", "moderators"),
+    ];
+    std::iter::once(count(server.members, "person", "people"))
+        .chain(
+            led.into_iter()
+                .filter(|(n, said, ..)| *said && *n > 0)
+                .map(|(n, _, one, many)| count(n, one, many)),
+        )
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
 mod tests {
-    use kyubi_matrix::account::room_admin::Question;
+    use kyubi_matrix::account::room_admin::{MemberServer, Question};
     use kyubi_matrix::account::rows::RoomKey;
 
-    use super::asked_lines;
+    use super::{asked_lines, server_people};
+
+    /// Everyone who leads the room is counted, and a role that everyone has
+    /// is left out.
+    #[test]
+    fn a_server_says_how_many_lead_the_room() {
+        let server = |members, creators, admins, moderators| MemberServer {
+            name: "a.example.org".to_owned(),
+            members,
+            creators,
+            admins,
+            moderators,
+            own: false,
+        };
+        let said = |server, everyone| server_people(&server, everyone);
+        assert_eq!(said(server(123, 0, 3, 0), 0), "123 people, 3 admins");
+        assert_eq!(
+            said(server(9, 1, 1, 2), 0),
+            "9 people, 1 creator, 1 admin, 2 moderators"
+        );
+        assert_eq!(said(server(1, 0, 0, 0), 0), "1 person");
+        assert_eq!(said(server(9, 0, 2, 7), 50), "9 people, 2 admins");
+        assert_eq!(said(server(9, 1, 8, 0), 100), "9 people, 1 creator");
+    }
 
     /// Every server a save shuts out is named, also one that only another
     /// room of the space has people of.

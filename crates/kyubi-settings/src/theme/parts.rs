@@ -97,7 +97,7 @@ impl Given {
             "appearance.shape.panel_shadows",
         ),
         given(Part::Shape, "raised", "appearance.shape.raised"),
-        given(Part::Shape, "focus_border", "appearance.focus_border"),
+        given(Part::Shape, "focus_mark", "appearance.focus_mark"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
         given(Part::Fonts, "code", "appearance.fonts.code"),
         given(Part::Icons, "lines", "appearance.icon_stroke"),

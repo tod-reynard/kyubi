@@ -38,19 +38,19 @@ expression: s
       "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
       "type": "string",
       "enum": [
-        "paused",
+        "auto",
         "on-demand",
-        "auto"
+        "paused"
       ],
       "enumDescriptions": [
-        "Stay paused each time, until you connect the account yourself.",
+        "Connect together with the profile.",
         "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
-        "Connect together with the profile."
+        "Stay paused each time, until you connect the account yourself."
       ],
       "markdownEnumDescriptions": [
-        "Stay paused each time, until you connect the account yourself.",
+        "Connect together with the profile.",
         "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
-        "Connect together with the profile."
+        "Stay paused each time, until you connect the account yourself."
       ],
       "title": "When the account connects",
       "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
@@ -126,19 +126,19 @@ expression: s
       "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
       "type": "string",
       "enum": [
-        "never",
+        "always",
         "first-in-session",
-        "always"
+        "never"
       ],
       "enumDescriptions": [
-        "Never ask.",
+        "Ask before every send.",
         "Ask before the first send of the session.",
-        "Ask before every send."
+        "Never ask."
       ],
       "markdownEnumDescriptions": [
-        "Never ask.",
+        "Ask before every send.",
         "Ask before the first send of the session.",
-        "Ask before every send."
+        "Never ask."
       ],
       "title": "Confirm before sending",
       "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -1174,19 +1174,19 @@ expression: s
       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "type": "string",
       "enum": [
-        "never",
+        "all",
         "joined",
-        "all"
+        "never"
       ],
       "enumDescriptions": [
-        "Never load media until you click it.",
+        "Load media everywhere, including invites and previews.",
         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-        "Load media everywhere, including invites and previews."
+        "Never load media until you click it."
       ],
       "markdownEnumDescriptions": [
-        "Never load media until you click it.",
+        "Load media everywhere, including invites and previews.",
         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-        "Load media everywhere, including invites and previews."
+        "Never load media until you click it."
       ],
       "title": "Load media automatically",
       "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -1227,19 +1227,19 @@ expression: s
       "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
       "type": "string",
       "enum": [
-        "never",
+        "fetch",
         "downloaded",
-        "fetch"
+        "never"
       ],
       "enumDescriptions": [
-        "Never look.",
+        "Also download pictures you sent to look at them.",
         "Look at files that are on this computer anyway.",
-        "Also download pictures you sent to look at them."
+        "Never look."
       ],
       "markdownEnumDescriptions": [
-        "Never look.",
+        "Also download pictures you sent to look at them.",
         "Look at files that are on this computer anyway.",
-        "Also download pictures you sent to look at them."
+        "Never look."
       ],
       "title": "Check your own media for metadata",
       "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -1555,19 +1555,19 @@ expression: s
           "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
           "type": "string",
           "enum": [
-            "paused",
+            "auto",
             "on-demand",
-            "auto"
+            "paused"
           ],
           "enumDescriptions": [
-            "Stay paused each time, until you connect the account yourself.",
+            "Connect together with the profile.",
             "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
-            "Connect together with the profile."
+            "Stay paused each time, until you connect the account yourself."
           ],
           "markdownEnumDescriptions": [
-            "Stay paused each time, until you connect the account yourself.",
+            "Connect together with the profile.",
             "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
-            "Connect together with the profile."
+            "Stay paused each time, until you connect the account yourself."
           ],
           "title": "When the account connects",
           "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
@@ -1667,19 +1667,19 @@ expression: s
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
           "enum": [
-            "never",
+            "always",
             "first-in-session",
-            "always"
+            "never"
           ],
           "enumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "markdownEnumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -2908,19 +2908,19 @@ expression: s
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
-            "never",
+            "all",
             "joined",
-            "all"
+            "never"
           ],
           "enumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "markdownEnumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "title": "Load media automatically",
           "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -2961,19 +2961,19 @@ expression: s
           "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
           "type": "string",
           "enum": [
-            "never",
+            "fetch",
             "downloaded",
-            "fetch"
+            "never"
           ],
           "enumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "markdownEnumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "title": "Check your own media for metadata",
           "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -3329,19 +3329,19 @@ expression: s
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
-                "never",
+                "all",
                 "joined",
-                "all"
+                "never"
               ],
               "enumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "markdownEnumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -3382,19 +3382,19 @@ expression: s
               "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
               "type": "string",
               "enum": [
-                "never",
+                "fetch",
                 "downloaded",
-                "fetch"
+                "never"
               ],
               "enumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "markdownEnumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "title": "Check your own media for metadata",
               "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -3796,19 +3796,19 @@ expression: s
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
           "enum": [
-            "never",
+            "always",
             "first-in-session",
-            "always"
+            "never"
           ],
           "enumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "markdownEnumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -4548,19 +4548,19 @@ expression: s
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
-            "never",
+            "all",
             "joined",
-            "all"
+            "never"
           ],
           "enumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "markdownEnumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "title": "Load media automatically",
           "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -4601,19 +4601,19 @@ expression: s
           "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
           "type": "string",
           "enum": [
-            "never",
+            "fetch",
             "downloaded",
-            "fetch"
+            "never"
           ],
           "enumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "markdownEnumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "title": "Check your own media for metadata",
           "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -4913,19 +4913,19 @@ expression: s
               "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "type": "string",
               "enum": [
-                "never",
+                "always",
                 "first-in-session",
-                "always"
+                "never"
               ],
               "enumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "markdownEnumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "title": "Confirm before sending",
               "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -5811,19 +5811,19 @@ expression: s
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
-                "never",
+                "all",
                 "joined",
-                "all"
+                "never"
               ],
               "enumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "markdownEnumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -5864,19 +5864,19 @@ expression: s
               "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
               "type": "string",
               "enum": [
-                "never",
+                "fetch",
                 "downloaded",
-                "fetch"
+                "never"
               ],
               "enumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "markdownEnumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "title": "Check your own media for metadata",
               "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -6197,19 +6197,19 @@ expression: s
                   "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "all",
                     "joined",
-                    "all"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "title": "Load media automatically",
                   "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -6250,19 +6250,19 @@ expression: s
                   "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "fetch",
                     "downloaded",
-                    "fetch"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "title": "Check your own media for metadata",
                   "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -6586,19 +6586,19 @@ expression: s
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
           "enum": [
-            "never",
+            "always",
             "first-in-session",
-            "always"
+            "never"
           ],
           "enumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "markdownEnumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -7337,19 +7337,19 @@ expression: s
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
-            "never",
+            "all",
             "joined",
-            "all"
+            "never"
           ],
           "enumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "markdownEnumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "title": "Load media automatically",
           "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -7390,19 +7390,19 @@ expression: s
           "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
           "type": "string",
           "enum": [
-            "never",
+            "fetch",
             "downloaded",
-            "fetch"
+            "never"
           ],
           "enumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "markdownEnumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "title": "Check your own media for metadata",
           "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -7702,19 +7702,19 @@ expression: s
               "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "type": "string",
               "enum": [
-                "never",
+                "always",
                 "first-in-session",
-                "always"
+                "never"
               ],
               "enumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "markdownEnumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "title": "Confirm before sending",
               "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -8599,19 +8599,19 @@ expression: s
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
-                "never",
+                "all",
                 "joined",
-                "all"
+                "never"
               ],
               "enumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "markdownEnumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -8652,19 +8652,19 @@ expression: s
               "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
               "type": "string",
               "enum": [
-                "never",
+                "fetch",
                 "downloaded",
-                "fetch"
+                "never"
               ],
               "enumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "markdownEnumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "title": "Check your own media for metadata",
               "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -8985,19 +8985,19 @@ expression: s
                   "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "all",
                     "joined",
-                    "all"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "title": "Load media automatically",
                   "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -9038,19 +9038,19 @@ expression: s
                   "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "fetch",
                     "downloaded",
-                    "fetch"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "title": "Check your own media for metadata",
                   "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -9386,19 +9386,19 @@ expression: s
               "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "type": "string",
               "enum": [
-                "never",
+                "always",
                 "first-in-session",
-                "always"
+                "never"
               ],
               "enumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "markdownEnumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "title": "Confirm before sending",
               "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -10137,19 +10137,19 @@ expression: s
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
-                "never",
+                "all",
                 "joined",
-                "all"
+                "never"
               ],
               "enumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "markdownEnumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -10190,19 +10190,19 @@ expression: s
               "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
               "type": "string",
               "enum": [
-                "never",
+                "fetch",
                 "downloaded",
-                "fetch"
+                "never"
               ],
               "enumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "markdownEnumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "title": "Check your own media for metadata",
               "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -10502,19 +10502,19 @@ expression: s
                   "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "always",
                     "first-in-session",
-                    "always"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never ask.",
+                    "Ask before every send.",
                     "Ask before the first send of the session.",
-                    "Ask before every send."
+                    "Never ask."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never ask.",
+                    "Ask before every send.",
                     "Ask before the first send of the session.",
-                    "Ask before every send."
+                    "Never ask."
                   ],
                   "title": "Confirm before sending",
                   "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -11399,19 +11399,19 @@ expression: s
                   "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "all",
                     "joined",
-                    "all"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "title": "Load media automatically",
                   "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -11452,19 +11452,19 @@ expression: s
                   "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "fetch",
                     "downloaded",
-                    "fetch"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "title": "Check your own media for metadata",
                   "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -11785,19 +11785,19 @@ expression: s
                       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                       "type": "string",
                       "enum": [
-                        "never",
+                        "all",
                         "joined",
-                        "all"
+                        "never"
                       ],
                       "enumDescriptions": [
-                        "Never load media until you click it.",
+                        "Load media everywhere, including invites and previews.",
                         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                        "Load media everywhere, including invites and previews."
+                        "Never load media until you click it."
                       ],
                       "markdownEnumDescriptions": [
-                        "Never load media until you click it.",
+                        "Load media everywhere, including invites and previews.",
                         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                        "Load media everywhere, including invites and previews."
+                        "Never load media until you click it."
                       ],
                       "title": "Load media automatically",
                       "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -11838,19 +11838,19 @@ expression: s
                       "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
                       "type": "string",
                       "enum": [
-                        "never",
+                        "fetch",
                         "downloaded",
-                        "fetch"
+                        "never"
                       ],
                       "enumDescriptions": [
-                        "Never look.",
+                        "Also download pictures you sent to look at them.",
                         "Look at files that are on this computer anyway.",
-                        "Also download pictures you sent to look at them."
+                        "Never look."
                       ],
                       "markdownEnumDescriptions": [
-                        "Never look.",
+                        "Also download pictures you sent to look at them.",
                         "Look at files that are on this computer anyway.",
-                        "Also download pictures you sent to look at them."
+                        "Never look."
                       ],
                       "title": "Check your own media for metadata",
                       "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -12174,19 +12174,19 @@ expression: s
           "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
           "type": "string",
           "enum": [
-            "never",
+            "always",
             "first-in-session",
-            "always"
+            "never"
           ],
           "enumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "markdownEnumDescriptions": [
-            "Never ask.",
+            "Ask before every send.",
             "Ask before the first send of the session.",
-            "Ask before every send."
+            "Never ask."
           ],
           "title": "Confirm before sending",
           "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -12950,19 +12950,19 @@ expression: s
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
-            "never",
+            "all",
             "joined",
-            "all"
+            "never"
           ],
           "enumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "markdownEnumDescriptions": [
-            "Never load media until you click it.",
+            "Load media everywhere, including invites and previews.",
             "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-            "Load media everywhere, including invites and previews."
+            "Never load media until you click it."
           ],
           "title": "Load media automatically",
           "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -13003,19 +13003,19 @@ expression: s
           "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
           "type": "string",
           "enum": [
-            "never",
+            "fetch",
             "downloaded",
-            "fetch"
+            "never"
           ],
           "enumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "markdownEnumDescriptions": [
-            "Never look.",
+            "Also download pictures you sent to look at them.",
             "Look at files that are on this computer anyway.",
-            "Also download pictures you sent to look at them."
+            "Never look."
           ],
           "title": "Check your own media for metadata",
           "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -13315,19 +13315,19 @@ expression: s
               "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "type": "string",
               "enum": [
-                "never",
+                "always",
                 "first-in-session",
-                "always"
+                "never"
               ],
               "enumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "markdownEnumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "title": "Confirm before sending",
               "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -14243,19 +14243,19 @@ expression: s
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
-                "never",
+                "all",
                 "joined",
-                "all"
+                "never"
               ],
               "enumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "markdownEnumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -14296,19 +14296,19 @@ expression: s
               "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
               "type": "string",
               "enum": [
-                "never",
+                "fetch",
                 "downloaded",
-                "fetch"
+                "never"
               ],
               "enumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "markdownEnumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "title": "Check your own media for metadata",
               "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -14629,19 +14629,19 @@ expression: s
                   "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "all",
                     "joined",
-                    "all"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "title": "Load media automatically",
                   "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -14682,19 +14682,19 @@ expression: s
                   "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "fetch",
                     "downloaded",
-                    "fetch"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "title": "Check your own media for metadata",
                   "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -15030,19 +15030,19 @@ expression: s
               "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
               "type": "string",
               "enum": [
-                "never",
+                "always",
                 "first-in-session",
-                "always"
+                "never"
               ],
               "enumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "markdownEnumDescriptions": [
-                "Never ask.",
+                "Ask before every send.",
                 "Ask before the first send of the session.",
-                "Ask before every send."
+                "Never ask."
               ],
               "title": "Confirm before sending",
               "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -15781,19 +15781,19 @@ expression: s
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
-                "never",
+                "all",
                 "joined",
-                "all"
+                "never"
               ],
               "enumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "markdownEnumDescriptions": [
-                "Never load media until you click it.",
+                "Load media everywhere, including invites and previews.",
                 "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                "Load media everywhere, including invites and previews."
+                "Never load media until you click it."
               ],
               "title": "Load media automatically",
               "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -15834,19 +15834,19 @@ expression: s
               "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
               "type": "string",
               "enum": [
-                "never",
+                "fetch",
                 "downloaded",
-                "fetch"
+                "never"
               ],
               "enumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "markdownEnumDescriptions": [
-                "Never look.",
+                "Also download pictures you sent to look at them.",
                 "Look at files that are on this computer anyway.",
-                "Also download pictures you sent to look at them."
+                "Never look."
               ],
               "title": "Check your own media for metadata",
               "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -16146,19 +16146,19 @@ expression: s
                   "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "always",
                     "first-in-session",
-                    "always"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never ask.",
+                    "Ask before every send.",
                     "Ask before the first send of the session.",
-                    "Ask before every send."
+                    "Never ask."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never ask.",
+                    "Ask before every send.",
                     "Ask before the first send of the session.",
-                    "Ask before every send."
+                    "Never ask."
                   ],
                   "title": "Confirm before sending",
                   "markdownDescription": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
@@ -17043,19 +17043,19 @@ expression: s
                   "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "all",
                     "joined",
-                    "all"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never load media until you click it.",
+                    "Load media everywhere, including invites and previews.",
                     "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                    "Load media everywhere, including invites and previews."
+                    "Never load media until you click it."
                   ],
                   "title": "Load media automatically",
                   "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -17096,19 +17096,19 @@ expression: s
                   "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
                   "type": "string",
                   "enum": [
-                    "never",
+                    "fetch",
                     "downloaded",
-                    "fetch"
+                    "never"
                   ],
                   "enumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never look.",
+                    "Also download pictures you sent to look at them.",
                     "Look at files that are on this computer anyway.",
-                    "Also download pictures you sent to look at them."
+                    "Never look."
                   ],
                   "title": "Check your own media for metadata",
                   "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
@@ -17429,19 +17429,19 @@ expression: s
                       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                       "type": "string",
                       "enum": [
-                        "never",
+                        "all",
                         "joined",
-                        "all"
+                        "never"
                       ],
                       "enumDescriptions": [
-                        "Never load media until you click it.",
+                        "Load media everywhere, including invites and previews.",
                         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                        "Load media everywhere, including invites and previews."
+                        "Never load media until you click it."
                       ],
                       "markdownEnumDescriptions": [
-                        "Never load media until you click it.",
+                        "Load media everywhere, including invites and previews.",
                         "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
-                        "Load media everywhere, including invites and previews."
+                        "Never load media until you click it."
                       ],
                       "title": "Load media automatically",
                       "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
@@ -17482,19 +17482,19 @@ expression: s
                       "description": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\ndownloaded looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\nfetch downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",
                       "type": "string",
                       "enum": [
-                        "never",
+                        "fetch",
                         "downloaded",
-                        "fetch"
+                        "never"
                       ],
                       "enumDescriptions": [
-                        "Never look.",
+                        "Also download pictures you sent to look at them.",
                         "Look at files that are on this computer anyway.",
-                        "Also download pictures you sent to look at them."
+                        "Never look."
                       ],
                       "markdownEnumDescriptions": [
-                        "Never look.",
+                        "Also download pictures you sent to look at them.",
                         "Look at files that are on this computer anyway.",
-                        "Also download pictures you sent to look at them."
+                        "Never look."
                       ],
                       "title": "Check your own media for metadata",
                       "markdownDescription": "Look for a location, a serial number, the camera and the like in the\nfiles you sent, from other apps too, and warn you under the message.\n`downloaded` looks at what is on this computer anyway, such as what\nyou sent from here, and asks your homeserver for nothing. The timeline\nmostly has a small copy of the others, which holds none of this.\n`fetch` downloads each of those of up to 8 MiB once, after a random\nwait of up to five minutes. Your homeserver then sees a whole file\nfetched that was drawn as a small copy, a pattern that can help it\nrecognise kyubi.",

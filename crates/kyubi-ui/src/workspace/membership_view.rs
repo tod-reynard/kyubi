@@ -23,7 +23,6 @@ use kyubi_matrix::account::membership::{Invitation, MembershipAsk, shown, shown_
 use kyubi_matrix::account::person::CutText;
 use kyubi_matrix::account::rows::RoomKey;
 
-use super::identity::Element;
 use super::membership::{Question, actions};
 use super::person::actions as person;
 use super::questions::Answer;
@@ -154,15 +153,8 @@ impl Workspace {
             .gap(scaled(10.))
             .child(muted(heading.into()))
             .child(
-                self.room_avatar(
-                    account,
-                    room,
-                    entry.map_or_default(|e| e.face),
-                    &name,
-                    64.,
-                    Element::TitleBarAvatar,
-                )
-                .debug_selector(|| format!("invitation-{p}-avatar")),
+                self.room_face(account, room, entry.map_or_default(|e| e.face), &name, 64.)
+                    .debug_selector(|| format!("invitation-{p}-avatar")),
             )
             .child(
                 div()
@@ -193,7 +185,7 @@ impl Workspace {
                     .gap(scaled(6.))
                     .text_size(scaled(12.5))
                     .child(div().text_color(t.text_muted).child("For your account"))
-                    .child(self.account_avatar(account, 18., Element::TitleBarAvatar))
+                    .child(self.account_face(account, 18.))
                     .child(
                         div()
                             .font_weight(FontWeight::BOLD)
@@ -294,7 +286,7 @@ impl Workspace {
             .child(opens_person(
                 div()
                     .id(SharedString::from(format!("invitation-{p}-inviter-avatar")))
-                    .child(self.person_avatar(account, room, person.face, &person.name, 22., None)),
+                    .child(self.sender_face(account, room, person.face, &person.name, 22.)),
                 p,
                 Some(who),
             ))

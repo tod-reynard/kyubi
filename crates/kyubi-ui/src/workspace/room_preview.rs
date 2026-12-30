@@ -43,7 +43,6 @@ use tokio::sync::oneshot;
 
 use super::create_join::Arriving;
 use super::focused::EVENT_VIEW;
-use super::identity::Element;
 use super::knocking::{From as Asking, Wish};
 use super::link_opener::{LINK_WAITS, LinkAsk};
 use super::put_out::core_membership;
@@ -972,9 +971,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .children(about.map(|about| {
-                self.held_room_avatar(account, about.face, &name, 28., Element::TitleBarAvatar)
-            }))
+            .children(about.map(|about| self.held_room_face(account, about.face, &name, 28.)))
             .child(
                 div()
                     .min_w_0()

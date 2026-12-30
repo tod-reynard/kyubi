@@ -221,7 +221,7 @@ fn a_room_stands_once_and_opens_as_any_account_in_it(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: no room selected")
+        Some("Refused: select a room first")
     );
     cx.simulate_keystrokes("shift-j a");
     settle(cx);

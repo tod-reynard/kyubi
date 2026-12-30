@@ -31,7 +31,6 @@ use crate::assets::{Icon, icon};
 use crate::scroll::scrolled;
 use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced, tinted};
 use crate::workspace::Workspace;
-use crate::workspace::identity::Element;
 use crate::workspace::navigator_view::tip;
 
 /// How wide the panel's text runs.
@@ -227,7 +226,7 @@ impl Workspace {
                             .gap(scaled(8.))
                             .text_color(t.text_muted)
                             .child(
-                                self.account_avatar(account, 20., Element::VerificationAvatar)
+                                self.account_face(account, 20.)
                                     .debug_selector(|| format!("verification-{p}-avatar")),
                             )
                             .child(div().child(crate::workspace::id_draw::name_or_id(
