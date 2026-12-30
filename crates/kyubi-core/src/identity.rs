@@ -1542,22 +1542,21 @@ pub fn identity_colour(seed: u64, palette: &Palette) -> (place: Option<usize>)
     Some(at)
 }
 
-/// `appearance.focus_border`: what marks the focused tab group while the
-/// centre is split (D117, D493).
+/// `appearance.focus_mark`: what marks the focused tab group (D117, D493,
+/// D414).
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum FocusBorder {
+pub enum FocusMark {
     /// A frame in the identity colour of the room its active tab shows.
     Room,
     /// A frame in the theme's `accent`.
     Accent,
     /// A neutral frame.
     Neutral,
+    /// No frame: the centre's other groups are drawn dimmer, in a
+    /// high-contrast theme too (D414).
+    Dim,
     /// No frame.
     Off,
-    /// No frame: the centre's other groups are drawn dimmer. In a
-    /// high-contrast theme, where nothing is drawn faint (D400), a frame in
-    /// the theme's `accent` instead.
-    Dim,
 }
 
 /// How a tab group is marked: with a frame, by being dimmed, or not at all.
@@ -1576,105 +1575,65 @@ pub enum Frame {
     Dimmed,
 }
 
-/// Decides how a tab group is marked while the centre is split (D117,
-/// D493): `in_centre` says whether it is in the centre, `centre_groups` how
-/// many tab groups the centre has, `focused` whether it is the focused one,
-/// `centre_focused` whether the focused one is in the centre, `border` the
-/// setting `appearance.focus_border`, `room` the seed of the room its active
-/// tab shows, none when the tab shows no room, and `high_contrast` whether
-/// the theme is a high-contrast one.
+/// Decides how a tab group is marked (D117, D493, D414): `in_centre` says
+/// whether it is in the centre, `centre_groups` how many tab groups the
+/// centre has, `focused` whether it is the focused one, `mark` the setting
+/// `appearance.focus_mark`, and `room` the seed of the room its active tab
+/// shows, none when the tab shows no room. The theme has no say: each
+/// setting means the same in a high-contrast one.
 ///
 /// - UC-12: only the focused group of a split centre has a frame: the
 ///   accent or the neutral border as the setting says, or, by default, the
 ///   colour of the room its active tab shows, and the accent where it shows
-///   none. With `Off` it has none, and with `Dim` it has the accent in a
-///   high-contrast theme and none in any other. A lone centre group and a
+///   none. With `Off` and with `Dim` it has none. A lone centre group and a
 ///   group in a dock have no frame, as the shell draws it today; the
 ///   proposed focus rules of ui-and-keyboard.md frame the focused group
 ///   always; the owner kept the built rule for now (Q396 (d), D120).
-/// - UC-14: with `Dim`, and never in a high-contrast theme, the other groups
-///   of a split centre are dimmed while one of its groups has the focus. No
-///   other setting dims anything, the focused group is never dimmed, nor is
-///   a group in a dock, and with the focus in a dock nothing is.
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "each flag is one fact of the group, of the focus or of the theme"
-)]
+/// - UC-14: with `Dim` every group of the centre that has not the focus is
+///   dimmed, a lone one too, so that with the focus in a dock all of them
+///   are. No other setting dims anything, the focused group is never
+///   dimmed, nor is a group in a dock.
 pub fn focus_frame(
     in_centre: bool,
     centre_groups: usize,
     focused: bool,
-    centre_focused: bool,
-    border: FocusBorder,
+    mark: FocusMark,
     room: Option<u64>,
-    high_contrast: bool,
 ) -> (frame: Frame)
     ensures
         !(frame is Clear || frame is Dimmed) <==> in_centre && centre_groups >= 2 && focused
-            && border !is Off && (border is Dim ==> high_contrast),
+            && mark !is Off && mark !is Dim,
         // UC-12, by the group: which mark each setting gives the focused
         // group of a split centre.
-        in_centre && centre_groups >= 2 && focused && border is Accent ==> frame is Accent,
-        in_centre && centre_groups >= 2 && focused && border is Neutral ==> frame is Neutral,
-        in_centre && centre_groups >= 2 && focused && border is Room && room is None
+        in_centre && centre_groups >= 2 && focused && mark is Accent ==> frame is Accent,
+        in_centre && centre_groups >= 2 && focused && mark is Neutral ==> frame is Neutral,
+        in_centre && centre_groups >= 2 && focused && mark is Room && room is None
             ==> frame is Accent,
-        in_centre && centre_groups >= 2 && focused && border is Room ==> (room matches Some(seed)
+        in_centre && centre_groups >= 2 && focused && mark is Room ==> (room matches Some(seed)
             ==> frame == Frame::Identity(seed)),
-        in_centre && centre_groups >= 2 && focused && border is Dim && high_contrast
-            ==> frame is Accent,
-        // UC-14. Dimmed exactly so.
-        frame is Dimmed <==> border is Dim && !high_contrast && in_centre && centre_groups >= 2
-            && centre_focused && !focused,
+        // UC-14. Dimmed exactly so, however many groups the centre has.
+        frame is Dimmed <==> mark is Dim && in_centre && !focused,
         // UC-12 and UC-14 again, by the setting, for every group.
-        frame == match border {
-            FocusBorder::Off => Frame::Clear,
-            FocusBorder::Dim => if high_contrast {
-                if in_centre && centre_groups > 1 && focused {
-                    Frame::Accent
-                } else {
-                    Frame::Clear
-                }
-            } else if focused || !centre_focused || !in_centre || centre_groups <= 1 {
+        frame == match mark {
+            FocusMark::Off => Frame::Clear,
+            FocusMark::Dim => if focused || !in_centre {
                 Frame::Clear
             } else {
                 Frame::Dimmed
             },
-            FocusBorder::Room | FocusBorder::Accent | FocusBorder::Neutral => if !focused
-                || !in_centre || centre_groups <= 1 {
+            FocusMark::Room | FocusMark::Accent | FocusMark::Neutral => if !focused || !in_centre
+                || centre_groups <= 1 {
                 Frame::Clear
-            } else if border is Neutral {
+            } else if mark is Neutral {
                 Frame::Neutral
-            } else if border is Accent || room is None {
+            } else if mark is Accent || room is None {
                 Frame::Accent
             } else {
                 Frame::Identity(room->0)
             },
         },
 {
-    if !in_centre || centre_groups < 2 {
-        return Frame::Clear;
-    }
-    if !focused {
-        return if matches!(border, FocusBorder::Dim) && !high_contrast && centre_focused {
-            Frame::Dimmed
-        } else {
-            Frame::Clear
-        };
-    }
-    match border {
-        FocusBorder::Off => Frame::Clear,
-        FocusBorder::Dim => if high_contrast {
-            Frame::Accent
-        } else {
-            Frame::Clear
-        },
-        FocusBorder::Accent => Frame::Accent,
-        FocusBorder::Neutral => Frame::Neutral,
-        FocusBorder::Room => match room {
-            Some(seed) => Frame::Identity(seed),
-            None => Frame::Accent,
-        },
-    }
+    Frame::Clear
 }
 
 /// What an element that names an account, a room or a space is drawn in.
