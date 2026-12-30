@@ -148,7 +148,9 @@ component (the table there names them), and `kyubi-socks`'s tests live
 in `kyubi-tor`. An island crate holds its own tests, including those of
 its trusted library specifications.
 
-Changes of the room (component 177) are `changes`'s.
+Bots' commands (component 160) are `bot_command`'s, and the buttons
+under their messages (component 170) are `bot_button`'s. Changes of the
+room (component 177) are `changes`'s.
 
 ## Pins
 
@@ -310,6 +312,8 @@ From
 - **`FT-`** is the prefix of the fonts a theme brings (component 173,
   module `theme_fonts`).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`BO-`** is the prefix of bot commands (component 160).
+- **`BB-`** is the prefix of bot buttons (component 170).
 - **`AF-`** is the prefix of what an address says (component 167).
 - **`TC-`** is the prefix of ticks (component 174).
 - **`HX-`** is the prefix of sharing history with somebody already in
@@ -986,7 +990,10 @@ to KT-18; each is in its ledger entry.
   that module: `theme` reads `rich_text`'s luminance through two lemmas
   added there, and the lemma of PL-21 needs `timing`'s lemmas of TM-1
   and TM-9, though the exec function gets the same facts from
-  `delay_in`'s `ensures`.
+  `delay_in`'s `ensures`. Values are the other case: for a
+  `compute_only` lemma here over a function of that module, the function
+  is made `pub open(crate)`, as `bot_command`'s `spec_kept` is for
+  `bot_button`.
 - **A ghost enum with `nat` fields** serves as the event of a run for a
   lemma over every run of a state machine's steps
   (`poll::BackfillEvent`, `spec_backfill_run`); it exists in the plain
@@ -2103,34 +2110,40 @@ names) is on it with DN-17 too, and with DN-18 to DN-21, taking a name
 away. Component 129 (sealed settings) is on it too: SD-1 to SD-3, when
 an account's settings count as unread.
 
+Component 160 (bot commands) is on it too: BO-10, which command a name
+runs, BO-3 to BO-5, which values it is sent with and what the hint says
+of them, BO-7, what a word is read as, and BO-12, what the menu writes.
+
+Component 170 (bot buttons) is on it too: BB-4 to BB-6, when a press
+sends something, BB-8, which addresses a button opens, and BB-9 and
+BB-10, what a form sends; and BB-12, when what it sent stands in the way
+of the next no more.
+
 Component 143 (previews of rooms not joined) is on it too: RV-1 to RV-5,
-what a preview asks the homeserver.
-
-Component 145 (animated pictures) is on it with AM-10, when a file is
-fetched.
-
-Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
-when the homeserver is asked for it, and RP-9, what a quote may show.
-Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
-without a click, and TF-12, which characters cannot hide. So is
-component 123 (Vim keys): VI-17, what reaches the clipboard. Component
-135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
-text goes, and that a file which would show what a spoiler hides is
-never sent unasked; and of LM-12 that such a text gives no caption.
-Component 186 (sharing history) is on it too: HX-1 to HX-6, when keys
-leave the machine, to which devices and which of them, HX-7, HX-10,
-HX-11, HX-14 and HX-15, when an offered bundle is fetched and imported,
-HX-16 and HX-17, how much and what of it, and HX-18, what a row read
-with a shared key says. Component 189 (sharing ahead) is on it too: HA-3
-to HA-5 and HA-14, when keys leave the machine without another question
-and to whom, HA-7 to HA-9 and HA-12, when that ends, HA-1, which rooms
-an invitation offers, and HA-16, which bundle is taken unasked.
-Component 176 (deleting many messages) is on it too: DL-3, that the
-whole history is read only where it was asked for, DL-4 to DL-6, which
-messages are deleted, DL-7 and DL-8, when one is, and DL-10, which edits
-go with them and in which order. Component 182 (the account's own name
-and picture in one room) is on it too: OM-1, that a change never joins a
-room, and OM-5, which fields of the member event are sent again.
+what a preview asks the homeserver. Component 145 (animated pictures) is
+on it with AM-10, when a file is fetched. Component 139 (the message a
+reply answers) is on it too: RP-1 to RP-4, when the homeserver is asked
+for it, and RP-9, what a quote may show. Component 124 (text files) is
+on it too: TF-5 to TF-9, what is fetched without a click, and TF-12,
+which characters cannot hide. So is component 123 (Vim keys): VI-17,
+what reaches the clipboard. Component 135 (long messages) is on it too:
+LM-1 to LM-6, in which form the user's text goes, and that a file which
+would show what a spoiler hides is never sent unasked; and of LM-12 that
+such a text gives no caption. Component 186 (sharing history) is on it
+too: HX-1 to HX-6, when keys leave the machine, to which devices and
+which of them, HX-7, HX-10, HX-11, HX-14 and HX-15, when an offered
+bundle is fetched and imported, HX-16 and HX-17, how much and what of
+it, and HX-18, what a row read with a shared key says. Component 189
+(sharing ahead) is on it too: HA-3 to HA-5 and HA-14, when keys leave
+the machine without another question and to whom, HA-7 to HA-9 and
+HA-12, when that ends, HA-1, which rooms an invitation offers, and
+HA-16, which bundle is taken unasked. Component 176 (deleting many
+messages) is on it too: DL-3, that the whole history is read only where
+it was asked for, DL-4 to DL-6, which messages are deleted, DL-7 and
+DL-8, when one is, and DL-10, which edits go with them and in which
+order. Component 182 (the account's own name and picture in one room) is
+on it too: OM-1, that a change never joins a room, and OM-5, which
+fields of the member event are sent again.
 
 Component 161 (received drawings) is on it too: DS-1 to DS-3, what may
 be asked of such a process for an SVG picture, which answer is believed,

@@ -33,7 +33,7 @@ verus! {
 /// WA-1. Whether other members see the act: it says something in a room or
 /// changes one. Joining, leaving and verifying are not counted here, though
 /// they show (D350), and a receipt and a typing notice are WA-2's.
-pub closed spec fn spec_speaks(act: Act) -> bool {
+pub open(crate) spec fn spec_speaks(act: Act) -> bool {
     match act {
         Act::Message
         | Act::Reaction
@@ -55,7 +55,7 @@ pub closed spec fn spec_speaks(act: Act) -> bool {
 /// `composer.read_only` gave: the setting is on, or it could not be read. None
 /// where it is off, which is also its default and so the answer for an actor
 /// without settings.
-pub closed spec fn spec_held_for(read: PrivacyRead) -> Option<ActRefusal> {
+pub open(crate) spec fn spec_held_for(read: PrivacyRead) -> Option<ActRefusal> {
     match read {
         PrivacyRead::Value(true) => Some(ActRefusal::ReadOnly),
         PrivacyRead::Value(false) => None,
@@ -68,7 +68,7 @@ pub closed spec fn spec_held_for(read: PrivacyRead) -> Option<ActRefusal> {
 /// allowed; elsewhere an act that speaks is refused, a read receipt is private
 /// if one is sent at all, a typing notice is withheld, and any other act is
 /// allowed.
-pub closed spec fn spec_act_answer(act: Act, read: PrivacyRead) -> ActAnswer {
+pub open(crate) spec fn spec_act_answer(act: Act, read: PrivacyRead) -> ActAnswer {
     match spec_held_for(read) {
         None => ActAnswer::Allowed,
         Some(why) => if spec_speaks(act) {
