@@ -43,7 +43,7 @@ use super::moderation::{
 use super::read_only::ReadOnly;
 use super::room_admin;
 use super::rows::{Keys, RoomKey, UserKey};
-use super::state_writes::encrypts_state;
+use super::state_writes::{Seals, encrypts_state};
 use super::steer::Turns;
 use crate::log_events;
 
@@ -332,7 +332,11 @@ impl Resend<'_> {
                 return Ok(false);
             }
             let place = (&StateEventType::from(held.kind.as_str()), held.key.as_str());
-            match write_state_at(&room, place, &content, Some(true), &mut self.tries).await {
+            let seals = Some(Seals {
+                on: true,
+                gate: self.read_only,
+            });
+            match write_state_at(&room, place, &content, seals, &mut self.tries).await {
                 Ok(Sent::Got(())) => {
                     self.tries.done();
                     self.sent.insert(id);
@@ -403,6 +407,18 @@ pub(super) async fn resend(
         refused = found.refused
     );
     outcome
+}
+
+/// How sending again for somebody the user has invited ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Again {
+    /// What can be sent was.
+    Done,
+    /// It ended before that.
+    Failed,
+    /// A member's changed identity holds it back (D1097), so there is nothing
+    /// that trying less often would spare.
+    HeldBack,
 }
 
 /// Somebody the user has just invited.
@@ -478,15 +494,15 @@ impl Parts {
             }
         }
         for (room, (id, users)) in now {
-            if self.again(room).await {
+            if self.again(room).await == Again::Done {
                 self.keys.sealed_state().waited(&id, &users);
             }
         }
     }
 
     /// Sends the state of `room` again for somebody the user has invited, and
-    /// tells the user where not all of it went. Whether it is done with.
-    async fn again(&self, room: RoomKey) -> bool {
+    /// tells the user where not all of it went.
+    async fn again(&self, room: RoomKey) -> Again {
         // Nobody can pause it or call it off.
         let (_stopper, stop) = stopper();
         let stop = stop.at(&self.turns);
@@ -496,9 +512,15 @@ impl Parts {
             let event = ModerationEvent::StateResent { room, outcome };
             let _gone = self.events.send(AccountEvent::Moderation(event));
         }
-        match outcome {
-            Ok(resent) => resent.ended.is_none(),
-            Err(error) => error == ResendError::NotEncrypted,
+        let why = match outcome {
+            Ok(resent) => resent.ended,
+            Err(ResendError::NotEncrypted) => None,
+            Err(ResendError::Failed(failure)) => Some(failure),
+        };
+        match why {
+            None => Again::Done,
+            Some(Failure::HeldBack(_)) => Again::HeldBack,
+            Some(_) => Again::Failed,
         }
     }
 
@@ -557,7 +579,7 @@ impl Parts {
 
     /// Sends the state of `id` again if somebody waits for it and has joined.
     /// `failed` is how often that ended before its end.
-    async fn catch_up(&self, id: &RoomId, failed: &mut u8) {
+    pub(super) async fn catch_up(&self, id: &RoomId, failed: &mut u8) {
         let sealed = self.keys.sealed_state();
         let waiting = sealed.waiting(id);
         if waiting.is_empty() {
@@ -594,11 +616,17 @@ impl Parts {
             }
         }
         if !due.is_empty() {
-            let done = self.again(self.keys.room(id)).await;
-            *failed = if done { 0 } else { failed.saturating_add(1) };
             // Not with every message for ever: the user was told each time.
-            if done || *failed >= TRIES {
+            // What is held back goes once the user has settled that, however
+            // many reactions they send until then.
+            *failed = match self.again(self.keys.room(id)).await {
+                Again::Done => TRIES,
+                Again::Failed => failed.saturating_add(1),
+                Again::HeldBack => *failed,
+            };
+            if *failed >= TRIES {
                 over.append(&mut due);
+                *failed = 0;
             }
         }
         sealed.waited(id, &over);

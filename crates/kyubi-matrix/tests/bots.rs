@@ -207,7 +207,12 @@ async fn start(name: &str) -> Account {
 }
 
 pub(crate) async fn start_on(name: &str, server: Server) -> Account {
-    let mut account = Account::start_over(name, server, Options::default(), async |_| {}).await;
+    start_with(name, server, Options::default()).await
+}
+
+/// The same with `options`.
+pub(crate) async fn start_with(name: &str, server: Server, options: Options) -> Account {
+    let mut account = Account::start_over(name, server, options, async |_| {}).await;
     account
         .server
         .mock_room_state_encryption()

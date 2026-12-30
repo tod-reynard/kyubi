@@ -48067,7 +48067,9 @@ frozen a second time with the answers to the audit (ledger entry
 with no assumption and no change to the specification (ledger entry
 "Changed identities, verified"). The second freeze has not been audited,
 the independent mutation pass has not run, and the independent property
-test is owed ([TODO.md](../TODO.md)).
+test is owed ([TODO.md](../TODO.md)). On 2026-12-30 CK-4 got its eighth
+kind, a room's state that leaves encrypted (ledger entry "Encrypted
+state held back for a changed identity, verified").
 
 *Sketch (as frozen):*
 
@@ -48076,7 +48078,7 @@ pub enum Owed { Broken, Lapsed }
 pub struct IdentityFacts { pub known: bool, pub verified: bool, pub was_verified: bool, pub new_key: bool, pub own_verified: bool, pub owed: Option<Owed> }
 pub enum Standing { Fine, Reset, Broken, Lapsed }
 pub enum Notice { Nothing, Broken(usize), Lapsed(Vec<usize>), Reset(Vec<usize>) }
-pub enum Outgoing { Message, Edit, File, Sticker, Poll, Vote, SendAgain, Reaction, Deletion, Pin, Invite, Verification, Other }
+pub enum Outgoing { Message, Edit, File, Sticker, Poll, Vote, SendAgain, SealedState, Reaction, Deletion, Pin, Invite, Verification, Other }
 pub enum Hold { Broken, Lapsed }
 pub struct Seen { pub key: u64, pub standing: Standing }
 pub enum Answer { Dismiss, GoOn, VerifyAgain }
@@ -48126,7 +48128,9 @@ proved:
 - `Outgoing`, named for each command of the window through a `match`
   with no wildcard, before anything reaches the send queue, for each
   room it goes to. Dropping a message that was never sent sends nothing,
-  and is not asked about.
+  and is not asked about. `SealedState` is asked by no command but by
+  the one place that sends a room's state (D1092), once `sending` (ST-5)
+  has said that it leaves encrypted and right before it does.
 - What it does with an answer. `Remember`, `Withdraw` and the second
   half of `Owe` are carried out on the very `UserIdentity` that `now`
   was read from, since the SDK writes back the whole identity it was
@@ -48173,11 +48177,14 @@ proved:
   `lemma_ck3_a_room_in_values`, a room of six settled one step after the
   other.
 - CK-4. What can be held back: a message, an edit, a file, a sticker, a
-  poll, a vote and what is sent again, in a room that is encrypted or
-  not known to be otherwise. A reaction, a deletion, a pin, an
-  invitation, a step of a verification and anything else never are.
-  Second statements: the literal clauses of `held`, those that name what
-  is never held back and those that name the seven that are.
+  poll, a vote, what is sent again and, since 2026-12-30 (D1097), a
+  state of the room that leaves encrypted, in a room that is encrypted
+  or not known to be otherwise. A reaction, a deletion, a pin, an
+  invitation, a step of a verification and anything else never are; the
+  list that a pin changes is a state, and is asked about as one where it
+  leaves encrypted. Second statements: the literal clauses of `held`,
+  those that name what is never held back and those that name the eight
+  that are; and the values lemma, a state and a pin in one room.
 - CK-5. When it is. While a member is broken, under every value of
   `encryption.send_to`, for that reason; else, under
   `cross-signed-devices` alone, while one has lapsed, for that one. A

@@ -14,6 +14,10 @@
 //! types, and sends in the clear what these leave out. So it is asked only
 //! where both agree with the core, and what the core has leave in the clear
 //! goes past it.
+//!
+//! A state that leaves encrypted is held back as a message is while a member's
+//! verified identity has changed (D1097). That is asked here too, so that no
+//! way to change a room can forget it.
 
 use kyubi_core::encrypted_state::{Sending, sending};
 use matrix_sdk::config::RequestConfig;
@@ -24,7 +28,28 @@ use matrix_sdk::{Error, Room};
 
 use super::encrypted_state::says_so;
 use super::moderation::{Failure, Stop, state};
+use super::read_only::{HeldBack, ReadOnly};
 use super::rows::Keys;
+
+/// By what a state may leave encrypted.
+#[derive(Clone, Copy)]
+pub(super) struct Seals<'a> {
+    /// Whether the room's state is encrypted, of [`encrypts_state`].
+    pub(super) on: bool,
+    /// Who says whether a member's changed identity holds it back.
+    pub(super) gate: &'a ReadOnly,
+}
+
+/// Why a state was not sent, or is not known to be.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum StateError {
+    /// A member's changed identity holds it back; nothing was sent.
+    #[error(transparent)]
+    HeldBack(#[from] HeldBack),
+    /// The SDK's reason.
+    #[error(transparent)]
+    Sdk(#[from] Error),
+}
 
 /// Whether `room` encrypts its state: for good where the account has seen
 /// that it does (ST-3), and else by what the homeserver holds now, since a
@@ -47,8 +72,7 @@ pub(super) async fn encrypts_state(
 }
 
 /// Sends the state `(kind, key)` of `room`, encrypted where the room's state
-/// is: `on`, of [`encrypts_state`]. Without it only what leaves in the clear
-/// in every room is sent.
+/// is, as `seals` says.
 ///
 /// Dropping this ends it, so nothing leaves once the user was told that it
 /// failed. The keys for the members that were not sent by then go with the
@@ -56,24 +80,63 @@ pub(super) async fn encrypts_state(
 ///
 /// # Errors
 ///
-/// [`not_sent`] tells the errors that say that nothing was sent, because it
-/// would have to be encrypted and can't be.
+/// Why it was held back, or the SDK's error, of which [`not_sent`] tells
+/// those that say that nothing was sent, because it would have to be encrypted
+/// and can't be.
+pub(super) async fn send_state(
+    room: &Room,
+    at: (&StateEventType, &str),
+    content: Raw<AnyStateEventContent>,
+    seals: Seals<'_>,
+    config: Option<RequestConfig>,
+) -> Result<(), StateError> {
+    let now = || form(room, at.0, Some(seals.on));
+    let mut leaves = now();
+    if leaves == Sending::Sealed {
+        seals.gate.check_sealed_state(room).await?;
+        // The check may have waited. The answer can only be that it can't be
+        // encrypted any more: what was not asked about never leaves so.
+        leaves = now();
+    }
+    Ok(send(room, at, content, leaves, config).await?)
+}
+
+/// Sends the state `(kind, key)` of `room` where it is one that leaves in the
+/// clear in every room, and else nothing.
+///
+/// # Errors
+///
+/// As those of the SDK's in [`send_state`].
+pub(super) async fn send_plain_state(
+    room: &Room,
+    at: (&StateEventType, &str),
+    content: Raw<AnyStateEventContent>,
+    config: Option<RequestConfig>,
+) -> matrix_sdk::Result<()> {
+    send(room, at, content, form(room, at.0, None), config).await
+}
+
+/// In which form a state of `room` leaves now, where `on` says whether the
+/// room's state is encrypted, if that is known.
+fn form(room: &Room, kind: &StateEventType, on: Option<bool>) -> Sending {
+    let can_seal = room.encryption_state().is_state_encrypted();
+    sending(&kind.to_string(), on, can_seal)
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "the one place that sends state (D1092)"
 )]
-pub(super) async fn send_state(
+async fn send(
     room: &Room,
     (kind, key): (&StateEventType, &str),
     content: Raw<AnyStateEventContent>,
-    on: Option<bool>,
+    leaves: Sending,
     config: Option<RequestConfig>,
 ) -> matrix_sdk::Result<()> {
-    let name = kind.to_string();
-    // The SDK looks at the same as soon as it is first polled, below: nothing
-    // is waited for in between.
-    let can_seal = room.encryption_state().is_state_encrypted();
-    match sending(&name, on, can_seal) {
+    // The SDK looks whether the room's state is encrypted as soon as it is
+    // first polled, below: since `form` said so nothing was waited for.
+    match leaves {
         Sending::Plain => {
             let id = room.room_id().to_owned();
             let request =
@@ -82,6 +145,7 @@ pub(super) async fn send_state(
             client.send(request).with_request_config(config).await?;
         }
         Sending::Sealed => {
+            let name = kind.to_string();
             let event = room.send_state_event_raw(&name, key, content);
             match config {
                 Some(config) => event.with_request_config(config).await?,

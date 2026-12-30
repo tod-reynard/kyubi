@@ -11430,3 +11430,45 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the script leaves that socket out.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, four tests on the state held back for a changed identity, wrong check
+
+- **Check**: `ci.yml`, the job `test`, on a trial and on two landings
+  (runs 52794026957, 52798126307 and 52801450570), and a run of all
+  tests that aren't of the interface (52802923471).
+- **Change under test**: encrypted state held back for a changed
+  identity (D1097), and the regression tests for B1423 and B1424.
+- **What failed**: `every_lint_exception_is_a_sanctioned_site`;
+  `a_room_made_read_only_during_the_upload_keeps_the_key_here`, where
+  the history was shared and should have been held back; and
+  `a_state_that_leaves_encrypted_is_held_back` and
+  `who_waits_for_the_state_outlasts_what_holds_it_back`, where a name
+  was still held back after the user had gone on without the
+  verification.
+- **Cause**: the list of sanctioned sites named the function that sent
+  state before it was split in two. The set-up of the tests of sharing
+  gave the account no way to ask whether a room is read-only, which the
+  app always gives it, so the second test asked nobody. The last two
+  didn't wait for the task that reads the person again after an answer,
+  as the older tests do; until then a send is refused.
+- **Bug**: none; the fix of B1423 holds.
+- **Follow-up**: the list names the function, the set-up gives what the
+  app gives, and the tests wait. They were found one at a time, since
+  the job ends at its first failure: new tests are run on a branch
+  before a landing.
+- **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, a ciphertext holds the word the test looks for, flake
+
+- **Check**: `ci.yml`, the job `test` of a landing (run 52811854018),
+  `a_name_leaves_encrypted_where_the_rooms_state_is`.
+- **Change under test**: encrypted state held back for a changed
+  identity (D1097). The test had passed with it an hour before.
+- **What failed**: "den", from the name "The den", was in the encrypted
+  event.
+- **Cause**: chance. A ciphertext in Base64 holds any three letters once
+  in some hundred events of this length.
+- **Bug**: none.
+- **Follow-up**: the test looks for the whole names with their spaces,
+  which Base64 never has.
+- **Model**: Claude Opus 5.6 in T3 Code.

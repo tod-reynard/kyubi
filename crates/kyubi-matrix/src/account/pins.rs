@@ -45,12 +45,14 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::moderation::{Stop, newest, stopper};
+use super::read_only::ReadOnly;
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
-use super::state_writes::{encrypts_state, not_sent, send_state};
+use super::state_writes::{Seals, StateError, encrypts_state, not_sent, send_state};
 use super::steer::Turns;
 use crate::fault::{self, Cause, Fault};
 use crate::key_pool::Seat;
 use crate::log_events;
+use crate::storage::AcctId;
 
 /// The row keys of a pinned-events timeline are made in a key space of
 /// their own: matrix-sdk-ui numbers each timeline's items from 0, so the
@@ -226,6 +228,8 @@ pub struct Pins {
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     turns: Turns,
+    /// Who says whether a list that leaves encrypted is held back.
+    gate: ReadOnly,
     lists: HashMap<RoomKey, OpenList>,
     opened: u64,
     /// The changes under way.
@@ -235,20 +239,25 @@ pub struct Pins {
 impl Pins {
     /// No list open.
     pub fn new(client: Client, keys: Keys, events: mpsc::UnboundedSender<AccountEvent>) -> Self {
+        // Without the account's identities: `at` brings the gate that has them.
+        let gate = ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None);
         Self {
             client,
             keys,
             events,
             turns: Turns::default(),
+            gate,
             lists: HashMap::new(),
             opened: 0,
             changes: JoinSet::new(),
         }
     }
 
-    /// Takes its turns among the account's other changes of rooms.
-    pub(super) fn at(mut self, turns: &Turns) -> Self {
+    /// Takes its turns among the account's other changes of rooms, and asks
+    /// the account's gate.
+    pub(super) fn at(mut self, turns: &Turns, gate: &ReadOnly) -> Self {
         self.turns = turns.clone();
+        self.gate = gate.clone();
         self
     }
 
@@ -425,6 +434,7 @@ impl Pins {
             edit,
             keys: self.keys.clone(),
             turns: self.turns.clone(),
+            gate: self.gate.clone(),
         })
     }
 
@@ -573,6 +583,7 @@ struct Change {
     edit: PinEdit,
     keys: Keys,
     turns: Turns,
+    gate: ReadOnly,
 }
 
 impl Change {
@@ -596,14 +607,13 @@ impl Change {
             .map_err(|e| PinError::Request(Box::new(e.into())))?;
         let kind = StateEventType::RoomPinnedEvents;
         let content = content.cast_unchecked();
-        send_state(&self.room, (&kind, ""), content, Some(on), None)
+        let gate = &self.gate;
+        send_state(&self.room, (&kind, ""), content, Seals { on, gate }, None)
             .await
-            .map_err(|e| {
-                if not_sent(&e) {
-                    PinError::NotEncrypted
-                } else {
-                    PinError::Request(Box::new(e))
-                }
+            .map_err(|e| match e {
+                StateError::HeldBack(why) => PinError::HeldBack(why),
+                StateError::Sdk(e) if not_sent(&e) => PinError::NotEncrypted,
+                StateError::Sdk(e) => PinError::Request(Box::new(e)),
             })?;
         Ok(PinChange::Changed)
     }

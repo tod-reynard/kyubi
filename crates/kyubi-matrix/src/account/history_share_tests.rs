@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use matrix_sdk::Client;
 use matrix_sdk::encryption::LocalTrust;
@@ -32,7 +32,8 @@ use super::super::{History, HistoryCommand, ShareEnd, ShareError, share_reply, t
 use super::*;
 use crate::account::actor::Busy;
 use crate::account::own_users::EveryAccount;
-use crate::account::read_only::ReadOnly;
+use crate::account::read_only::{HeldBack, READ_ONLY, ReadOnly};
+use crate::account::room_settings::RoomSettingsLookups;
 use crate::account::rows::Keys;
 use crate::account::steer::Turns;
 use crate::account::{
@@ -74,6 +75,8 @@ pub(in crate::account::history_share) struct Side {
     pub(in crate::account::history_share) history: History,
     pub(in crate::account::history_share) events: mpsc::UnboundedReceiver<AccountEvent>,
     pub(in crate::account::history_share) read_only: ReadOnly,
+    /// The settings that `read_only` asks from the next start on.
+    lookups: Option<RoomSettingsLookups>,
     pub(in crate::account::history_share) turns: Turns,
     busy: Busy,
     dir: PathBuf,
@@ -166,6 +169,7 @@ impl Side {
             history,
             events,
             read_only,
+            lookups: None,
             turns,
             busy,
             dir,
@@ -185,7 +189,7 @@ impl Side {
             self.client.clone(),
             self.keys.clone(),
             AcctId::new_random(),
-            None,
+            self.lookups.clone(),
         );
         (self.history, self.events, self.tasks) = watch(
             &self.client,
@@ -196,6 +200,24 @@ impl Side {
             SendTo::CrossSignedDevices,
             (self.read_only.clone(), self.turns.clone()),
         );
+    }
+
+    /// Starts anew with `composer.read_only` as `quiet` says at any time.
+    async fn restart_reading_only(&mut self, quiet: Arc<AtomicBool>) {
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        tokio::spawn(async move {
+            while let Some(request) = asked.recv().await {
+                let Some(lookup) = request.into_lookup() else {
+                    continue;
+                };
+                let quiet = json!(quiet.load(Ordering::SeqCst));
+                let answers = lookup.keys.iter();
+                let answers = answers.map(|key| (key == READ_ONLY).then(|| quiet.clone()));
+                let _answered = lookup.reply.send(answers.collect());
+            }
+        });
+        self.lookups = Some(route);
+        self.restart().await;
     }
 
     fn room(&self) -> RoomKey {
@@ -299,7 +321,7 @@ fn watch(
     (read_only, turns): (ReadOnly, Turns),
 ) -> Watched {
     let reader = Reader {
-        read_only: None,
+        read_only: Some(read_only.clone()),
         client: client.clone(),
         keys: keys.clone(),
         parts: parts.clone(),
@@ -772,6 +794,22 @@ async fn a_change_during_the_upload_keeps_the_key_here() {
     let outcome = tea.hana.share(yuki(), ShareYes::Skipped).await;
     let refused = ShareError::Refused(ShareRefusal::OwnAccount);
     assert_eq!(outcome, Err(refused));
+    assert_eq!(tea.uploads.lock().expect("no panic").len(), 1);
+    assert!(tea.to_device.lock().expect("no panic").is_empty());
+}
+
+/// So does the user's own word that the account only reads there: the room was
+/// not read-only when they confirmed it (B1423).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_made_read_only_during_the_upload_keeps_the_key_here() {
+    let mut tea = Tea::new(HistoryVisibility::Shared).await;
+    let quiet = Arc::new(AtomicBool::new(false));
+    tea.hana.restart_reading_only(Arc::clone(&quiet)).await;
+    *tea.meanwhile.lock().expect("no panic") = Some(Box::new(move || {
+        quiet.store(true, Ordering::SeqCst);
+    }));
+    let outcome = tea.hana.share(yuki(), ShareYes::Skipped).await;
+    assert_eq!(outcome, Err(ShareError::HeldBack(HeldBack::ReadOnly)));
     assert_eq!(tea.uploads.lock().expect("no panic").len(), 1);
     assert!(tea.to_device.lock().expect("no panic").is_empty());
 }

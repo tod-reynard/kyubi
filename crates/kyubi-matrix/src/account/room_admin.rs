@@ -60,7 +60,7 @@ use super::moderation::{
 use super::read_only::ReadOnly;
 use super::resend_state::{ResendOutcome, Why, resend};
 use super::rows::{Keys, RoomKey};
-use super::state_writes::encrypts_state;
+use super::state_writes::{Seals, encrypts_state};
 use super::topic::{self, Topic};
 use crate::account::encrypted_state::{self, StateMarks, known_on, says_so, set_name};
 use crate::log_events;
@@ -1372,6 +1372,7 @@ fn write_encryption(content: &mut Map<String, Value>) -> Result<(), EditAnswer> 
 struct Change<'a> {
     client: &'a Client,
     keys: &'a Keys,
+    read_only: &'a ReadOnly,
     room: &'a Room,
     key: RoomKey,
     standing: &'a Standing,
@@ -1513,7 +1514,9 @@ impl Change<'_> {
         if self.dry {
             return Ok(Sent::Got(EditAnswer::Ready));
         }
-        made(write_state(self.room, kind.event_type(), content, on, tries).await)
+        let gate = self.read_only;
+        let seals = on.map(|on| Seals { on, gate });
+        made(write_state(self.room, kind.event_type(), content, seals, tries).await)
     }
 
     async fn make(&self, edit: &RoomEdit, tries: &mut Tries) -> Made {
@@ -1625,6 +1628,7 @@ async fn once_made(
     Change {
         client,
         keys,
+        read_only,
         room: &room,
         key: change.room,
         standing: &standing,

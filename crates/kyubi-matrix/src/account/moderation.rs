@@ -64,7 +64,7 @@ use super::read_only::{HeldBack, ReadOnly};
 use super::resend_state::{self, Invited, ResendOutcome};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
-use super::state_writes::{not_sent, send_state};
+use super::state_writes::{Seals, StateError, not_sent, send_plain_state, send_state};
 use super::steer::{Kept, Turns};
 pub use super::steer::{Stop, Stopper, Way, Ways, stopper};
 use crate::fault;
@@ -905,32 +905,50 @@ pub(super) async fn write_state(
     room: &Room,
     event_type: StateEventType,
     content: &Map<String, Value>,
-    on: Option<bool>,
+    seals: Option<Seals<'_>>,
     tries: &mut Tries,
 ) -> Result<Sent<()>, Failure> {
-    write_state_at(room, (&event_type, ""), content, on, tries).await
+    write_state_at(room, (&event_type, ""), content, seals, tries).await
 }
 
 /// Writes one state event of a type and a state key, in one try, encrypted
-/// where the room's state is (`on`), as [`send_state`] has it.
+/// where the room's state is, as [`send_state`] has it. Without `seals` only
+/// what leaves in the clear in every room is sent.
 pub(super) async fn write_state_at(
     room: &Room,
     at: (&StateEventType, &str),
     content: &Map<String, Value>,
-    on: Option<bool>,
+    seals: Option<Seals<'_>>,
     tries: &mut Tries,
 ) -> Result<Sent<()>, Failure> {
     let raw: Raw<AnyStateEventContent> = Raw::new(content)
         .map_err(|_unwritten| Failure::Refused)?
         .cast_unchecked();
     let mut unsealed = false;
+    let mut held = None;
     let sent = tries
         .act(async {
-            let sent = send_state(room, at, raw, on, Some(once())).await;
-            unsealed = sent.as_ref().is_err_and(not_sent);
-            sent
+            let sent = match seals {
+                Some(seals) => send_state(room, at, raw, seals, Some(once())).await,
+                None => send_plain_state(room, at, raw, Some(once()))
+                    .await
+                    .map_err(StateError::from),
+            };
+            let error = match sent {
+                Ok(()) => return Ok(()),
+                Err(StateError::HeldBack(why)) => {
+                    held = Some(why);
+                    return Err(matrix_sdk::Error::InsufficientData);
+                }
+                Err(StateError::Sdk(error)) => error,
+            };
+            unsealed = not_sent(&error);
+            Err(error)
         })
         .await;
+    if let Some(why) = held {
+        return Err(why.into());
+    }
     if unsealed {
         return Err(Failure::NotEncrypted);
     }

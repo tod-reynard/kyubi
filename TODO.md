@@ -3711,17 +3711,6 @@ What M6 built is under Done. What is left of the rules in
       has not gone to, such as one beside the focused panel. Done when a
       test opens a room and then goes to it, and is asked nothing.
 
-- [ ] **Hold encrypted state back for a changed identity** (D871, D1090;
-      [B1425](docs/bug-ledger.md#b1425-2026-12-30-a-rooms-encrypted-state-goes-to-somebody-whose-verified-identity-changed-open)).
-      *Problem:* with `encryption.send_to = all-devices`, a pin, a
-      room's name or topic, and sending the state again go out encrypted
-      to a member whose verified identity was replaced, while messages
-      are held back. *Intended outcome:* the core is asked of each with
-      whether it goes encrypted there, which CK-4 has no word for yet.
-      *Done when* CK-4 covers state that is encrypted, room edits, pins
-      and the sending again ask it, and a test in `identities_tests.rs`
-      holds each back.
-
 - [ ] **What is left of encrypted room state for new members** (D1094,
       [plan](docs/plans/encrypted-state.md)). Not built:
       `encryption.resend_state_on_join`; the words "the name is
@@ -7253,6 +7242,20 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Encrypted room state is held back for a changed identity
+      ([D1097](docs/architecture.md#decision-records),
+      [B1425](docs/bug-ledger.md#b1425-2026-12-30-a-rooms-encrypted-state-goes-to-somebody-whose-verified-identity-changed)),
+      done 2026-12-30. CK-4 has a kind for state that leaves encrypted
+      (verified), and `state_writes.rs`, the one place that sends state,
+      asks it. `send_state` cannot be called without the account's gate,
+      so room edits, pins, a new room's name and the sending again all
+      pass it. Evidence: `a_state_that_leaves_encrypted_is_held_back` in
+      `identities_tests.rs`, for a name, a topic and a list of pins
+      under `all-devices`, and that a state in the clear goes on; and
+      `who_waits_for_the_state_outlasts_what_holds_it_back`, for sending
+      it again. Room edits, pins and a new room's name are not tested
+      with a changed identity.
 
 - [x] Pictures on the buttons of bots
       ([D923](docs/architecture.md#decision-records),

@@ -40,8 +40,9 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::{Client, Room};
 use tokio::sync::oneshot;
 
+use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey};
-use super::state_writes::send_state;
+use super::state_writes::{Seals, send_state};
 use crate::fault;
 use crate::log_events;
 
@@ -216,7 +217,7 @@ async fn send(client: &Client, name: &str, kind: NewRoomKind) -> Result<Room, Cr
 }
 
 /// Gives a room whose state is encrypted its name (D1092). Whether it has it.
-async fn send_name(room: &Room, name: &str) -> bool {
+async fn send_name(room: &Room, name: &str, gate: &ReadOnly) -> bool {
     let Ok(content) = Raw::new(&RoomNameEventContent::new(name.to_owned())) else {
         return false;
     };
@@ -227,7 +228,7 @@ async fn send_name(room: &Room, name: &str) -> bool {
         room,
         state,
         content.cast_unchecked(),
-        Some(true),
+        Seals { on: true, gate },
         Some(config),
     );
     tokio::time::timeout(NAME_WAITS, sent)
@@ -236,7 +237,7 @@ async fn send_name(room: &Room, name: &str) -> bool {
 }
 
 /// Creates what `command` asks for, and answers it.
-pub(super) async fn create(client: &Client, keys: &Keys, command: CreateRoom) {
+pub(super) async fn create(client: &Client, keys: &Keys, gate: &ReadOnly, command: CreateRoom) {
     let CreateRoom { name, kind, done } = command;
     let encrypts = Encrypts::MessagesAndState;
     let created = match send(client, &name, kind).await {
@@ -244,7 +245,7 @@ pub(super) async fn create(client: &Client, keys: &Keys, command: CreateRoom) {
             let apart = kind == NewRoomKind::Room { encrypts };
             Ok(Created {
                 room: keys.room(room.room_id()),
-                named: !apart || send_name(&room, &name).await,
+                named: !apart || send_name(&room, &name, gate).await,
             })
         }
         Err(error) => Err(error),
@@ -271,6 +272,8 @@ mod tests {
 
     use super::super::rows::Keys;
     use super::{CreateError, CreateRoom, Encrypts, NewRoomKind, create, create_reply, request};
+    use crate::account::read_only::ReadOnly;
+    use crate::storage::AcctId;
 
     /// The parts of a request the homeserver reads, as JSON.
     fn sent(kind: NewRoomKind) -> Value {
@@ -410,7 +413,9 @@ mod tests {
                 kind: NewRoomKind::Space,
                 done,
             };
-            create(&client, &Keys::default(), command).await;
+            let keys = Keys::default();
+            let gate = ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None);
+            create(&client, &keys, &gate, command).await;
             assert_eq!(answer.await.expect("answered"), Err(expected), "{status}");
         }
     }

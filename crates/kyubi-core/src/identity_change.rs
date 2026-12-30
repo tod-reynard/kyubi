@@ -8,7 +8,8 @@
 //! - reads an [`IdentityFacts`] of each member from the account's stores and
 //!   asks [`standing`] where that person stands;
 //! - shows over the message field what [`notice`] says of a room's members;
-//! - asks [`held`] before anything goes out into a room;
+//! - asks [`held`] before anything goes out into a room, and of a state of
+//!   the room once more where it is about to leave encrypted;
 //! - asks [`settle`] what the user's answer to a notice does, for each person
 //!   the notice was about;
 //! - asks [`remembers`] and [`still_owed`] whenever it has read a person's
@@ -117,7 +118,8 @@ pub closed spec fn spec_goes_encrypted(what: Outgoing) -> bool {
         | Outgoing::Sticker
         | Outgoing::Poll
         | Outgoing::Vote
-        | Outgoing::SendAgain => true,
+        | Outgoing::SendAgain
+        | Outgoing::SealedState => true,
         Outgoing::Reaction
         | Outgoing::Deletion
         | Outgoing::Pin
@@ -286,18 +288,23 @@ pub enum Outgoing {
     Vote,
     /// Anything that failed and is sent again.
     SendAgain,
+    /// A state of the room that leaves encrypted: a name, a topic, a list of
+    /// pinned messages or any other, changed or sent again as it is (D1092,
+    /// D1094).
+    SealedState,
     /// A reaction, or taking one back.
     Reaction,
     /// The deletion of a message that was sent.
     Deletion,
-    /// Pinning or unpinning a message.
+    /// Pinning or unpinning a message. Where the room's state is encrypted,
+    /// the list that this changes leaves as a [`Self::SealedState`].
     Pin,
     /// An invitation, with or without the room's history.
     Invite,
     /// A step of a verification.
     Verification,
-    /// Anything else, none of which is a message: a receipt, a typing notice,
-    /// a change of the room, joining and leaving.
+    /// Anything else, none of which is encrypted: a receipt, a typing notice,
+    /// a change of the room that leaves in the clear, joining and leaving.
     Other,
 }
 
@@ -551,10 +558,10 @@ pub fn notice(standings: &[Standing], encryption: RoomEncryption) -> (says: Noti
 
 /// Says whether something that is about to go out into a room is held back.
 ///
-/// - CK-4: a message, an edit, a file, a sticker, a poll, a vote and what is
-///   sent again can be; a reaction, a deletion, a pin, an invitation, a step
-///   of a verification and anything else never are, nor is anything in a room
-///   known not to be encrypted.
+/// - CK-4: a message, an edit, a file, a sticker, a poll, a vote, what is sent
+///   again and a state that leaves encrypted can be; a reaction, a deletion, a
+///   pin, an invitation, a step of a verification and anything else never are,
+///   nor is anything in a room known not to be encrypted.
 /// - CK-5: a broken member holds it back under every value of
 ///   `encryption.send_to`; else a lapsed one under `cross-signed-devices`
 ///   alone; one whose identity was reset never does.
@@ -574,13 +581,13 @@ pub fn held(
         // CK-4 and CK-5. What is held back, exactly, and why.
         hold == Some(Hold::Broken) <==> {
             &&& what is Message || what is Edit || what is File || what is Sticker || what is Poll
-                || what is Vote || what is SendAgain
+                || what is Vote || what is SendAgain || what is SealedState
             &&& encryption is Encrypted || encryption is Unknown
             &&& exists|i: int| 0 <= i < standings@.len() && #[trigger] standings@[i] is Broken
         },
         hold == Some(Hold::Lapsed) <==> {
             &&& what is Message || what is Edit || what is File || what is Sticker || what is Poll
-                || what is Vote || what is SendAgain
+                || what is Vote || what is SendAgain || what is SealedState
             &&& encryption is Encrypted || encryption is Unknown
             &&& send_to is CrossSigned
             &&& forall|i: int| 0 <= i < standings@.len() ==> !(#[trigger] standings@[i] is Broken)
@@ -594,7 +601,8 @@ pub fn held(
         | Outgoing::Sticker
         | Outgoing::Poll
         | Outgoing::Vote
-        | Outgoing::SendAgain => true,
+        | Outgoing::SendAgain
+        | Outgoing::SealedState => true,
         Outgoing::Reaction
         | Outgoing::Deletion
         | Outgoing::Pin
@@ -852,6 +860,12 @@ pub proof fn lemma_ck3_a_room_in_values()
             &&& spec_held(Outgoing::Message, third, SendTo::Verified, yes) is None
             &&& spec_held(Outgoing::Message, fourth, SendTo::CrossSigned, yes) is None
             &&& spec_held(Outgoing::Reaction, first, SendTo::CrossSigned, yes) is None
+            &&& spec_held(Outgoing::SealedState, first, SendTo::All, yes) == Some(Hold::Broken)
+            &&& spec_held(Outgoing::SealedState, third, SendTo::CrossSigned, yes) == Some(
+                Hold::Lapsed,
+            )
+            &&& spec_held(Outgoing::SealedState, third, SendTo::All, yes) is None
+            &&& spec_held(Outgoing::Pin, first, SendTo::All, yes) is None
         }),
 {
     let reset = Standing::Reset;

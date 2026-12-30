@@ -21361,6 +21361,33 @@ one does neither.
   would quieten the user's other apps too, but every client and the
   homeserver would see a rule that few others write.
 
+### D1097. Encrypted room state is held back for a changed identity, as messages are (accepted)
+
+2026-12-30. The owner asked for B1425 to be fixed.
+
+- **What is held back.** Where D871 holds back a message, it also holds
+  back what leaves encrypted of the room's state (D1092): a name, a
+  topic, a list of pinned messages, and the state that is sent again for
+  new members (D1094), whether the user asked for that or an invitation
+  did.
+- **Where it is asked.** At the one place that sends state, once it is
+  known that the event leaves encrypted, and not for each command: a
+  command does not know that yet, and a new way to change a room cannot
+  forget it.
+- **What leaves in the clear goes on**, a room's permissions, say.
+- **The user is told why**, as with a message, and settles it in the
+  same bar. State that was not sent again for somebody invited goes with
+  a message after that, and being held back uses up none of its three
+  tries (D1094).
+- **Turning encrypted state on** is not held back, since that flag
+  leaves in the clear: [Q1346](open-questions.md#for-the-user).
+
+Reason: a room's name says as much as a message. With
+`encryption.send_to = all-devices` the devices of an identity that
+nobody has looked at yet got the key to it. Under the other values
+matrix-sdk refused or left the person out, and the user was told only
+that it could not be encrypted.
+
 ### D1100. A member shares a room's older messages with somebody already in it (accepted; the choices listed as proposed are proposed)
 
 Somebody who joins an encrypted room without an invitation, such as a

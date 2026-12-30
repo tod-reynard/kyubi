@@ -1899,17 +1899,20 @@ invited members, the account's own user never among them:
 
 **What is held back.** While a member of an encrypted room is *broken*,
 nothing encrypted goes out into that room from this account: messages,
-replies, edits, files, stickers, polls and votes, and what failed and is
-sent again. The draft stays where it is. With
+replies, edits, files, stickers, polls and votes, what failed and is
+sent again, and the room's own state where that is encrypted
+([D1097](architecture.md#decision-records)): its name and topic, the
+list of pinned messages, and all of it when it is sent again for
+somebody new. The draft stays where it is. With
 `encryption.send_to = cross-signed-devices`, the default, a *lapsed*
 member holds the room back as well: matrix-sdk refuses to encrypt for
 either (`has_identity_verification_violation`, `share_strategy.rs`)
 *[source]*, and a message that got that far would stand in the send
 queue as failed and hold back everything after it. Under the two other
 values a lapsed member holds nothing back. What is not encrypted, such
-as a reaction, a deletion or a pin, goes on, and so does everything in a
-room that is not encrypted. A room whose encryption is not known yet
-counts as encrypted.
+as a reaction, a deletion, or a pin where the room's state is not
+encrypted, goes on, and so does everything in a room that is not
+encrypted. A room whose encryption is not known yet counts as encrypted.
 
 **What settles it.** An answer is about the key that was shown: if the
 person's key or standing is another one by the time the user answers,
@@ -1999,11 +2002,13 @@ account (`AccountEvent::OwnIdentity`), and carries out the answers
 (`Command::Identities`). `account/read_only.rs`'s check, which every
 send passes, asks it whether a room is held back
 (`HeldBack::IdentityBroken`, `VerificationLapsed`; `IdentityUnread`
-where the store could not be read, which holds back too). The owed
-verifications are one sealed value in the account's store. The log says
-`account.identity_notice`, `account.identity_settled`,
-`account.identity_unread` and `account.own_identity`, without names. The
-bar is `kyubi_ui`'s `workspace/identity_notice.rs`
+where the store could not be read, which holds back too).
+`account/state_writes.rs` asks the same right before a state leaves
+encrypted. The owed verifications are one sealed value in the account's
+store. The log says `account.identity_notice`,
+`account.identity_settled`, `account.identity_unread` and
+`account.own_identity`, without names. The bar is `kyubi_ui`'s
+`workspace/identity_notice.rs`
 ([its keys](ui-and-keyboard.md#timelineevent)), the alert is in the
 [verification panel](ui-and-keyboard.md#verification-panel). The tests
 with real identities on a mock homeserver are in `identities_tests.rs`,

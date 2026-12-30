@@ -6293,6 +6293,17 @@ document in brackets at the end of an entry is the one that raised it.
   `sent_ahead`. The answer of earlier that day was (a), and changed
   after the second audit.
 
+- **Q1346. Turning a room's encrypted state on while a member's verified
+  identity has changed.** (Raised 2026-12-30 by the audit of D1097.) The
+  flag itself leaves in the clear and is not held back, and can't be
+  undone. The room's name and topic, which are then sent again, are held
+  back. So the room is changed for good, and its name stays plain and
+  marked until the user has settled the notice and sends the state
+  again. Choose: (a) that stays so, and Manage says what is left to do,
+  as it does today; or (b) turning it on is refused while the room is
+  held back. Recommended: (b), since the question says that the room's
+  name will be encrypted, and that would not be so. [D1093, D1097]
+
 - **Q1000. Does a key that comes too early at the question about a link
   from outside start the second again?** (Raised 2026-12-23 while
   [D711](architecture.md#decision-records) was specified.) The question

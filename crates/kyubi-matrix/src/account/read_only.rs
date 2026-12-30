@@ -629,6 +629,20 @@ impl ReadOnly {
         }
     }
 
+    /// Refuses a state of `room` that is about to leave encrypted, while a
+    /// member's changed identity holds it back (D1097).
+    ///
+    /// # Errors
+    ///
+    /// Why the core holds it back, or that a member's identity could not be
+    /// read.
+    pub(super) async fn check_sealed_state(&self, room: &Room) -> Result<(), HeldBack> {
+        match &self.identities {
+            Some(identities) => identities.check(Outgoing::SealedState, room).await,
+            None => Ok(()),
+        }
+    }
+
     /// Puts `command` to the core before the actor carries it out, and
     /// hands it back if it may go on. A refused one is answered here.
     ///

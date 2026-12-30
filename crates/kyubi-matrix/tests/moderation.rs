@@ -1094,7 +1094,7 @@ async fn a_name_leaves_encrypted_where_the_rooms_state_is() {
     f.server.mock_crypto_endpoints_preset().await;
     for edit in [
         RoomEdit::Name("The den".into()),
-        RoomEdit::Topic("Foxes".into()),
+        RoomEdit::Topic("Red foxes".into()),
         RoomEdit::Name("The burrow".into()),
     ] {
         assert_eq!(f.edit(edit, None).await, EditAnswer::Done);
@@ -1104,7 +1104,11 @@ async fn a_name_leaves_encrypted_where_the_rooms_state_is() {
             assert_eq!(kind, "m.room.encrypted");
             assert_eq!(body["algorithm"], "m.megolm.v1.aes-sha2");
             let body = body.to_string();
-            assert!(!body.contains("den") && !body.contains("Foxes"), "{body}");
+            // With their spaces: a short word alone turns up in a ciphertext
+            // by chance, which has none.
+            for said in ["The den", "Red foxes", "The burrow"] {
+                assert!(!body.contains(said), "{body}");
+            }
         }
     }
     let state = f.held.state.lock().expect("lock").clone();

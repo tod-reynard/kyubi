@@ -45,7 +45,7 @@ use serde::Serialize;
 
 use super::facts::{SendType, room_facts, room_facts_under};
 use super::spaces::SpaceRef;
-use super::state_writes::send_state;
+use super::state_writes::send_plain_state;
 use crate::log_events;
 
 /// What an account's actor reports of a room for one state event it may
@@ -302,15 +302,9 @@ async fn remove_child(
     let kind = StateEventType::SpaceChild;
     let content = Raw::from_json_string("{}".to_owned())
         .map_err(|e| SpaceEditError::Edit(Box::new(e.into())))?;
-    send_state(
-        space,
-        (&kind, child.room_id().as_str()),
-        content,
-        None,
-        None,
-    )
-    .await
-    .map_err(|e| SpaceEditError::Edit(Box::new(e)))
+    send_plain_state(space, (&kind, child.room_id().as_str()), content, None)
+        .await
+        .map_err(|e| SpaceEditError::Edit(Box::new(e)))
 }
 
 /// Writes one of the two events of `room` that tie a room to a space, for
@@ -323,5 +317,5 @@ async fn write(
 ) -> matrix_sdk::Result<()> {
     let content = Raw::new(content)?.cast_unchecked();
     let kind = StateEventType::from(kind);
-    send_state(room, (&kind, other.room_id().as_str()), content, None, None).await
+    send_plain_state(room, (&kind, other.room_id().as_str()), content, None).await
 }

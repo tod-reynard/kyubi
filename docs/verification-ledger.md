@@ -88679,3 +88679,77 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   so its time grows with the length of the body. That is no clause of
   the contract. Tried outside the tree with ten hostile texts, 64 KiB
   took at most 0.4 ms and 4 MiB at most 31 ms, in a release build.
+
+### 2026-12-30, Encrypted state held back for a changed identity, verified
+
+- **Component and properties**:
+  [155. Changed identities](verification.md#155-changed-identities),
+  CK-4 and CK-5, in `kyubi-core::identity_change`: `Outgoing` has an
+  eighth kind that can be held back, `SealedState`, a state of the room
+  that leaves encrypted (D1097, B1425). The specification function
+  `spec_goes_encrypted`, the two "exactly when" clauses of `held` and
+  the values lemma `lemma_ck3_a_room_in_values` name it. No other clause
+  changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, body and shell by
+  `claude-opus-5-6` in T3 Code, one session. The roles of D71 were not
+  split: the change is one name in a list, and its proof has no step of
+  its own.
+
+- **Size**: one variant; three lines of specification, one of the body,
+  six of the lemma.
+
+- **Effort**: one session. The proof went through at the first run that
+  ended, of all of `kyubi-core` on CI (`check-verus`, `--no-cheating`):
+  14,386 verified, 0 errors, 9 min 34 s with the build and the other
+  verified crates. No function was looked at apart.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the values lemma: in one room a state is held
+  for a broken member under `all-devices` and for a lapsed one under
+  `cross-signed-devices`, not for a lapsed one under `all-devices`, and
+  a pin is not held.
+
+- **Mutants**: none run. Planned for the independent pass, with the two
+  forms of (9) and (10) of the entry "Changed identities, not verified"
+  for this kind: it is let through; it is held back in a room that is
+  not encrypted.
+
+- **Second check**: the integration tests
+  `a_state_that_leaves_encrypted_is_held_back` and
+  `who_waits_for_the_state_outlasts_what_holds_it_back`, with real
+  identities on a mock homeserver. The independent property test of the
+  component is still missing ([TODO.md](../TODO.md)).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (`claude-fable-5-2`, `high`), and
+  beside it `claude-opus-5-6` for the specification and the shell, the
+  same day. Neither found a wrong rule in the contract. Of the shell:
+  1. A state could leave encrypted without having been asked about,
+     where matrix-sdk's record of the room changed between two reads of
+     it. Both found it. The answer that was asked about is now the one
+     that sends.
+  2. Three reactions used up the tries of whoever waited for a room's
+     state while it was held back, since a reaction is not held back.
+     Being held back uses up none now.
+  3. Turning a room's encrypted state on while it is held back leaves
+     its name plain: [Q1346](open-questions.md#for-the-user).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that every state goes through the one function
+  that asks (`clippy.toml` keeps matrix-sdk's own ways out of the rest),
+  and what section 155 lists.
+
+- **Notes**: none.

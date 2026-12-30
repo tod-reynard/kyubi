@@ -141,7 +141,7 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     ),
     (
         "crates/kyubi-matrix/src/account/state_writes.rs",
-        "send_state",
+        "send",
         Class::StateSend,
     ),
     (

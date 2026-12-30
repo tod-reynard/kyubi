@@ -11,6 +11,8 @@ use std::time::Duration;
 use kyubi_core::attachment::NameMode;
 use kyubi_core::identity_change::{Answer, Outgoing, Seen};
 use matrix_sdk::ruma::events::room::member::RoomMemberEvent;
+use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, UserId, device_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
@@ -18,7 +20,7 @@ use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -36,8 +38,11 @@ use crate::account::poll_start::AnswerRef;
 use crate::account::polls::{NewPollKind, PollCommand, PollNames};
 use crate::account::previews::PreviewKey;
 use crate::account::read_only::{HeldBack, ReadOnly};
+use crate::account::resend_state::Parts;
 use crate::account::rows::{Keys, RoomKey, RowKey};
 use crate::account::send_as::{SendAs, Target};
+use crate::account::state_writes::{Seals, StateError, send_state};
+use crate::account::steer::Turns;
 use crate::account::threads::{ThreadCommand, ThreadKey};
 use crate::storage::{AcctId, FileStore, StoreKey};
 
@@ -127,6 +132,46 @@ impl Pair {
         learn(&self.server, &self.alice, self.bob()).await;
     }
 
+    /// The room's state is encrypted from now on, and the homeserver takes
+    /// what is sent of it.
+    async fn encrypts_state(&self) -> Room {
+        let own = self.alice.user_id().expect("signed in").to_owned();
+        let on: Raw<AnySyncStateEvent> = serde_json::from_value(json!({
+            "type": "m.room.encryption",
+            "state_key": "",
+            "event_id": "$sealed:hs.test",
+            "sender": own,
+            "origin_server_ts": 1,
+            "content": {
+                "algorithm": "m.megolm.v1.aes-sha2",
+                "io.element.msc4362.encrypt_state_events": true,
+            },
+        }))
+        .expect("an event");
+        let room = JoinedRoomBuilder::new(tea()).add_state_bulk([on]);
+        let room = self.server.sync_room(&self.alice, room).await;
+        assert!(room.encryption_state().is_state_encrypted());
+        let f = EventFactory::new().room(tea());
+        let both = [
+            f.member(&own).sender(&own).into_raw(),
+            f.member(self.bob()).sender(self.bob()).into_raw(),
+        ];
+        let members = self.server.mock_get_members();
+        members.ok(both.into()).mount().await;
+        // The room's key goes to Bob's device first.
+        for (path, answer) in [
+            ("/state/", json!({ "event_id": "$sent" })),
+            ("/sendToDevice/", json!({})),
+        ] {
+            Mock::given(path_regex(path))
+                .and(method("PUT"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+                .mount(self.server.server())
+                .await;
+        }
+        room
+    }
+
     /// Alice's account starts following identities, with the room open.
     fn start(&self, send_to: SendTo) -> Rig {
         self.start_in(self.room(), send_to)
@@ -191,6 +236,13 @@ impl Rig {
         notice.people[0].seen
     }
 
+    /// The gate of Alice's account, which asks these identities.
+    fn gate(&self, pair: &Pair) -> ReadOnly {
+        let acct = AcctId::new_random();
+        ReadOnly::new(pair.alice.clone(), self.keys.clone(), acct, None)
+            .with_identities(self.identities.clone())
+    }
+
     async fn check(&self, what: Outgoing) -> Result<(), HeldBack> {
         self.identities.check(what, &self.room).await
     }
@@ -198,6 +250,13 @@ impl Rig {
     async fn answer(&self, answer: Answer, bob: &UserId, seen: Seen) {
         let done = self.asked(answer, bob, seen).await;
         done.expect("the store takes it");
+    }
+
+    /// The user goes on without the verification, and the room has said that
+    /// nothing is left to settle.
+    async fn goes_on(&mut self, bob: &UserId, seen: Seen) {
+        self.answer(Answer::GoOn, bob, seen).await;
+        while self.says().await.is_some() {}
     }
 
     async fn asked(&self, answer: Answer, bob: &UserId, seen: Seen) -> CryptoOutcome {
@@ -576,6 +635,123 @@ async fn the_gate_refuses_what_is_encrypted() {
         let admitted = gate.admit(command, |_| None).await.is_some();
         assert_eq!(admitted, !held, "{name}");
     }
+}
+
+/// What leaves encrypted of a room's state is held back as a message is, and
+/// what leaves in the clear goes on. Once the user goes on without the
+/// verification, all of it goes (D1097, B1425).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_state_that_leaves_encrypted_is_held_back() {
+    let pair = Pair::new(true).await;
+    let server = &pair.server;
+    let room = pair.encrypts_state().await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    // The one value under which the SDK holds nothing back by itself.
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let gate = rig.gate(&pair);
+    let sends = async |kind: StateEventType, content: Value| {
+        let content = Raw::new(&content).expect("JSON").cast_unchecked();
+        let seals = Seals {
+            on: true,
+            gate: &gate,
+        };
+        send_state(&room, (&kind, ""), content, seals, None).await
+    };
+    for (kind, content) in [
+        (StateEventType::RoomName, json!({ "name": "Tea" })),
+        (StateEventType::RoomTopic, json!({ "topic": "Leaves" })),
+        (StateEventType::RoomPinnedEvents, json!({ "pinned": [] })),
+    ] {
+        let held = sends(kind.clone(), content).await;
+        assert!(
+            matches!(held, Err(StateError::HeldBack(HeldBack::IdentityBroken))),
+            "{kind}: {held:?}"
+        );
+    }
+    let levels = json!({ "users_default": 0 });
+    let plain = sends(StateEventType::RoomPowerLevels, levels).await;
+    plain.expect("a homeserver acts on it, so it leaves in the clear");
+    assert_eq!(states(server).await, ["m.room.power_levels"]);
+
+    rig.goes_on(pair.bob(), seen).await;
+    let name = sends(StateEventType::RoomName, json!({ "name": "Tea" })).await;
+    name.expect("nothing holds it back");
+    assert_eq!(
+        states(server).await,
+        ["m.room.power_levels", "m.room.encrypted"]
+    );
+}
+
+/// Whoever the user has invited waits for the room's state for as long as it
+/// is held back, however many tries that takes: a reaction, which is not held
+/// back, counts as a message there. It goes once the user has settled it.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_waits_for_the_state_outlasts_what_holds_it_back() {
+    let pair = Pair::new(true).await;
+    let server = &pair.server;
+    let _room = pair.encrypts_state().await;
+    let own = pair.alice.user_id().expect("signed in").to_owned();
+    let name = json!([{
+        "type": "m.room.name",
+        "state_key": "",
+        "event_id": "$name:hs.test",
+        "room_id": tea(),
+        "sender": own.clone(),
+        "origin_server_ts": 2,
+        "content": { "name": "Tea" },
+    }]);
+    let levels = json!({ "users": { own.to_string(): 100 } });
+    for (path, answer) in [
+        ("/state/m\\.room\\.member/", json!({ "membership": "join" })),
+        ("/state/m\\.room\\.power_levels/", levels),
+        ("/state$", name),
+    ] {
+        Mock::given(path_regex(path))
+            .and(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .mount(server.server())
+            .await;
+    }
+    pair.verify().await;
+    pair.bob_resets().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let (events, _received) = mpsc::unbounded_channel();
+    let parts = Parts {
+        client: pair.alice.clone(),
+        keys: rig.keys.clone(),
+        read_only: rig.gate(&pair),
+        turns: Turns::default(),
+        events,
+    };
+    let keys = rig.keys.clone();
+    let sealed = keys.sealed_state();
+    sealed.wait_for(tea(), pair.bob().to_owned());
+    let mut failed = 0;
+    for _ in 0..5 {
+        parts.catch_up(tea(), &mut failed).await;
+    }
+    assert!(sealed.waiting(tea()).contains(pair.bob()));
+    assert_eq!(states(server).await, [""; 0]);
+
+    rig.goes_on(pair.bob(), seen).await;
+    parts.catch_up(tea(), &mut failed).await;
+    assert_eq!(states(server).await, ["m.room.encrypted"]);
+    assert_eq!(sealed.waiting(tea()).len(), 0);
+}
+
+/// The types of the states that were sent, in their order.
+async fn states(server: &MatrixMockServer) -> Vec<String> {
+    let requests = server.server().received_requests().await;
+    let requests = requests.expect("they are kept").into_iter();
+    let sent = requests.filter(|request| request.method.as_str() == "PUT");
+    let kinds = sent.filter_map(|request| {
+        let (_, state) = request.url.path().split_once("/state/")?;
+        state.split('/').next().map(str::to_owned)
+    });
+    kinds.collect()
 }
 
 /// Every kind of thing a command sends into `room`, by name, and whether

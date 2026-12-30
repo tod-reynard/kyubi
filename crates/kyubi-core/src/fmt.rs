@@ -12075,6 +12075,7 @@ debug_variants!(crate::identity_change::Outgoing {
     Poll,
     Vote,
     SendAgain,
+    SealedState,
     Reaction,
     Deletion,
     Pin,

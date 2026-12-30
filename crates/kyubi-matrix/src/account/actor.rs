@@ -2831,7 +2831,7 @@ pub async fn start_prepared(
     );
     let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
     let turns = Turns::default();
-    let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns);
+    let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns, &read_only);
     let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
     let members = Members::new(
         client.clone(),
@@ -5216,11 +5216,12 @@ impl Actor {
     fn create_room(&mut self, command: CreateRoom) {
         let client = self.client.clone();
         let keys = self.keys.clone();
+        let gate = self.read_only.clone();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                new_room::create(&client, &keys, command).await;
+                new_room::create(&client, &keys, &gate, command).await;
                 drop(busy);
             }
             .in_current_span(),

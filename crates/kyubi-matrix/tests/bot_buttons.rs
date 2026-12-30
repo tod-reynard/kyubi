@@ -7,14 +7,17 @@
 //! is told. How buttons are read is tested in `account/buttons.rs`. Every
 //! identifier is synthetic.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eyeball_im::Vector;
 use kyubi_core::bot_button::Why;
-use kyubi_matrix::account::actor::{AccountHandle as _, Command, SendError};
+use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendError};
 use kyubi_matrix::account::bots::{Argument, BotCommandSend, ButtonPress};
 use kyubi_matrix::account::buttons::{Buttons, Does, Pressed};
+use kyubi_matrix::account::read_only::READ_ONLY;
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{RowContent, SendFailure, TimelineRow, UserKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
@@ -25,7 +28,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use crate::actor_timelines::{Account, ROOM, STEP};
-use crate::bots::{HIDDEN, INVOCATION, KNOWN, Server, sent, start_on};
+use crate::bots::{HIDDEN, INVOCATION, KNOWN, Server, sent, start_on, start_with};
 
 const BUTTONS: &str = "com.beeper.msc4604.buttons";
 const PRESS: &str = "com.beeper.msc4604.button_press";
@@ -69,8 +72,13 @@ fn message(id: &str, body: &str, buttons: &Value) -> Value {
 /// An account whose room got `events`, and its homeserver's answers to what
 /// it sends.
 async fn start(name: &str, events: Vec<Value>) -> (Account, Server, Sends) {
+    start_in(name, events, Options::default()).await
+}
+
+/// The same with `options`.
+async fn start_in(name: &str, events: Vec<Value>, options: Options) -> (Account, Server, Sends) {
     let server = Server::default();
-    let mut account = start_on(name, server.clone()).await;
+    let mut account = start_with(name, server.clone(), options).await;
     let sends = Sends::default();
     Mock::given(method("PUT"))
         .and(path_regex("/send/"))
@@ -142,6 +150,21 @@ async fn press_as(
     arguments: Vec<(&str, Argument)>,
     other: impl FnOnce(&mut BotCommandSend),
 ) -> Pressing {
+    let (answer, is_over) = pressing(account, (row, thread), pressed, arguments, other);
+    (account.answer(answer).await, is_over)
+}
+
+/// Hands the press over without waiting for its answer.
+fn pressing(
+    account: &Account,
+    (row, thread): (&TimelineRow, Option<ThreadKey>),
+    pressed: Pressed,
+    arguments: Vec<(&str, Argument)>,
+    other: impl FnOnce(&mut BotCommandSend),
+) -> (
+    oneshot::Receiver<Result<(), SendError>>,
+    oneshot::Receiver<Option<SendFailure>>,
+) {
     let command = match &pressed.button.does {
         Does::Command(command) => Some(command.clone()),
         _ => None,
@@ -177,7 +200,7 @@ async fn press_as(
     };
     other(&mut send);
     account.command(Command::SendToBot(send));
-    (account.answer(answer).await, is_over)
+    (answer, is_over)
 }
 
 /// The end of a press.
@@ -381,6 +404,67 @@ async fn a_press_on_what_was_edited_sends_nothing() {
     assert_eq!(end(over).await, None);
     let went = sent(&account, HIDDEN, 1).await;
     assert_eq!(went[0][PRESS]["event_id"], "$ask:hs.test", "not the edit's");
+    account.stop().await;
+}
+
+/// An edit that comes while the account still asks whether the press may go
+/// counts as one that came before it (B1424).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_during_the_questions_of_a_press_counts() {
+    let (asks, is_asked) = oneshot::channel::<()>();
+    let (edited, is_edited) = oneshot::channel::<()>();
+    let pressed_yet = Arc::new(AtomicBool::new(false));
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    let waits = Arc::clone(&pressed_yet);
+    tokio::spawn(async move {
+        let mut hold = Some((asks, is_edited));
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let sends = lookup.keys.iter().any(|key| key == "composer.confirm_send");
+            if sends
+                && waits.load(Ordering::SeqCst)
+                && let Some((asks, is_edited)) = hold.take()
+            {
+                let _heard = asks.send(());
+                let _edited = is_edited.await;
+            }
+            let answers = lookup.keys.iter().map(|key| match key.as_str() {
+                "composer.confirm_send" => Some(json!("never")),
+                READ_ONLY => Some(json!(false)),
+                _ => None,
+            });
+            let _answered = lookup.reply.send(answers.collect());
+        }
+    });
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
+    };
+    let shown = json!([command("a", "a", true)]);
+    let events = vec![message("$ask:hs.test", "ask", &shown)];
+    let (mut account, server, _) = start_in("buttons-edited-late", events, options).await;
+    let ask = row(&account, "ask");
+    let pressed = buttons(&ask).pressed(0, ask.key).expect("a button");
+    pressed_yet.store(true, Ordering::SeqCst);
+    let (answer, _over) = pressing(&account, (&ask, None), pressed, Vec::new(), |_| {});
+    let heard = tokio::time::timeout(STEP, is_asked).await;
+    heard.expect("in time").expect("it asks before it sends");
+
+    let mut edit = message("$edit:hs.test", "* ask", &shown);
+    edit["content"]["m.new_content"] =
+        json!({ "msgtype": "m.text", "body": "ask", BUTTONS: [command("a", "other", true)] });
+    edit["content"]["m.relates_to"] =
+        json!({ "rel_type": "m.replace", "event_id": "$ask:hs.test" });
+    comes(&mut account, &server, vec![edit], |source| {
+        source.latest_edit.is_some()
+    })
+    .await;
+    edited.send(()).expect("the question waits");
+    let answer = account.answer(answer).await;
+    assert_eq!(off(&answer), Some(Why::Changed), "{answer:?}");
+    assert_eq!(sent(&account, HIDDEN, 0).await, [] as [Value; 0]);
     account.stop().await;
 }
 

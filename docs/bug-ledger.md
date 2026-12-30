@@ -18406,7 +18406,9 @@ found is answered under I or V, which would have come before it.
 - **Since**: never on master.
 - **Would have caught it first**: a test that changes each input of a
   permit while the step before it waits.
-- **Regression test**: none yet.
+- **Regression test**:
+  `a_room_made_read_only_during_the_upload_keeps_the_key_here`, since
+  2026-12-30.
 - **Fixed by**: this entry's commit: it is asked again before the key of
   the file goes out.
 
@@ -18422,11 +18424,12 @@ found is answered under I or V, which would have come before it.
   account had stopped.
 - **Since**: never on master.
 - **Would have caught it first**: as B1423's.
-- **Regression test**: none yet.
+- **Regression test**: `an_edit_during_the_questions_of_a_press_counts`,
+  since 2026-12-30.
 - **Fixed by**: this entry's commit: the message is read after them, and
   what waits for a press ends with the account's actor.
 
-### B1425. 2026-12-30, a room's encrypted state goes to somebody whose verified identity changed, open
+### B1425. 2026-12-30, a room's encrypted state goes to somebody whose verified identity changed
 
 - **Found by**: the shell-reviewer, reviewing the joining of the
   features that waited to land.
@@ -18443,9 +18446,10 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: a test that sends every kind of event
   into a room with encrypted state while an identity is replaced, and
   looks at who gets a key.
-- **Regression test**: none yet.
-- **Fixed by**: open: "Hold encrypted state back for a changed identity"
-  in `TODO.md`.
+- **Regression test**: `a_state_that_leaves_encrypted_is_held_back`.
+- **Fixed by**: this entry's update, 2026-12-30
+  ([D1097](architecture.md#decision-records)): the one place that sends
+  a room's state asks the core before anything leaves encrypted.
 
 ### B1426. 2026-12-30, the settings list Labs twice, and a debug build ends there
 
