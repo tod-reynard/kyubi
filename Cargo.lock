@@ -5314,6 +5314,7 @@ dependencies = [
  "gpui",
  "gpui-base",
  "gpui-component",
+ "gpui_platform",
  "image",
  "insta",
  "jiff 1.0.2",

@@ -1372,6 +1372,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 "Unlock",
             ),
             all("alt-l", crate::unlock::actions::StartOver, "Unlock"),
+            all("pagedown", crate::unlock::actions::PageDown, "Unlock"),
+            all("pageup", crate::unlock::actions::PageUp, "Unlock"),
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),

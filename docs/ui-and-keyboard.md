@@ -2004,6 +2004,14 @@ their number, with a button to add some and one to forget them. The
 three that move keys can be called off with "Back", which leaves
 everything as it was.
 
+The window opens as tall as its form at the interface's zoom, or as tall
+as the screen allows. Where that is too little, or the user made it
+smaller, the heading, the text, the fields and the key files scroll, by
+the wheel or with `pagedown` and `pageup` (`unlock::PageDown`,
+`PageUp`), and what has the keys stays in sight. What was said last and
+the buttons stand below that part and are always in sight
+(*built 2026-12-26*, B1052).
+
 Focus starts in the first field. `enter` in a field, or in a form
 without one (`unlock::Submit`), does what the first button does, `tab`
 goes through fields and buttons, `escape` goes back (`unlock::Back`),
@@ -2018,20 +2026,26 @@ seconds, and says so. The fields publish no value.
 ### Locking
 
 *Built, 2026-12-23 ([D636](architecture.md#decision-records)).*
-`secondary-shift-k`, `space k l`, the palette and the account manager's
-"Lock Kyubi" (`app::Lock`) lock kyubi: its windows close, the accounts
-end, and the [passphrase window](#the-passphrase-window) comes back,
-which says why it is there. Opened again, kyubi has the windows and tabs
-it had. It locks by itself as the settings under `privacy.at_rest` say:
-before the computer sleeps, with the system's screen, or after a time
-without a key, click or pointer movement.
+`secondary-shift-k`, `space k l`, the palette, and "Lock Kyubi" in the
+Kyubi menu and the settings (`app::Lock`) lock kyubi: its windows close,
+the accounts end, and the [passphrase window](#the-passphrase-window)
+comes back, which says why it is there. Opened again, kyubi has the
+windows and tabs it had. It locks by itself as the settings under
+`privacy.at_rest` say: before the computer sleeps, with the system's
+screen, or after a time without a key, click or pointer movement.
 
-A lock needs a passphrase. Without one the account manager and the
-palette offer "Protect Kyubi with a passphrase" (`passphrase::Set`) in
-its place, and with one "Change the passphrase" (`passphrase::Change`)
-and "Stop asking for the passphrase" (`passphrase::UseKeyring`), which
-moves the keys back to the system's keyring. Each of them starts kyubi
-again, since the keys move while no account runs.
+A lock needs a passphrase. The section "Security" of the settings has
+all of it together, on every tab
+([D991](architecture.md#decision-records), *built 2026-12-26*). Under
+its heading it says whether there is a passphrase. Without one it offers
+"Protect Kyubi with a passphrase…" (`passphrase::Set`), and with one
+"Lock Kyubi", "Change the passphrase or key files…"
+(`passphrase::Change`) and "Stop asking for the passphrase…"
+(`passphrase::UseKeyring`), which moves the keys back to the system's
+keyring. The settings of `privacy.at_rest` follow. The Kyubi menu has
+one entry, to set a passphrase or to lock, and the palette has them all.
+Each change starts kyubi again, since the keys move while no account
+runs.
 
 ### The inbox
 
@@ -5306,7 +5320,7 @@ names the subject by its per-process key and `at` a place in the window.
 | The composer of a room or a thread | insert an emoji, attach a file and create a poll (in a room), send to several rooms |
 | The log, by a right click on a record or its "More" button (built 2026-12-23) | on a record: copy, copy redacted, show or hide its fields; by the button: follow the newest record or stop; both: select all; show errors only, warnings and errors, info, debug or every level; only the account used last; change what is logged, log as this run started |
 | A row of the account manager | what its account has on the rail |
-| Kyubi as a whole, by the mark in the window bar (D810; a click opens it too) | search the rooms of the focused account; new tab, reopen closed tab; do not disturb; zoom in, out, reset; layouts, reset the layout; inbox, accounts, settings, log, show the status bar while it is hidden; quit |
+| Kyubi as a whole, by the mark in the window bar (D810; a click opens it too) | search the rooms of the focused account; new tab, reopen closed tab; do not disturb; zoom in, out, reset; layouts, reset the layout; inbox, accounts, settings, log, show the status bar while it is hidden; protect Kyubi with a passphrase, or lock it (D991); quit |
 
 - **It points at its subject**
   ([D492](architecture.md#decision-records)): a tip on the menu's edge

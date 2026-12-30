@@ -429,3 +429,173 @@ fn a_lost_passphrase_puts_the_accounts_aside(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shown.with.get(), "started over");
 }
+
+/// Every form the window can show.
+const FORMS: [Form; 11] = [
+    Form::Enter,
+    Form::EnterAgain,
+    Form::New,
+    Form::Refuse,
+    Form::RefuseOrGoBack,
+    Form::GoBack,
+    Form::Protect,
+    Form::Change,
+    Form::ToKeyring,
+    Form::Over,
+    Form::PutAside,
+];
+
+/// Draws `form` in a window of this size and gives how much of it is out of
+/// sight, how tall the window is below the buttons, and the last button's
+/// bottom edge.
+fn drawn(
+    shown: &Shown,
+    form: Form,
+    room: gpui::Size<gpui::Pixels>,
+    cx: &mut VisualTestContext,
+) -> (gpui::Pixels, gpui::Pixels) {
+    cx.update(|window, cx| {
+        shown
+            .view
+            .update(cx, |view, cx| view.show(form, window, cx));
+    });
+    cx.simulate_resize(room);
+    settle(cx);
+    let hidden = cx.update(|_, cx| shown.view.read(cx).scroll.max_offset().y);
+    let buttons = cx.debug_bounds("unlock-buttons").expect("the buttons");
+    (hidden, buttons.bottom())
+}
+
+/// Draws the frames that a scroll waits for.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.update(|window, cx| {
+            window.refresh();
+            window.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
+    }
+}
+
+/// The same app with the system's own text in Kyubi's faces: that of the
+/// tests knows no widths.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn with_real_text(cx: &TestAppContext) -> TestAppContext {
+    let platform = gpui_platform::current_platform(cfg!(target_os = "linux"));
+    let platform = crate::platform::with_emoji_faces(platform);
+    TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, platform.text_system())
+}
+
+/// The window opens large enough for its form, at every zoom, so nothing has
+/// to be scrolled where the screen has room.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[gpui::test]
+fn every_form_opens_with_all_of_it_in_sight(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    for zoom in [100, 150] {
+        let mut cx = with_real_text(cx);
+        let config = crate::workspace::stage_tests::Config::new(&[]);
+        config.write(
+            "settings.jsonc",
+            &format!("{{\"appearance.zoom\": {zoom}}}"),
+        );
+        let settings = config.load();
+        cx.update(|cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
+        let (shown, cx) = show(PassphraseStart::AskExisting, dir.path(), &mut cx);
+        let part = |pixels: f32| gpui::px(pixels * f32::from(u8::try_from(zoom).unwrap()) / 100.);
+        for form in FORMS {
+            let room = cx.update(|_, cx| super::room_for(form, cx));
+            assert_eq!(room.width, part(540.));
+            let (hidden, bottom) = drawn(&shown, form, room, cx);
+            let spare = room.height - bottom;
+            assert!(hidden <= gpui::px(0.5), "{form:?}: {hidden} out of sight");
+            // Room for what a try that failed says.
+            assert!(spare >= part(45.), "{form:?} at {zoom} %: {spare}");
+            // Nor is a window much too tall for the form it opens with.
+            let later = [
+                Form::Over,
+                Form::GoBack,
+                Form::PutAside,
+                Form::RefuseOrGoBack,
+            ];
+            assert!(
+                spare < part(100.) || later.contains(&form),
+                "{form:?} at {zoom} %: {spare} are empty"
+            );
+        }
+    }
+}
+
+/// On a small screen the text scrolls and the buttons stay, whatever was
+/// said and however many key files there are.
+#[gpui::test]
+fn a_small_window_keeps_the_buttons_in_sight(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    let (shown, cx) = show(PassphraseStart::AskExisting, dir.path(), cx);
+    for form in FORMS {
+        for (wide, tall) in [(540., 420.), (400., 330.)] {
+            let room = gpui::size(gpui::px(wide), gpui::px(tall));
+            let _once = drawn(&shown, form, room, cx);
+            cx.update(|_, cx| {
+                shown.view.update(cx, |view, cx| {
+                    let many = |i: u8| PathBuf::from(format!("a rather long key file {i}.bin"));
+                    view.files = [(0..9).map(many).collect(), (0..9).map(many).collect()];
+                    view.say(super::COPIES_LEFT, cx);
+                });
+            });
+            settle(cx);
+            let buttons = cx.debug_bounds("unlock-buttons").expect("the buttons");
+            assert!(
+                buttons.bottom() <= room.height && buttons.top() > gpui::px(0.),
+                "{form:?} at {wide} by {tall}: {buttons:?}"
+            );
+            cx.update(|_, cx| {
+                shown
+                    .view
+                    .update(cx, |view, _| view.files = [Vec::new(), Vec::new()]);
+            });
+        }
+    }
+}
+
+/// What has the keys is in sight in a small window: the field that `tab`
+/// goes to, and the row a key file was added to. The page keys show the rest.
+#[gpui::test]
+fn a_small_window_shows_what_is_used(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    let (shown, cx) = show(PassphraseStart::AskNew, dir.path(), cx);
+    let room = gpui::size(gpui::px(540.), gpui::px(330.));
+    let (hidden, _) = drawn(&shown, Form::Change, room, cx);
+    assert!(hidden > gpui::px(100.), "{hidden}");
+    // The heading, two texts, three fields and two rows.
+    let in_sight = |at: usize, cx: &mut VisualTestContext| {
+        settle(cx);
+        cx.update(|_, cx| {
+            let scroll = &shown.view.read(cx).scroll;
+            let item = scroll.bounds_for_item(at).expect("an item");
+            let (top, bottom) = (scroll.bounds().top(), scroll.bounds().bottom());
+            let item = item + scroll.offset();
+            item.top() >= top - gpui::px(1.) && item.bottom() <= bottom + gpui::px(1.)
+        })
+    };
+    for at in 3..6 {
+        assert!(in_sight(at, cx), "field {at}");
+        cx.simulate_keystrokes("tab");
+    }
+    cx.update(|window, cx| {
+        shown.view.update(cx, |view, cx| {
+            view.focus_first(window, cx);
+        });
+    });
+    assert!(in_sight(3, cx));
+    cx.update(|window, cx| {
+        shown.view.update(cx, |view, cx| {
+            view.take_files(Files::New, vec![PathBuf::from("a.bin")], window, cx);
+        });
+    });
+    assert!(in_sight(7, cx), "the row of the file");
+    cx.simulate_keystrokes("pageup pageup pageup");
+    assert!(in_sight(0, cx), "the heading");
+    cx.simulate_keystrokes("pagedown pagedown pagedown");
+    assert!(in_sight(7, cx), "the end");
+}

@@ -57,6 +57,14 @@ const TAB_LINE: f32 = 29.;
 /// How many lines of scope tabs are shown at once.
 const TAB_LINES: f32 = 4.;
 
+/// The section whose heading has what protects Kyubi on this computer.
+const SECURITY: &str = "privacy.at_rest";
+/// What that says without a passphrase. The privacy dashboard has the same
+/// words.
+const UNPROTECTED: &str = "Kyubi has no passphrase of its own. The keys of your accounts are in the system's keyring, where other programs you run may be able to read them.";
+/// What it says with one.
+const PROTECTED: &str = "Kyubi asks for your passphrase each time it starts, and can be locked with it. Each change to that starts Kyubi again.";
+
 /// One item of the drawn list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Item {
@@ -83,6 +91,8 @@ pub struct Drawing {
     link_tip: Tip,
     /// What each account of the profile is called.
     names: Vec<(String, Text)>,
+    /// Whether Kyubi has a passphrase, `None` where it can have none.
+    passphrase: Option<bool>,
     t: Tokens,
     /// What the row of `links.browsers` lists.
     browsers: Vec<Arranged>,
@@ -212,6 +222,7 @@ pub fn render(
         browsers: asked.browsers,
         t: t.clone(),
         view,
+        passphrase: crate::at_rest::has_passphrase(cx),
         sections,
         items,
     });
@@ -541,7 +552,11 @@ impl Drawing {
     fn digest(&self, item: Item) -> (&'static str, u64) {
         let mut hasher = DefaultHasher::new();
         match item {
-            Item::Heading(s) => (self.sections.get(s).map_or("", |s| s.name), 0),
+            Item::Heading(s) => {
+                self.passphrase.hash(&mut hasher);
+                let name = self.sections.get(s).map_or("", |s| s.name);
+                (name, hasher.finish())
+            }
             Item::Row(i) => {
                 let Some(row) = self.view.rows.get(i) else {
                     return ("", 0);
@@ -759,7 +774,7 @@ impl Drawing {
         let Some(section) = self.sections.get(s) else {
             return div().into_any_element();
         };
-        div()
+        let heading = div()
             .id(SharedString::from(format!(
                 "settings-heading-{p}-{}",
                 section.name
@@ -773,8 +788,92 @@ impl Drawing {
             .text_size(scaled(16.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(t.text)
-            .child(section.title)
+            .child(section.title);
+        let protection = (section.name == SECURITY)
+            .then(|| self.protection())
+            .flatten();
+        div()
+            .flex()
+            .flex_col()
+            .child(heading)
+            .children(protection)
             .into_any_element()
+    }
+
+    /// What protects the keys of every account on this computer, and the
+    /// buttons that change it (D634, D991). They set nothing, so they stand
+    /// above the section's settings and not among them.
+    fn protection(&self) -> Option<AnyElement> {
+        use crate::at_rest::actions as passphrase;
+        let (p, t) = (self.panel, &self.t);
+        let protected = self.passphrase?;
+        let text = if protected { PROTECTED } else { UNPROTECTED };
+        let buttons: Vec<(&str, &'static str, Box<dyn Action>)> = if protected {
+            vec![
+                ("lock", "Lock Kyubi", Box::new(crate::actions::Lock)),
+                (
+                    "change",
+                    "Change the passphrase or key files\u{2026}",
+                    Box::new(passphrase::Change),
+                ),
+                (
+                    "stop",
+                    "Stop asking for the passphrase\u{2026}",
+                    Box::new(passphrase::UseKeyring),
+                ),
+            ]
+        } else {
+            vec![(
+                "protect",
+                "Protect Kyubi with a passphrase\u{2026}",
+                Box::new(passphrase::Set),
+            )]
+        };
+        let button = |(name, label, action): (&str, &'static str, Box<dyn Action>)| {
+            let id = format!("kyubi.panel.settings.{p}.security.{name}");
+            div()
+                .id(SharedString::from(id.clone()))
+                .role(Role::Button)
+                .aria_label(label)
+                .pressable(id, press(p, vec![action]))
+                .cursor_pointer()
+                .flex_none()
+                .px(scaled(10.))
+                .py(spaced(4.))
+                .rounded(RADIUS_CONTROL)
+                .border(OUTLINE)
+                .border_color(t.border)
+                .bg(t.surface_raised)
+                .hover(|d| d.border_color(t.text_muted))
+                .text_size(scaled(12.5))
+                .child(label)
+        };
+        let said = div()
+            .id(SharedString::from(format!("settings-security-{p}")))
+            .role(Role::Status)
+            .aria_label(text)
+            .accessibility_id(format!("kyubi.panel.settings.{p}.security"))
+            .max_w(scaled(LINE))
+            .text_color(t.text_muted)
+            .child(text);
+        let buttons = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(scaled(8.))
+            .children(buttons.into_iter().map(button));
+        Some(
+            div()
+                .px(scaled(16.))
+                .pt(spaced(2.))
+                .pb(spaced(10.))
+                .flex()
+                .flex_col()
+                .gap(scaled(9.))
+                .child(said)
+                .child(buttons)
+                .into_any_element(),
+        )
     }
 
     fn row(&self, i: usize, window: &Window) -> AnyElement {

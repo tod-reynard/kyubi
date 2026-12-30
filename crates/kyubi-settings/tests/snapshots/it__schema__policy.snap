@@ -3095,7 +3095,7 @@ expression: s
       ]
     },
     "privacy.at_rest.key_storage": {
-      "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+      "description": "Where Kyubi keeps its keys when it starts without any accounts: in\nthe system's keyring, or behind a passphrase. Where there are\naccounts already, this changes nothing; \"Protect Kyubi with a\npassphrase\" and \"Stop asking for the passphrase\" move their keys.",
       "type": "string",
       "enum": [
         "keyring",
@@ -3109,8 +3109,8 @@ expression: s
         "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
         "Behind a passphrase, which Kyubi asks for each time it starts."
       ],
-      "title": "Keep the keys",
-      "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+      "title": "Keys of a new installation",
+      "markdownDescription": "Where Kyubi keeps its keys when it starts without any accounts: in\nthe system's keyring, or behind a passphrase. Where there are\naccounts already, this changes nothing; \"Protect Kyubi with a\npassphrase\" and \"Stop asking for the passphrase\" move their keys.",
       "default": "keyring",
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
@@ -8678,7 +8678,7 @@ expression: s
           ]
         },
         "at_rest.key_storage": {
-          "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+          "description": "Where Kyubi keeps its keys when it starts without any accounts: in\nthe system's keyring, or behind a passphrase. Where there are\naccounts already, this changes nothing; \"Protect Kyubi with a\npassphrase\" and \"Stop asking for the passphrase\" move their keys.",
           "type": "string",
           "enum": [
             "keyring",
@@ -8692,8 +8692,8 @@ expression: s
             "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
             "Behind a passphrase, which Kyubi asks for each time it starts."
           ],
-          "title": "Keep the keys",
-          "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+          "title": "Keys of a new installation",
+          "markdownDescription": "Where Kyubi keeps its keys when it starts without any accounts: in\nthe system's keyring, or behind a passphrase. Where there are\naccounts already, this changes nothing; \"Protect Kyubi with a\npassphrase\" and \"Stop asking for the passphrase\" move their keys.",
           "default": "keyring",
           "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
@@ -9306,7 +9306,7 @@ expression: s
               ]
             },
             "key_storage": {
-              "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+              "description": "Where Kyubi keeps its keys when it starts without any accounts: in\nthe system's keyring, or behind a passphrase. Where there are\naccounts already, this changes nothing; \"Protect Kyubi with a\npassphrase\" and \"Stop asking for the passphrase\" move their keys.",
               "type": "string",
               "enum": [
                 "keyring",
@@ -9320,8 +9320,8 @@ expression: s
                 "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
                 "Behind a passphrase, which Kyubi asks for each time it starts."
               ],
-              "title": "Keep the keys",
-              "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+              "title": "Keys of a new installation",
+              "markdownDescription": "Where Kyubi keeps its keys when it starts without any accounts: in\nthe system's keyring, or behind a passphrase. Where there are\naccounts already, this changes nothing; \"Protect Kyubi with a\npassphrase\" and \"Stop asking for the passphrase\" move their keys.",
               "default": "keyring",
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",

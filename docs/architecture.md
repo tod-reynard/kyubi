@@ -18047,6 +18047,30 @@ showed every address and went unseen.
 - **The core decides** (`kyubi_core::privacy_audit`, PD-20 in
   [verification.md §126](verification.md#126-the-privacy-audit)).
 
+### D991. What protects Kyubi on this computer has one place in the settings (accepted)
+
+The buttons for the passphrase and the lock (D634, D636) stood in the
+account manager, beside "Add an account". They are about no account but
+about the whole of Kyubi, and the owner found them out of place there
+(2026-12-26).
+
+- **The section "Security" of the settings** holds them, with the
+  settings for locking by itself (`privacy.at_rest`): whether there is a
+  passphrase, and buttons to set one, to change it or its key files, to
+  give it up, and to lock now. They stand under the section's heading
+  and not among its settings: they do something at once and store no
+  value, and they are the same on every tab. A search that finds a
+  setting of the section shows them too.
+- **The Kyubi menu has one entry**: "Protect Kyubi with a passphrase…"
+  without one, and "Lock Kyubi" with one.
+- **The account manager has none of them.** The palette and the keys
+  stay as they were.
+- **The privacy dashboard** may point to the section by its first
+  setting, `privacy.at_rest.key_storage`, whose key and place stay.
+
+Reason: a newcomer looks for this in the settings, and for a lock in the
+application's own menu.
+
 ### D990. On Linux kyubi's memory is closed too, and a second process connects it to the message bus (accepted; supersedes the part of D632 on `kyubi` and dumpability)
 
 D632 left `kyubi` dumpable, so that on a system without Yama's

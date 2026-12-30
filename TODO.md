@@ -3633,20 +3633,6 @@ What M6 built is under Done. What is left of the rules in
       role. The specifier tried its planned mutants itself (2026-12-26).
       Done when an independent run has killed or explained each.
 
-- [ ] The tests of folders, moves of the keys, the lock and log files
-      (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
-      136 and 137;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read the
-      specification functions of `kyubi-core`'s `storage`, `lock` and
-      `log_file` (D77). They stand since 2026-12-26 and are under Done;
-      left is to take this item out. Written from
-      [D633 to D636](docs/architecture.md#decision-records) and the
-      prose of the properties. What they cover is in the three rows
-      "Folders and moves of the keys", "The lock" and "Log files". Done
-      when all three stand in `kyubi`, fail on the frozen spec's stub
-      bodies, and pass on the proved ones.
-
 - [ ] The test of a press on a dock's button (LT-59,
       [D491](docs/architecture.md#decision-records)), by neither Verus
       role and by an agent that has not read LT-59's specification

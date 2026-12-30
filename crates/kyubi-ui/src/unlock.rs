@@ -17,16 +17,17 @@
 //! goes from its masked field to the key file and nowhere else: no value is
 //! published, logged or kept.
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, WindowBounds,
-    WindowHandle, WindowOptions, div, px, size,
+    Action, AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
+    Pixels, Point, Render, Role, ScrollHandle, SharedString, Size, StatefulInteractiveElement as _,
+    Styled as _, Task, Window, WindowBounds, WindowHandle, WindowOptions, div, point, px, size,
 };
 use gpui_base::input::{Input, InputAccessibility, InputState};
 use gpui_component::{Root, TitleBar};
@@ -65,6 +66,10 @@ pub mod actions {
             ForgetNewKeyFiles,
             /// Put the locked accounts aside and begin anew.
             StartOver,
+            /// Show more of a text that the window has no room for.
+            PageDown,
+            /// Go back up in a text that the window has no room for.
+            PageUp,
         ]
     );
 }
@@ -119,6 +124,9 @@ impl std::fmt::Debug for Opened {
         })
     }
 }
+
+/// How wide the window opens at a zoom of 100 %.
+const WIDE: f32 = 540.;
 
 /// What takes the end of the window, once.
 type Done = Box<dyn FnOnce(Opened, &mut App)>;
@@ -197,6 +205,21 @@ impl Form {
         })
     }
 
+    /// How tall the window opens for it at a zoom of 100 %, so that all of it
+    /// is in sight with a line or two to spare. A test holds these to what
+    /// the forms take.
+    fn tall(self) -> f32 {
+        match self {
+            Self::Refuse => 300.,
+            Self::Enter | Self::Over | Self::PutAside => 350.,
+            Self::EnterAgain | Self::ToKeyring => 370.,
+            // The first leads to the second.
+            Self::RefuseOrGoBack | Self::GoBack => 470.,
+            Self::New | Self::Protect => 580.,
+            Self::Change => 620.,
+        }
+    }
+
     /// Whether there is something to go back to.
     fn has_back(self) -> bool {
         matches!(
@@ -231,6 +254,11 @@ pub struct Unlock {
     /// What has the keys while there is no field, so that the window's own
     /// keys work.
     focus: FocusHandle,
+    /// Where the part above the buttons is scrolled to.
+    scroll: ScrollHandle,
+    /// The row of key files last changed, and the field that had the keys
+    /// then: the row stays in sight until another field has them.
+    files_changed: Option<(Files, Option<usize>)>,
     tokens: Tokens,
 }
 
@@ -342,10 +370,12 @@ pub fn open_window(
     done: impl FnOnce(Opened, &mut App) + 'static,
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<Root>>> {
-    let bounds = Bounds::centered(None, size(px(540.), px(580.)), cx);
+    let form = form_of(&ask, &data);
+    let bounds = Bounds::centered(None, room_for(form, cx), cx);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(320.), px(260.))),
             titlebar: Some(TitleBar::title_bar_options()),
             app_owns_titlebar_drag: true,
             app_id: Some(crate::notify::DESKTOP_ID.to_owned()),
@@ -363,6 +393,37 @@ pub fn open_window(
     )
 }
 
+/// The form the window begins with.
+fn form_of(ask: &Ask, data: &Path) -> Form {
+    match ask {
+        Ask::Start(PassphraseStart::AskExisting) => Form::Enter,
+        Ask::Start(PassphraseStart::AskNew) => Form::New,
+        Ask::Start(PassphraseStart::Refuse) if key_move::old_file_left(data) => {
+            Form::RefuseOrGoBack
+        }
+        Ask::Start(PassphraseStart::Refuse) => Form::Refuse,
+        Ask::Protect { .. } => Form::Protect,
+        Ask::Change => Form::Change,
+        Ask::ToKeyring { .. } => Form::ToKeyring,
+    }
+}
+
+/// How large the window opens for `form` at the zoom the settings ask for.
+/// `Bounds::centered` makes it no larger than the screen, less the taskbar
+/// where the system says what that takes; there the form scrolls.
+fn room_for(form: Form, cx: &mut App) -> Size<Pixels> {
+    let (wanted, _) = Wanted::with_theme(
+        kyubi_core::settings::DEFAULT_PROFILE,
+        &crate::theme::draft::Draft::default(),
+        cx,
+    );
+    let rem = crate::theme::text_size(wanted.appearance.zoom);
+    size(
+        scaled(WIDE).to_pixels(rem),
+        scaled(form.tall()).to_pixels(rem),
+    )
+}
+
 impl Unlock {
     fn new(
         ask: Ask,
@@ -371,20 +432,11 @@ impl Unlock {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let (form, keyring, accounts) = match ask {
-            Ask::Start(PassphraseStart::AskExisting) => (Form::Enter, None, Vec::new()),
-            Ask::Start(PassphraseStart::AskNew) => (Form::New, None, Vec::new()),
-            Ask::Start(PassphraseStart::Refuse) => {
-                let form = if key_move::old_file_left(&data) {
-                    Form::RefuseOrGoBack
-                } else {
-                    Form::Refuse
-                };
-                (form, None, Vec::new())
-            }
-            Ask::Protect { keyring, accounts } => (Form::Protect, Some(keyring), accounts),
-            Ask::Change => (Form::Change, None, Vec::new()),
-            Ask::ToKeyring { keyring } => (Form::ToKeyring, Some(keyring), Vec::new()),
+        let form = form_of(&ask, &data);
+        let (keyring, accounts) = match ask {
+            Ask::Protect { keyring, accounts } => (Some(keyring), accounts),
+            Ask::ToKeyring { keyring } => (Some(keyring), Vec::new()),
+            Ask::Start(_) | Ask::Change => (None, Vec::new()),
         };
         // What the taskbar and the window switcher call it.
         window.set_window_title(crate::notify::APP_NAME);
@@ -412,6 +464,8 @@ impl Unlock {
             waiting: false,
             done: Some(done),
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            files_changed: None,
             tokens,
         };
         this.show(form, window, cx);
@@ -422,6 +476,8 @@ impl Unlock {
     fn show(&mut self, form: Form, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.form = form;
         self.said = None;
+        self.files_changed = None;
+        self.scroll.set_offset(Point::default());
         self.fields = form
             .fields()
             .iter()
@@ -604,17 +660,28 @@ impl Unlock {
             let Ok(Ok(Some(paths))) = chosen.await else {
                 return;
             };
-            let _closed = this.update(cx, |this, cx| {
-                let files = this.files_of(which);
-                for path in paths {
-                    if !files.contains(&path) {
-                        files.push(path);
-                    }
-                }
-                cx.notify();
+            let _closed = this.update_in(cx, |this, window, cx| {
+                this.take_files(which, paths, window, cx);
             });
         })
         .detach();
+    }
+
+    fn take_files(
+        &mut self,
+        which: Files,
+        paths: Vec<PathBuf>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let files = self.files_of(which);
+        for path in paths {
+            if !files.contains(&path) {
+                files.push(path);
+            }
+        }
+        self.files_changed = Some((which, self.typed_in(window, cx)));
+        cx.notify();
     }
 
     fn forget_files(&mut self, which: Files, cx: &mut Context<'_, Self>) {
@@ -678,6 +745,152 @@ impl Unlock {
                 d.child(self.button(forget_id, "Use none", false, forget))
             })
             .into_any_element()
+    }
+
+    /// The field that has the keys.
+    fn typed_in(&self, window: &Window, cx: &App) -> Option<usize> {
+        self.fields
+            .iter()
+            .position(|field| field.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// The heading, the text, the fields and the key files. They scroll where
+    /// the window is too small for them, and what has the keys stays in
+    /// sight.
+    fn above(
+        &self,
+        heading: &'static str,
+        paragraphs: &'static [&'static str],
+        window: &Window,
+        cx: &App,
+    ) -> crate::scroll::Scrolled {
+        let t = &self.tokens;
+        let first = 1 + paragraphs.len();
+        let typed_in = self.typed_in(window, cx);
+        let row = self.files_changed.filter(|(_, then)| *then == typed_in);
+        let row = row.and_then(|(which, _)| self.form.files().iter().position(|f| *f == which));
+        let shown = match row {
+            Some(row) => Some(first + self.fields.len() + row),
+            None => typed_in.map(|field| first + field),
+        };
+        let area = div()
+            .id("unlock-text")
+            .px(scaled(28.))
+            .pt(scaled(28.))
+            .flex()
+            .flex_col()
+            .gap(scaled(14.))
+            .child(
+                div()
+                    .id("unlock-heading")
+                    .role(Role::Heading)
+                    .aria_label(heading)
+                    .flex_none()
+                    .text_size(scaled(19.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(heading),
+            )
+            .children(
+                paragraphs
+                    .iter()
+                    .map(|text| div().flex_none().text_color(t.text_muted).child(*text)),
+            )
+            .children(
+                self.fields
+                    .iter()
+                    .zip(self.form.fields())
+                    .map(|(field, (label, _))| self.field(label, field, window, cx)),
+            )
+            .children(self.form.files().iter().map(|which| self.files_row(*which)));
+        // Another value whenever this part gets shorter or its lines more.
+        let mut turn = DefaultHasher::new();
+        let height = window.viewport_size().height.to_f64().to_bits();
+        (height, &self.files, &self.said).hash(&mut turn);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "any bits of the hash tell two values apart"
+        )]
+        let turn = turn.finish() as usize;
+        crate::scroll::scrolled(
+            "unlock-scroll",
+            div().flex_initial().min_h_0().w_full(),
+            area,
+        )
+        .track(&self.scroll)
+        .follow(shown)
+        .turn(turn)
+    }
+
+    /// What was said last and the buttons, which are always in sight.
+    fn below(&self, submit: Option<&'static str>) -> Div {
+        let t = &self.tokens;
+        let done = self.form == Form::PutAside;
+        div()
+            .flex_none()
+            .px(scaled(28.))
+            .pt(scaled(14.))
+            .pb(scaled(24.))
+            .flex()
+            .flex_col()
+            .gap(scaled(14.))
+            .when_some(self.said.clone(), |d, said| {
+                d.child(
+                    div()
+                        .id("unlock-said")
+                        .role(Role::Alert)
+                        .aria_label(said.clone())
+                        .text_color(if done { t.text } else { t.danger })
+                        .child(said),
+                )
+            })
+            .child(
+                div()
+                    .debug_selector(|| "unlock-buttons".to_owned())
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(scaled(8.))
+                    .when_some(submit, |d, label| {
+                        d.child(self.button(
+                            "kyubi.unlock.submit",
+                            label,
+                            true,
+                            Box::new(actions::Submit),
+                        ))
+                    })
+                    .when(self.form.has_back(), |d| {
+                        d.child(self.button(
+                            "kyubi.unlock.back",
+                            "Back",
+                            false,
+                            Box::new(actions::Back),
+                        ))
+                    })
+                    .when(self.form == Form::Enter && self.failures > 0, |d| {
+                        d.child(self.button(
+                            "kyubi.unlock.over",
+                            "I lost my passphrase\u{2026}",
+                            false,
+                            Box::new(actions::StartOver),
+                        ))
+                    })
+                    .child(self.button(
+                        "kyubi.unlock.quit",
+                        "Quit",
+                        submit.is_none(),
+                        Box::new(actions::Quit),
+                    )),
+            )
+    }
+
+    /// Scrolls by most of what is in sight, down for a negative `by`.
+    fn page(&self, by: f32, cx: &mut Context<'_, Self>) {
+        let step = self.scroll.bounds().size.height * 0.8 * by;
+        let now = self.scroll.offset();
+        let least = -self.scroll.max_offset().y;
+        let y = (now.y + step).clamp(least.min(px(0.)), px(0.));
+        self.scroll.set_offset(point(now.x, y));
+        cx.notify();
     }
 
     fn say(&mut self, text: impl Into<SharedString>, cx: &mut Context<'_, Self>) {
@@ -931,7 +1144,6 @@ impl Render for Unlock {
             Form::Enter | Form::EnterAgain => "Opening",
             _ => "Working",
         });
-        let done = self.form == Form::PutAside;
         div()
             .id("unlock")
             .role(Role::Dialog)
@@ -965,6 +1177,10 @@ impl Render for Unlock {
             .on_action(cx.listener(|this, _: &actions::ForgetNewKeyFiles, _, cx| {
                 this.forget_files(Files::New, cx);
             }))
+            .on_action(cx.listener(|this, _: &actions::PageDown, _, cx| {
+                this.page(-1., cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::PageUp, _, cx| this.page(1., cx)))
             .size_full()
             .flex()
             .flex_col()
@@ -972,81 +1188,8 @@ impl Render for Unlock {
             .text_color(t.text)
             .text_size(scaled(crate::theme::TEXT))
             .child(TitleBar::new())
-            .child(
-                div()
-                    .flex_1()
-                    .p(scaled(28.))
-                    .flex()
-                    .flex_col()
-                    .gap(scaled(14.))
-                    .child(
-                        div()
-                            .id("unlock-heading")
-                            .role(Role::Heading)
-                            .aria_label(heading)
-                            .text_size(scaled(19.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(heading),
-                    )
-                    .children(
-                        paragraphs
-                            .iter()
-                            .map(|text| div().text_color(t.text_muted).child(*text)),
-                    )
-                    .children(
-                        self.fields
-                            .iter()
-                            .zip(self.form.fields())
-                            .map(|(field, (label, _))| self.field(label, field, window, cx)),
-                    )
-                    .children(self.form.files().iter().map(|which| self.files_row(*which)))
-                    .when_some(self.said.clone(), |d, said| {
-                        d.child(
-                            div()
-                                .id("unlock-said")
-                                .role(Role::Alert)
-                                .aria_label(said.clone())
-                                .text_color(if done { t.text } else { t.danger })
-                                .child(said),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap(scaled(8.))
-                            .when_some(submit, |d, label| {
-                                d.child(self.button(
-                                    "kyubi.unlock.submit",
-                                    label,
-                                    true,
-                                    Box::new(actions::Submit),
-                                ))
-                            })
-                            .when(self.form.has_back(), |d| {
-                                d.child(self.button(
-                                    "kyubi.unlock.back",
-                                    "Back",
-                                    false,
-                                    Box::new(actions::Back),
-                                ))
-                            })
-                            .when(self.form == Form::Enter && self.failures > 0, |d| {
-                                d.child(self.button(
-                                    "kyubi.unlock.over",
-                                    "I lost my passphrase\u{2026}",
-                                    false,
-                                    Box::new(actions::StartOver),
-                                ))
-                            })
-                            .child(self.button(
-                                "kyubi.unlock.quit",
-                                "Quit",
-                                submit.is_none(),
-                                Box::new(actions::Quit),
-                            )),
-                    ),
-            )
+            .child(self.above(heading, paragraphs, window, cx))
+            .child(self.below(submit))
     }
 }
 

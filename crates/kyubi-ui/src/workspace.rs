@@ -329,6 +329,8 @@ pub(crate) use session_file::{LastShown, Windows};
 mod saved_layout_name_tests;
 #[cfg(test)]
 mod saved_layouts_tests;
+#[cfg(test)]
+mod security_tests;
 mod session_plan;
 #[cfg(test)]
 mod session_tests;
@@ -4237,9 +4239,7 @@ impl Workspace {
         let add = self.answers(
             p,
             &format!("kyubi.panel.account_manager.{p}"),
-            std::iter::once(add)
-                .chain(account_manager::key_buttons(cx))
-                .collect(),
+            vec![add],
             &[],
         );
         let body = div()

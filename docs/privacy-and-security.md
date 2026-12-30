@@ -3609,12 +3609,12 @@ not cover ([Q690](open-questions.md#for-the-user)).
 - **It can be chosen beside a working keyring, changed and given up**
   ([D634](architecture.md#decision-records), *built 2026-12-23*):
   "Protect Kyubi with a passphrase", "Change the passphrase" and "Keep
-  the keys in the system's keyring" in the account manager and the
-  palette. The keys stay the same, so nothing is encrypted again. A
-  passphrase can be joined by key files. After the third wrong try in a
-  row the next ones wait, up to 30 seconds. `kyubi_matrix`'s
-  `storage::key_move` moves the keys, and its tests cut every move short
-  at each step and start again from there.
+  the keys in the system's keyring" in the palette, with buttons for
+  each in the "Security" section of the settings. The keys stay the
+  same, so nothing is encrypted again. A passphrase can be joined by key
+  files. After the third wrong try in a row the next ones wait, up to 30
+  seconds. `kyubi_matrix`'s `storage::key_move` moves the keys, and its
+  tests cut every move short at each step and start again from there.
 - `privacy.at_rest.key_storage` (application scope, values `keyring`,
   `passphrase`, default `keyring`) says what an installation without
   accounts begins with, and moves no keys (ST-24).

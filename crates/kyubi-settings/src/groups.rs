@@ -2144,17 +2144,17 @@ pub enum KeyStorage {
     Passphrase,
 }
 
-/// # On this computer
+/// # Security
 /// How Kyubi keeps what it stores here from others who use or find this
 /// computer.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.at_rest", order = 645)]
 pub struct AtRest {
-    /// # Keep the keys
-    /// Where a new installation keeps its keys: in the system's keyring, or
-    /// behind a passphrase. Where there are accounts already, this changes
-    /// nothing; "Protect with a passphrase" and "Keep the keys in the
-    /// system's keyring" in the command palette move their keys.
+    /// # Keys of a new installation
+    /// Where Kyubi keeps its keys when it starts without any accounts: in
+    /// the system's keyring, or behind a passphrase. Where there are
+    /// accounts already, this changes nothing; "Protect Kyubi with a
+    /// passphrase" and "Stop asking for the passphrase" move their keys.
     #[setting(max_scope = "application", tags = ["privacy"], keywords = ["password", "passphrase", "keyring", "keychain", "encryption"])]
     pub key_storage: KeyStorage,
     /// # Lock after

@@ -1674,6 +1674,15 @@ impl Workspace {
             items.named("status_bar", "Show the status bar", show);
         }
         items.line();
+        // One of the two, or neither where Kyubi can have no passphrase. What
+        // else there is to do about it is in the settings (D991).
+        offer(
+            items,
+            "protect",
+            "Protect Kyubi with a passphrase\u{2026}",
+            Box::new(crate::at_rest::actions::Set),
+        );
+        offer(items, "lock", "Lock Kyubi", Box::new(crate::actions::Lock));
         items.named("quit", "Quit Kyubi", ws::Quit);
     }
 

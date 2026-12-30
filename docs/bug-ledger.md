@@ -13725,6 +13725,25 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the accounts are ended after 150 of
   the 200 ms that GPUI waits for its hooks.
 
+### B1052. 2026-12-26, the passphrase window cuts off its buttons
+
+- **Found by**: the user, with a picture of it, on Windows.
+- **Where**: `kyubi-ui`'s `unlock.rs`, unverified shell.
+- **What goes wrong**: the window opened at 540 by 580 pixels at every
+  zoom and did not scroll. Above about 110 % its longest form was taller
+  than that, so the row of key files was cut in two and the button that
+  sets the passphrase was out of sight. Only making the window larger
+  showed it. Several key files or a long error did the same at 100 %.
+- **Since**: the zoom applies to the window (D392, 2026-12-23).
+- **Would have caught it first**: every window and form drawn at each
+  zoom in the size it opens with, and in a small one
+  ([X](#checks-the-entries-call-for)): each button lies inside the
+  window or in a part that scrolls.
+- **Regression test**: `unlock::tests` in `kyubi-ui`:
+  `every_form_opens_with_all_of_it_in_sight`, with the system's own text
+  at 100 and 150 %, `a_small_window_keeps_the_buttons_in_sight` and
+  `a_small_window_shows_what_is_used`.
+
 ### B1070. 2026-12-26, a command goes on after its profile is disconnected
 
 - **Found by**: the `shell-reviewer`, before the code landed.

@@ -84,6 +84,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("unlock::AddNewKeyFile", &[]),
     ("unlock::ForgetNewKeyFiles", &[]),
     ("unlock::StartOver", &[]),
+    ("unlock::PageDown", &[]),
+    ("unlock::PageUp", &[]),
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),

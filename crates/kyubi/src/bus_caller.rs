@@ -136,11 +136,14 @@ fn take_over(from: &UnixStream) -> io::Result<UnixStream> {
 /// beside it is closed.
 fn ask(caller: &mut Command) -> io::Result<(UnixStream, UnixStream)> {
     let (ours, theirs) = UnixStream::pair()?;
-    let mut child = caller
+    let _ = caller
         .stdin(OwnedFd::from(theirs))
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
+    let mut child = {
+        let _alone = kyubi_platform::starting();
+        caller.spawn()?
+    };
     // The command keeps its copy of their end until it is dropped or used
     // again; without this a caller that failed would not be noticed.
     caller.stdin(Stdio::null());
