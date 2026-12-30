@@ -81,7 +81,7 @@ impl Workspace {
     }
 
     /// The row selected in `at`.
-    fn selected_row_in(&self, at: MessagePanel) -> Option<RowKey> {
+    pub(super) fn selected_row_in(&self, at: MessagePanel) -> Option<RowKey> {
         match at.shows {
             Shows::Room => self.timeline_ui.get(&at.panel)?.selected,
             Shows::Thread(_) => self.threads.selected_row(at.panel),

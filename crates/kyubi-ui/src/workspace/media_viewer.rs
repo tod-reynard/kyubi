@@ -52,6 +52,7 @@ use super::emoji_picker::For;
 use super::key_tip::Words;
 use super::media::file_of;
 use super::messages_at::MessagesAt;
+use super::motions::{Motions, Scene, Source, Spot, UNSAID, facts_of};
 use super::previews::Place;
 use super::rich_rows::document;
 use super::row_actions::Act;
@@ -62,7 +63,9 @@ use super::whole_time::{self, SENT};
 use crate::a11y::Pressable as _;
 use crate::accounts;
 use crate::assets::{Icon, icon};
-use crate::picture::{Picture, paint_standing, paint_viewed, viewed_size};
+use crate::picture::{
+    Cut, LargeMade, Picture, large_made, paint_made, paint_standing, paint_viewed, viewed_size,
+};
 use crate::snapshot::ViewerSnap;
 use crate::theme::shape::Depth as _;
 use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, RADIUS_SMALL, Tokens, scaled, spaced};
@@ -155,6 +158,8 @@ pub mod actions {
             ShowDetails,
             /// Ask once more for what the media viewer could not load.
             Retry,
+            /// Play the media viewer's animated image, or pause it.
+            PlayPause,
             /// Close the media viewer.
             Close,
         ]
@@ -307,6 +312,8 @@ struct Press {
 /// The open media viewer.
 pub(crate) struct MediaViewer {
     pub(super) workspace: WeakEntity<Workspace>,
+    /// The window's pictures that move, the one shown here among them.
+    motions: Rc<Motions>,
     /// The panel whose messages it shows, and its account and room.
     pub(super) panel: PanelId,
     pub(super) place: (usize, RoomKey),
@@ -359,6 +366,8 @@ struct Viewed {
     /// Whether that is a drawing which stands on white (DS-11).
     preview_on_white: bool,
     declared: Option<(u32, u32)>,
+    /// What it plays as, if it may move.
+    scene: Option<Scene>,
     /// The message, where it can be answered from here.
     answered: Option<TimelineRow>,
 }
@@ -452,6 +461,7 @@ impl Workspace {
         self.menu = None;
         let answer = self.ask_whole(panel, place, at);
         let workspace = cx.entity();
+        let motions = Rc::clone(&self.motions);
         let viewer = cx.new(|cx| {
             let watch = cx.observe_in(&workspace, window, |this: &mut MediaViewer, ws, w, cx| {
                 let ws = ws.read(cx);
@@ -471,6 +481,7 @@ impl Workspace {
             });
             let mut viewer = MediaViewer {
                 workspace: workspace.downgrade(),
+                motions,
                 panel,
                 place,
                 at,
@@ -628,6 +639,20 @@ impl Workspace {
                 declared: None,
             },
         };
+        // A drawing stands still, whatever its message says of it.
+        let image = match at.what {
+            What::File(..) => row.source.as_deref()?.image,
+            What::Drawing(..) => None,
+        };
+        let scene = image
+            .filter(|image| {
+                let place = (account, room, image.preview);
+                !image.drawing && self.previews.drawn_as(place).is_none()
+            })
+            .map(|image| {
+                let source = Source::Image((account, room, image.preview));
+                Scene::of(&self.motions, source, facts_of(&image), Spot::Viewer)
+            });
         let caption = file.caption;
         let preview = file.preview.map(|preview| (account, room, preview));
         // Only a part of one that goes on below what the message shows can
@@ -653,6 +678,7 @@ impl Workspace {
             preview: preview.and_then(|place| self.preview_picture(place)),
             preview_on_white,
             declared: file.declared,
+            scene,
             answered: self
                 .messages_at(panel)
                 .filter(|_| !self.reads_only(panel))
@@ -683,6 +709,10 @@ impl Workspace {
                 .and_then(|picture| self.preview_picture((account, person.room, picture))),
             preview_on_white: false,
             declared: None,
+            scene: picture.map(|picture| {
+                let source = Source::Image((account, person.room, picture));
+                Scene::of(&self.motions, source, UNSAID, Spot::Viewer)
+            }),
             answered: None,
         })
     }
@@ -695,6 +725,7 @@ impl Workspace {
             panel: viewer.panel.raw(),
             row: viewer.at.row.map(|row| row.0),
             image: viewer.shown.name(),
+            motion: self.motions.state(&Spot::Viewer),
             text: viewer.shown.page().map(Page::name),
             line: viewer.shown.page().and_then(Page::top_line),
             scale: match viewer.zoom {
@@ -897,6 +928,7 @@ impl MediaViewer {
         self.at = at;
         self.source = None;
         self.shown = Shown::Loading;
+        self.motions.forget(&Spot::Viewer);
         self.drawn = None;
         self.zoom = ViewZoom::Fit;
         self.offset = (0., 0.);
@@ -942,6 +974,9 @@ impl MediaViewer {
                 // no frame is without either (B246).
                 PreviewAnswer::Loaded(pixels) | PreviewAnswer::Drawn(pixels, _) => {
                     let own = (pixels.width, pixels.height);
+                    if let Some(moves) = pixels.moves {
+                        let _closed = this.update(cx, |this, cx| this.learn(moves, cx));
+                    }
                     let Ok(size) = this.update_in(cx, |this, window, _| this.first(own, window))
                     else {
                         return;
@@ -949,7 +984,9 @@ impl MediaViewer {
                     cx.background_executor()
                         .spawn(async move { ready(pixels, size) })
                         .await
-                        .map_or(Shown::Failed, |picture| Shown::Picture(Rc::new(picture)))
+                        .map_or(Shown::Failed, |made| {
+                            Shown::Picture(Rc::new(Picture::large_at(made)))
+                        })
                 }
                 PreviewAnswer::Held => Shown::Held,
                 PreviewAnswer::TooLarge => Shown::TooLarge,
@@ -1039,6 +1076,32 @@ impl MediaViewer {
             Width::of(window),
             markdown.map(|ws| document::theme(&ws.tokens)),
         )
+    }
+
+    /// Has the workspace remember whether the image at hand moves.
+    fn learn(&self, moves: bool, cx: &gpui::App) {
+        let Some(workspace) = self.workspace.upgrade() else {
+            return;
+        };
+        let viewed = workspace.read(cx).viewed(self.panel, self.at);
+        if let Some(scene) = viewed.and_then(|viewed| viewed.scene) {
+            scene.learn(moves);
+        }
+    }
+
+    /// Plays the image, or pauses it. One that does not move is left alone.
+    fn play_pause(&self, cx: &mut Context<'_, Self>) {
+        let _closed = self.workspace.update(cx, |ws, cx| {
+            let scene = ws.viewed(self.panel, self.at).and_then(|v| v.scene);
+            let done = match scene {
+                Some(scene) if matches!(self.shown, Shown::Picture(_)) => scene.press(),
+                _ => Err("Refused: the image is not loaded"),
+            };
+            ws.status = done.err().map(Into::into);
+            ws.data_revision += 1;
+            cx.notify();
+        });
+        cx.notify();
     }
 
     /// The size to make an image of `own` pixels at for its first frame, in
@@ -1413,6 +1476,8 @@ impl MediaViewer {
         let failed = matches!(self.shown, Shown::Failed);
         let stage = Rc::clone(&self.stage);
         let (zoom, offset) = (self.zoom, self.offset);
+        let scene = viewed.and_then(|v| v.scene.clone());
+        let moves = scene.as_ref().map_or_default(Scene::marks);
         // What a drawing made for paper stands on (DS-11).
         let white = if standing {
             viewed.is_some_and(|viewed| viewed.preview_on_white)
@@ -1427,6 +1492,7 @@ impl MediaViewer {
             .debug_selector(|| "media-viewer-stage".to_owned())
             .role(Role::Image)
             .aria_label(match &self.shown {
+                Shown::Picture(_) if moves.badge || moves.moving => "Animated image",
                 Shown::Picture(_) => "Image",
                 other => other.words(text),
             })
@@ -1460,6 +1526,10 @@ impl MediaViewer {
                             }
                             if standing {
                                 paint_standing(picture, at, window);
+                            } else if let Some(frame) =
+                                scene.as_ref().and_then(|s| s.frame(at, false, window, cx))
+                            {
+                                paint_made(frame, Cut::Square, at, window);
                             } else {
                                 paint_viewed(picture, at, window, cx);
                             }
@@ -1704,6 +1774,21 @@ impl MediaViewer {
             .map(|(image, stage)| scale_of(self.zoom, fitting(image, stage, display)));
         let file = self.at.file();
         let step = file.and_then(|file| ws.saving((self.place.0, self.place.1, file)));
+        let marks = viewed
+            .as_ref()
+            .and_then(|v| v.scene.as_ref())
+            .map(Scene::marks);
+        let marks = marks.filter(|_| matches!(self.shown, Shown::Picture(_)));
+        let play = marks
+            .filter(|marks| marks.badge || marks.moving)
+            .map(|marks| {
+                let (which, label) = if marks.moving {
+                    (Icon::Pause, "Pause animation")
+                } else {
+                    (Icon::Play, "Play animation")
+                };
+                small(which, "play_pause", label, Box::new(actions::PlayPause))
+            });
         let count = viewed
             .as_ref()
             .filter(|v| v.count > 1)
@@ -1804,6 +1889,7 @@ impl MediaViewer {
             .bg(t.overlay)
             .children(of_message)
             .children(count.map(muted))
+            .children(play)
             .children(of_text)
             .children(sizes)
             .children(save)
@@ -1852,9 +1938,9 @@ fn fitting(image: (u32, u32), stage: Pair, display: f32) -> u32 {
 
 /// The picture of `pixels`, made at `size`; none where they are not as many
 /// as they say.
-fn ready(pixels: PreviewPixels, size: (u32, u32)) -> Option<Picture> {
+fn ready(pixels: PreviewPixels, size: (u32, u32)) -> Option<LargeMade> {
     let image = RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba)?;
-    Some(Picture::large_at(image, size))
+    Some(large_made(image, size))
 }
 
 /// Where an image of `image` pixels is drawn in `stage`, from a whole device
@@ -2058,6 +2144,7 @@ impl Render for MediaViewer {
                 this.show_details(w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Retry, w, cx| this.retry(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::PlayPause, _, cx| this.play_pause(cx)))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
             .on_action(cx.listener(|this, _: &accounts::Reply, w, cx| {
                 this.ask(Workspace::reply_to_viewed, w, cx);

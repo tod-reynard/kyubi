@@ -6,8 +6,14 @@
 //!
 //! The process says what it is and what it could still reach ([`Hello`]),
 //! once. After that kyubi sends a [`Question`] and the file's bytes, and the
-//! process sends a [`Head`] and what that announces, the pixels of a picture or
-//! a drawing or the bytes of a cleaned font, and ends.
+//! process sends a [`Head`] and what that announces, the pixels of a picture
+//! or a drawing or the bytes of a cleaned font, and ends.
+//!
+//! One that was started for an animation (D752) gets the length of the file
+//! and its bytes, and says what it is ([`FilmOpened`]). Then it answers each
+//! [`FrameQuestion`] with a [`FrameHead`] and, for a frame, its pixels, until
+//! its input ends.
+//!
 //! `kyubi_core::decoding::PROTOCOL` counts the versions.
 //!
 //! What kyubi reads here a hostile process wrote. It reads fixed sizes, and
@@ -19,6 +25,7 @@ use std::time::Duration;
 use image::RgbaImage;
 use kyubi_core::decoding::drawing::DRAWING_LIMIT_MS;
 use kyubi_core::decoding::{Bound, MOST_CLEAN_BYTES, PROTOCOL, ProcessReport, Request};
+use kyubi_media::animation::Which;
 use kyubi_platform::Reach;
 
 use crate::theme::{Palette, Rgb};
@@ -286,7 +293,7 @@ impl Question {
     }
 }
 
-/// The status byte of a picture.
+/// The status byte of a picture whose file holds no other.
 const PICTURE: u8 = 0;
 /// The status byte of a file that is no picture kyubi shows, or no font it
 /// can clean.
@@ -295,6 +302,8 @@ const REFUSED: u8 = 1;
 const FILE: u8 = 2;
 /// The status byte of a drawing.
 const DRAWN: u8 = 3;
+/// The status byte of a picture whose file moves.
+const MOVING: u8 = 4;
 
 /// What the process says of the file of a drawing (D932, D933). Nothing holds
 /// it to the truth, so it decides only how large the drawing is laid out within
@@ -328,8 +337,15 @@ impl Says {
 /// The start of the answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Head {
-    /// The pixels of a picture of this width and height follow.
-    Picture(u32, u32),
+    /// A picture, whose pixels follow.
+    Picture {
+        /// Its width.
+        width: u32,
+        /// Its height.
+        height: u32,
+        /// Whether its file moves, where that was looked at.
+        moves: bool,
+    },
     /// The pixels of a drawing of this width and height follow, and this is
     /// what its file says.
     Drawing(u32, u32, Says),
@@ -346,21 +362,31 @@ impl Head {
     ///
     /// When the pipe is closed.
     pub fn write(self, out: &mut impl Write) -> io::Result<()> {
-        let sides = |width, height| u64::from(width) | u64::from(height) << 32;
-        let (status, size) = match self {
-            Self::Picture(width, height) => (PICTURE, sides(width, height)),
-            Self::Drawing(width, height, _) => (DRAWN, sides(width, height)),
-            Self::File(length) => (FILE, length),
-            Self::Refused => (REFUSED, 0),
-        };
-        let mut head = Vec::with_capacity(14);
-        head.push(status);
-        head.extend_from_slice(&size.to_le_bytes());
-        if let Self::Drawing(_, _, says) = self {
-            head.extend_from_slice(&says.own_side.to_le_bytes());
-            head.push(u8::from(says.follows_theme) | u8::from(says.missing_text) << 1);
+        match self {
+            Self::Picture {
+                width,
+                height,
+                moves: false,
+            } => status(out, PICTURE, [width, height]),
+            Self::Picture {
+                width,
+                height,
+                moves: true,
+            } => status(out, MOVING, [width, height]),
+            Self::Drawing(width, height, says) => {
+                let mut head = Vec::with_capacity(14);
+                status(&mut head, DRAWN, [width, height])?;
+                head.extend_from_slice(&says.own_side.to_le_bytes());
+                head.push(u8::from(says.follows_theme) | u8::from(says.missing_text) << 1);
+                out.write_all(&head)
+            }
+            Self::File(length) => {
+                let mut head = vec![FILE];
+                head.extend_from_slice(&length.to_le_bytes());
+                out.write_all(&head)
+            }
+            Self::Refused => status(out, REFUSED, [0, 0]),
         }
-        out.write_all(&head)
     }
 
     /// Reads it.
@@ -370,17 +396,173 @@ impl Head {
     /// When the pipe ends first, or the answer is neither a picture, a drawing,
     /// a file nor a refusal.
     pub fn read(from: &mut impl Read) -> io::Result<Self> {
-        let [status] = array(from)?;
-        let low = u32::from_le_bytes(array(from)?);
-        let high = u32::from_le_bytes(array(from)?);
-        match (status, low, high) {
-            (PICTURE, width, height) => Ok(Self::Picture(width, height)),
-            (DRAWN, width, height) => Ok(Self::Drawing(width, height, Says::read(from)?)),
-            (FILE, low, high) => Ok(Self::File(u64::from(low) | u64::from(high) << 32)),
-            (REFUSED, 0, 0) => Ok(Self::Refused),
+        match read_status(from)? {
+            (byte @ (PICTURE | MOVING), [width, height]) => Ok(Self::Picture {
+                width,
+                height,
+                moves: byte == MOVING,
+            }),
+            (DRAWN, [width, height]) => Ok(Self::Drawing(width, height, Says::read(from)?)),
+            (FILE, [low, high]) => Ok(Self::File(u64::from(low) | u64::from(high) << 32)),
+            (REFUSED, [0, 0]) => Ok(Self::Refused),
             _ => Err(io::ErrorKind::InvalidData.into()),
         }
     }
+}
+
+/// What the file of an animation proved to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilmOpened {
+    /// It moves, in pictures of this size.
+    Plays {
+        /// Their width.
+        width: u32,
+        /// Their height.
+        height: u32,
+    },
+    /// It is no picture kyubi shows.
+    Refused,
+    /// It stands still.
+    Still,
+    /// Its pictures are larger than any that plays.
+    TooLarge,
+}
+
+impl FilmOpened {
+    /// Sends it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe is closed.
+    pub fn write(self, out: &mut impl Write) -> io::Result<()> {
+        match self {
+            Self::Plays { width, height } => status(out, 0, [width, height]),
+            Self::Refused => status(out, 1, [0, 0]),
+            Self::Still => status(out, 2, [0, 0]),
+            Self::TooLarge => status(out, 3, [0, 0]),
+        }
+    }
+
+    /// Reads it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe ends first, or it is no such answer.
+    pub fn read(from: &mut impl Read) -> io::Result<Self> {
+        match read_status(from)? {
+            (0, [width, height]) => Ok(Self::Plays { width, height }),
+            (1, [0, 0]) => Ok(Self::Refused),
+            (2, [0, 0]) => Ok(Self::Still),
+            (3, [0, 0]) => Ok(Self::TooLarge),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+}
+
+/// What the process of an animation is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameQuestion {
+    /// Which frame.
+    pub which: Which,
+    /// The width it is to have, at least 1 and at most the picture's own.
+    pub width: u32,
+    /// The height, likewise.
+    pub height: u32,
+}
+
+impl FrameQuestion {
+    /// Sends it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe is closed.
+    pub fn write(self, out: &mut impl Write) -> io::Result<()> {
+        let which = match self.which {
+            Which::Next => 1,
+            Which::Again => 2,
+        };
+        status(out, which, [self.width, self.height])
+    }
+
+    /// Reads it, or nothing where no more questions come.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe ends within it, or it asks for neither frame.
+    pub fn read(from: &mut impl Read) -> io::Result<Option<Self>> {
+        let mut which = [0];
+        if from.read(&mut which)? == 0 {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            which: match which {
+                [1] => Which::Next,
+                [2] => Which::Again,
+                _ => return Err(io::ErrorKind::InvalidData.into()),
+            },
+            width: u32::from_le_bytes(array(from)?),
+            height: u32::from_le_bytes(array(from)?),
+        }))
+    }
+}
+
+/// The start of the answer to a [`FrameQuestion`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameHead {
+    /// The frame, whose pixels follow, blue first: as many as were asked for.
+    Frame {
+        /// How many milliseconds the file says it lasts.
+        stated_ms: u32,
+    },
+    /// The file has been shown as often as it asks to be.
+    Ended,
+    /// It holds nothing that can be decoded.
+    Failed,
+}
+
+impl FrameHead {
+    /// Sends it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe is closed.
+    pub fn write(self, out: &mut impl Write) -> io::Result<()> {
+        match self {
+            Self::Frame { stated_ms } => status(out, 0, [stated_ms]),
+            Self::Ended => status(out, 1, [0]),
+            Self::Failed => status(out, 2, [0]),
+        }
+    }
+
+    /// Reads it.
+    ///
+    /// # Errors
+    ///
+    /// When the pipe ends first, or it is no such answer.
+    pub fn read(from: &mut impl Read) -> io::Result<Self> {
+        match read_status(from)? {
+            (0, [stated_ms]) => Ok(Self::Frame { stated_ms }),
+            (1, [0]) => Ok(Self::Ended),
+            (2, [0]) => Ok(Self::Failed),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+}
+
+/// Sends a status byte and the numbers that belong to it, at once.
+fn status<const N: usize>(out: &mut impl Write, byte: u8, numbers: [u32; N]) -> io::Result<()> {
+    let mut all = vec![byte];
+    all.extend(numbers.into_iter().flat_map(u32::to_le_bytes));
+    out.write_all(&all)
+}
+
+fn read_status<const N: usize>(from: &mut impl Read) -> io::Result<(u8, [u32; N])> {
+    let [byte] = array(from)?;
+    let mut numbers = [0; N];
+    for number in &mut numbers {
+        *number = u32::from_le_bytes(array(from)?);
+    }
+    Ok((byte, numbers))
 }
 
 /// Reads the pixels of a picture of `width` by `height`, where `bytes` is what
@@ -445,7 +627,9 @@ mod tests {
     use kyubi_core::decoding::{ProcessReport, Starts, started};
     use kyubi_platform::Reach;
 
-    use super::{Head, Hello, Kind, Question, Says, Wanted};
+    use super::{
+        FilmOpened, FrameHead, FrameQuestion, Head, Hello, Kind, Question, Says, Wanted, Which,
+    };
     use crate::theme::Palette;
 
     type Tells = fn(&ProcessReport) -> bool;
@@ -483,7 +667,16 @@ mod tests {
             missing_text,
         };
         for head in [
-            Head::Picture(3, 4),
+            Head::Picture {
+                width: 3,
+                height: 4,
+                moves: false,
+            },
+            Head::Picture {
+                width: 3,
+                height: 4,
+                moves: true,
+            },
             Head::Drawing(3, 4, says(5, true, false)),
             Head::Drawing(3, 4, says(u32::MAX, false, true)),
             Head::File(1 << 33),
@@ -500,7 +693,7 @@ mod tests {
         let mut sent = Vec::new();
         Head::Refused.write(&mut sent).expect("a Vec takes it");
         let mut other = sent.clone();
-        other[0] = 4;
+        other[0] = 5;
         Head::read(&mut &*other).expect_err("no such answer");
         let mut marked = Vec::new();
         Head::Drawing(3, 4, Says::default())
@@ -510,6 +703,49 @@ mod tests {
         Head::read(&mut &*marked).expect_err("no such mark");
         sent[1] = 1;
         Head::read(&mut &*sent).expect_err("nothing follows a refusal");
+    }
+
+    #[test]
+    fn what_is_said_of_an_animation_is_read_as_it_was_written() {
+        for opened in [
+            FilmOpened::Plays {
+                width: 3,
+                height: 4,
+            },
+            FilmOpened::Refused,
+            FilmOpened::Still,
+            FilmOpened::TooLarge,
+        ] {
+            let mut sent = Vec::new();
+            opened.write(&mut sent).expect("a Vec takes it");
+            assert_eq!(FilmOpened::read(&mut &*sent).expect("whole"), opened);
+            sent[0] += 4;
+            FilmOpened::read(&mut &*sent).expect_err("no such answer");
+        }
+        for which in [Which::Next, Which::Again] {
+            let question = FrameQuestion {
+                which,
+                width: 640,
+                height: 1,
+            };
+            let mut sent = Vec::new();
+            question.write(&mut sent).expect("a Vec takes it");
+            let read = FrameQuestion::read(&mut &*sent).expect("whole");
+            assert_eq!(read, Some(question));
+            FrameQuestion::read(&mut &sent[..5]).expect_err("cut short");
+        }
+        assert_eq!(FrameQuestion::read(&mut &[][..]).expect("none"), None);
+        for head in [
+            FrameHead::Frame { stated_ms: 40 },
+            FrameHead::Ended,
+            FrameHead::Failed,
+        ] {
+            let mut sent = Vec::new();
+            head.write(&mut sent).expect("a Vec takes it");
+            assert_eq!(FrameHead::read(&mut &*sent).expect("whole"), head);
+            sent[0] += 3;
+            FrameHead::read(&mut &*sent).expect_err("no such answer");
+        }
     }
 
     /// Each thing a process can reach reaches the core as itself, and what

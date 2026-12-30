@@ -185,12 +185,13 @@ pub closed spec fn spec_file_step(facts: FileFacts) -> FileStep {
 
 /// AM-11. Whether a picture has the button that pauses it: outside the
 /// viewer, on one that moves under the pointer, and would be wanted to move
-/// if neither the pointer nor the selection were on it.
+/// without the pointer on it. One whose message is selected would be, with
+/// `hover` too.
 pub closed spec fn spec_shows_pause(facts: PlayFacts, now: Motion, ended: bool) -> bool {
     &&& !facts.viewer
     &&& spec_moving(now, ended)
     &&& facts.pointed
-    &&& spec_wanted(PlayFacts { pointed: false, selected: false, ..facts })
+    &&& spec_wanted(PlayFacts { pointed: false, ..facts })
 }
 
 /// The setting `timeline.animated_images`.
@@ -336,9 +337,27 @@ pub fn motion(facts: PlayFacts) -> (motion: Motion)
         motion is Still <==> facts.pressed is None && (facts.reduced_motion || (!facts.viewer && (
         facts.setting is Never || (facts.setting is Hover && !facts.pointed && !facts.selected)))),
 {
-    // The stub of the frozen spec: nothing ever moves.
-    let _ = facts;
-    Motion::Still
+    if facts.viewer {
+        return match facts.pressed {
+            Some(true) => Motion::Plays,
+            Some(false) => Motion::Holds,
+            None => if facts.reduced_motion {
+                Motion::Still
+            } else {
+                Motion::Plays
+            },
+        };
+    }
+    if let Some(false) = facts.pressed {
+        return Motion::Holds;
+    }
+    if !wanted(facts) {
+        Motion::Still
+    } else if facts.active && !facts.covered && facts.on_screen {
+        Motion::Plays
+    } else {
+        Motion::Holds
+    }
 }
 
 /// AM-3. What a press of a picture's badge, key or button asks for: play
@@ -355,9 +374,7 @@ pub fn press(now: Motion, ended: bool) -> (play: bool)
         now is Holds ==> play,
         now is Still ==> play,
 {
-    // The stub of the frozen spec: a press always pauses.
-    let _ = (now, ended);
-    false
+    !moving(now, ended)
 }
 
 /// AM-4. Whether playing a picture may be tried at all. `pressed` says that
@@ -376,9 +393,25 @@ pub fn worth_trying(facts: MoveFacts, pressed: bool) -> (tried: bool)
         tried <==> facts.part is Sticker || facts.part is Emoji || facts.kind is Gif
             || facts.kind is Apng || facts.kind is WebP),
 {
-    // The stub of the frozen spec: nothing is ever tried.
-    let _ = (facts, pressed);
-    false
+    if let Some(moves) = facts.learned {
+        return moves;
+    }
+    if let ImageKind::Jpeg = facts.kind {
+        return false;
+    }
+    if pressed {
+        return true;
+    }
+    if let Some(moves) = facts.stated {
+        return moves;
+    }
+    match facts.part {
+        PicturePart::Sticker | PicturePart::Emoji => true,
+        PicturePart::Image => match facts.kind {
+            ImageKind::Gif | ImageKind::Apng | ImageKind::WebP => true,
+            ImageKind::Png | ImageKind::Jpeg | ImageKind::Other => false,
+        },
+    }
 }
 
 /// AM-5. Whether a picture carries the badge that says it can move: an image
@@ -401,9 +434,17 @@ pub fn shows_badge(facts: MoveFacts, now: Motion, ended: bool) -> (badge: bool)
                 || facts.kind is Apng)
         },
 {
-    // The stub of the frozen spec: no badge at all.
-    let _ = (facts, now, ended);
-    false
+    if let PicturePart::Emoji = facts.part {
+        return false;
+    }
+    if moving(now, ended) {
+        return false;
+    }
+    match (facts.learned, facts.stated) {
+        (Some(moves), _) => moves,
+        (None, Some(moves)) => moves && !matches!(facts.kind, ImageKind::Jpeg),
+        (None, None) => matches!(facts.kind, ImageKind::Gif | ImageKind::Apng),
+    }
 }
 
 /// AM-10. What is done about the file of a picture that is not at hand.
@@ -455,27 +496,41 @@ pub fn file_step(facts: FileFacts) -> (step: FileStep)
             }
         },
 {
-    // The stub of the frozen spec: no file ever comes.
-    let _ = (facts, PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES);
-    FileStep::Nothing
+    let plays = matches!(facts.motion, Motion::Plays);
+    if !plays || !facts.tried || !(facts.pressed || facts.rested) {
+        FileStep::Nothing
+    } else if over(facts.size, PREVIEW_CLICK_BYTES) {
+        FileStep::TooLarge
+    } else if facts.local {
+        FileStep::Fetch
+    } else if facts.pressed {
+        if facts.loads {
+            FileStep::Fetch
+        } else {
+            FileStep::Nothing
+        }
+    } else if facts.loads && !over(facts.size, PREVIEW_AUTO_BYTES) {
+        FileStep::Fetch
+    } else {
+        FileStep::WaitsForPress
+    }
 }
 
 /// AM-11. Whether a picture has the button that pauses it, outside the
 /// viewer: while it moves under the pointer and would go on without the
-/// pointer and the selection. `now` and `ended` are as in [`press`]. Not to be
-/// asked of a custom emoji, which has no room for a button: `facts` do not say
-/// what the picture is.
+/// pointer, as one does whose message is selected. `now` and `ended` are as
+/// in [`press`]. Not to be asked of a custom emoji, which has no room for a
+/// button: `facts` do not say what the picture is.
 pub fn shows_pause(facts: PlayFacts, now: Motion, ended: bool) -> (shown: bool)
     ensures
         shown == spec_shows_pause(facts, now, ended),
         // Without its steps.
         shown <==> !facts.viewer && now is Plays && !ended && facts.pointed && (facts.pressed
-            == Some(true) || (facts.pressed is None && facts.setting is Always
-            && !facts.reduced_motion)),
+            == Some(true) || (facts.pressed is None && !facts.reduced_motion && (
+        facts.setting is Always || (facts.setting is Hover && facts.selected)))),
 {
-    // The stub of the frozen spec: no button at all.
-    let _ = (facts, now, ended);
-    false
+    let left = PlayFacts { pointed: false, ..facts };
+    !facts.viewer && moving(now, ended) && facts.pointed && wanted(left)
 }
 
 /// AM-6. How many milliseconds a frame is shown whose file gives it
@@ -491,13 +546,19 @@ pub fn frame_time(stated_ms: u32) -> (time: u32)
         10 < stated_ms < 20 ==> time == 20,
         stated_ms <= 10 ==> time == 100,
 {
-    // The stub of the frozen spec: what the file says.
-    stated_ms
+    if stated_ms <= 10 {
+        100
+    } else if stated_ms < 20 {
+        20
+    } else {
+        stated_ms
+    }
 }
 
 /// AM-7. The bytes an animation of `width` by `height` pixels is counted at
 /// while it is open, or `u64::MAX` where they are more than that. Both sides
-/// are the file's own, read from its header, and never what its event says.
+/// are the file's own, as the decoding process reads them, and never what its
+/// event says.
 pub fn cost(width: u32, height: u32) -> (bytes: u64)
     ensures
         spec_cost(width as int, height as int) <= u64::MAX ==> bytes == spec_cost(
@@ -509,15 +570,16 @@ pub fn cost(width: u32, height: u32) -> (bytes: u64)
         bytes <= width * height * 12,
         bytes < u64::MAX ==> bytes == width * height * 12,
 {
-    // The stub of the frozen spec: nothing costs anything.
-    let _ = (width, height);
-    0
+    proof {
+        lemma_pixels_fit(width, height);
+    }
+    (u64::from(width) * u64::from(height)).saturating_mul(12)
 }
 
 /// AM-7. Whether one more animation, of `width` by `height` pixels, may play
 /// beside the `playing` that a window has open, which hold `held` bytes by
-/// [`cost`]. Both sides are the file's own, read from its header, and never
-/// what its event says, which its sender chose.
+/// [`cost`]. Both sides are the file's own, as the decoding process reads them,
+/// and never what its event says, which its sender chose.
 pub fn admitted(playing: u32, held: u64, width: u32, height: u32) -> (may: bool)
     ensures
         may == spec_admitted(playing as int, held as int, width as int, height as int),
@@ -533,9 +595,15 @@ pub fn admitted(playing: u32, held: u64, width: u32, height: u32) -> (may: bool)
             ||| held + width * height * 12 > 268_435_456
         },
 {
-    // The stub of the frozen spec: nothing may play.
-    let _ = (playing, held, width, height);
-    false
+    proof {
+        lemma_pixels_fit(width, height);
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if width == 0 || height == 0 || pixels > 3840 * 2160 || playing >= 64 {
+        return false;
+    }
+    let limit: u64 = 256 * 1024 * 1024;
+    held <= limit && cost(width, height) <= limit - held
 }
 
 /// AM-8. The setting that holds for a picture. `in_room` says that it is drawn
@@ -561,9 +629,66 @@ pub fn animated_images(
         !in_room && account is Some ==> chosen == account->0,
         !in_room && account is None ==> chosen is Hover,
 {
-    // The stub of the frozen spec: the default, whatever is set.
-    let _ = (in_room, room, account);
-    AnimatedImages::Hover
+    if in_room {
+        match room {
+            Some(chosen) => chosen,
+            None => AnimatedImages::Never,
+        }
+    } else {
+        match account {
+            Some(chosen) => chosen,
+            None => AnimatedImages::Hover,
+        }
+    }
+}
+
+/// Whether a picture outside the viewer is to move, as [`motion`] and
+/// [`shows_pause`] ask it.
+fn wanted(facts: PlayFacts) -> (wanted: bool)
+    ensures
+        wanted == spec_wanted(facts),
+{
+    match facts.pressed {
+        Some(play) => play,
+        None => !facts.reduced_motion && match facts.setting {
+            AnimatedImages::Always => true,
+            AnimatedImages::Hover => facts.pointed || facts.selected,
+            AnimatedImages::Never => false,
+        },
+    }
+}
+
+/// Whether a picture moves on the screen.
+fn moving(now: Motion, ended: bool) -> (moving: bool)
+    ensures
+        moving == spec_moving(now, ended),
+{
+    matches!(now, Motion::Plays) && !ended
+}
+
+/// Whether a size is known and over `limit`.
+fn over(size: Option<u64>, limit: u64) -> (over: bool)
+    ensures
+        over == spec_over(size, limit),
+{
+    match size {
+        Some(size) => size > limit,
+        None => false,
+    }
+}
+
+/// The pixels of any picture fit in a `u64`, and one with both sides has some.
+proof fn lemma_pixels_fit(width: u32, height: u32)
+    ensures
+        0 <= width * height <= u64::MAX,
+        width > 0 && height > 0 ==> width * height >= 1,
+{
+    assert(0 <= width * height <= u32::MAX * u32::MAX) by (nonlinear_arith)
+        requires
+            0 <= width <= u32::MAX,
+            0 <= height <= u32::MAX,
+    ;
+    assert(width > 0 && height > 0 ==> width * height >= 1) by (nonlinear_arith);
 }
 
 /// AM-1. The viewer hears what was pressed there and the system's wish for
@@ -937,8 +1062,8 @@ pub proof fn lemma_am10_fetches_in_values()
 }
 
 /// AM-11. The button is on what moves under the pointer and would go on once
-/// the pointer and the selection left it, and on nothing that would stop
-/// then. A press of it asks for a pause.
+/// the pointer left it, and on nothing that would stop then. A press of it
+/// asks for a pause.
 pub proof fn lemma_am11_the_button_is_on_what_goes_on(facts: PlayFacts, now: Motion, ended: bool)
     requires
         !facts.viewer,
@@ -946,7 +1071,6 @@ pub proof fn lemma_am11_the_button_is_on_what_goes_on(facts: PlayFacts, now: Mot
         ({
             let left = PlayFacts {
                 pointed: false,
-                selected: false,
                 active: true,
                 covered: false,
                 on_screen: true,
@@ -973,9 +1097,11 @@ pub proof fn lemma_am11_never_beside_the_badge(
 }
 
 /// AM-11. D750 in values, for a picture that plays under the pointer: with
-/// `hover` it has no button, with `always` it has one, and so it has under
-/// each setting once play was pressed; none without the pointer, none in the
-/// viewer, and none once it ended.
+/// `hover` it has no button, but has one while its message is selected; with
+/// `always` it has one, and so it has under each setting once play was
+/// pressed. The selection gives none with `never`, nor where the system asks
+/// for less motion. There is none without the pointer, none in the viewer,
+/// and none once it ended.
 pub proof fn lemma_am11_buttons_in_values()
     ensures
         ({
@@ -984,17 +1110,23 @@ pub proof fn lemma_am11_buttons_in_values()
                 setting: AnimatedImages::Hover,
                 pressed: None,
                 pointed: true,
-                selected: true,
+                selected: false,
                 active: true,
                 covered: false,
                 on_screen: true,
                 reduced_motion: false,
             };
+            let selected = PlayFacts { selected: true, ..hover };
             let always = PlayFacts { setting: AnimatedImages::Always, ..hover };
             let pressed = PlayFacts { pressed: Some(true), ..hover };
             let never = PlayFacts { setting: AnimatedImages::Never, ..pressed };
             let shown = |facts: PlayFacts| spec_shows_pause(facts, Motion::Plays, false);
             &&& !shown(hover)
+            &&& shown(selected)
+            &&& !shown(PlayFacts { pointed: false, ..selected })
+            &&& !shown(PlayFacts { setting: AnimatedImages::Never, ..selected })
+            &&& !shown(PlayFacts { reduced_motion: true, ..selected })
+            &&& !shown(PlayFacts { pressed: Some(false), ..selected })
             &&& shown(always)
             &&& shown(pressed)
             &&& shown(never)

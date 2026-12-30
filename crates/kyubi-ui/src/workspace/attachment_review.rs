@@ -71,6 +71,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use super::badges::Badged as _;
 use super::broadcast::{ForwardRoom, SeveralFile, rooms_text};
 use super::key_tip::Words;
+use super::motions::{Made, Scene, Source, Spot, UNSAID, moving};
 use super::navigator_view::id_wrap;
 use super::previews::in_words;
 use super::saved_layouts::PanelAt;
@@ -116,6 +117,8 @@ pub mod actions {
             /// Ask for original quality, or drop the request: the file is
             /// processed again.
             ToggleOriginalQuality,
+            /// Play the animated image under review, or pause it.
+            PlayPicture,
             /// Confirm every kind of thing found in the attachment, or take
             /// the confirmation back.
             ConfirmFindings,
@@ -133,6 +136,7 @@ pub(super) enum ReviewStep {
     NextName,
     ToggleOriginalQuality,
     ConfirmFindings,
+    PlayPicture,
 }
 
 /// The most lines of a caption the dialog shows at once; past them it
@@ -717,6 +721,15 @@ impl Workspace {
                 }
                 draft.confirmed = !draft.confirmed;
             }
+            ReviewStep::PlayPicture => {
+                let scene = self
+                    .review_dialogs
+                    .dialogs
+                    .get(&raw)
+                    .and_then(|draft| self.review_scene(raw, draft));
+                let done = scene.map_or(Err("Refused: there is no picture"), |s| s.press());
+                self.status = done.err().map(Into::into);
+            }
             ReviewStep::ToggleOriginalQuality => {
                 draft.original_quality = !draft.original_quality;
                 draft.original_quality_set = true;
@@ -1031,7 +1044,7 @@ impl Workspace {
                         // In a narrow panel the lines go under the picture.
                         .flex_wrap()
                         .gap(scaled(12.))
-                        .children(Self::review_picture(&base, draft))
+                        .children(self.review_picture(p, &base, draft, cx))
                         .child(
                             div()
                                 .debug_selector(|| format!("attachment-lines-{p}"))
@@ -1078,10 +1091,43 @@ impl Workspace {
         )
     }
 
+    /// The prepared item as it plays, for one that moves (D750).
+    fn review_scene(&self, p: u64, draft: &ReviewDraft) -> Option<Scene> {
+        let Stage::Ready(review) = &draft.stage else {
+            return None;
+        };
+        let at = self.messages_at(self.panel_numbered(p)?)?;
+        let source = Source::Attachment(at.account, at.room, review.item);
+        let mut facts = UNSAID;
+        facts.learned = Some(review.animated);
+        review
+            .animated
+            .then(|| Scene::of(&self.motions, source, facts, Spot::Review(p)))
+    }
+
     /// The picture of what would be uploaded, when it is one kyubi decodes.
-    fn review_picture(base: &str, draft: &ReviewDraft) -> Option<AnyElement> {
+    fn review_picture(
+        &self,
+        p: u64,
+        base: &str,
+        draft: &ReviewDraft,
+        cx: &gpui::App,
+    ) -> Option<AnyElement> {
         let picture = Rc::clone(draft.picture.as_ref()?);
         let (width, height) = preview_size(None, Some(picture.dimensions()), PICTURE_MOST);
+        let scene = self.review_scene(p, draft);
+        let button = scene.as_ref().and_then(|scene| {
+            let play = Box::new(actions::PlayPicture);
+            let caption = draft.caption.read(cx).focus_handle(cx);
+            self.play_button(base, scene, (width, height), play, vec![caption])
+        });
+        let cut = Cut::Rounded(RADIUS_CONTROL);
+        let drawn = match scene {
+            Some(scene) => moving(picture, scene, cut, Made::Later)
+                .size_full()
+                .into_any_element(),
+            None => pictured_later(picture, cut).size_full().into_any_element(),
+        };
         Some(
             div()
                 .id(SharedString::from(format!("{base}.picture")))
@@ -1092,7 +1138,8 @@ impl Workspace {
                 .flex_none()
                 .w(scaled(width))
                 .h(scaled(height))
-                .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
+                .child(drawn)
+                .children(button)
                 .into_any_element(),
         )
     }
@@ -1369,15 +1416,12 @@ fn what_it_is(review: &Review) -> String {
     }
 }
 
-/// What of a picture the dialog does not show: the frames of an animation
-/// after the first, and a picture over the preview's bounds.
+/// What of a picture the dialog does not show: one over the preview's bounds.
 const fn not_pictured(review: &Review) -> Option<&'static str> {
     if review.dimensions.is_none() {
         None
     } else if review.picture.is_none() {
         Some("Too large to be shown here")
-    } else if review.animated {
-        Some("An animation: only a still picture of it is shown here")
     } else {
         None
     }

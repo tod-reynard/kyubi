@@ -33,6 +33,7 @@ use kyubi_decoder::{Decoder, Kind, NotDecoded};
 use crate::device_px::{device_span, thumbnail_size};
 use crate::theme::scaled;
 use crate::theme::shape::Corner;
+use crate::workspace::Scene;
 
 /// How many sizes of one picture are kept: a window moved to a display of
 /// another scale, a zoom, or a picture drawn at two sizes at once (the rail
@@ -69,6 +70,8 @@ pub(crate) struct Picture {
     making: RefCell<HashSet<(u32, u32)>>,
     /// How many sizes are kept.
     most: usize,
+    /// What it plays as, for a custom emoji that may move (D750).
+    scene: Option<Scene>,
 }
 
 impl Picture {
@@ -79,7 +82,22 @@ impl Picture {
             sizes: RefCell::default(),
             making: RefCell::default(),
             most: SIZES_KEPT,
+            scene: None,
         }
+    }
+
+    /// The picture, which may move as `scene` says wherever it is drawn as a
+    /// custom emoji.
+    pub(crate) fn with_scene(self, scene: Scene) -> Self {
+        Self {
+            scene: Some(scene),
+            ..self
+        }
+    }
+
+    /// What it plays as, if it may move.
+    pub(crate) const fn scene(&self) -> Option<&Scene> {
+        self.scene.as_ref()
     }
 
     /// The picture of `pixels`, which may be 64 MiB of them, of which few
@@ -91,12 +109,11 @@ impl Picture {
         }
     }
 
-    /// [`Self::large`] with `size` made, as [`viewed_size`] gives it, so that
-    /// the first frame it is drawn in has something to draw. That takes long:
-    /// call it off the main thread.
-    pub(crate) fn large_at(pixels: RgbaImage, (width, height): (u32, u32)) -> Self {
+    /// [`Self::large`] of what [`large_made`] made, so that the first frame it
+    /// is drawn in has something to draw.
+    pub(crate) fn large_at((pixels, size, image): LargeMade) -> Self {
         let picture = Self::large(pixels);
-        let _kept = picture.at(width, height);
+        picture.keep(size, image);
         picture
     }
 
@@ -142,6 +159,16 @@ impl Picture {
         let sizes = self.sizes.borrow();
         sizes.back().map(|(_, image)| Arc::clone(image))
     }
+}
+
+/// A large picture's pixels, and the picture made of them at one size.
+pub(crate) type LargeMade = (RgbaImage, (u32, u32), Arc<RenderImage>);
+
+/// `pixels` made at `size`, as [`viewed_size`] gives it. That takes long: call
+/// it off the main thread.
+pub(crate) fn large_made(pixels: RgbaImage, size: (u32, u32)) -> LargeMade {
+    let image = rendered(&pixels, size.0, size.1);
+    (pixels, size, image)
 }
 
 /// `pixels` covering `width` by `height` device pixels, in BGRA as GPUI
@@ -192,7 +219,7 @@ pub(crate) enum Cut {
 pub(crate) fn pictured(picture: Rc<Picture>, cut: Cut) -> Canvas<()> {
     canvas(
         |_, _, _| {},
-        move |bounds, (), window, _| paint(&picture, cut, bounds, window),
+        move |bounds, (), window, _| paint_now(&picture, cut, bounds, window),
     )
 }
 
@@ -212,7 +239,7 @@ pub(crate) fn pictured_later(picture: Rc<Picture>, cut: Cut) -> Canvas<()> {
 
 /// Paints `picture` over `bounds` made at `size`, or the size made last until
 /// that one is made.
-fn paint_later(
+pub(crate) fn paint_later(
     picture: &Rc<Picture>,
     size: (u32, u32),
     cut: Cut,
@@ -246,7 +273,7 @@ pub(crate) fn paint_viewed(
 
 /// Paints a small `picture` over `bounds`, as [`pictured`] does.
 pub(crate) fn paint_whole(picture: &Picture, bounds: Bounds<Pixels>, window: &mut Window) {
-    paint(picture, Cut::Square, bounds, window);
+    paint_now(picture, Cut::Square, bounds, window);
 }
 
 /// [`paint_viewed`] for a preview that stands in for the picture. It is small
@@ -274,22 +301,27 @@ pub(crate) fn viewed_size(
 }
 
 /// The device pixels `bounds` cover, or `None` where they cover none.
-fn covered(bounds: Bounds<Pixels>, window: &Window) -> Option<(u32, u32)> {
+pub(crate) fn covered(bounds: Bounds<Pixels>, window: &Window) -> Option<(u32, u32)> {
     let scale = window.scale_factor();
     let width = device_span(bounds.origin.x.into(), bounds.size.width.into(), scale);
     let height = device_span(bounds.origin.y.into(), bounds.size.height.into(), scale);
     (width > 0 && height > 0).then_some((width, height))
 }
 
-/// Paints `picture` over `bounds`.
-fn paint(picture: &Picture, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
+/// Paints `picture` over `bounds`, made at its size while the frame waits.
+pub(crate) fn paint_now(picture: &Picture, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
     if let Some((width, height)) = covered(bounds, window) {
         paint_made(picture.at(width, height), cut, bounds, window);
     }
 }
 
 /// Paints `image` over `bounds`, cut to `cut`.
-fn paint_made(image: Arc<RenderImage>, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
+pub(crate) fn paint_made(
+    image: Arc<RenderImage>,
+    cut: Cut,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
     let radius = match cut {
         Cut::Square => px(0.),
         Cut::Rounded(radius) => radius.to_pixels(window.rem_size()),
@@ -502,7 +534,7 @@ async fn decoded(decoder: &Decoder, bytes: &Arc<[u8]>, cx: &AsyncApp) -> Option<
             .background_executor()
             .spawn(async move { decoder.picture(Kind::Thumbnail, THUMBNAIL_SIDE, &source) });
         match decoding.await {
-            Ok(pixels) => return Some(Thumbnail::Decoded(Rc::new(Picture::new(pixels)))),
+            Ok(made) => return Some(Thumbnail::Decoded(Rc::new(Picture::new(made.image)))),
             Err(NotDecoded::Refused) => return Some(Thumbnail::Failed),
             Err(NotDecoded::Unavailable) => {
                 cx.background_executor().timer(waits.next()?).await;

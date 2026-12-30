@@ -325,6 +325,16 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "the_shorter_side_is_the_one_asked_for",
         Class::Decoding,
     ),
+    (
+        "crates/kyubi-media/src/animation.rs",
+        "open",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/animation.rs",
+        "reel",
+        Class::Decoding,
+    ),
     ("crates/kyubi-media/src/item.rs", "new", Class::Decoding),
     (
         "crates/kyubi-media/src/process.rs",
@@ -343,6 +353,7 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::Decoding,
     ),
     ("crates/kyubi-decoder/src/lib.rs", "decode", Class::Decoding),
+    ("crates/kyubi-decoder/src/lib.rs", "film", Class::Decoding),
     (
         "crates/kyubi-decoder/src/lib.rs",
         "clean_font",
@@ -366,7 +377,12 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     ("crates/kyubi-decoder/src/main.rs", "serve", Class::Decoding),
     (
         "crates/kyubi-decoder/src/client.rs",
-        "in_this_process",
+        "picture_here",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-decoder/src/client.rs",
+        "drawing_here",
         Class::Decoding,
     ),
     (

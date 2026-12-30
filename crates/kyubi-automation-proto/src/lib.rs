@@ -684,6 +684,9 @@ pub struct ViewerSnapshot {
     /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
     /// `failed`.
     pub image: String,
+    /// What the image does (D750, protocol 84): `plays`, `holds` its frame,
+    /// `ended` after its last round, or `still`.
+    pub motion: String,
     /// What a text file is shown as (D570, protocol 61): `text`, or for a
     /// Markdown file `document` or `source`
     /// (`media_viewer::ToggleSource`); none for an image, and until it is
@@ -2728,6 +2731,11 @@ pub struct RichSnapshot {
     /// `kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).
     #[serde(default)]
     pub image: Option<String>,
+    /// What an image that may move does (D750, protocol 84): `plays`,
+    /// `holds` its frame, `ended` after its last round, or `still`; none for
+    /// any other row. Its button is `….image.play` or `….image.pause`.
+    #[serde(default)]
+    pub motion: Option<String>,
     /// Where the save of the message's file is (D300, protocol 40): `here`
     /// while there is none, `fetching`, `asking` while the save dialog is
     /// open, or `writing`; none for a row without a file.

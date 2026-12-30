@@ -241,6 +241,11 @@
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
 //!
+//! For animated pictures: whether one plays, holds its frame or stands still,
+//! what a press of its badge does, which are tried and which carry a badge or
+//! a button that pauses them, when a picture's file is fetched, how long a
+//! frame lasts, and how many play at once ([`animation`]).
+//!
 //! For the lists in which several things can be ticked: what a click, a key or
 //! a new listing does to the ticks, which things an act takes, and to which of
 //! several messages a reaction is added ([`ticks`]).
@@ -251,11 +256,6 @@
 //!
 //! For the move of the data folder out of the one that roams on Windows: what
 //! a start does next, and when it may open the new folder ([`data_move`]).
-//!
-//! For animated pictures: whether one plays, holds its frame or stands still,
-//! what a press of its badge does, which are tried and which carry a badge or
-//! a button that pauses them, when a picture's file is fetched, how long a
-//! frame lasts, and how many play at once ([`animation`]).
 //!
 //! For sharing a room's older messages with somebody already in it: whether
 //! their keys may go and what is asked first, which offers of others wait for

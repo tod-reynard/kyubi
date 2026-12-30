@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 use kyubi_core::decoding::MOST_IN_HAND;
-use kyubi_decoder::{Decoder, Kind, NotDecoded, Palette};
+use kyubi_decoder::film::Opening;
+use kyubi_decoder::{Decoded, Decoder, Kind, NotDecoded, Palette};
 use tokio::sync::Semaphore;
 
 use super::drawings::{DrawnAs, DrawnFor};
@@ -65,9 +66,15 @@ impl Pictures {
         kind: Kind,
         side: u32,
         bytes: Arc<Vec<u8>>,
-    ) -> Result<RgbaImage, NotDecoded> {
+    ) -> Result<Decoded, NotDecoded> {
         self.in_turn(move |decoder| decoder.picture(kind, side, &bytes))
             .await
+    }
+
+    /// The file in `bytes` opened as one that plays. That waits as a picture
+    /// does; what plays then takes no place among them (D752).
+    pub(super) async fn film(&self, bytes: Arc<Vec<u8>>) -> Result<Opening, NotDecoded> {
+        self.in_turn(move |decoder| decoder.film(&bytes)).await
     }
 
     /// `svg` drawn in the colours of `palette` for what it is

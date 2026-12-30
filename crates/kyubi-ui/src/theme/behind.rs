@@ -248,9 +248,10 @@ async fn read(file: PathBuf, cx: &mut AsyncWindowContext) -> Result<RgbaImage, &
             .update(|_, cx| crate::picture::decoder(cx))
             .map_err(|_closed| "the window is closed")?;
         let bytes = Arc::clone(&bytes);
-        let decoding = cx
-            .background_executor()
-            .spawn(async move { decoder.picture(Kind::Preview, SIDE, &bytes) });
+        let decoding = cx.background_executor().spawn(async move {
+            let decoded = decoder.picture(Kind::Preview, SIDE, &bytes)?;
+            Ok(decoded.image)
+        });
         match decoding.await {
             Ok(pixels) if pixels.width() > 0 && pixels.height() > 0 => return Ok(pixels),
             Ok(_) | Err(NotDecoded::Refused) => return Err("the file is no picture Kyubi shows"),

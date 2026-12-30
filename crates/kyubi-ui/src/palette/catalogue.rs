@@ -1183,6 +1183,13 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         MESSAGE,
         IN_MESSAGES,
+        "timeline::PlayImage",
+        "Play or pause the selected message's animated image",
+        "gif animation sticker",
+    ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
         "timeline::LoadReplied",
         "Load the message a reply answers",
         "try again quote",

@@ -6,6 +6,7 @@
 mod client;
 mod confinement;
 mod drawings;
+mod film;
 mod fonts;
 mod log_events;
 mod pictures;

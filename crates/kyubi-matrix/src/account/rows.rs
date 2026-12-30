@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
 use futures_util::{StreamExt as _, stream};
+use kyubi_core::animation::ImageKind;
 use kyubi_core::decoding::drawing::declares_drawing;
 pub use kyubi_core::history_share::SharedWords;
 use kyubi_core::history_share::{SdkShield, ShieldCode, ShieldLook, row_says};
@@ -663,9 +664,32 @@ pub struct RowImage {
     /// Whether it is a sticker (`m.sticker`), which is drawn smaller and
     /// whose body describes it.
     pub sticker: bool,
+    /// Whether it moves, where the event says so (`info.is_animated`).
+    pub moves: Option<bool>,
+    /// What its declared type is, as far as it says something of moving.
+    pub kind: ImageKind,
     /// Whether it declares an SVG and is no sticker, so that the core's rule
     /// for drawings says how large it is (D932).
     pub drawing: bool,
+}
+
+/// The core's form of a declared MIME type.
+fn image_kind(mime: Option<&str>) -> ImageKind {
+    let essence = mime.and_then(|mime| mime.split(';').next()).map(str::trim);
+    let is = |name: &str| essence.is_some_and(|essence| essence.eq_ignore_ascii_case(name));
+    if is("image/gif") {
+        ImageKind::Gif
+    } else if is("image/apng") {
+        ImageKind::Apng
+    } else if is("image/png") {
+        ImageKind::Png
+    } else if is("image/webp") {
+        ImageKind::WebP
+    } else if is("image/jpeg") {
+        ImageKind::Jpeg
+    } else {
+        ImageKind::Other
+    }
 }
 
 /// A media message's file, by what the event declares of it. The sender sets
@@ -2040,6 +2064,8 @@ fn image(keys: &Keys, said: Said<'_>, echo: bool) -> Option<RowImage> {
         bytes,
         captioned,
         sticker,
+        moves: info.and_then(|info| info.is_animated),
+        kind: image_kind(info.and_then(|info| info.mimetype.as_deref())),
         drawing: matches!(drawing, Some(DrawnFor::Message { .. })),
     })
 }

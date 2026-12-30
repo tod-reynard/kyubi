@@ -70,7 +70,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     match head {
-        Head::Picture(width, height) => {
+        Head::Picture { width, height, .. } => {
             let bytes = asked.answer_bytes(width, height);
             let Some((shorter, longer)) = whole(&mut written, bytes, (width, height)) else {
                 return;

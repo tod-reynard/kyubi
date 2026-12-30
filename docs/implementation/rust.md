@@ -716,13 +716,14 @@ Each sanctioned function carries
 - **Decoding a file** (since 2026-12-25, D841, D850): the functions of
   `kyubi-media` that decode or parse one, `image`'s own and GPUI's. A
   received picture goes through `kyubi_decoder::Decoder`. The sites
-  elsewhere are the decoders themselves (`kyubi-media`'s `decode.rs`),
-  or read a file the user sends (`kyubi-media`'s `item.rs` and
-  `process.rs`, `kyubi_matrix::account::attachments::picture`) or a PNG
-  kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). The font files of a
-  theme are cleaned in the same process, by `kyubi_decoder::clean_font`
-  (D1005). One reads received files: `file_facts.rs`, until its TODO.md
-  item is done. `kyubi-e2e`'s inventory test lists every site.
+  elsewhere are the decoders themselves (`kyubi-media`'s `decode.rs` and
+  `animation.rs`), or read a file the user sends (`kyubi-media`'s
+  `item.rs` and `process.rs`,
+  `kyubi_matrix::account::attachments::picture`) or a PNG kyubi wrote
+  itself (`kyubi-ui`'s `avatars.rs`). The font files of a theme are
+  cleaned in the same process, by `kyubi_decoder::clean_font` (D1005).
+  One reads received files: `file_facts.rs`, until its TODO.md item is
+  done. `kyubi-e2e`'s inventory test lists every site.
 - **Sockets that must fail** (since 2026-12-25, D850):
   `kyubi_platform::reach` tries to bind and connect one in the confined
   process.

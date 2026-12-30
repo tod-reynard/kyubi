@@ -281,8 +281,10 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LookForKey { .. }
         | Command::PrepareAttachment { .. }
         | Command::DiscardAttachment { .. }
+        | Command::PlayAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::PlayImage { .. }
         | Command::DrawCode { .. }
         | Command::ViewDrawing { .. }
         | Command::PreviewTexts { .. }

@@ -3804,6 +3804,8 @@ document in brackets at the end of an entry is the one that raised it.
   ([D750, D751](architecture.md#decision-records)):* the owner chose
   that they play under the pointer by default, with a setting for always
   and never, and always in the media viewer. The limits are open still.
+  They hold for the file of any image, sticker or custom emoji that is
+  to play, encrypted or not, whose size the event may not say.
 
   *Proposed 2026-12-21, not answered:* the core's spec of image previews
   ([verification.md §82](verification.md#82-image-previews)) takes 8 MiB

@@ -169,6 +169,7 @@ impl Workspace {
         self.layout_list_back = None;
         drop(self.save_now(cx));
         self.quotes.step_back();
+        self.motions.close();
         self.shown = false;
         self.covered = false;
         self.network_map_step_back(cx);

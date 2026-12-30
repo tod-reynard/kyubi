@@ -52,6 +52,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Div, Global, KeyBinding, KeyBindingContextPredicate, Stateful, Window};
+use kyubi_core::animation::AnimatedImages;
 use kyubi_core::changes::{DeletedBy, DeletedShown, Deletion, Look, LookRead, deleted_look, look};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
@@ -827,6 +828,21 @@ impl FeatureState {
         )
     }
 
+    /// `timeline.animated_images` for a room, as its actor resolved it for a
+    /// panel of the room or of a thread in it: `None` while it has not, or
+    /// where it could not be read.
+    pub fn animated_images(&self, index: usize, room: RoomKey) -> Option<AnimatedImages> {
+        let value = [LookupFor::Room, LookupFor::Thread]
+            .into_iter()
+            .find_map(|target| self.room_value(index, room, target, ANIMATED_IMAGES))?;
+        match value.as_str()? {
+            "always" => Some(AnimatedImages::Always),
+            "hover" => Some(AnimatedImages::Hover),
+            "never" => Some(AnimatedImages::Never),
+            _ => None,
+        }
+    }
+
     /// How the room's timeline or its threads show changes of the room and
     /// deleted messages (D1030, D1033): what reading the settings gave for
     /// the room, once its actor resolved them, and for the account, since
@@ -1154,6 +1170,9 @@ pub(crate) const QUICK_REACTIONS: &str = "timeline.quick_reactions";
 /// And how many of the most used stand behind them.
 pub(crate) const MOST_USED: &str = "timeline.most_used_reactions";
 
+/// The room-scope setting that says when animated pictures play (D750).
+const ANIMATED_IMAGES: &str = "timeline.animated_images";
+
 /// The room-scope setting that says whether joins, leaves and the like are
 /// shown.
 const MEMBERSHIP: &str = "timeline.show_membership_events";
@@ -1280,7 +1299,7 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .chain(ROW_LOOKS.map(str::to_owned))
         .chain([OPEN_WITH, LEAVE_UNASKED].map(str::to_owned))
         .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
-        .chain([QUICK_REACTIONS, MOST_USED].map(str::to_owned))
+        .chain([QUICK_REACTIONS, MOST_USED, ANIMATED_IMAGES].map(str::to_owned))
         .collect()
 }
 

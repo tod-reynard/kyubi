@@ -130,7 +130,7 @@ use super::person::{People, PersonCommand, PersonEvent};
 use super::pictures::Pictures;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
-use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
+use super::previews::{PlayAnswer, PlayWant, PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::put_out::{self, OutOf, PutOut};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
 use super::quotes::QuoteCommand;
@@ -825,6 +825,22 @@ pub enum Command {
         palette: Palette,
         /// Answered with its pixels, or with why there are none.
         done: oneshot::Sender<PreviewAnswer>,
+    },
+    /// Open a message's animated image to play it (D751). Dropping the
+    /// receiver of `done` gives it up.
+    PlayImage {
+        /// The image, and why it is to play.
+        want: PlayWant,
+        /// Answered with its frames, or with why there are none.
+        done: oneshot::Sender<PlayAnswer>,
+    },
+    /// Open a prepared attachment's animated image to play it, as it would be
+    /// sent (D750).
+    PlayAttachment {
+        /// The item, by its handle.
+        item: u64,
+        /// Answered with its frames, or with why there are none.
+        done: oneshot::Sender<PlayAnswer>,
     },
     /// Fetch a message's text file whole, to read it in the media viewer
     /// (D570). Dropping the receiver of `done` gives it up.
@@ -3582,6 +3598,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
+            Command::PlayImage { want, done } => actor.previews.play(want, done),
+            Command::PlayAttachment { item, done } => {
+                actor.previews.play_item(actor.items.reviewed(item), done);
+            }
             Command::DrawCode { wants } => actor.previews.draw(wants),
             Command::PreviewTexts { wants } => actor.texts.load(wants),
             Command::ViewText { file, room, done } => actor.texts.view(file, room, done),

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size};
+use kyubi_core::animation::ImageKind;
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::decoding::code_block::DrawingPlace;
 use kyubi_decoder::Palette;
@@ -106,6 +107,8 @@ fn svg_image(key: u64, size: (u32, u32)) -> TimelineRow {
             bytes: None,
             captioned: false,
             sticker: false,
+            moves: None,
+            kind: ImageKind::Other,
             drawing: true,
         });
     }
@@ -165,6 +168,7 @@ fn drawn(shown: DrawnAs) -> PreviewAnswer {
         width: 2,
         height: 2,
         rgba: vec![128; 16],
+        moves: None,
     };
     PreviewAnswer::Drawn(pixels, shown)
 }

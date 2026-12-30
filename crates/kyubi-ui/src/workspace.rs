@@ -229,6 +229,7 @@ mod message_edit;
 mod message_tasks;
 mod message_ticks;
 mod messages_at;
+mod motions;
 #[cfg(test)]
 mod mouse_alone_tests;
 #[cfg(test)]
@@ -492,6 +493,8 @@ pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 pub use message_edit::actions as message_edit_actions;
 pub use message_ticks::actions as message_ticks_actions;
+pub(crate) use motions::Scene;
+pub use motions::actions as motion_actions;
 use navigator::OpenRoom;
 pub(crate) use people::plain_name;
 pub use person::actions as person_actions;
@@ -719,6 +722,8 @@ pub struct Workspace {
     /// The next context key to intern; timelines and settings editors share
     /// the key space.
     next_context: u64,
+    /// The pictures that move (`motions.rs`).
+    motions: std::rc::Rc<motions::Motions>,
     /// Each settings editor panel's state, by `PanelId`.
     editors: HashMap<u64, EditorState>,
     /// What the navigator browses.
@@ -1049,6 +1054,7 @@ impl Workspace {
                 ))),
             ),
         };
+        let motions = motions::Motions::new(cx);
         let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
@@ -1167,7 +1173,8 @@ impl Workspace {
             },
             navigator: navigator::NavUi::default(),
             avatars: avatars::AvatarsUi::new(cx),
-            previews: previews::PreviewsUi::new(cx),
+            previews: previews::PreviewsUi::new(std::rc::Rc::clone(&motions), cx),
+            motions,
             texts: texts::TextsUi::new(cx),
             arrived: arrived::Arrived::default(),
             file_facts: file_facts::FileFactsUi::new(cx),
@@ -4623,6 +4630,7 @@ fn window_units(window: &Window) -> (u32, u32) {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.motions.begin();
         if self.resting {
             return self.render_resting(window, cx);
         }
@@ -5938,6 +5946,9 @@ impl Render for Workspace {
                     this.stop_checking_photos(a, cx);
                 }),
             )
+            .on_action(cx.listener(|this, a: &motions::actions::PlayImage, _, cx| {
+                this.play_image(a, cx);
+            }))
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
                 this.forward_selected(w, cx);
             }))
@@ -6880,6 +6891,11 @@ impl Render for Workspace {
                     this.review_step(attachment_review::ReviewStep::ToggleOriginalQuality, w, cx);
                 },
             ))
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::PlayPicture, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::PlayPicture, w, cx);
+                }),
+            )
             .on_action(cx.listener(
                 |this, _: &attachment_review::actions::ConfirmFindings, w, cx| {
                     this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);

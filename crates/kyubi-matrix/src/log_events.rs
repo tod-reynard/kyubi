@@ -567,6 +567,9 @@ pub const DECODER_ENDED: &str = "decoder.ended";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// An animated image was to play; `outcome` is `playing`, `still` (it does
+/// not move), `held` (until a press), `too_large` or `failed`.
+pub const ACCOUNT_ANIMATION: &str = "account.animation";
 /// The beginning of a text file the UI asked for was loaded or not;
 /// `outcome` is `loaded`, `not_loaded` (only when it is opened), `held`,
 /// `too_large`, `not_text` or `failed`.
@@ -1743,6 +1746,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PREVIEW,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ANIMATION,
         level: "debug",
         fields: &[("outcome", "string")],
     },

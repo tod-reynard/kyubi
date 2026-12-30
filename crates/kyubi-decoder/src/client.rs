@@ -22,7 +22,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use image::RgbaImage;
 #[cfg(feature = "in-process")]
 use kyubi_core::decoding::drawing::MOST_DRAWING_BYTES;
 use kyubi_core::decoding::drawing::request_drawing;
@@ -34,10 +33,8 @@ use kyubi_platform::{Confined, spawn_confined};
 
 use crate::drawing::Drawing;
 use crate::theme::Palette;
-#[cfg(feature = "in-process")]
-use crate::wire::Says;
 use crate::wire::{Head, Hello, Kind, Question, Wanted, read_file, read_pixels};
-use crate::{MEMORY, log_events};
+use crate::{Decoded, FILM, FILM_MEMORY, MEMORY, log_events};
 
 /// How long a process may take from its start to its report.
 const TO_REPORT: Duration = Duration::from_secs(10);
@@ -64,7 +61,7 @@ pub struct Program {
     path: PathBuf,
     args: Vec<OsString>,
     /// Instead of [`Kind::limit`] and a drawing's own.
-    limit: Option<Duration>,
+    pub(crate) limit: Option<Duration>,
 }
 
 impl Program {
@@ -110,11 +107,11 @@ impl Program {
 /// share the limit on how many are decoded at once.
 #[derive(Clone, Default)]
 pub struct Decoder {
-    way: Way,
+    pub(crate) way: Way,
 }
 
 #[derive(Clone, Default)]
-enum Way {
+pub(crate) enum Way {
     /// No picture is decoded.
     #[default]
     Absent,
@@ -198,14 +195,12 @@ impl Decoder {
     /// # Errors
     ///
     /// [`NotDecoded`].
-    pub fn picture(&self, kind: Kind, side: u32, bytes: &[u8]) -> Result<RgbaImage, NotDecoded> {
+    pub fn picture(&self, kind: Kind, side: u32, bytes: &[u8]) -> Result<Decoded, NotDecoded> {
         match &self.way {
             Way::Absent => Err(NotDecoded::Unavailable),
             Way::Processes(shared) => shared.answer(Wanted::Picture(kind, side), bytes, picture),
             #[cfg(feature = "in-process")]
-            Way::InProcess => {
-                in_this_process(Wanted::Picture(kind, side), bytes).map(|drawn| drawn.image)
-            }
+            Way::InProcess => picture_here(kind, side, bytes),
             #[cfg(feature = "in-process")]
             Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
@@ -229,7 +224,7 @@ impl Decoder {
             Way::Absent => Err(NotDecoded::Unavailable),
             Way::Processes(shared) => shared.drawing(side, palette, bytes),
             #[cfg(feature = "in-process")]
-            Way::InProcess => in_this_process(Wanted::Drawing(side, palette), bytes),
+            Way::InProcess => drawing_here(side, &palette, bytes),
             #[cfg(feature = "in-process")]
             Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
@@ -263,15 +258,16 @@ impl Decoder {
 
 /// Reads the picture that `head` announces, or none where the file was
 /// refused.
-fn picture(
-    output: &mut PipeReader,
-    request: &Request,
-    head: Head,
-) -> io::Result<Option<RgbaImage>> {
+fn picture(output: &mut PipeReader, request: &Request, head: Head) -> io::Result<Option<Decoded>> {
     match head {
-        Head::Picture(width, height) => {
+        Head::Picture {
+            width,
+            height,
+            moves,
+        } => {
             let fits = request.answer_bytes(width, height);
-            read_pixels(output, fits, width, height).map(Some)
+            let image = read_pixels(output, fits, width, height)?;
+            Ok(Some(Decoded { image, moves }))
         }
         Head::Refused => Ok(None),
         Head::Drawing(..) | Head::File(_) => Err(io::ErrorKind::InvalidData.into()),
@@ -295,31 +291,44 @@ fn font(
             Ok(clean.then_some(font))
         }
         Head::Refused => Ok(None),
-        Head::Picture(..) | Head::Drawing(..) => Err(io::ErrorKind::InvalidData.into()),
+        Head::Picture { .. } | Head::Drawing(..) => Err(io::ErrorKind::InvalidData.into()),
     }
 }
 
-/// What a decoding process would draw or decode, without one.
+/// The picture a decoding process would give, without one.
 #[cfg(feature = "in-process")]
 #[expect(
     clippy::disallowed_methods,
     reason = "only tests that are not about the decoding process ask for it"
 )]
-fn in_this_process(wanted: Wanted, bytes: &[u8]) -> Result<Drawing, NotDecoded> {
-    match wanted {
-        Wanted::Picture(kind, side) => crate::decode(kind, side, bytes).map(|image| Drawing {
-            image,
-            says: Says::default(),
-        }),
-        Wanted::Drawing(..) if bytes.len() as u64 > MOST_DRAWING_BYTES => None,
-        Wanted::Font(_) => None,
-        Wanted::Drawing(side, palette) => crate::draw(side, &palette, bytes),
-    }
-    .ok_or(NotDecoded::Refused)
+fn picture_here(kind: Kind, side: u32, bytes: &[u8]) -> Result<Decoded, NotDecoded> {
+    crate::decode(kind, side, bytes).ok_or(NotDecoded::Refused)
 }
 
-struct Shared {
-    program: Program,
+/// The drawing a decoding process would give, without one.
+#[cfg(feature = "in-process")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "only tests that are not about the decoding process ask for it"
+)]
+fn drawing_here(side: u32, palette: &Palette, bytes: &[u8]) -> Result<Drawing, NotDecoded> {
+    if bytes.len() as u64 > MOST_DRAWING_BYTES {
+        return Err(NotDecoded::Refused);
+    }
+    crate::draw(side, palette, bytes).ok_or(NotDecoded::Refused)
+}
+
+/// What a process is started for.
+#[derive(Clone, Copy)]
+pub(crate) enum Work {
+    /// One picture.
+    Picture,
+    /// An animation, for as long as it plays.
+    Film,
+}
+
+pub(crate) struct Shared {
+    pub(crate) program: Program,
     since: Instant,
     /// How many files are handed over at the moment.
     in_hand: Mutex<u32>,
@@ -338,7 +347,7 @@ struct State {
 }
 
 /// One place among what is handed over, until it is dropped.
-struct Hand<'a>(&'a Shared);
+pub(crate) struct Hand<'a>(&'a Shared);
 
 impl Drop for Hand<'_> {
     fn drop(&mut self) {
@@ -351,16 +360,16 @@ impl Drop for Hand<'_> {
 
 /// A process that may be handed one file, with the permit for it. Dropping
 /// it ends the process.
-struct Fit {
-    permit: DecodePermit,
-    process: Process,
+pub(crate) struct Fit {
+    pub(crate) permit: DecodePermit,
+    pub(crate) process: Process,
 }
 
-struct Process {
+pub(crate) struct Process {
     /// Shared with the watch over how long it takes.
-    confined: Arc<Mutex<Confined>>,
-    input: PipeWriter,
-    output: PipeReader,
+    pub(crate) confined: Arc<Mutex<Confined>>,
+    pub(crate) input: PipeWriter,
+    pub(crate) output: PipeReader,
 }
 
 impl Drop for Process {
@@ -370,9 +379,16 @@ impl Drop for Process {
 }
 
 impl Process {
-    fn start(program: &Program) -> io::Result<Self> {
-        let args: Vec<&OsStr> = program.args.iter().map(OsString::as_os_str).collect();
-        let (confined, pipes) = spawn_confined(&program.path, &args, MEMORY)?;
+    fn start(program: &Program, work: Work) -> io::Result<Self> {
+        let mut args: Vec<&OsStr> = program.args.iter().map(OsString::as_os_str).collect();
+        let memory = match work {
+            Work::Picture => MEMORY,
+            Work::Film => {
+                args.push(FILM.as_ref());
+                FILM_MEMORY
+            }
+        };
+        let (confined, pipes) = spawn_confined(&program.path, &args, memory)?;
         Ok(Self {
             confined: Arc::new(Mutex::new(confined)),
             input: pipes.input,
@@ -477,14 +493,14 @@ impl Shared {
                 Ok(Some(Drawing { image, says }))
             }
             Head::Refused => Ok(None),
-            Head::Picture(..) | Head::File(_) => Err(io::ErrorKind::InvalidData.into()),
+            Head::Picture { .. } | Head::File(_) => Err(io::ErrorKind::InvalidData.into()),
         };
         // The core has no second request for a drawing (DS-4).
         hand_over(process, question, bytes, limit, read, false)?.map_err(|_why| NotDecoded::Refused)
     }
 
     /// Waits until fewer files are handed over than may be at once.
-    fn hand(&self) -> Hand<'_> {
+    pub(crate) fn hand(&self) -> Hand<'_> {
         let mut in_hand = self
             .one_less
             .wait_while(lock(&self.in_hand), |in_hand| *in_hand >= MOST_IN_HAND)
@@ -505,17 +521,17 @@ impl Shared {
         match ready {
             // One that ended while it waited has not had the file.
             Some(fit) if lock(&fit.process.confined).runs() => Ok(fit),
-            _ => self.start().ok_or(NotDecoded::Unavailable),
+            _ => self.start(Work::Picture).ok_or(NotDecoded::Unavailable),
         }
     }
 
     /// Starts a process and has it judged, if it is time for one.
-    fn start(&self) -> Option<Fit> {
+    pub(crate) fn start(&self, work: Work) -> Option<Fit> {
         if wait_ms(lock(&self.state).starts, self.now_ms()) > 0 {
             return None;
         }
         let from = Instant::now();
-        let mut new = Process::start(&self.program);
+        let mut new = Process::start(&self.program, work);
         let report = new.as_mut().ok().and_then(Process::report);
         let (permit, failures) = {
             let mut state = lock(&self.state);
@@ -605,7 +621,9 @@ fn keep_ready(shared: &Weak<Shared>, taken: &mpsc::Receiver<()>) {
             if lock(&shared.state).ready.len() >= MOST_IN_HAND as usize {
                 break;
             }
-            let Some(fit) = shared.start() else { break };
+            let Some(fit) = shared.start(Work::Picture) else {
+                break;
+            };
             lock(&shared.state).ready.push(fit);
         }
     }
@@ -618,6 +636,6 @@ fn keep_ready(shared: &Weak<Shared>, taken: &mpsc::Receiver<()>) {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

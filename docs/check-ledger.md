@@ -6153,6 +6153,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test asks for the new rule, in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, clippy on the proof of animated pictures, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, after the
+  module's bodies had verified.
+- **Change under test**: the bodies of `animation.rs` (component 145).
+- **What failed**: `manual_unwrap_or` on the `match` over `checked_mul`
+  in `cost`.
+- **Cause**: a saturating product written out by hand.
+- **Bug**: none.
+- **Follow-up**: `saturating_mul`; the module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
 ### 2026-12-23, `every_entry_does_something_from_…` on the shortcuts file's commands, bug in the change
 
 - **Check**: `kyubi-ui`'s palette tests, which run each entry of the
@@ -9847,6 +9859,39 @@ Backfilled on 2026-12-19 (issue 2).
 - **Cause**: two features that need one name in one test file.
 - **Bug**: none.
 - **Follow-up**: the test keeps its keys in a list and needs no import.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, clippy and `cargo fmt` on animations in the decoding process, slip
+
+- **Check**: clippy, CI job `clippy` of `check.yml` (runs 52001526251
+  and 52004133983), and the format check of `fuzz/`, job `lint` of the
+  first.
+- **Change under test**: D752's branch, pushed for CI's opinion.
+- **What failed**: four calls of decoders in `kyubi-media`'s
+  `animation.rs` without the `#[expect]` that names a decoding site; two
+  `panic!` in helper functions of a test and a `mut` too many; a line of
+  a fuzz target that `rustfmt` breaks elsewhere.
+- **Cause**: the tests had been built and clippy had not run since the
+  move to the decoding process; `cargo fmt --all` at the root doesn't
+  reach `fuzz/`.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, four tests of the branch of animated pictures, wrong check
+
+- **Check**: `a_reviewed_animation_plays_until_it_is_given_up` (new) and
+  `declared_events_match_the_pinned_list` in `kyubi-matrix`, the pinned
+  protocol schema, and `a_timeline_panel_is_pinned` in `kyubi-ui`, run
+  whole in a cloud container before the landing; and `cargo doc`.
+- **Change under test**: D750 to D752.
+- **What failed**: the new test gave the account no network policy and
+  no decoder; the three pinned lists had the feature's log event,
+  protocol fields and row field still to be added; two links in comments
+  named a private item and an ambiguous one.
+- **Cause**: only the modules concerned had been run until then.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-27, four random walks through the window, bug

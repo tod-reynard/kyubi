@@ -13,6 +13,7 @@ use gpui::{
     Bounds, Entity, Focusable as _, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px, size,
 };
+use kyubi_core::animation::ImageKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
 use kyubi_matrix::account::links::LinkCommand;
@@ -96,6 +97,8 @@ pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             bytes: Some(2_000_000),
             captioned: false,
             sticker: false,
+            moves: None,
+            kind: ImageKind::Other,
             drawing: false,
         });
     }
@@ -281,6 +284,7 @@ fn pixels(width: u32, height: u32) -> PreviewAnswer {
         width,
         height,
         rgba: vec![200; bytes],
+        moves: None,
     })
 }
 
@@ -448,6 +452,7 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
         panel: shown.panel,
         row: Some(3),
         image: "loading",
+        motion: "still",
         scale: None,
         text: None,
         line: None,

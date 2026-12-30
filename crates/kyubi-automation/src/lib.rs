@@ -1171,6 +1171,7 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
         details: r.details.iter().map(|d| (*d).to_owned()).collect(),
         drawings: r.drawings.iter().map(|d| (*d).to_owned()).collect(),
         image: r.image.map(str::to_owned),
+        motion: r.motion.map(str::to_owned),
         file: r.file.map(str::to_owned),
         text: r.text.map(str::to_owned),
         metadata: r.metadata.as_ref().map(|m| MetadataSnapshot {
@@ -1392,6 +1393,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             panel: v.panel,
             row: v.row.map(|row| format!("msg:{row}")),
             image: v.image.to_owned(),
+            motion: v.motion.to_owned(),
             text: v.text.map(str::to_owned),
             line: v.line,
             scale: v.scale,

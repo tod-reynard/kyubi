@@ -69,6 +69,8 @@ pub struct ViewerSnap {
     pub row: Option<u64>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` or `failed`.
     pub image: &'static str,
+    /// `plays`, `holds`, `ended` or `still`.
+    pub motion: &'static str,
     /// What a text file is shown as: `text`, or for a Markdown file
     /// `document` or `source`; none for an image, and until it is there.
     pub text: Option<&'static str>,
@@ -1306,6 +1308,9 @@ pub struct RichSnap {
     /// What stands for an image message's image: `loading`, `shown`,
     /// `held`, `too_large` or `failed`; none for any other row (D190).
     pub image: Option<&'static str>,
+    /// What an image that may move does: `plays`, `holds`, `ended` or
+    /// `still`; none for any other row (D750).
+    pub motion: Option<&'static str>,
     /// What the quote over a reply shows of the message it answers (D691):
     /// `loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,
     /// `refused` or `failed`; none for a row that is no reply.

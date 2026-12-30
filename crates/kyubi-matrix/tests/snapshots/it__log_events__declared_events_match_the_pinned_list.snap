@@ -147,6 +147,7 @@ decoder.started debug took_ms:number
 decoder.start_failed error failures:number,reason:string
 decoder.ended warn again:boolean,reason:string
 account.preview debug outcome:string
+account.animation debug outcome:string
 account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
 account.reaction_uses_written debug 

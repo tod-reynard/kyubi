@@ -54,6 +54,7 @@ use super::message_edit::actions as edits;
 use super::message_ticks::Taken;
 use super::message_ticks::actions as marks;
 use super::messages_at::MessagesAt;
+use super::motions::actions::PlayImage;
 use super::navigator::tab_key;
 use super::pointed::{Thing, pointed};
 use super::put_out::join_words;
@@ -1236,6 +1237,9 @@ impl Workspace {
             use super::media::actions as media;
             if file.kind == FileKind::Image {
                 items.on_chosen("open", "Open image", media::Open::default());
+                if let Some(play) = self.play_offered(panel, key) {
+                    items.on_chosen("play", play, PlayImage::default());
+                }
             } else if super::texts::claims_text(file) {
                 items.on_chosen("open", "Open file", media::Open::default());
             }

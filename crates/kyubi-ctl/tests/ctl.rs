@@ -159,6 +159,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                         drawings: Vec::new(),
                         details: vec!["closed".to_owned()],
                         image: Some("held".to_owned()),
+                        motion: None,
                         quote: Some("failed".to_owned()),
                     }),
                 },

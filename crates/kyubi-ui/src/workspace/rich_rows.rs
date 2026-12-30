@@ -2696,8 +2696,15 @@ impl Workspace {
         let pictures: Vec<(Range<usize>, Rc<Picture>)> = over_places
             .filter_map(|p| Some((p.range.clone(), Rc::clone(loaded.get(&p.uri)?))))
             .collect();
-        let pictures = (!pictures.is_empty())
-            .then(|| over_text(styled.layout().clone(), block.text.clone(), pictures));
+        let pictures = (!pictures.is_empty()).then(|| {
+            let (p, key, at) = spot.place;
+            over_text(
+                styled.layout().clone(),
+                block.text.clone(),
+                pictures,
+                move |n| super::motions::Spot::Text(p, key, at, n),
+            )
+        });
         // The pills are painted under the text, at the places its
         // layout gives once it is placed. One in a masked spoiler would
         // show through the mask that something is there.
@@ -3088,6 +3095,7 @@ impl Workspace {
             shortened: rich.as_ref().is_some_and(|r| r.shortened),
             drawings: self.drawing_names(p, (account, room), row),
             image: self.preview_state((account, room), row),
+            motion: self.motion_state(p, (account, room), row),
             file: self.file_state((account, room), row),
             text: self.text_state((account, room), row),
             metadata: self.metadata_snap(p, (account, room), row),

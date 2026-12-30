@@ -658,6 +658,7 @@ impl Workspace {
         );
 
         needs(self.image_waits(), &["timeline::ShowImage"]);
+        needs(self.may_play_selected(), &["timeline::PlayImage"]);
         needs(self.replied_failed(), &["timeline::LoadReplied"]);
         needs(self.key_can_be_looked_for(), &["timeline::LookForKey"]);
         let (file, opens) = self.media_offered();

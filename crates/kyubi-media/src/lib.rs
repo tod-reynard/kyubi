@@ -24,6 +24,8 @@
 //! - [`mod@avatar`] makes an avatar the homeserver sent small, and a PNG of it;
 //! - [`sized`] makes pictures the exact size the interface draws them at
 //!   (D143), and decodes a module's thumbnail for it;
+//! - [`animation`] decodes an animated GIF, WebP or APNG a frame at a time
+//!   (D751);
 //! - [`ffmpeg`] runs the user's ffmpeg for HEIC, AVIF and video, with the
 //!   arguments that limit it.
 //!
@@ -31,6 +33,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod animation;
 mod audio_parts;
 pub mod avatar;
 pub mod decode;

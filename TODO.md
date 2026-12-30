@@ -1529,6 +1529,25 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stubs and
       passes on the proved bodies.
 
+- [ ] Animated pictures, component 145 (AM-1 to AM-11;
+      [verification.md §145](docs/verification.md#145-animated-pictures),
+      [D750, D751](docs/architecture.md#decision-records)): whether a
+      picture plays, holds its frame or stands still, what a press of
+      its badge does, which are tried and carry a badge or a pause
+      button, when a file is fetched, how long a frame lasts and how
+      many play at once. Specified by the verus-specifier, audited,
+      frozen again with the audit's findings and proved by the
+      verus-prover on 2026-12-23 (ledger entries "Animated pictures":
+      8,155 verified, 0 errors on the whole crate). *Left:* the owner's
+      reading of AM-10's clauses, which are on the high-stakes list, the
+      independent property test
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      D77) and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the
+      owner has read them, the test passes on the proved bodies, fails
+      on the frozen spec's stubs and that row says so, and each
+      surviving mutant is fixed or explained.
+
 - [ ] Record what matrix-rust-sdk answers about `Room::leave`, which
       follows a room's `predecessor` without checking it
       ([D281](docs/architecture.md#decision-records), B220). The owner
@@ -2500,9 +2519,9 @@ What M6 built is under Done. What is left of the rules in
     need the clipboard's list of types, which GPUI keeps to itself;
   - a picture copied on macOS may arrive as TIFF alone, which kyubi does
     not decode; not tried on macOS or Windows;
-  - the dialog shows one still of an animation, though a later frame may
-    show what the first does not. Wanted: it plays, or every frame can
-    be looked at;
+  - an animation plays in the dialog (D750). Wanted still: every frame
+    can be looked at one by one, since a single one may show what the
+    others do not;
   - the dialog does not show whether the room is encrypted, a duration,
     or what was removed; `alt-c` confirms every finding at once; and no
     blurhash or thumbnail is sent;
@@ -6561,9 +6580,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `media_loads`; tested by `kyubi-ui`'s `view_tests/previews.rs` and
       `kyubi-matrix`'s `tests/previews.rs`. The media viewer opens them
       since the same day (D301). Left: images in rows only the key pool
-      could decrypt (their rows carry no source), a click on the tile in
-      thread and event panels, and animation. Done when each is built or
-      ruled out.
+      could decrypt (their rows carry no source) and a click on the tile
+      in thread and event panels. Done when each is built or ruled out.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
       document, raising Q-numbers for what it cannot settle (first step
@@ -6653,12 +6671,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] What the media viewer and saving leave out
       ([D300, D301](docs/architecture.md#decision-records), 2026-12-22;
-      [plan](docs/plans/media.md)). *Problem:* a video, a sound and an
-      animation can be saved but not played; the viewer steps only
-      through the images its panel has loaded; the image or file of a
-      message that only the key pool could decrypt can be neither opened
-      nor saved; a save shows no progress; and on Windows a saved file
-      enters the recent documents, since GPUI's dialog has no switch for
+      [plan](docs/plans/media.md)). *Problem:* a video and a sound can
+      be saved but not played; the viewer steps only through the images
+      its panel has loaded; the image or file of a message that only the
+      key pool could decrypt can be neither opened nor saved; a save
+      shows no progress; and on Windows a saved file enters the recent
+      documents, since GPUI's dialog has no switch for
       `FOS_DONTADDTORECENT`. *Intended outcome:* each built, or ruled
       out with a reason: progress in the
       [background tasks view](docs/plans/background-tasks-view.md),

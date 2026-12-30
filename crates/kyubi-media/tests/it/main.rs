@@ -6,6 +6,9 @@
 //! each test binary links the crate and its dependencies again, which costs
 //! disk and link time.
 
+#[path = "../animation.rs"]
+#[expect(clippy::disallowed_methods, reason = "the tests parse files they made")]
+mod animation;
 #[path = "../attachment.rs"]
 mod attachment;
 #[path = "../cleaned.rs"]

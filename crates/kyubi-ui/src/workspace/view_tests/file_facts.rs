@@ -116,6 +116,8 @@ pub(super) fn photo(key: u64, own: bool) -> TimelineRow {
             bytes: Some(2_000_000),
             captioned: false,
             sticker: false,
+            moves: None,
+            kind: kyubi_core::animation::ImageKind::Jpeg,
             drawing: false,
         });
     }
@@ -398,6 +400,7 @@ fn a_picture_that_came_is_looked_at_again(cx: &mut TestAppContext) {
             width: 4,
             height: 2,
             rgba: vec![200; 32],
+            moves: None,
         })
     };
     shown.event(AccountEvent::Preview {

@@ -43,6 +43,7 @@ fn inventory_collects_every_first_setting() {
         "timeline.event_visibility",
         "timeline.show_deleted_messages",
         "timeline.unsupported_events",
+        "timeline.animated_images",
         "broadcast.confirm_accounts",
         "broadcast.preselect",
         "links.open_with",
@@ -154,6 +155,7 @@ fn defaults_are_the_documented_ones() {
         ),
         ("timeline.show_deleted_messages", json!("own")),
         ("timeline.unsupported_events", json!("show")),
+        ("timeline.animated_images", json!("hover")),
         ("broadcast.confirm_accounts", json!("ask")),
         ("broadcast.preselect", json!("room")),
         ("privacy.device_name", json!("")),
@@ -354,6 +356,7 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("key_pool.enabled").max_scope, Scope::Profile);
     assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
     assert_eq!(meta("timeline.unsupported_events").max_scope, Scope::Room);
+    assert_eq!(meta("timeline.animated_images").max_scope, Scope::Room);
     assert_eq!(meta("privacy.typing.send").max_scope, Scope::Room);
     assert_eq!(meta("privacy.media.autoload").max_scope, Scope::Room);
     assert_eq!(

@@ -397,6 +397,15 @@ impl Items {
         items.insert(item.item().item(), Held { room, drawn, item });
     }
 
+    /// The item with this handle, while it is kept.
+    pub(super) fn reviewed(&self, item: u64) -> Option<Reviewed> {
+        let items = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        items.get(&item).map(|held| held.item.clone())
+    }
+
     /// Forgets an item.
     pub(super) fn discard(&self, item: u64) {
         let mut items = self
@@ -692,6 +701,7 @@ fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
         width: image.width(),
         height: image.height(),
         rgba: image.into_raw(),
+        moves: Some(prepared.animated()),
     }))
 }
 
