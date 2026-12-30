@@ -11569,3 +11569,43 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none known.
 - **Follow-up**: to be looked into if it comes back.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-29, Kani lost its runner in the JPEG walk, bound too wide
+
+- **Check**: `kani.yml`, the nightly run of 2026-12-29, in
+  `a_jpeg_of_8_bytes_lists_every_byte_but_fill` of `kyubi-media`'s
+  `parts`.
+- **Change under test**: none that touches the walk. Between the last
+  run that passed (2026-12-26, 168 seconds for this harness) and this
+  one the crate had got another dependency, and the module other code.
+- **What failed**: the runner was shut down after two hours and 20
+  minutes, while the solver ran.
+- **Cause**: memory, going by how it ended. The walk has loops within a
+  loop that fills a list, so its cost was at the edge all along, and
+  small changes elsewhere moved it. A tighter bound with Kissat or
+  MiniSat passed on one try; on the next, neither had an answer after 45
+  minutes, and with CaDiCaL the runner was lost after 42. Checking one
+  part instead of all had none after 14 minutes, and files of 6 bytes
+  none after 7.
+- **Bug**: none.
+- **Follow-up**: one step of the walk is a function of its own,
+  `jpeg_part`, and is checked from every place in 12 bytes, in 8
+  seconds. The harness over 8 bytes is gone.
+- **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, Kani does not finish on the network map's quadtree, bound too wide
+
+- **Check**: every harness of `kyubi-media` with Kani on CI, a trial run
+  (52808775865), after the JPEG walk was mended.
+- **Change under test**: none. The harness,
+  `coincident_nodes_terminate_quadtree_build`, came with the map
+  (D1070).
+- **What failed**: no verdict after 44 minutes, when it was stopped. The
+  nightly runs would have ended there too.
+- **Cause**: inserting a node calls itself twice for each level, and
+  Kani unrolls both to the bound of 24. With two levels it still had no
+  verdict after 8 minutes.
+- **Bug**: none.
+- **Follow-up**: a unit test at the app's own depth takes its place
+  ([testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani)).
+- **Model**: Claude Opus 5.6 in T3 Code.

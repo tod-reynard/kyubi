@@ -956,7 +956,7 @@ the crates that hold harnesses.
 | Crate | Code (class) | Harnesses: what each states | Bound |
 |---|---|---|---|
 | `kyubi-media` | `sniff` (EX-5) | `sniffing_{3,12,20}_bytes_answers`: no panic; the stem is the one the type gives | inputs of 3, 12 and 20 bytes |
-| `kyubi-media` | the JPEG part walk (EX-5) | `a_jpeg_of_{4,8}_bytes_lists_every_byte_but_fill`: the head first, then parts in order, not empty, in bounds, only fill bytes between, the last ending the file | files of 4 and 8 bytes |
+| `kyubi-media` | the JPEG part walk (EX-5) | `a_part_of_a_jpeg_follows_fill_bytes_alone`: one step of the walk (`jpeg_part`), from anywhere: no panic; the part is not empty, in bounds, and has only fill bytes before it. `a_jpeg_of_4_bytes_lists_every_byte_but_fill`, the steps together: the head first, then parts in order, the last ending the file | every place in files of 12 bytes; files of 4 bytes |
 | `kyubi-media` | the GIF block walk (EX-5) | `a_gif_of_{14,17}_bytes_lists_every_byte`: as for JPEG, with no gap at all; no more images than parts | files of 14 and 17 bytes |
 | `kyubi-media` | the chunks of a WebP animation frame (EX-5), `frame_chunk_spans` | `a_frame_of_{12,24,40}_bytes_reads_as_whole_chunks`: chunks follow the 16-byte header without a gap, each at least 8 bytes and of even length, the last ending the data | frames of 12, 24 and 40 bytes |
 | `kyubi-media` | `webp_claims_fit`: the walk that finds a WebP profile or EXIF block longer than its file (EX-5, B688) | `a_webp_of_{20,32}_bytes_holds_what_it_claims`: no panic; such a block is found as the first chunk, and as the second after an empty one | files of 20 and 32 bytes |
@@ -967,6 +967,7 @@ the crates that hold harnesses.
 | `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::window_place::place`, where a saved window opens (EX-1 geometry, D121) | `one_display_places_within_it`, `two_displays_place_within_one`: no overflow; `None` only for no display or a size below the grab; a kept window is unchanged and its display shows the grab of its bar; a moved one lies within the main display and is no larger than it or than it was | every `i32` place, `u32` size, main and named display and grab, with one and two displays |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `device_px`: the device pixels a picture covers and a thumbnail's drawn size (EX-1 geometry, D143) | `a_span_never_panics`, `a_thumbnail_size_never_panics`: no panic and no NaN computed, and nothing more | every `f32` start and length within a million and scale up to 100; every `u32` side and `f32` bound |
 | `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::view_place`: where the media viewer draws its image (EX-1 geometry, D301) | `a_moved_image_leaves_no_gap`: an image the stage holds stays in its middle, and a larger one never moves further than its edge, whatever the offset; `a_place_never_panics`: whether a point is on the image, nothing more | every `f32` offset; lengths up to a million |
+| `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::network_map::sim`: the map's camera and curves (EX-1 geometry, D1070) | `camera_zoom_stays_clamped_and_finite`: after any zoom about any point the zoom is within its bounds and the camera's place finite; `quad_arc_control_is_finite_and_panic_free`, `eval_quad_bezier_stays_finite`: no panic, and a finite point | every `f32`, NaN and infinity too |
 
 Condition names to and from `CondSet` are checked by an exhaustive unit
 test of all 128 sets (`every_condition_set_reads_back` in
@@ -1010,6 +1011,13 @@ Not covered by Kani, and why:
   states the same property over every text of up to five characters of
   the eight and every placement of one identifier, about 754,000 cases,
   as `every_condition_set_reads_back` does for `CondSet`.
+- The network map's quadtree: a step down inserts two nodes, the one
+  that was there and the new one, and Kani unrolls both to the last
+  level, which doubles the work with each. Two nodes in one place ran 44
+  minutes without a verdict at the app's depth of 20, and 8 at a depth
+  of 2 (2026-12-30). A unit test,
+  `coincident_nodes_end_the_tree_at_its_last_level`, states it at the
+  app's depth over a grid of 160,801 places.
 
 **How it runs.** `just kani [<crate>|all] [<harness>]` runs
 `scripts/kani.sh`, which runs
@@ -1047,6 +1055,12 @@ avoid:
 - an unwind bound looser than the input allows, which multiplies through
   nested loops: the 17-byte GIF lost its runner at 19 and passed in
   under two minutes at 7;
+- loops within a loop that fills a list: whether the walk over an 8-byte
+  JPEG finished turned on what else the workspace builds. It took 2.4
+  minutes on 2026-12-18, and on 2026-12-29 it lost its runner after two
+  hours, with the walk unchanged. A tighter bound and other solvers
+  helped on one try and not on the next. One step of the walk, from
+  anywhere, takes 8 seconds and shows more;
 - 64-bit products of a symbolic quotient: `fit`'s size properties did
   not finish for sides up to 4096 with CaDiCaL or Kissat.
 

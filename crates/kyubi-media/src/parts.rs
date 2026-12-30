@@ -264,49 +264,57 @@ const fn entropy_follows(marker: u8) -> bool {
     matches!(marker, 0xda | 0xd0..=0xd7)
 }
 
+/// The marker at or after `at` with its data, and with the entropy-coded data
+/// of a scan. Before it there may be fill bytes alone. `None` where the file
+/// is broken there or at its end.
+fn jpeg_part(b: &[u8], at: usize) -> Option<Part> {
+    if *b.get(at)? != 0xff {
+        return None;
+    }
+    // Fill bytes: any number of 0xFF before the marker code.
+    let mut start = at;
+    while b.get(start + 1) == Some(&0xff) {
+        start += 1;
+    }
+    let marker = *b.get(start + 1)?;
+    let mut end = start + 2;
+    let data = if lengthless(marker) {
+        end..end
+    } else {
+        let len = usize::from(u16::from_be_bytes([*b.get(end)?, *b.get(end + 1)?]));
+        if len < 2 || end + len > b.len() {
+            return None;
+        }
+        let data = end + 2..end + len;
+        end += len;
+        data
+    };
+    if entropy_follows(marker) {
+        // Entropy-coded data runs to the next marker: a 0xFF that is
+        // neither stuffing (0xFF00) nor followed by another fill byte.
+        loop {
+            match (b.get(end), b.get(end + 1)) {
+                (Some(0xff), Some(&next)) if next != 0x00 => break,
+                (Some(_), _) => end += 1,
+                (None, _) => return None,
+            }
+        }
+    }
+    Some(Part {
+        verdict: jpeg_verdict(marker, b.get(data)?),
+        span: start..end,
+    })
+}
+
 fn jpeg(b: &[u8]) -> Option<Listing> {
     let mut parts = Vec::new();
     let mut at = 0;
     loop {
-        if *b.get(at)? != 0xff {
-            return None;
-        }
-        // Fill bytes: any number of 0xFF before the marker code.
-        let mut start = at;
-        while b.get(start + 1) == Some(&0xff) {
-            start += 1;
-        }
-        let marker = *b.get(start + 1)?;
-        let mut end = start + 2;
-        let data = if lengthless(marker) {
-            end..end
-        } else {
-            let len = usize::from(u16::from_be_bytes([*b.get(end)?, *b.get(end + 1)?]));
-            if len < 2 || end + len > b.len() {
-                return None;
-            }
-            let data = end + 2..end + len;
-            end += len;
-            data
-        };
-        if entropy_follows(marker) {
-            // Entropy-coded data runs to the next marker: a 0xFF that is
-            // neither stuffing (0xFF00) nor followed by another fill byte.
-            loop {
-                match (b.get(end), b.get(end + 1)) {
-                    (Some(0xff), Some(&next)) if next != 0x00 => break,
-                    (Some(_), _) => end += 1,
-                    (None, _) => return None,
-                }
-            }
-        }
-        let verdict = jpeg_verdict(marker, b.get(data)?);
-        parts.push(Part {
-            verdict,
-            span: start..end,
-        });
-        at = end;
-        if verdict == Verdict::End {
+        let part = jpeg_part(b, at)?;
+        at = part.span.end;
+        let last = part.verdict == Verdict::End;
+        parts.push(part);
+        if last {
             break;
         }
     }
@@ -590,9 +598,9 @@ fn sub_blocks(b: &[u8], mut at: usize) -> Option<usize> {
 /// are kyubi's.
 ///
 /// Each harness checks every file of one fixed length, a few lengths per
-/// walk: a file of symbolic length did not finish in 40 minutes on
-/// 2026-12-18, and an 18-byte GIF lost its runner while solving (probably
-/// to memory). The harnesses check the listings, not `strip`: Kani unrolls
+/// walk, or one step of a walk from anywhere in it. A file of symbolic
+/// length did not finish in 40 minutes on 2026-12-18, and an 18-byte GIF
+/// lost its runner while solving (probably to memory). The harnesses check the listings, not `strip`: Kani unrolls
 /// the recursive clone of img-parts' RIFF chunks that `strip` can reach,
 /// which did not finish, and with a copy of the kept parts even the 4-byte
 /// check lost its runner within three minutes. They call
@@ -604,7 +612,7 @@ fn sub_blocks(b: &[u8], mut at: usize) -> Option<usize> {
 mod model_check {
     use std::mem::ManuallyDrop;
 
-    use super::{Listing, frame_chunk_spans, gif, jpeg, webp_claims_fit};
+    use super::{Listing, frame_chunk_spans, gif, jpeg, jpeg_part, webp_claims_fit};
 
     /// Checks that `listing` lists `bytes` in order: the head first, then
     /// parts that are not empty and do not overlap, the last ending the
@@ -654,11 +662,28 @@ mod model_check {
         jpeg_of::<4>();
     }
 
-    /// Room for one segment, a fill byte or a scan.
+    /// One step of the walk over a JPEG, from anywhere in every file of 12
+    /// bytes: it never panics or loops, what it lists is not empty and lies
+    /// in the file, and before it there are only fill bytes. [`jpeg`] takes
+    /// each step from where the last ended. The whole walk over a file with
+    /// room for a segment took the solver between three minutes and more
+    /// memory than a runner has, by what else had changed in the workspace.
     #[kani::proof]
-    #[kani::unwind(10)]
-    fn a_jpeg_of_8_bytes_lists_every_byte_but_fill() {
-        jpeg_of::<8>();
+    #[kani::unwind(13)]
+    fn a_part_of_a_jpeg_follows_fill_bytes_alone() {
+        let file: [u8; 12] = kani::any();
+        let at: usize = kani::any();
+        kani::assume(at <= file.len());
+        if let Some(part) = jpeg_part(&file, at) {
+            assert!(at <= part.span.start);
+            assert!(part.span.start + 2 <= part.span.end);
+            assert!(part.span.end <= file.len());
+            // Any of them, and so all.
+            let between: usize = kani::any();
+            if at <= between && between < part.span.start {
+                assert!(file[between] == 0xff);
+            }
+        }
     }
 
     /// Every GIF of `N` bytes: the walk never panics or loops, and a

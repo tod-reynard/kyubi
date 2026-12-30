@@ -281,13 +281,6 @@ struct QuadTree {
 }
 
 impl QuadTree {
-    #[cfg(kani)]
-    fn build(nodes: &[SimNode]) -> Self {
-        let mut cells = Vec::new();
-        Self::build_into(nodes, &mut cells);
-        Self { cells }
-    }
-
     fn build_into(nodes: &[SimNode], cells: &mut Vec<QuadCell>) {
         cells.clear();
         if nodes.is_empty() {
@@ -380,12 +373,6 @@ impl QuadTree {
                 cell.com_y /= cell.mass;
             }
         }
-    }
-
-    #[cfg(kani)]
-    fn apply_repulsion(&self, x: f32, y: f32, alpha: f32) -> (f32, f32) {
-        let mut stack = Vec::with_capacity(32);
-        apply_repulsion_cells(&self.cells, &mut stack, x, y, alpha)
     }
 }
 
@@ -1153,16 +1140,13 @@ pub(super) fn padded_convex_hull(points: &[(f32, f32, f32)]) -> Vec<(f32, f32)> 
     lower
 }
 
-/// Kani bounded model checks (D109, testing-and-automation.md §9): verifies
-/// quadtree insertion termination on coincident points, camera zoom bounds,
-/// and finite curve evaluation without panics or NaN propagation.
+/// Kani bounded model checks (D109, testing-and-automation.md §9): checks
+/// the camera's zoom bounds and that curves are finite, with no panic and no
+/// NaN. That the quadtree ends on coincident points is a unit test's
+/// (`coincident_nodes_end_the_tree_at_its_last_level`): Kani doesn't finish.
 #[cfg(kani)]
 mod model_check {
-    use super::{
-        Camera, QuadTree, SimNode, ZOOM_MAX, ZOOM_MIN, eval_quad_bezier, quad_arc_control,
-        sanitize_coord,
-    };
-    use kyubi_core::network_map::{NodeKind, NodeRef};
+    use super::{Camera, ZOOM_MAX, ZOOM_MIN, eval_quad_bezier, quad_arc_control, sanitize_coord};
 
     #[kani::proof]
     fn quad_arc_control_is_finite_and_panic_free() {
@@ -1190,31 +1174,6 @@ mod model_check {
         assert!(cam.zoom.is_finite() && cam.zoom >= ZOOM_MIN && cam.zoom <= ZOOM_MAX);
         assert!(cam.tx.is_finite() && cam.ty.is_finite());
     }
-
-    #[kani::proof]
-    #[kani::unwind(24)]
-    fn coincident_nodes_terminate_quadtree_build() {
-        let x = sanitize_coord(kani::any());
-        let y = sanitize_coord(kani::any());
-        let mk = |id| SimNode {
-            key: NodeRef {
-                kind: NodeKind::Room,
-                id,
-            },
-            x,
-            y,
-            vx: 0.0,
-            vy: 0.0,
-            fx: None,
-            fy: None,
-            radius: 12.0,
-            charge: -180.0,
-        };
-        let nodes = [mk(1), mk(2)];
-        let tree = QuadTree::build(&nodes);
-        let (fx, fy) = tree.apply_repulsion(x, y, 0.5);
-        assert!(fx.is_finite() && fy.is_finite());
-    }
 }
 
 #[cfg(test)]
@@ -1231,6 +1190,34 @@ mod tests {
             msgs_per_day_tenths: 10,
             member_score: 500,
             activity_score: 500,
+        }
+    }
+
+    /// Two nodes in one place are never told apart, so the tree goes down to
+    /// its last level for them, and ends there.
+    #[test]
+    fn coincident_nodes_end_the_tree_at_its_last_level() {
+        let sim_node = |id, x, y| SimNode {
+            key: NodeRef {
+                kind: NodeKind::Room,
+                id,
+            },
+            x,
+            y,
+            vx: 0.0,
+            vy: 0.0,
+            fx: None,
+            fy: None,
+            radius: 12.0,
+            charge: -180.0,
+        };
+        let places = || (-200_i16..=200).map(|step| f32::from(step) * COORD_BOUND / 200.0 + 0.1);
+        let (mut cells, mut stack) = (Vec::new(), Vec::new());
+        for (x, y) in places().flat_map(|x| places().map(move |y| (x, y))) {
+            QuadTree::build_into(&[sim_node(1, x, y), sim_node(2, x, y)], &mut cells);
+            assert_eq!(cells.len(), 1 + 4 * usize::from(MAX_QUAD_DEPTH));
+            let (fx, fy) = apply_repulsion_cells(&cells, &mut stack, x, y, 0.5);
+            assert!(fx.is_finite() && fy.is_finite(), "{x}, {y}");
         }
     }
 

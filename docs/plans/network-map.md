@@ -364,10 +364,12 @@ Lives in `crates/kyubi-ui/src/network_map/` (isolated from
     toggles `People`, existing nodes keep their coordinates (and pinned
     `fx/fy`), while newly appearing nodes spawn near the centroid of
     their connected room/space and reheat `alpha` smoothly.
-  - **Kani harnesses (D109):** bounded checks over quadtree insertion,
-    depth termination on coincident points, force clamping, and Bezier
-    midpoint math to verify panic-freedom and finite
-    (`!is_nan && !is_infinite`) outputs.
+  - **Kani harnesses (D109):** bounded checks over the camera's zoom and
+    the curves' math to verify panic-freedom and finite
+    (`!is_nan && !is_infinite`) outputs. The quadtree's depth on
+    coincident points is a unit test's since 2026-12-30: Kani never
+    finished on it
+    ([testing-and-automation.md §9](../testing-and-automation.md#9-bounded-model-checking-with-kani)).
 - **Rendering (`paint.rs`):**
   - **Primary path (GPUI `canvas`):** batches edges by stroke group into
     `PathBuilder` draws (solid canonical arcs, dashed listed arcs,
