@@ -245,6 +245,7 @@ pub use notifier::end_if_over as end_dnd_if_over;
 mod open_by_mouse_tests;
 mod other_bans;
 mod outages;
+mod outside;
 mod own_asks;
 #[cfg(test)]
 mod own_asks_tests;
@@ -459,6 +460,7 @@ pub use identity_notice::actions as identity_actions;
 pub use invites::actions as invite_actions;
 pub use key_lookup::actions as key_lookup_actions;
 pub(crate) use link_browsers::{Arranged, LinkBrowsers, browser_icon};
+pub(crate) use link_opener::UNKNOWN_LINK;
 pub use link_opener::actions as link_actions;
 pub(crate) use link_panel::settings as link_settings;
 pub use log_view::actions as log_actions;

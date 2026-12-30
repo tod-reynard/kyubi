@@ -39,6 +39,7 @@ mod features;
 mod folders;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod launcher;
+mod links;
 mod locking;
 mod log_files;
 mod logs;
@@ -62,6 +63,7 @@ use std::time::Duration;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
+use kyubi_core::outside_link::takes_part;
 use kyubi_core::storage::{KeyStorage, OldFileStep, PassphraseStart};
 use kyubi_decoder::{Decoder, Program};
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
@@ -167,8 +169,8 @@ enum Run {
 }
 
 const USAGE: &str = "kyubi takes --data-root <dir>, --profile <name>, --automation, \
-     --set <key>=<value>, --log-filter <directives>, --window <presence>; or logs [<file>]; or config \
-     check|path|defaults|schema|get|edit";
+     --set <key>=<value>, --log-filter <directives>, --window <presence>; or --open-link <link>; or \
+     logs [<file>]; or config check|path|defaults|schema|get|edit";
 
 /// Parses the command line: `logs [<file>] [--show FIELD]...`, `config ...`,
 /// or the app's `--data-root <dir>`, `--profile <name>`, `--automation`,
@@ -954,13 +956,26 @@ fn settle_data(dirs: Dirs) -> Result<(Dirs, Option<data_move::Settled>), String>
     Ok((Dirs { data, ..dirs }, Some(settled)))
 }
 
+/// The data directories a kyubi that runs may have: that of `dirs`, and on
+/// Windows the one before D792, which one keeps that could not move it.
+fn data_places(dirs: &Dirs) -> Vec<PathBuf> {
+    let mut places = vec![dirs.data.clone()];
+    if cfg!(windows)
+        && dirs.root.is_none()
+        && let Ok(platform) = platform_directories()
+    {
+        places.push(platform.data_dir().to_path_buf());
+    }
+    places
+}
+
 /// Makes this process the one kyubi of `data` (D790).
 fn hold(data: &Path) -> Result<SoleInstance, String> {
-    hold_instance(data, QUITTING).map_err(not_held)
+    hold_instance(data, QUITTING).map_err(|e| not_held(&e))
 }
 
 /// Why this process is not the one kyubi of a data directory, for the user.
-fn not_held(e: InstanceError) -> String {
+fn not_held(e: &InstanceError) -> String {
     match e {
         InstanceError::Held => "Kyubi is already running. Use the window that is open, or quit \
              it first."
@@ -987,7 +1002,14 @@ fn main() -> ExitCode {
     if hardened.is_some() {
         bus_caller::use_it();
     }
-    let run = parse_args(std::env::args_os().skip(1));
+    // A link comes from outside, so its start is read by a rule of its own
+    // and takes no other argument (D711).
+    let given: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let (link, run) = match links::asked(&given, std::io::stdin()) {
+        Ok(links::Asked::Nothing) => (None, parse_args(given)),
+        Ok(link) => (Some(link), Ok(Run::App(Args::default()))),
+        Err(reason) => (None, Err(reason)),
+    };
     // Before anything touches the standard streams, which connecting to a
     // console may replace on Windows: standard input is what tells.
     let waited = match &run {
@@ -1030,19 +1052,50 @@ fn main() -> ExitCode {
     ) {
         return refuse(&reason);
     }
+    // Where a kyubi that runs may have its data.
+    let places = data_places(&dirs);
+    let link = match link {
+        // Only a development build has a variable that names another root.
+        Some(_) if !takes_part(source, args.automation) => {
+            return refuse("a link is opened only by a Kyubi on its usual folders");
+        }
+        Some(links::Asked::Pass(link)) => {
+            return match links::pass_on(&places, &link) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(reason) => refuse(&reason),
+            };
+        }
+        Some(links::Asked::Open(link)) => Some(link),
+        Some(links::Asked::Nothing) | None => None,
+    };
     // Before anything may look into the data directory or make it: where it
     // is, is not known before (D792).
     #[cfg(windows)]
     let (dirs, settled) = match settle_data(dirs) {
         Ok(settled) => settled,
+        // A kyubi that runs on the folder that is to move has the link.
+        Err(_running)
+            if link
+                .as_ref()
+                .is_some_and(|l| links::give(&places, l, links::NOT_BUSY)) =>
+        {
+            return ExitCode::SUCCESS;
+        }
         Err(reason) => return refuse(&reason),
     };
     // From here on this is the one kyubi of the data directory, until it
     // ends: nothing below may read or write there beside another (D790).
-    let instance = match hold(&dirs.data) {
-        Ok(instance) => instance,
+    let held = match &link {
+        Some(link) => links::hold_or_give(&dirs.data, link),
+        None => hold(&dirs.data).map(Some),
+    };
+    let instance = match held {
+        Ok(Some(instance)) => instance,
+        // The kyubi that runs has the link.
+        Ok(None) => return ExitCode::SUCCESS,
         Err(reason) => return refuse(&reason),
     };
+    let (way_in, incoming) = links::WayIn::open(source, args.automation, &dirs.data, link);
     // Before anything in them is read (D633). A harness root holds test
     // accounts, and is left as it is.
     let findings = if harness.is_some() {
@@ -1154,6 +1207,7 @@ fn main() -> ExitCode {
     if !kyubi_platform::secret_mem::all_locked() {
         tracing::warn!(name: log_events::KEYS_NOT_LOCKED, "keys may be paged out");
     }
+    way_in.log();
     for found in findings {
         tracing::warn!(
             name: log_events::FOLDER_CHECKED,
@@ -1232,6 +1286,7 @@ fn main() -> ExitCode {
         }
     };
     let mut ready = Some(ready);
+    let mut incoming = Some(incoming);
     let left = Rc::new(Left::default());
     #[cfg(windows)]
     if let Some(settled) = &settled {
@@ -1283,6 +1338,10 @@ fn main() -> ExitCode {
             cx.set_global(kyubi_ui::workspace::SaveFolder(folder.to_path_buf()));
         }
         cx.set_global(kyubi_ui::logs::FilterReloadGlobal(Rc::clone(&reloader) as _));
+        // Before the passphrase window, behind which a link waits.
+        if let Some(links) = incoming.take() {
+            kyubi_ui::take_links(links.first, links.more, cx);
+        }
         match ready.take() {
             Some(Ready::Opened(opened)) => opened.show(&left_in_app, None, cx),
             Some(Ready::Locked(ask, note, start, settings)) => {
@@ -1297,6 +1356,8 @@ fn main() -> ExitCode {
     drop(runtime);
     // So that the file has what the end of the accounts logged.
     writing.borrow_mut().end();
+    // The next kyubi's way in may have the same name.
+    drop(way_in);
     // The accounts have ended, so the next kyubi may have the data.
     drop(instance);
     #[cfg(windows)]
@@ -1370,6 +1431,9 @@ struct Opened {
     profile: Option<String>,
     /// Where the keys are, for a start that can lock and move them.
     keys: Option<kyubi_core::storage::SecretStore>,
+    /// Where the directories come from, and whether this is an automation
+    /// session: who may register for links (D712).
+    from: (RootSource, bool),
 }
 
 /// How far the start got before the application runs.
@@ -1404,6 +1468,7 @@ impl Start {
             profile,
             in_front: _,
         } = self;
+        let from = (source, automation);
         // An automation session's process is its driver's: nothing in it
         // starts another.
         let keys = (!automation && harness.is_none()).then(|| store.kind());
@@ -1491,6 +1556,7 @@ impl Start {
             presence,
             profile,
             keys,
+            from,
         })
     }
 }
@@ -1513,6 +1579,7 @@ impl Opened {
             presence,
             profile,
             keys,
+            from,
         } = self;
         if let Some(store) = keys {
             cx.set_global(KeysGlobal {
@@ -1525,6 +1592,7 @@ impl Opened {
         cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
         cx.set_global(ProfileSettingsGlobal(Rc::new(settings_of_profile)));
         follow_log_setting(log_files, cx);
+        links::follow(from.0, from.1, cx);
         room_settings::serve(lookups, cx);
         // The linked feature modules, frozen, with their default bindings
         // bound after the core's (features-and-mscs.md, Build tier).

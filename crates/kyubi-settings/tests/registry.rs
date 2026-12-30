@@ -259,6 +259,8 @@ fn documented_scopes_and_merge_kinds() {
         "privacy.at_rest.lock_on_screen_lock",
         "privacy.at_rest.lock_on_sleep",
         "privacy.logs.to_file",
+        "links.system.kyubi",
+        "links.system.matrix",
     ];
     expected.sort_unstable();
     assert_eq!(application, expected);

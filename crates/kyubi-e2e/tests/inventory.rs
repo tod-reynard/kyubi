@@ -498,6 +498,10 @@ const WRITERS: &[(&str, &str)] = &[
         "copies the data directory as it is, encrypted files and all (D792)",
     ),
     (
+        "crates/kyubi/src/links/linux.rs",
+        "the desktop's entry for links and the user's list, without a link in them",
+    ),
+    (
         "crates/kyubi-automation/src/lib.rs",
         "a development build's automation socket and the file that names it",
     ),

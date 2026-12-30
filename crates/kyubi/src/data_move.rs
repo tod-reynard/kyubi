@@ -429,7 +429,7 @@ impl Folders {
     fn lock(&self, patience: Duration, failed: &mut Failed) -> Result<Locks, String> {
         let start = Instant::now();
         let left = || patience.saturating_sub(start.elapsed());
-        let local = hold_instance(parent(&self.new), patience).map_err(super::not_held)?;
+        let local = hold_instance(parent(&self.new), patience).map_err(|e| super::not_held(&e))?;
         let roaming = parent(&self.old);
         let roaming = if roaming.is_dir() {
             match hold_instance(roaming, left()) {
@@ -453,9 +453,9 @@ impl Folders {
             None
         };
         for data in [&self.old, &self.new] {
-            while runs_on(data).map_err(|e| super::not_held(InstanceError::Io(e)))? {
+            while runs_on(data).map_err(|e| super::not_held(&InstanceError::Io(e)))? {
                 if left().is_zero() {
-                    return Err(super::not_held(InstanceError::Held));
+                    return Err(super::not_held(&InstanceError::Held));
                 }
                 std::thread::park_timeout(Duration::from_millis(50));
             }

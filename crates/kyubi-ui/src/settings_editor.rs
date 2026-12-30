@@ -636,6 +636,8 @@ pub struct RowView {
     pub next_start: bool,
     /// Whether the setting is read once, when kyubi starts (`AT_LAUNCH`).
     pub next_launch: bool,
+    /// What the system made of the setting, where there is something to say.
+    pub said: Option<&'static str>,
     /// Whether turning it off waits for the next start of kyubi, and
     /// turning it on does not.
     pub off_at_launch: bool,
@@ -726,6 +728,7 @@ impl RowView {
         if self.off_at_launch {
             notes.push(OFF_AT_NEXT_LAUNCH.to_owned());
         }
+        notes.extend(self.said.map(str::to_owned));
         notes
     }
 }
@@ -747,6 +750,8 @@ pub struct ModuleNotes {
     /// The browsers found on this computer, by their names in the settings
     /// and for a reader: the values `links.open_with` offers.
     pub browsers: Vec<(String, String)>,
+    /// What the system made of a setting, by its key (`link_types`).
+    pub said: Vec<(&'static str, &'static str)>,
 }
 
 impl ModuleNotes {
@@ -763,11 +768,12 @@ impl ModuleNotes {
                 .filter(|id| inactive(id))
                 .collect(),
             browsers: Vec::new(),
+            said: Vec::new(),
         }
     }
 
     /// The notes of the window's installed modules; none before they are
-    /// installed.
+    /// installed. With them, what the system made of some settings.
     pub fn installed(cx: &App, inactive: &dyn Fn(&str) -> bool) -> Self {
         let notes = cx
             .try_global::<ModulesGlobal>()
@@ -776,6 +782,7 @@ impl ModuleNotes {
             browsers: cx
                 .try_global::<LinkBrowsers>()
                 .map_or_default(LinkBrowsers::names),
+            said: crate::link_types::notes(cx),
             ..notes
         }
     }
@@ -1325,6 +1332,11 @@ fn row(
         off_at_launch: OFF_AT_LAUNCH.contains(&meta.key),
         next_start: notes.next_start.contains(&meta.key),
         next_launch: AT_LAUNCH.contains(&meta.key),
+        said: notes
+            .said
+            .iter()
+            .find(|(key, _)| *key == meta.key)
+            .map(|(_, says)| *says),
     }
 }
 
@@ -2635,10 +2647,13 @@ mod tests {
             next_start: vec![flag],
             inactive: vec!["kyubi_test"],
             browsers: Vec::new(),
+            said: vec![(flag, "What the system did")],
         };
         let noted = view(&settings, &subject, 2, "", &notes).expect("the view");
         let module = row(&noted, flag);
         assert!(module.experimental && module.next_start && module.inactive_here);
+        assert_eq!(module.said, Some("What the system did"));
+        assert_eq!(noted.rows.iter().filter(|r| r.said.is_some()).count(), 1);
         // Only the module's own settings are marked.
         assert!(
             noted

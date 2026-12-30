@@ -1142,7 +1142,7 @@ impl Drawing {
                             .children(
                                 notes(Reader::Eye)
                                     .into_iter()
-                                    .map(|n| div().child(crate::emoji::text(n))),
+                                    .map(|n| div().max_w_full().child(crate::emoji::text(n))),
                             ),
                     ),
             )

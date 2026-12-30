@@ -529,10 +529,12 @@ fn a_change_of_the_settings_drops_what_links_were_said_to_name(cx: &mut TestAppC
 }
 
 /// A message can hold any number of links. The card lists so many, counts the
-/// others, and has each looked at once (B725).
+/// others, and has each looked at once (B725: from 257 links on, it asked
+/// again at every frame). More links only cost time, and CI runs this with
+/// 50 seeds.
 #[gpui::test]
 fn a_message_of_many_links_is_looked_at_once(cx: &mut TestAppContext) {
-    let people = 0..1_500;
+    let people = 0..300;
     let html: Vec<String> = people
         .map(|n| link(&format!("https://matrix.to/#/@p{n}:example.org"), "x"))
         .collect();

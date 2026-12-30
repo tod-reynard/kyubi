@@ -2178,6 +2178,38 @@ expression: s
       ],
       "x-kyubi-restricted": true
     },
+    "links.system.kyubi": {
+      "type": "boolean",
+      "title": "Open links to Kyubi's settings from other programs",
+      "description": "Have the system open kyubi: links with Kyubi, which show one of its\nsettings. Kyubi asks before it shows it, and the link changes\nnothing. In Kyubi's own messages they work without this. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens, which would\ntell them that you use Kyubi.",
+      "markdownDescription": "Have the system open `kyubi:` links with Kyubi, which show one of its\nsettings. Kyubi asks before it shows it, and the link changes\nnothing. In Kyubi's own messages they work without this. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens, which would\ntell them that you use Kyubi.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "links.system.matrix": {
+      "type": "boolean",
+      "title": "Open Matrix links with Kyubi",
+      "description": "Have the system open matrix: links with Kyubi, those on web pages and\nin mails for example. Kyubi asks before it opens one, and as which\naccount. Web addresses, matrix.to among them, still open in your\nbrowser. Where another program opens Matrix links, it keeps them. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens.",
+      "markdownDescription": "Have the system open `matrix:` links with Kyubi, those on web pages and\nin mails for example. Kyubi asks before it opens one, and as which\naccount. Web addresses, matrix.to among them, still open in your\nbrowser. Where another program opens Matrix links, it keeps them. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "log.filter": {
       "type": "string",
       "title": "Log filter",
@@ -7442,6 +7474,76 @@ expression: s
             "privacy"
           ],
           "x-kyubi-restricted": true
+        },
+        "system.kyubi": {
+          "type": "boolean",
+          "title": "Open links to Kyubi's settings from other programs",
+          "description": "Have the system open kyubi: links with Kyubi, which show one of its\nsettings. Kyubi asks before it shows it, and the link changes\nnothing. In Kyubi's own messages they work without this. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens, which would\ntell them that you use Kyubi.",
+          "markdownDescription": "Have the system open `kyubi:` links with Kyubi, which show one of its\nsettings. Kyubi asks before it shows it, and the link changes\nnothing. In Kyubi's own messages they work without this. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens, which would\ntell them that you use Kyubi.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "system.matrix": {
+          "type": "boolean",
+          "title": "Open Matrix links with Kyubi",
+          "description": "Have the system open matrix: links with Kyubi, those on web pages and\nin mails for example. Kyubi asks before it opens one, and as which\naccount. Web addresses, matrix.to among them, still open in your\nbrowser. Where another program opens Matrix links, it keeps them. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens.",
+          "markdownDescription": "Have the system open `matrix:` links with Kyubi, those on web pages and\nin mails for example. Kyubi asks before it opens one, and as which\naccount. Web addresses, matrix.to among them, still open in your\nbrowser. Where another program opens Matrix links, it keeps them. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
+        "system": {
+          "type": "object",
+          "properties": {
+            "kyubi": {
+              "type": "boolean",
+              "title": "Open links to Kyubi's settings from other programs",
+              "description": "Have the system open kyubi: links with Kyubi, which show one of its\nsettings. Kyubi asks before it shows it, and the link changes\nnothing. In Kyubi's own messages they work without this. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens, which would\ntell them that you use Kyubi.",
+              "markdownDescription": "Have the system open `kyubi:` links with Kyubi, which show one of its\nsettings. Kyubi asks before it shows it, and the link changes\nnothing. In Kyubi's own messages they work without this. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens, which would\ntell them that you use Kyubi.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "matrix": {
+              "type": "boolean",
+              "title": "Open Matrix links with Kyubi",
+              "description": "Have the system open matrix: links with Kyubi, those on web pages and\nin mails for example. Kyubi asks before it opens one, and as which\naccount. Web addresses, matrix.to among them, still open in your\nbrowser. Where another program opens Matrix links, it keeps them. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens.",
+              "markdownDescription": "Have the system open `matrix:` links with Kyubi, those on web pages and\nin mails for example. Kyubi asks before it opens one, and as which\naccount. Web addresses, matrix.to among them, still open in your\nbrowser. Where another program opens Matrix links, it keeps them. Every\nprogram of yours can see that this is on, and some browsers let web\npages find out which kinds of links a computer opens.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

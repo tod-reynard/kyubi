@@ -271,6 +271,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         notifications: NotificationsSnapshot::default(),
         profiles: Vec::new(),
         switcher: None,
+        link_question: None,
         broadcast: None,
         viewer: None,
         acting: None,

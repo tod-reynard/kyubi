@@ -305,6 +305,10 @@ pub struct Snapshot {
     /// The profile switcher, while it is open (protocol 49).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub switcher: Option<SwitcherSnapshot>,
+    /// The question about a link from outside Kyubi, while one waits for its
+    /// answer (D711, protocol 84).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_question: Option<LinkQuestionSnapshot>,
     /// The media viewer, while it is open: `kyubi.media_viewer` (D301,
     /// protocol 40).
     #[serde(default)]
@@ -568,6 +572,19 @@ pub struct SwitcherSnapshot {
     /// account in the list, from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<u32>,
+}
+
+/// The question about a link from outside Kyubi. It never holds the link.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LinkQuestionSnapshot {
+    /// What it is about: a `matrix` link, a link to a `setting`, or whether
+    /// to `join` the room that a link names.
+    pub about: String,
+    /// How many answers it has. The last opens nothing.
+    pub answers: usize,
+    /// The one that is chosen, counted from 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<usize>,
 }
 
 /// The open media viewer (D301).
