@@ -83,18 +83,19 @@ never a helper in the shell crate that needed it. Kept sends (component
 99) are `send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. How a sum is spelled (component 164) is
-`sums`'s. Long messages (component 135) are `long_message`'s. Deleting
-many messages (component 176) is `sweep`'s. The account's own name and
-picture in one room (component 182) are `own_member`'s. The profile
-network map (component 183) is `network_map`'s. The redacted source
-(component 188) is `source_copy`'s. The message index (component 157) is
-`message_index`'s. Beyond the two crates,
-[D18](../architecture.md#decision-records) has agents also try
+`broadcast_queue`'s. Which rooms a space keeps out of a broadcast (BR-21
+of component 49) is `broadcast_spaces`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. How a sum is spelled
+(component 164) is `sums`'s. Long messages (component 135) are
+`long_message`'s. Deleting many messages (component 176) is `sweep`'s.
+The account's own name and picture in one room (component 182) are
+`own_member`'s. The profile network map (component 183) is
+`network_map`'s. The redacted source (component 188) is `source_copy`'s.
+The message index (component 157) is `message_index`'s. Beyond the two
+crates, [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
