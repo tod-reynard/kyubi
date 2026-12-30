@@ -15,7 +15,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::crypto::CryptoError;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget};
 use kyubi_matrix::account::members::{
-    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role,
+    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Rest, Role,
 };
 use kyubi_matrix::account::moderation::{Answer, Batch, ModerationCommand};
 use kyubi_matrix::account::reach::{OwnAsked, ReachStep};
@@ -365,6 +365,7 @@ fn the_members_view_asks_about_an_own_account(cx: &mut TestAppContext) {
         let list = MembersEvent::List {
             room: RoomKey(1),
             outcome: Ok(vec![member]),
+            rest: Rest::Nothing,
             rights: None,
         };
         ws.members_event(0, list, cx);

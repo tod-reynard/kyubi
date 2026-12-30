@@ -8,7 +8,7 @@
 use kyubi_core::moderation::{Act, ActQuestion, Needs, Own, Power as Strength};
 use kyubi_core::room_list::Membership as Joining;
 use kyubi_matrix::account::avatars::Face;
-use kyubi_matrix::account::members::{self, Member, MembersEvent, Membership as Listed};
+use kyubi_matrix::account::members::{self, Member, MembersEvent, Membership as Listed, Rest};
 use kyubi_matrix::account::moderation::{Answer, Batch, ModerationCommand, Rights};
 use kyubi_matrix::account::requests::{Request, RoomRequests};
 use kyubi_matrix::account::rows::{Person, UserKey};
@@ -419,6 +419,7 @@ fn a_row_opens_the_list_at_its_person(cx: &mut TestAppContext) {
     let answered = MembersEvent::List {
         room: RoomKey(1),
         outcome: Ok(vec![member(7), member(8)]),
+        rest: Rest::Nothing,
         rights: Some(Rights {
             own,
             needs,

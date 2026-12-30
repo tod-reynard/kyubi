@@ -9,7 +9,7 @@
 use kyubi_core::history_share::{KnownAs, Mentions, OfferPhase, SameName, ShareRefusal, ShareYes};
 use kyubi_matrix::account::history_share::offers::{OfferedHistory, TakeError, Taken};
 use kyubi_matrix::account::history_share::{ShareEnd, ShareError, ShareOutcome};
-use kyubi_matrix::account::members::MembersEvent;
+use kyubi_matrix::account::members::{MembersEvent, Rest};
 use kyubi_settings::groups::{Keymap, KeymapPreset};
 use tokio::sync::oneshot;
 
@@ -341,6 +341,7 @@ fn a_members_menu_shares(cx: &mut TestAppContext) {
     let list = MembersEvent::List {
         room: HOME,
         outcome: Ok(everybody()),
+        rest: Rest::Nothing,
         rights: None,
     };
     w.workspace

@@ -1375,7 +1375,7 @@ fn an_account_is_drawn_by_its_user_id_and_labelled_without_it(cx: &mut TestAppCo
 /// The member list room 1's actor sends: this account and another joined
 /// member without a display name.
 pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
-    use kyubi_matrix::account::members::{Member, MembersEvent, Membership, Power, Role};
+    use kyubi_matrix::account::members::{Member, MembersEvent, Membership, Power, Rest, Role};
     use kyubi_matrix::account::rows::UserKey;
     let joined = |user, display_name: Option<&str>, own| Member {
         user: UserKey(user),
@@ -1392,6 +1392,7 @@ pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
     MembersEvent::List {
         room: RoomKey(1),
         outcome: Ok(vec![joined(41, Some("Me"), true), joined(42, None, false)]),
+        rest: Rest::Nothing,
         rights: None,
     }
 }

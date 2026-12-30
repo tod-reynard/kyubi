@@ -9730,6 +9730,34 @@ Backfilled on 2026-12-19 (issue 2).
   `get`; both fixed in the commit that adds them.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, a lint and two tests not kept in step, clippy and tests, wrong test
+
+- **Check**: `check.yml`'s clippy, and the tests of `kyubi-matrix` and
+  `kyubi-ui` on demand.
+- **Change under test**: asking for a very large room's members (D972).
+- **What failed**: `needless_pass_by_value` for a struct of four
+  references; `declared_events_match_the_pinned_list`; and
+  `the_members_known_are_listed_while_the_rest_loads`.
+- **Cause**: the pinned list was edited by hand, with a space where the
+  test writes a comma, and the view test still expected "partly" of an
+  empty list, which the view calls "loading" since the review's fixes.
+- **Bug**: none.
+- **Follow-up**: the struct is `Copy`; the pinned list and the test say
+  what is meant.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, public docs link to private constants, rustdoc
+
+- **Check**: `check.yml`'s rustdoc, which runs only on CI and only once
+  clippy passes, so the run before did not reach it.
+- **Change under test**: asking for a very large room's members (D972).
+- **What failed**: `rustdoc::private-intra-doc-links`, for `MANY` and
+  `WHOLE` in the head of `account/members.rs`.
+- **Cause**: the module's docs are public and the constants are not.
+- **Bug**: none.
+- **Follow-up**: the names stand without links.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `message_search_rules::a_place_is_wanted_by_every_word_about_it`, bug
 
 - **Check**: property test of the core's rules in `kyubi-matrix`, in a

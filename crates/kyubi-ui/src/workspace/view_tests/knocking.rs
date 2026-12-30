@@ -741,6 +741,7 @@ fn members_asking(cx: &mut TestAppContext, power: i64) -> Window<'_> {
             reason: Some("We met\nat the \u{202e}fair".to_owned()),
             face: Face::default(),
         }]),
+        rest: members::Rest::Nothing,
         rights: Some(Rights {
             own: Own {
                 joined: true,

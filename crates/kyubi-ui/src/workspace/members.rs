@@ -95,7 +95,7 @@ use kyubi_core::navigator::Step;
 use kyubi_core::ticks::{Counts, MenuBy, Step as TickStep, Takes, Ticks};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::members::{
-    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role as MemberRole,
+    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Rest, Role as MemberRole,
     chat_reply,
 };
 use kyubi_matrix::account::moderation::Rights;
@@ -413,22 +413,12 @@ const CHAT_ASK: &str = "This account has no direct chat with this member. Start 
 /// Where a room's member list stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Listing {
-    /// Asked for, nothing back yet.
+    /// Asked for, not every member back yet.
     Asked,
     /// Read.
     Shown,
     /// The actor could not read it.
     Failed,
-}
-
-impl Listing {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Asked => "loading",
-            Self::Shown => "shown",
-            Self::Failed => "failed",
-        }
-    }
 }
 
 /// Whose members a list holds: the account, and its room.
@@ -443,6 +433,29 @@ struct MemberList {
     /// What the account may do to them, as read with the list.
     rights: Option<Rights>,
     listing: Listing,
+    /// Which members the list may lack, as the actor last said of it. A
+    /// refresh does not make a list with some of them a whole one.
+    lacks: Rest,
+}
+
+impl MemberList {
+    /// Whether some of the members are shown, and the rest is asked for.
+    fn partly(&self) -> bool {
+        self.listing == Listing::Asked
+            && !self.members.is_empty()
+            && matches!(self.lacks, Rest::Coming | Rest::Unread)
+    }
+
+    /// The written-out state, for snapshots.
+    fn state(&self) -> &'static str {
+        match self.listing {
+            Listing::Asked if self.partly() => "partly",
+            Listing::Asked => "loading",
+            Listing::Shown if self.lacks == Rest::SomeWhoLeft => "shown_but_left",
+            Listing::Shown => "shown",
+            Listing::Failed => "failed",
+        }
+    }
 }
 
 /// One members panel's own state.
@@ -1004,6 +1017,7 @@ impl Workspace {
                 counts: Vec::new(),
                 rights: None,
                 listing: Listing::Asked,
+                lacks: Rest::Coming,
             });
         list.listing = Listing::Asked;
         self.data_revision += 1;
@@ -1022,6 +1036,7 @@ impl Workspace {
         let MembersEvent::List {
             room,
             outcome,
+            rest,
             rights,
         } = event;
         self.keep_rights((account, room), rights);
@@ -1036,7 +1051,12 @@ impl Workspace {
                     .collect();
                 list.members = Arc::new(members);
                 list.rights = rights;
-                list.listing = Listing::Shown;
+                list.lacks = rest;
+                list.listing = match rest {
+                    Rest::Nothing | Rest::SomeWhoLeft => Listing::Shown,
+                    Rest::Coming => Listing::Asked,
+                    Rest::Unread => Listing::Failed,
+                };
             }
             Err(e) => {
                 list.listing = Listing::Failed;
@@ -2350,9 +2370,18 @@ impl Workspace {
             .filters
             .get(&p)
             .is_some_and(|filter| !filter.input.read(cx).value().trim().is_empty());
+        let known = list.map_or(0, |l| l.members.len());
+        let partly = list.is_some_and(MemberList::partly);
         let status = match list.map(|l| l.listing) {
             _ if reading => Some("Loading members\u{2026}"),
+            _ if partly => Some("Loading the rest\u{2026}"),
+            Some(Listing::Failed) if known > 0 => Some("The members could not all be read"),
             Some(Listing::Failed) => Some("The members could not be read"),
+            _ if membership == Membership::Left
+                && list.is_some_and(|l| l.lacks == Rest::SomeWhoLeft) =>
+            {
+                Some("Not everybody who left is known")
+            }
             _ if count == 0 && filtered => Some("Nobody here has that name"),
             _ if count == 0 => Some("Nobody"),
             _ => None,
@@ -2365,6 +2394,8 @@ impl Workspace {
         // Nobody is counted before the list has come.
         let shown = if reading {
             format!("{} members", membership.name())
+        } else if partly {
+            format!("{} members: {count} so far", membership.name())
         } else {
             format!("{} members: {count}", membership.name())
         };
@@ -2432,7 +2463,11 @@ impl Workspace {
                                     div()
                                         .font_weight(FontWeight::NORMAL)
                                         .text_color(t.text_muted)
-                                        .child(count.to_string()),
+                                        .child(if partly {
+                                            format!("{count} so far")
+                                        } else {
+                                            count.to_string()
+                                        }),
                                 )
                             }),
                     )
@@ -2692,7 +2727,7 @@ impl Workspace {
             account_label: model.label.clone(),
             room: room.0,
             room_name: model.room_name(room),
-            state: list.map_or(Listing::Asked, |l| l.listing).name(),
+            state: list.map_or("loading", MemberList::state),
             membership: state.map_or(Membership::Joined, |s| s.membership).name(),
             filter: self
                 .members
