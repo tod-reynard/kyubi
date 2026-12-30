@@ -10,6 +10,8 @@
 # toolchain and a sanitizer build of its own. The nightly is pinned by date
 # here; locally `just fuzz` uses the installed `nightly`. Actions are pinned
 # by commit SHA; each comment names the tag the SHA was read from.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: fuzz
 
 on:

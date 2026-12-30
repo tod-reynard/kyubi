@@ -9,6 +9,8 @@
 # `just github-setup --apply` does for an administrator.
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: pages
 
 on:
