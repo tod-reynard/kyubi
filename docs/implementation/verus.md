@@ -125,6 +125,8 @@ one more of the capability tokens below. Text files (component 124) are
 
 Changed identities (component 155) are `identity_change`'s.
 
+How the rails are arranged (component 162) is `rail_order`'s.
+
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
@@ -336,6 +338,7 @@ From
 - **`DC-`** is the prefix of the decoding process (component 153).
 - **`DS-`** is the prefix of received drawings (component 161).
 - **`TF-`** is the prefix of text files (component 124).
+- **`RA-`** is the prefix of how the rails are arranged (component 162).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`OM-`** is the prefix of the account's own name and picture in one
@@ -395,8 +398,9 @@ connect gate), `EgressPermit` (a route off the machine),
 `AttachmentPermit` (an upload), `FilePermit` (one use of a received
 file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 `HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
-edit of a space's children), `LeavePermit` (leaving one room, one way),
-`KnockPermit` (asking to join one room, with one reason or none),
+edit of a space's children), `ShareOrderPermit` (one space's order,
+written into its account data), `LeavePermit` (leaving one room, one
+way), `KnockPermit` (asking to join one room, with one reason or none),
 `ActPermit` (one act on one person in one room), `DeletePermit` (the
 deletion of the message at one place of a list), `EditPermit` (one edit
 of a room's settings), `LevelsPermit` (one edit of its power levels),
