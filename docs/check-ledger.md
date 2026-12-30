@@ -9968,3 +9968,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a drawing's code is on `g z`, which no waiting branch
   uses.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-30, `app.yml` on a runner without Defender, bug
+
+- **Check**: `app.yml` run 52654532376 on `master`, job
+  `build (windows-2025, kyubi)`, at `00bb25203`.
+- **Change under test**: none of its own: the same files had been built
+  an hour before, at another commit.
+- **What failed**: "Exclude build paths from Windows Defender", with
+  `Add-MpPreference` error 0x800106ba; then `package (windows)`, which
+  lacked that job's program.
+- **Cause**: Defender's service did not run on that runner, and the
+  script stopped at any error.
+- **Bug**:
+  [B1400](bug-ledger.md#b1400-2026-12-30-an-app-build-fails-where-windows-defender-does-not-run).
+- **Follow-up**: the failure is a warning now.
+- **Model**: Claude Opus 5.6 in T3 Code.
