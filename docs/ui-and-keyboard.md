@@ -2057,14 +2057,15 @@ messages that would have notified, and each opens where it stands.
 bottom dock, and the button in the [status bar](#the-status-bar) shows
 it there and puts it away again.
 
-- **The tabs** are Notifications and Invites (D437), each with the
-  number that waits on it where any does. Each comes back as it was
-  left, with its filter and its selected row. Requests, for people who
-  ask to join, comes with knocking.
+- **The tabs** are Notifications, Invites and Requests (D437, D1080),
+  each with the number that waits on it where any does. Each comes back
+  as it was left, with its filter and its selected row.
 - **The head** of Notifications also holds the filters (All, Mentions,
   Direct, Threads), "Show read" and "Mark all read", on a line of their
-  own where the panel is narrow. "All" is every message that would have
-  notified, by what its room is set to notify of.
+  own where the panel is narrow. Marking twenty rooms or more, or one
+  that takes more than five seconds, is a [background task](#tasks)
+  (D1082), which can be paused and cancelled. "All" is every message
+  that would have notified, by what its room is set to notify of.
 - **A group** is one (account, room). Its line shows the account's
   marker, the room's avatar and name, `@` with the number of unread
   mentions, the number of unread messages, and a button that marks it
@@ -2097,12 +2098,53 @@ it there and puts it away again.
   one is invited. If the list has moved under the selection since it was
   drawn, the answer is refused. Invitations of a muted account, and to a
   muted room, are listed and not counted.
+- **A request to join** is a row on the Requests tab (D742, D1080), for
+  each person who asks to join a room that an account of the profile may
+  let them into, turn them down from or ban them from. It shows their
+  picture, name and user ID, the room, the reason they gave on one line,
+  whole in the tooltip, and when they asked. "Let in" and "Turn down"
+  are buttons where the account may do that; `a`, `d` and `shift-b` let
+  in, turn down and ban for the selected row, and so does its menu.
+  Turning down and banning ask first and take a reason. The question
+  begins in the field for it, here and in the members view, so that no
+  letter of the reason answers it: `secondary-enter` agrees from there,
+  and `escape` leaves the field, then the question. A click or `enter`
+  opens the room's members at *Asking to join* with the person selected,
+  `u` shows their profile, and `p`, `v` and `s` show the room. A room
+  that several accounts are in stands once, under the account that may
+  do the most there. Those of a muted room are listed and counted.
 - **Being removed from a room, or banned from it** (D438) is a line
   under the room's heading, drawn as a mention and counted as one: who
   did it, the reason in quotes or that none was given, and when. It
   stays after the room has left the navigator and after a restart. Where
   the homeserver does not say who or why, the line says that. In a muted
   room it is listed and raises no desktop notification.
+- **Bans from rooms one was never in** (D439) ask for nothing: they are
+  in no number, raise no notification and are no mention. One folded
+  line at the end of "All" says "Banned from 12 other rooms". A click,
+  `enter`, `b` or the palette opens it in place, and it lists each room,
+  who, the reason and when, the latest first. A room without a known
+  name is drawn by its ID. The button on the line, or `shift-r`, marks
+  them read, and the line is gone until another such ban comes; "Show
+  read" lists them all. "Mark all read" covers them, and asks nothing
+  first where nothing else is unread. An entry opens the room's panel,
+  which asks the homeserver for nothing and has the bar below, with
+  "Join" once the ban was lifted.
+- **A message of the user's own that somebody else deleted** (D1081) is
+  a line under its room's heading, in the numbers as an unread message
+  is and no mention: "Kenji deleted your message", or "Kenji deleted 12
+  of your messages" for what one person deleted one after another for
+  one reason, then the reason in quotes or that none was given. It is
+  under "All" and "Direct", in a muted room too, and raises no desktop
+  notification. Opening it goes to where the newest of the messages
+  stood and marks the line read; a look at it (`p`) does not. "Mark
+  read" on its room in the inbox and "Mark all read" cover it, send
+  nothing for it, and ask nothing first where nothing else is unread;
+  marking the room read from its timeline leaves it. "Next unread"
+  passes it by. It shows no deletion in a room where
+  `timeline.show_deleted_messages` is `none`, none of a message this
+  computer had no copy of, and one from while kyubi was closed only as
+  far back as kyubi looks through the room after a start.
 - **Order.** Rooms with an unread mention, then the other rooms with
   unread messages, then those listed only for read messages; the latest
   first in each, by the newest message listed, and in a room the newest
@@ -2136,7 +2178,9 @@ it there and puts it away again.
 
 *Built (2026-12-22, by single messages 2026-12-23)* in
 `workspace/inbox.rs` and `workspace/inbox_view.rs`, with being put out
-of a room (2026-12-26) in `workspace/put_out.rs`; what each account
+of a room (2026-12-26) in `workspace/put_out.rs`, the folded line of
+other bans (2026-12-26) in `workspace/other_bans.rs` and deleted
+messages (2026-12-26) in `workspace/own_deleted.rs`; what each account
 reports is in
 [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts).
 The way to a message is `workspace/landing.rs`, for the inbox and for a
@@ -2277,7 +2321,8 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
 
 - **What is listed.** At once: a command on several people or rooms, a
   save of several of a room's settings, and a message to several rooms.
-  After five seconds: an act on one person or room, a file that is
+  So is marking twenty rooms read or more (D1082). After five seconds:
+  an act on one person or room, marking fewer rooms read, a file that is
   fetched to be saved, and a room's images that load.
 - **The head** says how many tasks go on, and has "Pause all" (or "Go on
   with all") and "Clear finished".
@@ -2300,6 +2345,8 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
 - **A quit, and a disconnected profile,** end every command before the
   accounts stop: no request goes out after that, and one that had gone
   out counts as not known.
+- **Marking rooms read** asks nothing again: "Try again" marks those
+  that are still unread. It is not kept over a restart.
 - **After a restart** a command on several people or rooms that had not
   ended is listed as "Cut off before Kyubi started", and so is one of a
   profile that was disconnected. Nothing of it is sent. "Go on with the
@@ -3056,8 +3103,8 @@ row has the reason under the name, on one line, and the whole of it in
 its tooltip, and the buttons "Let in" and "Turn down" where the account
 may do that. While people are marked the acts are for them all, by key
 or from the menu. The other acts there are those on any member. The
-inbox's tab of requests is planned
-([TODO.md](../TODO.md)).
+requests to all rooms stand on the inbox's tab Requests
+([The inbox](#the-inbox)).
 
 | Keys | Where | Action | Not in text |
 |---|---|---|---|
@@ -3418,11 +3465,15 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
 | `e` | list all messages of the row's room, or the newest five again (`notifications::ShowMore`) |
+| `b` | show or hide the bans from rooms one was never in (`notifications::ToggleBans`, D439) |
 | `o` | look further back for older unread messages of the row's room (`notifications::LookFurther`, D434) |
 | `]` / `[` | the next or previous tab, and round (`notifications::NextTab`, `PrevTab`; `notifications::SetTab {tab}`, which also opens the inbox; D437) |
 | `}` / `{` | on the Notifications tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |
 | `a`, `secondary-enter` / `d`, `secondary-backspace` | on the Invites tab, accept or decline the selected invitation (`room::AcceptInvitation`, `DeclineInvitation`, D280) |
 | `shift-d`, `secondary-shift-backspace` | on the Invites tab, decline the selected invitation with a reason, after a question under the tabs (`room::DeclineWithReason`, D463) |
+| `a`, `secondary-enter` | on the Requests tab, let the selected person in (`notifications::LetIn`, D1080) |
+| `d`, `secondary-backspace` / `shift-b` | on the Requests tab, turn the selected person down or ban them, after a question that takes a reason (`notifications::TurnDown`, `BanAsker`) |
+| `u` / `shift-u` | on the Requests tab, show the selected person's profile, or to the right (`person::Open`, `person::OpenRight`) |
 | `r` | on the Notifications tab, show or hide the messages already read (`notifications::ToggleRead`) |
 
 #### PrivacyDashboard
@@ -4177,8 +4228,9 @@ marked (D443), and in a space the box for its rooms. `y` or
 (`moderate::Cancel`) closes it or stops what is under way, `p`
 (`tasks::TogglePause`) pauses it between two requests or goes on, `b`
 (`tasks::ToBackground`) closes the question while the work goes on in
-the [tasks](#tasks), `r` or `tab` goes to the field, `h` and `l` choose
-the role, `s` or `alt-s` takes the space's rooms in, and `w` or `alt-w`
+the [tasks](#tasks), `r` or `tab` goes to the field, where a question
+about people who ask to join begins (D1080), `h` and `l` choose the
+role, `s` or `alt-s` takes the space's rooms in, and `w` or `alt-w`
 (`moderate::WithoutHistory`) goes on with invitations that failed over
 the room's earlier messages without sharing them. `enter` alone agrees
 to nothing. While requests go out it counts them. Afterwards it closes

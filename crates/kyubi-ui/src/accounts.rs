@@ -32,6 +32,7 @@ use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::identities::IdentityNotice;
 use kyubi_matrix::account::manager::Manager;
+use kyubi_matrix::account::own_deleted::DeletedByOther;
 use kyubi_matrix::account::put_out::OutOf;
 use kyubi_matrix::account::rows::{
     Membership, Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow,
@@ -39,6 +40,8 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
 use serde::Deserialize;
+
+use crate::workspace::plain_room_name;
 
 /// The account manager `kyubi` hands the UI at startup, as a GPUI global.
 pub struct AccountsGlobal(pub Arc<Manager>);
@@ -702,6 +705,9 @@ pub struct AccountModel {
     /// the latest first, as the account's list has them. They are in no
     /// other list here.
     pub out: Vec<OutOf>,
+    /// The account's messages that somebody else deleted (D1081), the latest
+    /// first, as the account's list has them.
+    pub deleted: Vec<DeletedByOther>,
     /// The name and the face of the last rooms that left the list while
     /// the account was invited or asked to join: what a panel still open
     /// on one is called.
@@ -752,6 +758,20 @@ pub struct Told {
     pub spaces: bool,
     /// What its spaces hold.
     pub children: bool,
+}
+
+/// What a room without a known name is called where its ID can't stand
+/// (D92).
+const UNNAMED_ROOM: &str = "A room without a name";
+
+/// What a label, a snapshot or a title calls the room.
+pub fn room_label(out: &OutOf) -> String {
+    match (out.quiet, out.named) {
+        (true, false) => UNNAMED_ROOM.to_owned(),
+        // Whoever bans strangers chose the name for them to read.
+        (true, true) => plain_room_name(&out.room.name),
+        (false, _) => out.room.name.clone(),
+    }
 }
 
 /// How many rooms [`AccountModel::gone`] keeps.
@@ -1012,6 +1032,8 @@ impl AccountModel {
             // And its removals from rooms (`workspace/put_out.rs`).
             | AccountEvent::PutOut(_)
             | AccountEvent::PutOutNotifies(_)
+            // And its deleted messages (`workspace/own_deleted.rs`).
+            | AccountEvent::DeletedByOthers(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }
@@ -1060,17 +1082,18 @@ impl AccountModel {
         }
     }
 
-    /// The display name of a room the account lists, or listed until just
-    /// now.
+    /// The display name of a room the account lists, was put out of, or
+    /// listed until just now.
     pub fn room_name(&self, room: RoomKey) -> String {
-        let mut listed = self.rooms.iter().chain(self.out.iter().map(|o| &o.room));
-        let gone = || self.gone.iter().find(|(r, ..)| *r == room);
-        listed
-            .find(|e| e.room == room)
-            .map(|e| &e.name)
-            .or_else(|| gone().map(|(_, name, _)| name))
-            .cloned()
-            .unwrap_or_default()
+        if let Some(listed) = self.rooms.iter().find(|e| e.room == room) {
+            return listed.name.clone();
+        }
+        if let Some(out) = self.out.iter().find(|out| out.room.room == room) {
+            return room_label(out);
+        }
+        let mut gone = self.gone.iter();
+        gone.find(|(r, ..)| *r == room)
+            .map_or_else(String::new, |(_, name, _)| name.clone())
     }
 }
 

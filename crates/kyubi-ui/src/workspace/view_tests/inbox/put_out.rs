@@ -24,8 +24,10 @@ use crate::workspace::membership_actions::JoinAgain;
 use crate::workspace::people::UNNAMED_PERSON;
 use crate::workspace::people::tests::person;
 
+mod other_bans;
+
 /// What the account was asked for: the rooms seen, the ways back, and how
-/// many receipts and messages.
+/// many receipts, and the timelines opened.
 #[derive(Default)]
 struct Asked {
     seen: Vec<RoomKey>,
@@ -33,6 +35,7 @@ struct Asked {
     /// The rooms it was asked about, whether they can be asked to join.
     looks: Vec<(Place, bool, oneshot::Sender<LookOutcome>)>,
     receipts: usize,
+    timelines: Vec<RoomKey>,
     /// Whether the account is paused, so that nobody hears.
     paused: bool,
 }
@@ -55,6 +58,7 @@ impl AccountHandle for Door {
         match command {
             Command::PutOutSeen(rooms) => asked.seen.extend(rooms),
             Command::Rejoin { room, done } => asked.rejoins.push((room, done)),
+            Command::OpenTimeline { room, .. } => asked.timelines.push(room),
             Command::Knock(KnockCommand::Look {
                 place,
                 join_refused,
@@ -109,6 +113,8 @@ pub(in crate::workspace::view_tests) fn out(
             text: text.to_owned(),
             cut: false,
         }),
+        named: true,
+        quiet: false,
     }
 }
 

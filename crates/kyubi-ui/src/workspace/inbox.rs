@@ -29,16 +29,17 @@
 //!   rests on changed ([`Workspace::refresh_inbox`]).
 //! - **Being put out of a room** is a message of its own (D438), which
 //!   comes with the account's list ([`Workspace::inbox_put_out`]). The room
-//!   is in no room list any more, so its entry comes from there, too.
-//! - **Marking rooms read** is asked of each room's own account, and several
-//!   accounts take turns by the core's `fan_out_schedule` (D11).
+//!   is in no room list any more, so its entry comes from there, too. The
+//!   bans from rooms the account was never in are listed at the end, on a
+//!   folded line of their own (D439, `other_bans.rs`).
+//! - **Marking rooms read** is asked of each room's own account. Several at
+//!   once are a task (`read_rooms.rs`).
 //!
 //! Nothing here is written to disk (Q730). How it is drawn is
 //! `inbox_view.rs`, and how a message is opened `landing.rs`.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::time::Duration;
 
 use gpui::{
     App, Context, InteractiveElement, ScrollStrategy, Task, UniformListScrollHandle, Window,
@@ -51,33 +52,33 @@ use kyubi_core::inbox::{
 use kyubi_core::layout::{AcctRef, Axis, OpenKind, Side};
 use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, notifying};
+use kyubi_core::moderation::Act;
 use kyubi_core::navigator::Step;
 use kyubi_core::notify::{EventFacts, SharedEvent};
-use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::look::LookEvent;
 use kyubi_matrix::account::mark_read::{MarkRead, Marked, ReadRoom};
 use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::put_out::OutOf;
-use kyubi_matrix::account::rows::{Membership, RoomActivity, RoomEntry, RoomKey};
-use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
+use kyubi_matrix::account::rows::{Membership, RoomActivity, RoomEntry, RoomKey, UserKey};
+use kyubi_matrix::account::steer::Stop;
 use tokio::sync::{mpsc, oneshot};
 
+use super::inbox_requests::reason_of;
 use super::nav_style::LatestLine;
 use super::navigator::OpenRoom;
-use super::people::{UNNAMED_PERSON, plain_name};
+use super::other_bans::{BansUi, ban_words, bans_words};
+use super::own_deleted::Standing;
+use super::people::{UNNAMED_PERSON, label_of, plain_name};
+use super::read_rooms::UNDER_WAY;
 use super::status::StatusLine;
 use super::{Workspace, landing, put_out};
-use crate::notify::actions::{self, FilterArg, RowArg, SplitArg, TabArg};
+use crate::accounts::room_label;
+use crate::notify::actions::{self, FilterArg, RowArg, Select, SplitArg, TabArg};
 use crate::views::ViewKind;
 
 /// An (account, room), the account by its index.
-type Place = (usize, RoomKey);
-
-/// One account's turn in "Mark all read": how long it waits once the one
-/// before is done, in milliseconds, what tells it to start where it waits
-/// at all, and the task that ends when it is done.
-type Turn = (u32, Option<oneshot::Sender<()>>, Task<()>);
+pub(super) type Place = (usize, RoomKey);
 
 /// Said where the row to act on has left the list since it was drawn.
 const LEFT: &str = "Refused: the inbox no longer lists that";
@@ -118,12 +119,41 @@ pub(super) struct NoteText {
     /// Whether its room is encrypted: a message without a text is then
     /// most likely one whose key has not come.
     encrypted: bool,
-    /// Whether it says that the account was put out of the room. `sender` is
-    /// then who did it, empty where nobody is named.
-    pub(super) put_out: bool,
+    /// What it is.
+    pub(super) says: Says,
+}
+
+/// What a message's row is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Says {
+    /// A message of a room.
+    Message,
+    /// That the account was put out of the room (D438). The sender is who did
+    /// it, empty where nobody is named.
+    PutOut,
+    /// That somebody else, the sender, deleted messages of the account's
+    /// (D1081).
+    Deleted,
 }
 
 impl NoteText {
+    /// What somebody did to the account, by their name, or their user ID where
+    /// it is not `named`.
+    pub(super) const fn of_others_act(
+        sender: String,
+        named: bool,
+        text: String,
+        says: Says,
+    ) -> Self {
+        Self {
+            sender,
+            named,
+            text,
+            encrypted: false,
+            says,
+        }
+    }
+
     /// What the row says: the text, or why there is none.
     pub(super) fn shown(&self) -> &str {
         match (self.text.is_empty(), self.encrypted) {
@@ -135,7 +165,7 @@ impl NoteText {
 
     /// What a label or a snapshot calls the sender.
     pub(super) fn sender_label(&self) -> String {
-        if self.put_out && self.sender.is_empty() {
+        if self.says == Says::PutOut && self.sender.is_empty() {
             return String::new();
         }
         Some(plain_name(&self.sender))
@@ -193,16 +223,47 @@ pub(super) enum Line {
         /// Whether the account is looking.
         looking: bool,
     },
+    /// The folded line of the bans from rooms the accounts were never in.
+    Bans {
+        /// How many it lists.
+        count: usize,
+        /// How many of them the user has not seen.
+        unseen: usize,
+        /// Whether they stand under it.
+        open: bool,
+    },
+    /// One of these bans.
+    Ban {
+        at: Place,
+        /// Whether the user has seen it.
+        read: bool,
+        /// Its time, in milliseconds since the Unix epoch.
+        time: u64,
+    },
+    /// Somebody who asks to join a room, which `at` may answer (D742).
+    Request {
+        at: Place,
+        /// Who asks, by their interned key.
+        user: UserKey,
+        /// The profile's numbers for the room and the person, the same
+        /// whichever account answers.
+        shared: (u64, u64),
+        /// When they asked, in milliseconds since the Unix epoch.
+        time: u64,
+    },
 }
 
 impl Line {
-    /// The room the row is of.
-    pub(super) const fn place(self) -> Place {
+    /// The room the row is of, but for the line of bans, which is of many.
+    pub(super) const fn place(self) -> Option<Place> {
         match self {
             Self::Room { at, .. }
             | Self::Note { at, .. }
             | Self::More { at, .. }
-            | Self::Older { at, .. } => at,
+            | Self::Older { at, .. }
+            | Self::Ban { at, .. }
+            | Self::Request { at, .. } => Some(at),
+            Self::Bans { .. } => None,
         }
     }
 
@@ -211,25 +272,37 @@ impl Line {
         matches!(self, Self::Room { invited: true, .. })
     }
 
-    /// What the row is of: its room, the message for a message's row, and
-    /// which row of the room it is besides.
-    const fn subject(self) -> (Place, Option<u64>, Option<RowArg>) {
-        match self {
-            Self::Room { at, .. } => (at, None, None),
-            Self::Note { at, event, .. } => (at, Some(event), None),
-            Self::More { at, .. } => (at, None, Some(RowArg::More)),
-            Self::Older { at, .. } => (at, None, Some(RowArg::Older)),
+    /// What the row is of.
+    const fn subject(self) -> RowOf {
+        let (place, event, row, user) = match self {
+            Self::Room { at, .. } | Self::Ban { at, .. } => (Some(at), None, None, None),
+            Self::Note { at, event, .. } => (Some(at), Some(event), None, None),
+            Self::More { at, .. } => (Some(at), None, Some(RowArg::More), None),
+            Self::Older { at, .. } => (Some(at), None, Some(RowArg::Older), None),
+            Self::Bans { .. } => (None, None, Some(RowArg::Bans), None),
+            Self::Request { at, user, .. } => (Some(at), None, None, Some(user)),
+        };
+        RowOf {
+            place,
+            event,
+            row,
+            user,
         }
     }
 
     /// The row as the core follows the selection by.
     fn row(self) -> Option<Row> {
         Some(match self {
-            Self::Room { at, .. } => Row::Room {
+            Self::Room { at, .. } | Self::Ban { at, .. } => Row::Room {
                 account: acct_ref(at.0)?,
                 room: at.1.0,
             },
             Self::Note { event, .. } => Row::Note { event },
+            Self::Bans { .. } => Row::Bans,
+            Self::Request {
+                shared: (room, user),
+                ..
+            } => Row::Request { room, user },
             Self::More { at, .. } => Row::More {
                 account: acct_ref(at.0)?,
                 room: at.1.0,
@@ -242,9 +315,33 @@ impl Line {
     }
 }
 
+/// What a row is of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RowOf {
+    /// Its room.
+    place: Option<Place>,
+    /// The message, for a message's row.
+    event: Option<u64>,
+    /// Which other row of the room it is.
+    row: Option<RowArg>,
+    /// Who asks to join the room, for their row.
+    user: Option<UserKey>,
+}
+
 /// What the list was made from beside what marks it out of date: for each
 /// account whether it is removed and how many rooms it lists.
 type Seen = Vec<(bool, usize)>;
+
+/// What the open question before "Mark all read" names.
+pub(super) struct Asking {
+    /// The rooms, which are marked read on the homeserver.
+    pub(super) rooms: Vec<Place>,
+    /// The deletions of the accounts' own messages in any room listed (D1081),
+    /// by the messages' numbers, each with its account.
+    pub(super) deleted: Vec<(usize, u64)>,
+    /// The bans of the folded line (D439), each as it was then.
+    pub(super) bans: Vec<(Place, SharedEvent)>,
+}
 
 /// What the window keeps of the inbox.
 pub(super) struct InboxUi {
@@ -252,6 +349,9 @@ pub(super) struct InboxUi {
     notes: Vec<Note>,
     /// What their rows say, by number.
     texts: HashMap<u64, NoteText>,
+    /// The entries of deleted messages that the rows were made with, by number
+    /// (D1081). They are no part of `notes`.
+    standing: HashMap<u64, Standing>,
     numbers: Numbers,
     /// The latest events that were deleted, for a message that arrives
     /// after its deletion.
@@ -273,11 +373,15 @@ pub(super) struct InboxUi {
     selected: Option<usize>,
     /// The rooms "Mark all read" would cover now, in order.
     markable: Vec<Place>,
+    /// Those of them for which receipts are sent (IB-38).
+    receives: Vec<Place>,
     /// How many messages wait, whatever the filter, and whether a mention
     /// does.
     messages: Waiting,
     /// How many invitations do.
     invites: Waiting,
+    /// How many people ask to join a room.
+    requests: Waiting,
     /// The rooms whose messages are all listed, as the user asked.
     whole: HashSet<Place>,
     /// The rooms of which older messages may be unread, each with the time
@@ -290,15 +394,15 @@ pub(super) struct InboxUi {
     /// Whether the rows are out of date.
     stale: bool,
     seen: Seen,
-    /// The rooms the open question before "Mark all read" names.
-    pub(super) asking: Option<Vec<Place>>,
+    /// The folded line of bans (D439).
+    pub(super) bans: BansUi,
+    /// The open question before "Mark all read".
+    pub(super) asking: Option<Asking>,
     /// The rooms whose receipts are on their way, or wait for their
     /// account's turn.
     marking: HashSet<Place>,
     /// The rooms whose last receipts did not go out.
     unmarked: HashSet<Place>,
-    /// Whether a "Mark all read" is under way.
-    taking_turns: bool,
     pub(super) scroll: UniformListScrollHandle,
 }
 
@@ -312,6 +416,7 @@ impl Default for InboxUi {
         Self {
             notes: Vec::new(),
             texts: HashMap::new(),
+            standing: HashMap::new(),
             to_everyone: HashMap::new(),
             numbers: Numbers::default(),
             deleted: VecDeque::new(),
@@ -325,18 +430,20 @@ impl Default for InboxUi {
             lines: Vec::new(),
             selected: None,
             markable: Vec::new(),
+            receives: Vec::new(),
             messages: NONE_WAITS,
             invites: NONE_WAITS,
+            requests: NONE_WAITS,
             whole: HashSet::new(),
             further: HashMap::new(),
             to_look: HashMap::new(),
             looking: HashSet::new(),
             stale: true,
             seen: Vec::new(),
+            bans: BansUi::default(),
             asking: None,
             marking: HashSet::new(),
             unmarked: HashSet::new(),
-            taking_turns: false,
             scroll: UniformListScrollHandle::new(),
         }
     }
@@ -363,12 +470,22 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         .on_action(cx.listener(|this, _: &actions::SelectLast, _, cx| {
             this.move_inbox_selection(Step::Last, cx);
         }))
-        .on_action(cx.listener(|this, a: &actions::Select, _, cx| {
-            this.select_inbox_row(a.room, a.message, a.row, cx);
+        .on_action(cx.listener(|this, a: &Select, _, cx| {
+            this.select_inbox_row(a, cx);
         }))
-        .on_action(cx.listener(|this, a: &actions::ShowMore, _, cx| {
-            this.show_more_in_inbox(a.room, cx);
+        .on_action(cx.listener(|this, a: &actions::ShowMore, w, cx| {
+            this.show_more_in_inbox(a.room, w, cx);
         }))
+        .on_action(cx.listener(|this, _: &actions::LetIn, w, cx| {
+            this.answer_in_inbox(Act::Invite, w, cx);
+        }))
+        .on_action(cx.listener(|this, _: &actions::TurnDown, w, cx| {
+            this.answer_in_inbox(Act::Remove, w, cx);
+        }))
+        .on_action(cx.listener(|this, _: &actions::BanAsker, w, cx| {
+            this.answer_in_inbox(Act::Ban, w, cx);
+        }))
+        .on_action(cx.listener(|this, _: &actions::ToggleBans, _, cx| this.toggle_bans(cx)))
         .on_action(cx.listener(|this, a: &actions::LookFurther, _, cx| {
             this.look_further(a.room, cx);
         }))
@@ -419,7 +536,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
 }
 
 /// The layout's account of an index.
-fn acct_ref(account: usize) -> Option<AcctRef> {
+pub(super) fn acct_ref(account: usize) -> Option<AcctRef> {
     Some(AcctRef::new(u32::try_from(account.checked_add(1)?).ok()?))
 }
 
@@ -455,6 +572,7 @@ pub(super) const fn tab_name(tab: Tab) -> (&'static str, &'static str) {
     match tab {
         Tab::Notifications => ("notifications", "Notifications"),
         Tab::Invites => ("invites", "Invites"),
+        Tab::Requests => ("requests", "Requests"),
     }
 }
 
@@ -462,15 +580,7 @@ const fn tab_of(arg: TabArg) -> Tab {
     match arg {
         TabArg::Notifications => Tab::Notifications,
         TabArg::Invites => Tab::Invites,
-    }
-}
-
-/// What the row that shows a room's other messages says; `more` is how many
-/// they are, 0 where all are listed.
-pub(super) fn more_words(more: usize) -> String {
-    match more {
-        0 => "Show fewer".to_owned(),
-        n => format!("Show {n} more"),
+        TabArg::Requests => Tab::Requests,
     }
 }
 
@@ -491,18 +601,20 @@ fn one_line(text: &str) -> String {
 /// The view model of the inbox.
 #[derive(Debug)]
 pub struct InboxSnap {
-    /// The tab shown: `notifications` or `invites`.
+    /// The tab shown: `notifications`, `invites` or `requests`.
     pub tab: &'static str,
     /// Which messages the first tab lists: `all`, `mentions`, `direct` or
     /// `threads`.
     pub filter: &'static str,
     /// Whether the messages already read are listed.
     pub show_read: bool,
-    /// How many messages and invitations wait, whatever the tab and the
-    /// filter.
+    /// How many messages, invitations and requests to join wait, whatever
+    /// the tab and the filter.
     pub waiting: usize,
     /// How many of them are invitations.
     pub invites: usize,
+    /// How many of them are requests to join.
+    pub requests: usize,
     /// How many rooms are still to be looked through for older messages.
     pub to_look: usize,
     /// The rows, in order.
@@ -519,20 +631,28 @@ pub struct InboxSnap {
 #[derive(Debug)]
 pub struct InboxRowSnap {
     /// `room`, `invitation`, `message`, `put_out` for having been removed or
-    /// banned, `more` or `older`.
+    /// banned, `deleted` for own messages that somebody else deleted, `more`, `older`, `bans` for the folded line of bans from
+    /// rooms one was never in, `ban` for one of these, or `request` for
+    /// somebody who asks to join a room.
     pub kind: &'static str,
-    /// The account's position, from 1.
+    /// The account's position, from 1; 0 for the line of bans, which is of
+    /// all.
     pub account: usize,
-    /// The room's interned key.
+    /// The room's interned key; 0 for the line of bans.
     pub room: u64,
     /// The message's number, for a message.
     pub message: Option<u64>,
-    /// The room's name, or the sender's for a message.
+    /// The interned key of who asks to join, for a request.
+    pub user: Option<u64>,
+    /// The room's name, the sender's for a message, or that of who asks to
+    /// join.
     pub name: String,
     /// The message's text, the room's latest message where its line shows
-    /// it, or who invited and what is known of them.
+    /// it, who invited and what is known of them, or the reason somebody
+    /// gives for asking to join.
     pub text: Option<String>,
-    /// A room's unread messages, or how many a row would show more.
+    /// A room's unread messages, how many a row would show more, or how
+    /// many of the bans were not seen.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,
@@ -555,6 +675,18 @@ impl InboxUi {
         match tab {
             Tab::Notifications => self.messages,
             Tab::Invites => self.invites,
+            Tab::Requests => self.requests,
+        }
+    }
+
+    /// What the row that shows a room's other messages says; `more` is how
+    /// many they are, 0 where all are listed. On the tab of requests it is
+    /// about people.
+    pub(super) fn more_words(&self, more: usize) -> String {
+        match more {
+            0 => "Show fewer".to_owned(),
+            n if self.view.tab == Tab::Requests => format!("Show {n} more who ask to join"),
+            n => format!("Show {n} more"),
         }
     }
 
@@ -570,9 +702,10 @@ impl InboxUi {
         self.selected
     }
 
-    /// How many messages and invitations wait, and whether a mention does.
+    /// How many messages, invitations and requests to join wait, and whether
+    /// a mention does.
     pub(super) fn waiting(&self) -> Waiting {
-        inbox::waiting_in_all(&[self.messages, self.invites])
+        inbox::waiting_in_all(&[self.messages, self.invites, self.requests])
     }
 
     /// How many rooms are still to be looked through for older messages.
@@ -602,8 +735,18 @@ impl InboxUi {
     }
 
     /// Whether "Mark all read" would cover a room now.
-    pub(super) const fn can_mark(&self) -> bool {
-        !self.markable.is_empty()
+    pub(super) fn can_mark(&self) -> bool {
+        !self.markable.is_empty() || !self.bans.unseen().is_empty()
+    }
+
+    /// The receipts of a room are not on their way any more. Whether they
+    /// were, and nobody has said what became of them: then it stays unread.
+    pub(super) fn marks_end(&mut self, at: Place) -> bool {
+        let open = self.marking.remove(&at);
+        if open {
+            self.unmarked.insert(at);
+        }
+        open
     }
 
     /// Whether the receipts of a room are on their way.
@@ -618,7 +761,23 @@ impl InboxUi {
 
     /// What a message's row says.
     pub(super) fn text(&self, event: u64) -> Option<&NoteText> {
-        self.texts.get(&event)
+        let standing = || self.standing.get(&event).map(|entry| &entry.text);
+        self.texts.get(&event).or_else(standing)
+    }
+
+    /// The entry of deleted messages of a number, where it is one's.
+    pub(super) fn standing(&self, number: u64) -> Option<&Standing> {
+        self.standing.get(&number)
+    }
+
+    /// The messages held, without such entries.
+    pub(super) fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    /// The number of an event.
+    pub(super) fn number(&mut self, event: SharedEvent) -> u64 {
+        self.numbers.number(event)
     }
 
     /// Changes the held messages by one of the core's calls.
@@ -686,10 +845,12 @@ impl InboxUi {
         self.activity.retain(|(of, _), _| *of != account);
         self.unmarked.retain(|(of, _)| *of != account);
         self.marking.retain(|(of, _)| *of != account);
-        if let Some(rooms) = self.asking.as_mut() {
-            rooms.retain(|(of, _)| *of != account);
+        if let Some(asking) = self.asking.as_mut() {
+            asking.rooms.retain(|(of, _)| *of != account);
+            asking.bans.retain(|((of, _), _)| *of != account);
+            asking.deleted.retain(|(of, _)| *of != account);
         }
-        self.asking.take_if(|rooms| rooms.is_empty());
+        self.asking.take_if(|asking| asking.rooms.is_empty());
         self.left.clear();
         if let Some(acct) = acct_ref(account) {
             self.change(|notes| inbox::account_removed(notes, acct));
@@ -708,6 +869,7 @@ impl InboxUi {
             && !self.looking.iter().any(|(of, _)| *of == account)
             && !self.activity.keys().any(|(of, _)| *of == account)
             && !self.marking.iter().any(|(of, _)| *of == account)
+            && !self.standing.values().any(|entry| entry.account == account)
     }
 
     /// The roots of the threads of a room that hold a message not done, as
@@ -775,6 +937,7 @@ impl Workspace {
             thread,
             at: facts.at,
             done: facts.read,
+            stands: false,
         };
         if facts.everyone {
             // A reply in a thread the user follows is loud by that alone.
@@ -787,7 +950,7 @@ impl Workspace {
             named: facts.sender_named,
             text: one_line(&text),
             encrypted: facts.encrypted,
-            put_out: false,
+            says: Says::Message,
         };
         match inbox.texts.entry(number) {
             Entry::Vacant(place) => {
@@ -824,8 +987,8 @@ impl Workspace {
         let (Some(acct), Some(model)) = (acct_ref(account), self.accounts.get(account)) else {
             return;
         };
-        let list = model.out.clone();
-        for out in before {
+        let list: Vec<OutOf> = model.out.iter().filter(|out| !out.quiet).cloned().collect();
+        for out in before.iter().filter(|out| !out.quiet) {
             let number = self.inbox.numbers.number(out.event);
             self.inbox
                 .change(|notes| inbox::note_removed(notes, number));
@@ -842,13 +1005,12 @@ impl Workspace {
             let by = out.by.as_ref();
             self.inbox.texts.insert(
                 number,
-                NoteText {
-                    sender: by.map_or_else(String::new, |by| by.name.clone()),
-                    named: by.is_some_and(|by| by.id.is_some()),
-                    text: put_out::row_words(out),
-                    encrypted: false,
-                    put_out: true,
-                },
+                NoteText::of_others_act(
+                    by.map_or_else(String::new, |by| by.name.clone()),
+                    by.is_some_and(|by| by.id.is_some()),
+                    put_out::row_words(out),
+                    Says::PutOut,
+                ),
             );
             let note = Note {
                 event: number,
@@ -859,6 +1021,7 @@ impl Workspace {
                 thread: None,
                 at,
                 done: out.removal.seen,
+                stands: false,
             };
             self.inbox.change(|notes| inbox::note_added(notes, note));
         }
@@ -937,7 +1100,7 @@ impl Workspace {
             }));
             // A room the account is out of has what its list says, and no
             // level of its own (IB-27).
-            let out = model.out.iter().filter(|out| {
+            let out = model.out.iter().filter(|out| !out.quiet).filter(|out| {
                 self.put_out_of(index, out.room.room)
                     .is_some_and(|shown| shown.event == out.event)
             });
@@ -975,34 +1138,44 @@ impl Workspace {
             return;
         }
         let rooms = self.inbox_rooms();
+        let bans = self.ban_lines(self.inbox.view);
+        let (asking, requests) = self.request_lines();
+        let (notes, standing) = self.notes_with_deletions();
         let inbox = &mut self.inbox;
+        inbox.standing = standing;
         inbox.stale = false;
         inbox.seen = seen;
         let place = |group: &Group| {
             let room = rooms.get(group.room)?;
             Some((index_of(room.account)?, RoomKey(room.room)))
         };
-        let messages = inbox::inbox_groups(&rooms, &inbox.notes, Filter::All, false);
+        let messages = inbox::inbox_groups(&rooms, &notes, Filter::All, false);
         inbox.messages = inbox::waiting(&messages);
-        let invites = inbox::inbox_groups(&rooms, &inbox.notes, Filter::Invites, false);
+        let invites = inbox::inbox_groups(&rooms, &notes, Filter::Invites, false);
         inbox.invites = inbox::invites_waiting(&rooms, &invites);
+        inbox.requests = inbox::requests_waiting(&asking);
         let groups = match inbox::listed_by(inbox.view) {
-            (Filter::All, false) => messages,
-            (Filter::Invites, false) => invites,
-            (filter, read) => inbox::inbox_groups(&rooms, &inbox.notes, filter, read),
+            None => Vec::new(),
+            Some((Filter::All, false)) => messages,
+            Some((Filter::Invites, false)) => invites,
+            Some((filter, read)) => inbox::inbox_groups(&rooms, &notes, filter, read),
         };
-        inbox.markable = inbox::to_mark(&rooms, &groups)
-            .into_iter()
-            .filter_map(|at| {
+        let to_mark = inbox::to_mark(&rooms, &groups);
+        let places = |of: &mut dyn Iterator<Item = usize>| -> Vec<Place> {
+            of.filter_map(|at| {
                 let room = rooms.get(at)?;
                 Some((index_of(room.account)?, RoomKey(room.room)))
             })
-            .collect();
-        let read: Vec<bool> = (0..inbox.notes.len())
-            .map(|at| inbox::note_read(&rooms, &inbox.notes, at))
+            .collect()
+        };
+        inbox.markable = places(&mut to_mark.iter().copied());
+        let receives = |at: &usize| inbox::takes_receipt(&rooms, &notes, *at);
+        inbox.receives = places(&mut to_mark.iter().copied().filter(receives));
+        let read: Vec<bool> = (0..notes.len())
+            .map(|at| inbox::note_read(&rooms, &notes, at))
             .collect();
         let mut waits: HashMap<(usize, RoomKey), usize> = HashMap::new();
-        for (note, read) in inbox.notes.iter().zip(&read) {
+        for (note, read) in notes.iter().zip(&read) {
             if let Some(account) = index_of(note.account).filter(|_| !read) {
                 *waits.entry((account, RoomKey(note.room))).or_default() += 1;
             }
@@ -1022,11 +1195,11 @@ impl Workspace {
                 mentions: group.mentions,
                 opens: group
                     .opens
-                    .and_then(|at| inbox.notes.get(at))
+                    .and_then(|at| notes.get(at))
                     .map(|note| note.event),
             });
             lines.extend(group.notes.iter().filter_map(|&n| {
-                let note = inbox.notes.get(n)?;
+                let note = notes.get(n)?;
                 Some(Line::Note {
                     at,
                     event: note.event,
@@ -1052,12 +1225,26 @@ impl Workspace {
                 });
             }
         }
+        lines.extend(requests);
+        lines.extend(bans);
         let rows =
             |lines: &[Line]| -> Vec<Row> { lines.iter().filter_map(|line| line.row()).collect() };
         let before = rows(&inbox.lines);
         let at = inbox.selected.unwrap_or(before.len());
         inbox.selected = inbox::reselect(&before, at, &rows(&lines));
+        let asking = |lines: &[Line]| -> Vec<(u64, u64)> {
+            let who = |line: &Line| match line {
+                Line::Request { shared, .. } => Some(*shared),
+                _ => None,
+            };
+            lines.iter().filter_map(who).collect()
+        };
+        let (were, are) = (asking(&inbox.lines), asking(&lines));
         inbox.lines = lines;
+        // People below those that were there move nobody.
+        if !are.starts_with(&were) {
+            self.askers_moved();
+        }
     }
 
     /// Has the invitations read while the inbox shows them, and only then.
@@ -1071,7 +1258,7 @@ impl Workspace {
     }
 
     /// Says that the inbox changed by an action.
-    fn inbox_acted(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn inbox_acted(&mut self, cx: &mut Context<'_, Self>) {
         self.refresh_inbox();
         self.data_revision += 1;
         cx.notify();
@@ -1100,41 +1287,43 @@ impl Workspace {
     pub(super) fn move_inbox_selection(&mut self, step: Step, cx: &mut Context<'_, Self>) {
         self.refresh_inbox();
         if let Some(at) = super::move_in(self.inbox.selected, self.inbox.lines.len(), step) {
+            self.asker_chosen(cx);
             self.select_inbox(at, cx);
         }
     }
 
     /// The place of the row an action or a menu names: a room's by its
-    /// interned key, a message's by its number, and another row of a room by
-    /// which it is.
-    pub(super) fn inbox_place(
-        &self,
-        room: Option<u64>,
-        message: Option<u64>,
-        row: Option<RowArg>,
-    ) -> Option<usize> {
+    /// interned key, a message's by its number, that of somebody who asks to
+    /// join a room by theirs, and another row of a room by which it is.
+    pub(super) fn inbox_place(&self, named: &Select) -> Option<usize> {
         self.inbox.lines.iter().position(|line| {
-            let (at, event, which) = line.subject();
-            if message.is_some() {
-                return event == message;
+            let of = line.subject();
+            if named.message.is_some() {
+                return of.event == named.message;
             }
-            event.is_none()
-                && which == row
-                && room.is_some()
-                && self.interned_context(at.0, at.1) == room
+            let key = of.place.and_then(|at| self.interned_context(at.0, at.1));
+            of.event.is_none()
+                && of.row == named.row
+                && of.user.map(|user| user.0) == named.user
+                && key == named.room
+                && of.place.is_some() == named.room.is_some()
         })
     }
 
+    /// The row of the room of interned key `key`.
+    fn inbox_place_of_room(&self, key: u64) -> Option<Line> {
+        let named = Select {
+            room: Some(key),
+            ..Select::default()
+        };
+        let at = self.inbox_place(&named)?;
+        self.inbox.lines.get(at).copied()
+    }
+
     /// `notifications::Select`.
-    pub(super) fn select_inbox_row(
-        &mut self,
-        room: Option<u64>,
-        message: Option<u64>,
-        row: Option<RowArg>,
-        cx: &mut Context<'_, Self>,
-    ) {
+    pub(super) fn select_inbox_row(&mut self, named: &Select, cx: &mut Context<'_, Self>) {
         self.refresh_inbox();
-        if let Some(at) = self.inbox_place(room, message, row) {
+        if let Some(at) = self.inbox_place(named) {
             self.select_inbox(at, cx);
         } else {
             // The action that follows a click finds nothing selected,
@@ -1168,7 +1357,8 @@ impl Workspace {
     /// `notifications::OpenSelected`, `WriteSelected`, `PreviewSelected` and
     /// `SplitSelected`: opens the selected message in its room, or a room at
     /// the message its heading opens (D435). A row that shows more messages,
-    /// or looks for older ones, does that.
+    /// or looks for older ones, does that, and a request to join opens the
+    /// list of who asks at its person.
     pub(super) fn open_inbox_row(
         &mut self,
         how: OpenRoom,
@@ -1183,7 +1373,10 @@ impl Workspace {
                 return;
             }
         };
-        let (account, room) = line.place();
+        let Some((account, room)) = line.place() else {
+            self.toggle_bans(cx);
+            return;
+        };
         self.status = None;
         // What it says stands in the room's panel, not at a message; a
         // space has no such panel.
@@ -1197,12 +1390,18 @@ impl Workspace {
         let event = match line {
             Line::Note { event, .. } => Some(event),
             Line::Room { opens, .. } => opens,
-            Line::More { .. } => {
-                self.toggle_whole(line.place(), cx);
+            Line::Request { user, .. } if matches!(how, OpenRoom::Read | OpenRoom::Write) => {
+                self.open_requests(account, room, window, cx);
+                self.want_member(user, cx);
                 return;
             }
-            Line::Older { .. } => {
-                self.look_further_in(line.place(), cx);
+            Line::Ban { .. } | Line::Bans { .. } | Line::Request { .. } => None,
+            Line::More { at, .. } => {
+                self.toggle_whole(at, window, cx);
+                return;
+            }
+            Line::Older { at, .. } => {
+                self.look_further_in(at, cx);
                 return;
             }
         };
@@ -1217,9 +1416,14 @@ impl Workspace {
             OpenRoom::Keep(kind) => self.open_room(account, room, kind, window, cx),
         }
         self.end_landing(cx);
+        // An entry of deleted messages goes to the line of the newest.
+        let goes_to = event.and_then(|number| match self.inbox.text(number)?.says {
+            Says::PutOut => None,
+            Says::Message => self.inbox.numbers.event(number),
+            Says::Deleted => self.inbox.standing(number).map(|entry| entry.event),
+        });
         if let Some(number) = event
-            && !self.inbox.text(number).is_some_and(|said| said.put_out)
-            && let Some(event) = self.inbox.numbers.event(number)
+            && let Some(event) = goes_to
             && self.status.is_none()
         {
             let way = match how {
@@ -1238,6 +1442,9 @@ impl Workspace {
                 root,
             };
             self.land_on(target, way, window, cx);
+            if !matches!(how, OpenRoom::Peek) {
+                self.see_standing(number, cx);
+            }
         }
         // An open the core refused left another panel focused.
         if matches!(how, OpenRoom::Write | OpenRoom::WriteTab)
@@ -1252,17 +1459,17 @@ impl Workspace {
     /// The room of a row that an action names, or of the selected row.
     fn inbox_room(&mut self, named: Option<u64>) -> Result<Place, &'static str> {
         let Some(key) = named else {
-            return self.chosen_line().map(Line::place);
+            let of_no_room = "Refused: that line is of no single room";
+            return self.chosen_line()?.place().ok_or(of_no_room);
         };
         self.refresh_inbox();
-        self.inbox_place(Some(key), None, None)
-            .and_then(|at| self.inbox.lines.get(at))
-            .map(|line| line.place())
+        self.inbox_place_of_room(key)
+            .and_then(Line::place)
             .ok_or(LEFT)
     }
 
     /// Refuses an action of the inbox, and says why.
-    fn refuse_in_inbox(&mut self, why: &'static str, cx: &mut Context<'_, Self>) {
+    pub(super) fn refuse_in_inbox(&mut self, why: &'static str, cx: &mut Context<'_, Self>) {
         self.status = Some(why.into());
         cx.notify();
     }
@@ -1271,26 +1478,38 @@ impl Workspace {
     /// more than it does by itself.
     pub(super) fn inbox_has_more(&self, line: Line) -> bool {
         let mut lines = self.inbox.lines.iter();
-        lines.any(|row| matches!(row, Line::More { at, .. } if *at == line.place()))
+        lines.any(|row| matches!(row, Line::More { at, .. } if Some(*at) == line.place()))
     }
 
     /// Whether older messages of the room of a row can be looked for.
     pub(super) fn inbox_has_older(&self, line: Line) -> bool {
         let mut lines = self.inbox.lines.iter();
-        lines.any(|row| matches!(row, Line::Older { at, looking: false } if *at == line.place()))
+        lines.any(
+            |row| matches!(row, Line::Older { at, looking: false } if Some(*at) == line.place()),
+        )
     }
 
     /// `notifications::ShowMore`: lists all messages of the room of `named`,
     /// or of the selected row, or only the newest again.
-    pub(super) fn show_more_in_inbox(&mut self, named: Option<u64>, cx: &mut Context<'_, Self>) {
+    pub(super) fn show_more_in_inbox(
+        &mut self,
+        named: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         match self.inbox_room(named) {
-            Ok(at) => self.toggle_whole(at, cx),
+            Ok(at) => self.toggle_whole(at, window, cx),
             Err(why) => self.refuse_in_inbox(why, cx),
         }
     }
 
-    fn toggle_whole(&mut self, at: Place, cx: &mut Context<'_, Self>) {
+    fn toggle_whole(&mut self, at: Place, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.status = None;
+        // All who ask to join stand in the room's own list.
+        if self.inbox.view.tab == Tab::Requests {
+            self.open_requests(at.0, at.1, window, cx);
+            return;
+        }
         if !self.inbox.whole.remove(&at) {
             self.inbox.whole.insert(at);
         }
@@ -1399,9 +1618,14 @@ impl Workspace {
 
     /// Whether the room of a row can be marked read.
     pub(super) fn inbox_marks(&self, line: Line) -> bool {
+        match line {
+            Line::Bans { unseen, .. } => return unseen > 0,
+            Line::Ban { read, .. } => return !read,
+            _ => {}
+        }
         self.inbox.lines.iter().any(|room| {
             matches!(room, Line::Room { at, invited: false, unread: true, .. }
-                if *at == line.place())
+                if Some(*at) == line.place())
         })
     }
 
@@ -1411,20 +1635,33 @@ impl Workspace {
         let chosen = match named {
             Some(key) => {
                 self.refresh_inbox();
-                self.inbox_place(Some(key), None, None)
-                    .and_then(|at| self.inbox.lines.get(at).copied())
-                    .ok_or(LEFT)
+                self.inbox_place_of_room(key).ok_or(LEFT)
             }
             None => self.chosen_line(),
         };
+        let bans = match chosen {
+            Ok(Line::Bans { .. }) => Some(self.inbox.bans.unseen().to_vec()),
+            Ok(Line::Ban { at, read, .. }) => Some(if read { Vec::new() } else { vec![at] }),
+            _ => None,
+        };
+        if let Some(bans) = bans {
+            self.status = bans.is_empty().then(|| "Refused: that is read".into());
+            self.see_bans(&bans, cx);
+            cx.notify();
+            return;
+        }
         let place = match chosen {
-            Ok(line) => Some(line.place()),
+            Ok(line) => line.place(),
             Err(refused) => {
                 self.status = Some(refused.into());
                 cx.notify();
                 return;
             }
         };
+        if self.inbox.view.tab == Tab::Requests {
+            self.refuse_in_inbox("Refused: a request to join has nothing to read", cx);
+            return;
+        }
         let line = place.and_then(|place| {
             let mut lines = self.inbox.lines.iter();
             lines.find(|line| matches!(line, Line::Room { at, .. } if *at == place))
@@ -1441,24 +1678,58 @@ impl Workspace {
             self.status = Some(refused.into());
         } else if let Some(place) = place {
             self.status = None;
-            if let Some(marking) = self.mark_rooms(place.0, vec![place.1], None, cx) {
+            let receives = self.inbox.receives.contains(&place)
+                // The filter may leave out what waits there.
+                || self.put_out_of(place.0, place.1).is_some();
+            self.see_deletions_in(&[place], cx);
+            if receives && let Some(marking) = self.read_room(place, cx) {
                 marking.detach();
             }
         }
         cx.notify();
     }
 
-    /// Asks one account for the receipts of rooms of its own, and takes what
-    /// they cover out of the inbox once they are out. With `turn` the
-    /// account sends nothing until it is told. The task ends when the
-    /// account has done them all.
-    pub(super) fn mark_rooms(
+    /// Marks one room read through its account. The task ends when that is
+    /// done, or could not be; none where nothing was asked.
+    pub(super) fn read_room(
+        &mut self,
+        (account, room): Place,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Task<()>> {
+        let (_, mut answers) = self.send_marks(account, vec![room], None, None, cx)?;
+        Some(cx.spawn(async move |this, cx| {
+            let mut read = false;
+            while let Some(marked) = answers.recv().await {
+                read = marked.read.is_ok();
+                let told = this.update(cx, |ws, cx| ws.room_marked(account, &marked, cx));
+                if told.is_err() {
+                    return;
+                }
+            }
+            // An actor that stopped answers nothing more.
+            let _told = this.update(cx, |ws, cx| {
+                let _open = ws.inbox.marks_end((account, room));
+                if !read {
+                    ws.status = Some(StatusLine::failed("One room could not be marked read"));
+                    ws.data_revision += 1;
+                    cx.notify();
+                }
+            });
+        }))
+    }
+
+    /// Asks one account for the receipts of rooms of its own: those it was
+    /// asked for, and where their answers come. None where nothing was asked.
+    /// With `turn` the account sends nothing until it is told, and `stop`
+    /// pauses or ends it ([`MarkRead`]).
+    pub(super) fn send_marks(
         &mut self,
         account: usize,
         rooms: Vec<RoomKey>,
         turn: Option<oneshot::Receiver<()>>,
+        stop: Option<Stop>,
         cx: &mut Context<'_, Self>,
-    ) -> Option<Task<()>> {
+    ) -> Option<(Vec<RoomKey>, mpsc::UnboundedReceiver<Marked>)> {
         // A room the account is out of takes no receipt.
         let (out, rooms): (Vec<_>, Vec<_>) = rooms
             .into_iter()
@@ -1472,7 +1743,7 @@ impl Workspace {
         if rooms.is_empty() {
             return None;
         }
-        let (done, mut answers) = mpsc::unbounded_channel();
+        let (done, answers) = mpsc::unbounded_channel();
         let command = MarkRead {
             rooms: rooms
                 .iter()
@@ -1482,6 +1753,7 @@ impl Workspace {
                 })
                 .collect(),
             turn,
+            stop,
             done,
         };
         if model.handle.command(Command::MarkRead(command)).is_err() {
@@ -1492,43 +1764,43 @@ impl Workspace {
         self.inbox
             .marking
             .extend(rooms.iter().map(|room| (account, *room)));
-        Some(cx.spawn(async move |this, cx| {
-            let mut failed = 0_usize;
-            while let Some(marked) = answers.recv().await {
-                failed += usize::from(marked.read.is_none());
-                let told = this.update(cx, |ws, cx| ws.room_marked(account, &marked, cx));
-                if told.is_err() {
-                    return;
-                }
-            }
-            // An actor that stopped answers nothing more.
-            let _told = this.update(cx, |ws, cx| {
-                for room in &rooms {
-                    if ws.inbox.marking.remove(&(account, *room)) {
-                        ws.inbox.unmarked.insert((account, *room));
-                        failed += 1;
-                    }
-                }
-                if failed > 0 {
-                    let text = match failed {
-                        1 => "One room could not be marked read".to_owned(),
-                        n => format!("{n} rooms could not be marked read"),
-                    };
-                    ws.status = Some(StatusLine::failed(text));
-                    ws.data_revision += 1;
-                    cx.notify();
-                }
-            });
-        }))
+        Some((rooms, answers))
+    }
+
+    /// Those of `rooms` with something unread, by the rule for the next unread
+    /// room (IB-10), asked of each alone. The user named the rooms, so a mute
+    /// or a level that keeps one out of the inbox does not matter here.
+    pub(super) fn unread_among(&self, rooms: &[Place]) -> Vec<Place> {
+        let all = self.inbox_rooms();
+        let unread = |place: &Place| {
+            let named = all
+                .iter()
+                .find(|of| index_of(of.account) == Some(place.0) && of.room == place.1.0);
+            named.is_some_and(|named| {
+                let named = InboxRoom {
+                    muted: false,
+                    silenced: false,
+                    mentions_only: false,
+                    ..*named
+                };
+                inbox::next_unread(&[named], &self.inbox.notes, None).is_some()
+            })
+        };
+        rooms.iter().copied().filter(unread).collect()
     }
 
     /// The receipts of one room went out, or did not. Only what they cover
     /// is read: a message that arrived meanwhile stays.
-    fn room_marked(&mut self, account: usize, marked: &Marked, cx: &mut Context<'_, Self>) {
+    pub(super) fn room_marked(
+        &mut self,
+        account: usize,
+        marked: &Marked,
+        cx: &mut Context<'_, Self>,
+    ) {
         // Of an account removed meanwhile nothing is kept.
         if self.inbox.marking.remove(&(account, marked.room)) {
             let place = (account, marked.room);
-            if marked.read.is_some() {
+            if marked.read.is_ok() {
                 self.inbox.unmarked.remove(&place);
             } else {
                 self.inbox.unmarked.insert(place);
@@ -1545,9 +1817,9 @@ impl Workspace {
     /// core names (IB-9).
     pub(super) fn ask_mark_all(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.refresh_inbox();
-        let refused = if self.inbox.taking_turns {
-            Some("Refused: the rooms are being marked read")
-        } else if self.inbox.markable.is_empty() {
+        let refused = if self.tasks.marks_rooms() {
+            Some(UNDER_WAY)
+        } else if !self.inbox.can_mark() {
             Some("Refused: the inbox shows no unread room")
         } else {
             None
@@ -1557,9 +1829,31 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let bans = self.inbox.bans.unseen().to_vec();
+        // Bans and deleted messages are marked read here alone, which needs no
+        // question.
+        if self.inbox.receives.is_empty() {
+            self.status = None;
+            self.see_bans(&bans, cx);
+            let rooms = self.inbox.markable.clone();
+            self.see_deletions_in(&rooms, cx);
+            return;
+        }
         // The question is drawn in the inbox.
         self.open_inbox(window, cx);
-        self.inbox.asking = Some(self.inbox.markable.clone());
+        let bans = bans.into_iter().filter_map(|at| {
+            let out = self.put_out_of(at.0, at.1)?;
+            Some((at, out.event))
+        });
+        let deleted = self.inbox.markable.iter().flat_map(|at| {
+            let events = self.unseen_deletions(*at).into_iter();
+            events.map(|event| (at.0, event))
+        });
+        self.inbox.asking = Some(Asking {
+            bans: bans.collect(),
+            deleted: deleted.collect(),
+            rooms: self.inbox.receives.clone(),
+        });
         self.data_revision += 1;
         cx.notify();
     }
@@ -1572,94 +1866,31 @@ impl Workspace {
     }
 
     /// `notifications::ConfirmMarkAll`: marks the rooms the question names
-    /// read. One account's go at once; several accounts take turns, by the
-    /// core's `fan_out_schedule` from a fresh seed of the operating system's
-    /// for each, each once the one before is done and its own gap is over
-    /// (D11, TM-1 to TM-4). Every account chooses at once, in its own store,
-    /// what its receipts name, so that a message which arrives during the
-    /// others' turns stays unread. An account no seed can be drawn for sends
-    /// nothing.
+    /// read, as a task (D1082).
     pub(super) fn confirm_mark_all(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(places) = self.inbox.asking.take() else {
+        let Some(Asking {
+            rooms,
+            bans,
+            deleted,
+        }) = self.inbox.asking.take()
+        else {
             self.status = Some(StatusLine::refused("Refused: no question is waiting"));
             cx.notify();
             return;
         };
         self.status = None;
-        let mut accounts: Vec<(usize, Vec<RoomKey>)> = Vec::new();
-        for (account, room) in places {
-            match accounts.iter_mut().find(|(of, _)| *of == account) {
-                Some((_, rooms)) => rooms.push(room),
-                None => accounts.push((account, vec![room])),
-            }
-        }
-        if let [(account, rooms)] = accounts.as_slice() {
-            if let Some(marking) = self.mark_rooms(*account, rooms.clone(), None, cx) {
-                self.take_turns(vec![(0, None, marking)], cx);
-            }
-            self.inbox_acted(cx);
-            return;
-        }
-        let mut draws = Vec::new();
-        let mut waiting: Vec<(u128, usize, Vec<RoomKey>)> = Vec::new();
-        for (account, rooms) in accounts {
-            let raw = self.accounts.get(account).map(|m| m.acct.as_u128());
-            let seed = kyubi_matrix::storage::keys::random_seed();
-            let (Some(raw), Ok(seed)) = (raw, seed) else {
-                self.status = Some(StatusLine::failed(
-                    "No randomness to space the accounts' receipts: some rooms stay unread",
-                ));
-                continue;
-            };
-            draws.push(Draw {
-                account: kyubi_core::key_pool::AcctId::new(raw),
-                seed,
-            });
-            waiting.push((raw, account, rooms));
-        }
-        let bounds = GapBounds {
-            min: FAN_OUT_MIN_GAP_MS,
-            max: FAN_OUT_MAX_GAP_MS,
+        // One that is no longer what the question named was not agreed to.
+        let same = |(at, event): (Place, SharedEvent)| {
+            let out = self.put_out_of(at.0, at.1)?;
+            (out.quiet && out.event == event).then_some(at)
         };
-        let turns: Vec<Turn> = fan_out_schedule(&draws, bounds)
-            .into_iter()
-            .filter_map(|step| {
-                let at = waiting
-                    .iter()
-                    .position(|(raw, ..)| *raw == step.account.raw())?;
-                let (_, account, rooms) = waiting.swap_remove(at);
-                let (go, turn) = oneshot::channel();
-                let marking = self.mark_rooms(account, rooms, Some(turn), cx)?;
-                Some((step.wait, Some(go), marking))
-            })
-            .collect();
-        self.take_turns(turns, cx);
+        let bans: Vec<Place> = bans.into_iter().filter_map(same).collect();
+        self.see_bans(&bans, cx);
+        for (account, event) in deleted {
+            self.see_deletions(account, &[event], cx);
+        }
+        let _task = self.read_rooms(rooms, cx);
         self.inbox_acted(cx);
-    }
-
-    /// Lets the accounts send one after another, each after its gap.
-    fn take_turns(&mut self, turns: Vec<Turn>, cx: &mut Context<'_, Self>) {
-        self.inbox.taking_turns = true;
-        cx.spawn(async move |this, cx| {
-            for (wait, go, marking) in turns {
-                if let Some(go) = go {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(u64::from(wait)))
-                        .await;
-                    // The window is gone: what waits is called off.
-                    if this.upgrade().is_none() {
-                        return;
-                    }
-                    let _told = go.send(());
-                }
-                marking.await;
-            }
-            let _told = this.update(cx, |ws, cx| {
-                ws.inbox.taking_turns = false;
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// The room list's entry of a row's room.
@@ -1689,13 +1920,14 @@ impl Workspace {
     /// The inbox's view model.
     pub(super) fn inbox_snap(&self, panel: u64, cx: &App) -> InboxSnap {
         let rows = self.inbox.lines.iter().map(|line| {
-            let (account, room) = line.place();
-            let entry = self.inbox_entry(line.place());
+            let place = line.place();
+            let entry = place.and_then(|at| self.inbox_entry(at));
             let row = InboxRowSnap {
                 kind: "room",
-                account: account + 1,
-                room: room.0,
+                account: place.map_or(0, |(account, _)| account + 1),
+                room: place.map_or(0, |(_, room)| room.0),
                 message: None,
+                user: None,
                 name: entry.map_or_else(String::new, |entry| entry.name.clone()),
                 text: self.inbox_latest(*line).map(|line| line.said()),
                 unread: entry.map_or(0, |entry| entry.messages),
@@ -1714,7 +1946,8 @@ impl Workspace {
                 } => InboxRowSnap {
                     kind: if invited { "invitation" } else { "room" },
                     text: if invited {
-                        self.invitation_words(account, room)
+                        place
+                            .and_then(|(account, room)| self.invitation_words(account, room))
                             .map(|words| words.said())
                     } else {
                         row.text
@@ -1734,10 +1967,10 @@ impl Workspace {
                 } => {
                     let said = self.inbox.text(event);
                     InboxRowSnap {
-                        kind: if said.is_some_and(|said| said.put_out) {
-                            "put_out"
-                        } else {
-                            "message"
+                        kind: match said.map(|said| said.says) {
+                            Some(Says::PutOut) => "put_out",
+                            Some(Says::Deleted) => "deleted",
+                            Some(Says::Message) | None => "message",
                         },
                         message: Some(event),
                         name: said.map_or_else(String::new, NoteText::sender_label),
@@ -1752,10 +1985,39 @@ impl Workspace {
                 }
                 Line::More { more, .. } => InboxRowSnap {
                     kind: "more",
-                    text: Some(more_words(more)),
+                    text: Some(self.inbox.more_words(more)),
                     unread: more as u64,
                     ..row
                 },
+                Line::Bans { count, unseen, .. } => InboxRowSnap {
+                    kind: "bans",
+                    text: Some(bans_words(count)),
+                    unread: unseen as u64,
+                    read: unseen == 0,
+                    ..row
+                },
+                Line::Ban { at, read, .. } => {
+                    let out = self.put_out_of(at.0, at.1);
+                    InboxRowSnap {
+                        kind: "ban",
+                        name: out.map_or_else(String::new, room_label),
+                        text: out.map(ban_words),
+                        unread: 0,
+                        read,
+                        ..row
+                    }
+                }
+                Line::Request { at, user, .. } => {
+                    let asks = self.request_of(at, user);
+                    InboxRowSnap {
+                        kind: "request",
+                        user: Some(user.0),
+                        name: asks.map_or_else(String::new, |asks| label_of(&asks.person)),
+                        text: asks.and_then(reason_of),
+                        unread: 0,
+                        ..row
+                    }
+                }
                 Line::Older { looking, .. } => InboxRowSnap {
                     kind: "older",
                     text: Some(older_words(looking).to_owned()),
@@ -1770,10 +2032,15 @@ impl Workspace {
             show_read: self.inbox.view.show_read,
             waiting: self.inbox.waiting().count,
             invites: self.inbox.invites.count,
+            requests: self.inbox.requests.count,
             to_look: self.inbox.to_look(),
             rows: rows.collect(),
             selected: self.inbox.selected,
-            asking: self.inbox.asking.as_ref().map(Vec::len),
+            asking: self
+                .inbox
+                .asking
+                .as_ref()
+                .map(|asking| asking.rooms.len().saturating_add(asking.bans.len())),
             leaving: self.leaving_snap(panel, cx).map(Box::new),
         }
     }

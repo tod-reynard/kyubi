@@ -371,8 +371,9 @@ fn asks(command: &Command) -> Asks<'_> {
             | ModerationCommand::Follow { .. }
             | ModerationCommand::Unfollow { .. },
         )
-        // What the user has seen of it is kept on this machine.
+        // What the user has seen of them is kept on this machine.
         | Command::PutOutSeen(_)
+        | Command::DeletionsSeen(_)
         // A mute is kept on this machine; the other two only read.
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },

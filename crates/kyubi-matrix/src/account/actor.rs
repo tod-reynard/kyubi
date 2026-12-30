@@ -113,6 +113,7 @@ use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent,
 use super::network_map::{self, NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
+use super::own_deleted::{self, DeletedByOther, OwnDeleted};
 use super::own_reads::KeptNews;
 use super::own_users::ProfileUsers;
 use super::person::{People, PersonCommand, PersonEvent};
@@ -939,6 +940,9 @@ pub enum Command {
     /// The user has seen that they were put out of these rooms
     /// (`super::put_out`, D438).
     PutOutSeen(Vec<RoomKey>),
+    /// The user has seen that somebody else deleted these messages, by their
+    /// numbers (`super::own_deleted`, D1081).
+    DeletionsSeen(Vec<u64>),
     /// Join a room again that the account was put out of (D438).
     Rejoin {
         /// The room.
@@ -1446,6 +1450,9 @@ pub enum AccountEvent {
     /// The latest of these, where a desktop notification is asked for. Its
     /// `body` is empty: the window has the entry to say it from.
     PutOutNotifies(Box<NotifyFacts>),
+    /// The account's messages that somebody else deleted, the latest first,
+    /// when it starts with any and when the list changes (D1081).
+    DeletedByOthers(Vec<DeletedByOther>),
     /// A room's pinned-events list changed (features-and-mscs.md, Pinned
     /// events).
     Pins(PinEvent),
@@ -2476,6 +2483,29 @@ pub async fn start_prepared(
     })
     .await;
 
+    // Who deleted a message of the account's is heard of from the first sync
+    // on (D1081).
+    let mut own_deleted = None;
+    let mut own_deleted_task = None;
+    let mut hears = None;
+    if let Some(ids) = options.notify.clone() {
+        let parts = own_deleted::Parts {
+            client: client.clone(),
+            acct,
+            keys: keys.clone(),
+            ids,
+            own_users: options.own_users.clone(),
+            lookups: options.room_settings.clone(),
+            events: events.clone(),
+            key: Arc::clone(&thread_key),
+        };
+        let (list, passes, handler, follow) = OwnDeleted::start(parts).await;
+        own_deleted = Some(list);
+        hears = Some(passes);
+        handlers.push(handler);
+        own_deleted_task = Some(tokio::spawn(follow.instrument(span.clone())));
+    }
+
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
@@ -2503,6 +2533,7 @@ pub async fn start_prepared(
                 further,
                 events: events.clone(),
                 kept: kept_receipts,
+                deletions: hears,
             },
             list_states,
         );
@@ -2830,6 +2861,8 @@ pub async fn start_prepared(
             look_further,
             quiet,
             put_out,
+            own_deleted,
+            own_deleted_task,
             send_checks,
             held,
             read_only,
@@ -3006,6 +3039,10 @@ struct Actor {
     /// The rooms the account was put out of; `None` where the account
     /// reports no notifications.
     put_out: Option<PutOut>,
+    /// The account's messages that others deleted; `None` as above.
+    own_deleted: Option<OwnDeleted>,
+    /// What takes in the deletions heard of. It ends by itself.
+    own_deleted_task: Option<JoinHandle<()>>,
     /// The send-as check's state.
     send_checks: SendChecks,
     /// What holds back each room's sends (D251).
@@ -4134,6 +4171,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     put_out.seen(&rooms).await;
                 }
             }
+            Command::DeletionsSeen(events) => {
+                if let Some(own_deleted) = &actor.own_deleted {
+                    own_deleted.seen(&events).await;
+                }
+            }
             Command::Receipts(command) => actor.receipt(command).await,
             Command::Unread(command) => {
                 let _busy = actor.busy.raise();
@@ -4227,6 +4269,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
 /// How long a stopping actor lets the waits of broadcasts finish.
 const STOP_WAITS: Duration = Duration::from_millis(250);
 
+/// How long a stopping actor lets the list of own messages that somebody else
+/// deleted take in what it heard of (D1081).
+const LAST_DELETIONS: Duration = Duration::from_secs(2);
+
 /// How long a stopping actor waits for its databases to close.
 const STOP_STORES: Duration = Duration::from_secs(5);
 
@@ -4302,6 +4348,15 @@ async fn serve(mut actor: Actor) {
     // account's own rows can reach the pool after its stop (KS-40).
     for task in actor.tasks.drain(..) {
         let _ended = task.await;
+    }
+    // No sync brings a deletion twice, so what was heard is kept first. Whoever
+    // could tell it of more is gone.
+    if let Some(mut task) = actor.own_deleted_task.take() {
+        let ended = tokio::time::timeout(LAST_DELETIONS, &mut task).await;
+        if ended.is_err() {
+            task.abort();
+            let _ended = task.await;
+        }
     }
     // Nothing writes to the event cache any more. The index lets go of the
     // client here.
@@ -4947,7 +5002,8 @@ impl Actor {
 
     /// [`Command::MarkRead`], on a task of its own: its requests go one
     /// after another.
-    fn mark_read(&mut self, command: MarkRead) {
+    fn mark_read(&mut self, mut command: MarkRead) {
+        command.stop = command.stop.map(|stop| stop.at(&self.turns));
         let sender = self.marks.clone();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
@@ -5507,6 +5563,16 @@ impl Actor {
         // has joined.
         if room_membership::yet_to_join(&sdk_room) {
             waits("not_joined");
+            return;
+        }
+        // Nor has a room the account was never in: opening its panel would
+        // ask the homeserver for messages and members that it refuses
+        // (D439).
+        if sdk_room.state() != RoomState::Joined
+            && let Some(put_out) = &self.put_out
+            && put_out.never_in(&room_id).await
+        {
+            waits("never_joined");
             return;
         }
         let began = Instant::now();

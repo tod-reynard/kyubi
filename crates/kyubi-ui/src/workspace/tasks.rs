@@ -37,7 +37,7 @@ use gpui::{
     Context, InteractiveElement, IntoElement, ScrollStrategy, SharedString,
     UniformListScrollHandle, Window,
 };
-use kyubi_core::inbox::{Row as ListRow, reselect};
+use kyubi_core::inbox::{Row as ListRow, marks_listed, reselect};
 use kyubi_core::navigator::Step as Move;
 use kyubi_core::tasks::{
     Entry, Item, Kind, Offers, Over, Phase, Summary, Tally, Work, on_list, order, outlived, quiet,
@@ -50,6 +50,7 @@ use kyubi_matrix::reason::Reason;
 use super::acting::{Target, counted};
 use super::command_line::sentence;
 use super::deleting::{self, Message};
+use super::inbox::Place;
 use super::labels::moment;
 use super::room_commands::{self, Which};
 use super::status::StatusLine;
@@ -224,7 +225,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
 const NOT_FOUND_YET: &str = "Refused: the account has not listed its rooms yet";
 
 /// Why one of an account that is paused cannot.
-const RESTS: &str = "Refused: connect the account first, which is paused";
+pub(super) const RESTS: &str = "Refused: connect the account first, which is paused";
 
 /// Why one cannot be asked about at all.
 const NONE_LEFT: &str = "Refused: the account is in none of the rooms that are left";
@@ -240,6 +241,8 @@ pub(super) enum What {
         pattern: bool,
         /// Whether the user chose to invite without the room's history.
         unshared: bool,
+        /// Whether it answers requests to join.
+        answers: bool,
     },
     /// It joins, leaves or changes rooms.
     Rooms {
@@ -250,6 +253,8 @@ pub(super) enum What {
     /// It acts on messages. `events` says that types of events were named,
     /// which may be of anything.
     Messages { act: MessagesAct, events: bool },
+    /// It marks rooms read, of one account or of several (D1082).
+    Read,
     /// It saves settings of this room, and of the rooms of its space.
     Settings(RoomKey),
     /// It sends a message, or a file, to several rooms.
@@ -272,7 +277,7 @@ impl What {
     const fn kind(&self) -> Kind {
         match self {
             Self::People { .. } => Kind::People,
-            Self::Rooms { .. } => Kind::Rooms,
+            Self::Rooms { .. } | Self::Read => Kind::Rooms,
             Self::Messages { .. } => Kind::Messages,
             Self::Settings(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
@@ -414,7 +419,10 @@ pub(super) struct Task {
 impl Task {
     fn entry(&self) -> Entry {
         Entry {
-            quiet: quiet(self.what.kind(), self.steps.len()),
+            quiet: match self.what {
+                What::Read => !marks_listed(self.steps.len()),
+                _ => quiet(self.what.kind(), self.steps.len()),
+            },
             began_ms: self.began,
             over: self.over,
             seen: self.seen,
@@ -572,13 +580,14 @@ impl TasksUi {
         summary(&self.entries(), self.now)
     }
 
-    /// How many commands are paused: nothing of those is awaited, for the
-    /// idle signal.
+    /// How many accounts' work is paused: nothing of it is awaited, for the
+    /// idle signal. A broadcast's accounts have nothing under way then.
     pub(super) fn held(&self) -> usize {
         self.list
             .iter()
             .filter(|task| task.what.kind() != Kind::Broadcast && task.phase() == Phase::Held)
-            .count()
+            .map(Task::accounts_left)
+            .sum()
     }
 
     /// Whether a task has something left to do at account `account`, be it
@@ -615,6 +624,12 @@ impl TasksUi {
         self.list.iter().filter(paused).count()
     }
 
+    /// Whether rooms are being marked read, be it paused.
+    pub(super) fn marks_rooms(&self) -> bool {
+        let marks = |task: &Task| matches!(task.what, What::Read) && task.over.is_none();
+        self.list.iter().any(marks)
+    }
+
     /// Forgets the tasks of a removed account, and the names of its rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.list.retain(|task| {
@@ -625,6 +640,19 @@ impl TasksUi {
             }
             stays
         });
+        // Marking rooms of several accounts read ends whole.
+        let marks = self.list.iter_mut().filter(|task| {
+            let of_it =
+                |s: &Step| matches!(s.about, About::Sent { account: of, .. } if of == account);
+            matches!(task.what, What::Read) && task.steps.iter().any(of_it)
+        });
+        for task in marks {
+            if task.work.end()
+                && let Some(stopper) = &task.stopper
+            {
+                stopper.stop();
+            }
+        }
         for step in self.list.iter_mut().flat_map(|task| &mut task.steps) {
             if matches!(step.about, About::Sent { account: of, .. } if of == account) {
                 step.about = About::Unnamed;
@@ -687,6 +715,19 @@ impl TasksUi {
 }
 
 impl Task {
+    /// How many accounts have something of it left to do.
+    fn accounts_left(&self) -> usize {
+        let steps = self.steps.iter().enumerate();
+        let of: BTreeSet<Option<usize>> = steps
+            .filter(|(at, _)| matches!(self.work.item(*at), Some(Item::Waiting | Item::Out)))
+            .map(|(_, step)| match step.about {
+                About::Sent { account, .. } => Some(account),
+                _ => self.account,
+            })
+            .collect();
+        of.len()
+    }
+
     /// Whether "Clear finished" takes it: it ended, and was not cut off.
     fn clears(&self) -> bool {
         matches!(self.over, Some((_, over)) if over != Over::Cut)
@@ -1295,6 +1336,7 @@ impl Workspace {
             What::People { .. }
             | What::Rooms { .. }
             | What::Messages { .. }
+            | What::Read
             | What::Settings(_)
             | What::Images(_) => {}
         }
@@ -1327,7 +1369,8 @@ impl Workspace {
     }
 
     /// `tasks::TryAgain`: opens the command's own question again, with what
-    /// is left. The task leaves the list once that is agreed to.
+    /// is left. The task leaves the list once that is agreed to. Marking
+    /// rooms read asks nothing.
     fn try_task_again(
         &mut self,
         task: Option<u64>,
@@ -1362,6 +1405,7 @@ impl Workspace {
                 reason,
                 pattern,
                 unshared,
+                answers,
             } => {
                 let targets = left
                     .filter_map(|step| match &step.about {
@@ -1377,6 +1421,7 @@ impl Workspace {
                     act: *act,
                     targets,
                     reason: reason.as_ref().map_or("", Reason::text).to_owned(),
+                    answers: *answers,
                     pattern: *pattern,
                     yes: false,
                     choose: true,
@@ -1419,6 +1464,16 @@ impl Workspace {
                     typed: None,
                 };
                 self.delete_the_rest(id, wanted, window, cx);
+            }
+            What::Read => {
+                let rooms: Vec<Place> = left
+                    .filter_map(|step| match (&step.about, task.account) {
+                        (About::Room(Which::Room(room)), Some(account)) => Some((account, *room)),
+                        (About::Sent { account, room, .. }, _) => Some((*account, *room)),
+                        _ => None,
+                    })
+                    .collect();
+                self.read_the_rest(id, &rooms, cx);
             }
             What::Settings(room) => {
                 // Its fields still hold what was not saved, where the view
@@ -1632,6 +1687,7 @@ impl Workspace {
                 };
                 format!("Delete {} in {place}", amount.words(*events))
             }
+            What::Read => format!("Mark {} read", counted(steps, "room", "rooms")),
             What::Settings(room) => format!(
                 "Save {} of {}",
                 counted(steps, "setting", "settings"),

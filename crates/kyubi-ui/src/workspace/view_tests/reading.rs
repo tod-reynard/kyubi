@@ -18,7 +18,7 @@ use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, PageAnswer};
 use kyubi_matrix::account::changes::What;
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
-use kyubi_matrix::account::mark_read::{MarkRead, Marked};
+use kyubi_matrix::account::mark_read::{MarkRead, Marked, NotRead};
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
     QuoteShown, QuoteText, ReplyPreview, RoomKey, RowKey, TimelineRow,
@@ -589,7 +589,11 @@ fn a_room_is_marked_read_from_its_messages(cx: &mut TestAppContext) {
             panic!("one room");
         };
         assert_eq!(asked.room, RoomKey(1));
-        let read = (!fails).then(Vec::new);
+        let read = if fails {
+            Err(NotRead::Failed)
+        } else {
+            Ok(Vec::new())
+        };
         let _answered = mark.done.send(Marked {
             room: asked.room,
             read,

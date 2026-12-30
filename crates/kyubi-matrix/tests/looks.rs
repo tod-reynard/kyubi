@@ -202,6 +202,8 @@ struct Told {
     unread: Vec<NotifyFacts>,
     /// The rooms looked through, and where older ones may wait.
     looked: Vec<(RoomKey, Option<u64>)>,
+    /// How many messages of the account's somebody else had deleted.
+    deleted: usize,
 }
 
 impl Told {
@@ -307,6 +309,7 @@ impl Account {
                     told.looked.push((room, further));
                 }
                 AccountEvent::Looks(LookEvent::Waiting(0)) => return told,
+                AccountEvent::DeletedByOthers(list) => told.deleted = list.len(),
                 AccountEvent::Notification(facts) => {
                     assert_eq!(facts.body, "", "a notification of what waited");
                 }
@@ -314,6 +317,45 @@ impl Account {
             }
         }
     }
+}
+
+/// D1081: a deletion among what waited is told, though the homeserver's copy
+/// of the message is empty by then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletion_before_the_start_is_told() {
+    let server = Server::new().await;
+    let mut account = Account::new(&server).await;
+    let deletion = json!({
+        "type": "m.room.redaction",
+        "event_id": "$deletion:hs.test",
+        "sender": SENDER,
+        "origin_server_ts": 4_000,
+        "redacts": "$mine:hs.test",
+        "content": { "redacts": "$mine:hs.test" },
+    });
+    let mut mine = sent("mine", OWN, 3_000)
+        .deserialize_as::<Value>()
+        .expect("JSON");
+    mine["content"] = json!({});
+    mine["unsigned"] = json!({ "redacted_because": deletion.clone() });
+    server
+        .mock_room_messages()
+        .ok(older(vec![raw(deletion), raw(mine)], None))
+        .mount()
+        .await;
+    let newest = opened(garden(), said("newest", 9_000), 2, 0);
+    account.sync(&server, newest).await;
+    account.started();
+    let mut told = account.told().await;
+    // The list has a task of its own, which may tell of it later.
+    if told.deleted == 0 {
+        let event = tokio::time::timeout(Duration::from_secs(20), account.heard.recv()).await;
+        match event.expect("it is told").expect("the task runs") {
+            AccountEvent::DeletedByOthers(list) => told.deleted = list.len(),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!((told.texts(), told.deleted), (vec!["newest"], 1));
 }
 
 /// What waits behind a room's newest event is found by one request and told

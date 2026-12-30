@@ -751,11 +751,13 @@ impl Workspace {
                 div()
                     .flex_none()
                     .max_w(scaled(160.))
-                    .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(name)
                     // A user ID for want of a name is drawn as one (D123).
-                    .child(super::id_draw::name_or_id(&r.sender_name, r.named_by_id())),
+                    .child(super::id_draw::name_on_one_line(
+                        &r.sender_name,
+                        r.named_by_id(),
+                    )),
             )
             .child(
                 div()

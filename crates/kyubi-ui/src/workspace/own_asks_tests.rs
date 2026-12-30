@@ -412,6 +412,7 @@ fn invite_all(
         choose: false,
         dry,
         typed: None,
+        answers: false,
     };
     workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));
     cx.run_until_parked();

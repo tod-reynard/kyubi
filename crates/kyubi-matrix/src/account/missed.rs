@@ -28,11 +28,13 @@ use std::time::Duration;
 use kyubi_core::levels::Level;
 use kyubi_core::notify::{FetchedEvent, GAP_EVENTS, GapFacts, NotifySession, missed_events};
 use matrix_sdk::deserialized_responses::TimelineEvent;
+use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::receipt::ReceiptThread;
-use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId};
 use matrix_sdk::sync::RoomUpdates;
 use matrix_sdk::{Client, Room};
+use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TryRecvError;
 use tokio::time::Instant;
@@ -200,6 +202,10 @@ pub(super) struct Found {
     pub(super) flagged: Vec<Arrived>,
     /// The events whose deletion was missed.
     pub(super) deleted: Vec<OwnedEventId>,
+    /// The deletions that no sync brought, oldest first, those too that a
+    /// receipt covers: another app that shows none sends receipts all the
+    /// same (D1081).
+    pub(super) deletions: Vec<Raw<AnySyncTimelineEvent>>,
     /// The missed events that the account sent itself and that say what it
     /// had read, oldest first.
     pub(super) own: Vec<TimelineEvent>,
@@ -352,6 +358,7 @@ pub(super) async fn ask(
             room: gap.room,
             flagged: Vec::new(),
             deleted: Vec::new(),
+            deletions: Vec::new(),
             own: Vec::new(),
         };
         if gap.session.asks_for_missed(facts) {
@@ -406,8 +413,14 @@ async fn search(
         let from = facts.len();
         fetched.extend(page.events);
         for event in fetched.get(from..).unwrap_or_default() {
+            let known = lock(known);
+            if !covered.heard_of(&known, answer.room.room_id(), event)
+                && deletes(&answer.room, event.raw()).is_some()
+            {
+                answer.deletions.push(event.raw().clone());
+            }
             facts.push(FetchedEvent {
-                known: covered.covers(&lock(known), answer.room.room_id(), event),
+                known: covered.covers(&known, answer.room.room_id(), event),
                 sent: sent(event),
             });
         }
@@ -416,6 +429,7 @@ async fn search(
             break Ok(());
         }
     };
+    answer.deletions.reverse();
     for at in missed_events(&facts) {
         let Some(event) = fetched.get(at) else {
             continue;
@@ -423,7 +437,7 @@ async fn search(
         if let Some(id) = event.event_id() {
             lock(known).add_missed(answer.room.room_id(), id);
         }
-        if let Some(gone) = deletes(&answer.room, event) {
+        if let Some(gone) = deletes(&answer.room, event.raw()) {
             answer.deleted.push(gone);
         }
         if said_by(event, answer.room.own_user_id()) {
@@ -435,17 +449,24 @@ async fn search(
 }
 
 /// The event that `event` deletes, if it is a deletion.
-fn deletes(room: &Room, event: &TimelineEvent) -> Option<OwnedEventId> {
-    let kind = event.raw().get_field::<String>("type").ok().flatten()?;
+pub(super) fn deletes(room: &Room, event: &Raw<AnySyncTimelineEvent>) -> Option<OwnedEventId> {
+    let kind = event.get_field::<String>("type").ok().flatten()?;
     if kind != "m.room.redaction" {
         return None;
     }
-    let event = event
-        .raw()
-        .deserialize_as_unchecked::<SyncRoomRedactionEvent>()
-        .ok()?;
+    let outer = event.get_field::<OwnedEventId>("redacts").ok().flatten();
+    let content = event.get_field::<Value>("content").ok().flatten();
+    let inner = content
+        .as_ref()
+        .and_then(|content| content.get("redacts"))
+        .and_then(Value::as_str)
+        .and_then(|id| EventId::parse(id).ok());
     let rules = room.clone_info().room_version_rules_or_default().redaction;
-    event.redacts(&rules).map(ToOwned::to_owned)
+    if rules.content_field_redacts {
+        inner.or(outer)
+    } else {
+        outer.or(inner)
+    }
 }
 
 /// A fetched event, if the push rules do not leave it out. matrix-sdk 0.20.1
@@ -463,6 +484,9 @@ pub(super) async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Arrive
 /// of, and what the account's own receipts cover, from any device, as its
 /// store holds them.
 struct Covered {
+    /// Whether everything from here back was there before the first event the
+    /// session heard of.
+    before: bool,
     /// The events that receipts for the room with its threads name.
     whole: Vec<OwnedEventId>,
     /// Those that receipts for the room without its threads name.
@@ -495,11 +519,22 @@ impl Covered {
                 .any(|event| known.is_since(room.room_id(), event, newest))
         };
         Self {
+            before: false,
             all: later(&whole),
             outside_threads: later(&main),
             whole,
             main,
         }
+    }
+
+    /// Whether the session heard of `event`, the next one back, or the event
+    /// was there before all it heard of.
+    fn heard_of(&mut self, known: &Known, room: &RoomId, event: &TimelineEvent) -> bool {
+        let Some(id) = event.event_id() else {
+            return true;
+        };
+        self.before |= known.is_first(room, id);
+        self.before || known.holds(room, id)
     }
 
     /// Whether `event`, the next one back, was not missed. An event without

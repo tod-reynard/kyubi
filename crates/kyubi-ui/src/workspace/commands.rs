@@ -340,6 +340,22 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_has_older(line)),
             &["notifications::LookFurther"],
         );
+        needs(self.lists_bans(), &["notifications::ToggleBans"]);
+        let asks = self
+            .asker_in_inbox()
+            .and_then(|(at, user)| self.request_of(at, user));
+        needs(
+            asks.is_some_and(|asks| asks.lets_in),
+            &["notifications::LetIn"],
+        );
+        needs(
+            asks.is_some_and(|asks| asks.turns_down),
+            &["notifications::TurnDown"],
+        );
+        needs(
+            asks.is_some_and(|asks| asks.bans),
+            &["notifications::BanAsker"],
+        );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
         let task = self.task_offers(None);
         let offers = |of: fn(&kyubi_core::tasks::Offers) -> bool| {

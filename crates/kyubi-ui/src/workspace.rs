@@ -169,6 +169,7 @@ mod identity_notice;
 #[cfg(test)]
 mod identity_reset_tests;
 mod inbox;
+mod inbox_requests;
 mod inbox_view;
 mod into_composer;
 mod invites;
@@ -185,6 +186,7 @@ pub use knocking::KnockSnap;
 pub use knocking::actions as knocking_actions;
 pub use membership::actions as membership_actions;
 pub use membership::{CommonSnap, InvitationSnap, LeavingSnap};
+pub(crate) use people::plain_name as plain_room_name;
 pub use put_out::PutOutSnap;
 pub use requests::RequestsSnap;
 #[cfg(test)]
@@ -237,6 +239,7 @@ mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
 mod open_by_mouse_tests;
+mod other_bans;
 mod outages;
 mod own_asks;
 #[cfg(test)]
@@ -280,8 +283,10 @@ pub use theme_fonts::ThemeFontsSnap;
 mod questions;
 mod quotes;
 pub use poll_dialog::PollDraftSnap;
+mod own_deleted;
 mod put_out;
 mod read_only;
+mod read_rooms;
 mod reason_field;
 pub use reason_field::actions as reason_actions;
 mod receipts;
@@ -855,6 +860,7 @@ pub struct Workspace {
     /// Invitations, and rooms being joined or left (`membership.rs`).
     membership: membership::MembershipUi,
     put_out: put_out::PutOutUi,
+    own_deleted: own_deleted::OwnDeletedUi,
     /// The question before people are removed, banned or given another
     /// role (`acting.rs`).
     acting: acting::ActingUi,
@@ -1182,6 +1188,7 @@ impl Workspace {
             invites: invites::InvitesUi::default(),
             membership: membership::MembershipUi::default(),
             put_out: put_out::PutOutUi::default(),
+            own_deleted: own_deleted::OwnDeletedUi::default(),
             acting: acting::ActingUi::default(),
             deleting: deleting::DeletingUi::default(),
             knocking: knocking::KnockUi::default(),
@@ -1809,6 +1816,7 @@ impl Workspace {
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
             out: Vec::new(),
+            deleted: Vec::new(),
             tab_rooms_for: None,
         });
         self.refresh_markers(cx);
@@ -3688,6 +3696,11 @@ impl Workspace {
                 {
                     "Notifications Invites"
                 }
+                PanelKind::View(ViewKind::Notifications)
+                    if self.inbox.tab() == kyubi_core::inbox::Tab::Requests =>
+                {
+                    "Notifications Requests"
+                }
                 PanelKind::View(kind) => kind.key_context(),
                 PanelKind::Timeline(..) if self.edits.is_asking(panel.raw()) => "Timeline deleting",
                 PanelKind::Thread(..) if self.edits.is_asking(panel.raw()) => {
@@ -4543,6 +4556,7 @@ impl Render for Workspace {
         self.reconcile_source();
         self.reconcile_log(window, cx);
         self.refresh_inbox();
+        self.settle_moved(cx);
         self.refresh_tasks(cx);
         self.read_inbox_invitations(cx);
         self.settle_landing(cx);
@@ -6983,6 +6997,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::PutOutNotifies(facts) => {
                 this.put_out_notifies(index, *facts, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::DeletedByOthers(list) => {
+                this.deletions_told(index, list, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Mutes(mutes) => {

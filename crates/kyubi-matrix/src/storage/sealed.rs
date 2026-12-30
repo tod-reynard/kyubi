@@ -53,6 +53,12 @@ pub enum Purpose {
     /// The rooms the account was put out of (D438), another such custom
     /// value.
     PutOut,
+    /// The bans from rooms the account's client had never heard of (D439),
+    /// another such custom value.
+    OtherBans,
+    /// The account's messages that somebody else deleted (D1081), another
+    /// such custom value.
+    OwnDeleted,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
     /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
@@ -74,6 +80,8 @@ impl Purpose {
             Self::EncryptedState => b"kyubi encrypted state v1",
             Self::OwedVerifications => b"kyubi owed verifications v1",
             Self::PutOut => b"kyubi put out v1",
+            Self::OtherBans => b"kyubi other bans v1",
+            Self::OwnDeleted => b"kyubi own deleted v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
             Self::AccountSettings(acct) => {
                 return format!("kyubi settings.enc v1 {acct}").into_bytes().into();

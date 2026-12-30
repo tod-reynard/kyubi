@@ -641,7 +641,7 @@ impl Workspace {
             .and_then(|place| self.previews.drawn_as(place))
             .is_some_and(|drawn| self.drawing_on_white(drawn));
         Some(Viewed {
-            sender: super::id_draw::name_or_id(&row.sender_name, row.named_by_id())
+            sender: super::id_draw::name_on_one_line(&row.sender_name, row.named_by_id())
                 .into_any_element(),
             said: accounts::sender_label(row).to_owned(),
             time: row.time.and_then(super::labels::moment),
@@ -669,8 +669,8 @@ impl Workspace {
                 .clone()
                 .unwrap_or_else(|| accounts::UNNAMED_PERSON.to_owned()),
             sender: match name {
-                Some(name) => super::id_draw::name_or_id(&name, false),
-                None => super::id_draw::name_or_id(&details.user_id, true),
+                Some(name) => super::id_draw::name_on_one_line(&name, false),
+                None => super::id_draw::name_on_one_line(&details.user_id, true),
             }
             .into_any_element(),
             time: None,

@@ -38,6 +38,8 @@ use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkedEvent, Reach};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
 use kyubi_matrix::account::moderation::ModerationEvent;
 use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
+use kyubi_matrix::account::own_deleted::DeletedByOther;
+use kyubi_matrix::account::own_users::OwnUsers;
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoEvent};
@@ -464,6 +466,20 @@ impl Account {
         }
     }
 
+    /// The next list of own messages that somebody else deleted.
+    async fn deletions(&mut self) -> Vec<DeletedByOther> {
+        tokio::time::timeout(STEP, async {
+            loop {
+                let event = self.events.recv().await.expect("the actor runs");
+                if let AccountEvent::DeletedByOthers(list) = event {
+                    return list;
+                }
+            }
+        })
+        .await
+        .expect("the list is told")
+    }
+
     /// Takes one of the actor's events into the rows.
     fn take(&mut self, event: AccountEvent) {
         if let AccountEvent::RedactRights { room, rights } = &event
@@ -865,6 +881,60 @@ async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
         back_requests - filled_requests <= 1,
         "the old depth is read back from the store, all but the page below it"
     );
+    account.stop().await;
+}
+
+/// Opening the panel of a room that banned the account before it was ever in
+/// it asks the homeserver for no messages and no members, and doesn't
+/// subscribe to the room (D439).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_never_entered_is_asked_nothing() {
+    const BANNED: &str = "!never:hs.test";
+    let mut first = first_sync(3, 3);
+    first["rooms"][BANNED] = json!({
+        "name": "Free money",
+        "initial": true,
+        "limited": true,
+        "prev_batch": "t9",
+        "required_state": [{
+            "type": "m.room.member",
+            "state_key": "@alice:hs.test",
+            "event_id": "$ban:hs.test",
+            "sender": SENDER,
+            "origin_server_ts": 5,
+            "content": { "membership": "ban" },
+        }],
+        "timeline": [],
+    });
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let options = Options {
+        notify: Some(ProfileIds::default()),
+        ..Options::default()
+    };
+    let mut account = Account::start_over("never-in", syncs, options, async |_| {}).await;
+    account.settle().await;
+    let banned = RoomId::parse(BANNED).expect("a room ID");
+    let state = account.client.get_room(&banned).map(|room| room.state());
+    assert_eq!(state, Some(matrix_sdk::RoomState::Banned));
+    // The account numbers its rooms from the first one on.
+    for n in 0..8 {
+        account.command(Command::OpenTimeline {
+            room: RoomKey(n),
+            claims: TimelineClaims::none(),
+        });
+    }
+    account.served().await;
+    account.settle().await;
+    assert_eq!(account.asked("never:hs.test").await, 0);
+    let requests = account.sync_requests().await;
+    let subscribed = |room: &str| {
+        let mut requests = requests.iter();
+        requests.any(|r| r["room_subscriptions"].get(room).is_some())
+    };
+    assert!(subscribed(ROOM), "the other room is open");
+    assert!(!subscribed(BANNED));
     account.stop().await;
 }
 
@@ -1545,6 +1615,65 @@ async fn two_accounts_of_a_profile_number_a_room_alike() {
     for account in [one, two, alone] {
         account.stop().await;
     }
+}
+
+/// The actor hears of the deletions of its syncs, and of what the user has
+/// seen of them (D1081). Another account of the profile is known by what the
+/// profile says of its users.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_somebody_else_deleted_is_told_and_seen() {
+    let own = |n: u64| {
+        let mut own = message(n);
+        own["sender"] = json!("@alice:hs.test");
+        own
+    };
+    let deletion = |n: u64, sender: &str| {
+        json!({
+            "type": "m.room.redaction",
+            "event_id": format!("$d{n}:hs.test"),
+            "room_id": ROOM,
+            "sender": sender,
+            "origin_server_ts": 2_000 + n,
+            "content": { "redacts": format!("$m{n}:hs.test") },
+        })
+    };
+    let mut first = first_sync(3, 3);
+    first["rooms"][ROOM]["timeline"] = json!([own(1), own(2), own(3)]);
+    let gone = [deletion(1, "@second:hs.test"), deletion(2, SENDER)];
+    let later = json!({
+        "pos": "2",
+        "lists": { "all_rooms": { "count": 1 } },
+        "rooms": { ROOM: { "timeline": gone } },
+    });
+    // The room's list comes before the deletions: each answer waits for the
+    // request after the one before.
+    let answers = Arc::new(Mutex::new(vec![later, first]));
+    let syncs = move |request: &Request| {
+        let next = answers.lock().ok().and_then(|mut answers| {
+            let body = serde_json::from_slice::<Value>(&request.body).ok()?;
+            (body["conn_id"] == "room-list").then(|| answers.pop())?
+        });
+        Syncs {
+            first: Mutex::new(next),
+        }
+        .respond(request)
+    };
+    let own_users = OwnUsers::new();
+    let second = AcctId::new_random();
+    own_users.record(second, "profile", user_id!("@second:hs.test"));
+    let options = Options {
+        notify: Some(ProfileIds::default()),
+        own_users: Some(own_users.profile("profile")),
+        ..Options::default()
+    };
+    let mut account = Account::start_over("deleted", syncs, options, async |_| {}).await;
+    let first = account.deletions().await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(!first[0].deletion.seen);
+    account.command(Command::DeletionsSeen(vec![first[0].deletion.event]));
+    let after = account.deletions().await;
+    assert!(after[0].deletion.seen);
+    account.stop().await;
 }
 
 /// A file reviewed once goes to a room and to a thread of it, each with an

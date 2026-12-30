@@ -392,6 +392,7 @@ async fn invite(account: &mut Account, by_batch: bool) {
                 agreed: None,
                 own: None,
             }],
+            answers: false,
             pattern: false,
             yes: true,
             unshared: false,

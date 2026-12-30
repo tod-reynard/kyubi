@@ -295,6 +295,7 @@ impl Fixture {
                 })
                 .collect(),
             reason: Reason::given(" spam "),
+            answers: false,
             pattern: false,
             yes: false,
             unshared: false,
@@ -556,6 +557,25 @@ async fn an_invitation_and_a_lifted_ban_are_one_request_each() {
     let sent = f.held.sent();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, "unban");
+}
+
+/// An answer to a request lets in who still asks, and nobody who withdrew or
+/// was turned down meanwhile, whatever the list said (MO-24, B1413).
+#[tokio::test]
+async fn an_answer_lets_in_only_who_still_asks() {
+    let f = fixture().await;
+    let mut batch = f.batch(Act::Invite, &[(NEW, None)]);
+    batch.answers = true;
+    let gone = Answer::Refused(Refusal::NotAsking);
+    assert_eq!(f.run(&batch, false).await, [gone]);
+    f.held
+        .set("m.room.member", NEW, json!({ "membership": "leave" }));
+    assert_eq!(f.run(&batch, false).await, [gone]);
+    assert_eq!(f.held.sent(), []);
+    f.held
+        .set("m.room.member", NEW, json!({ "membership": "knock" }));
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
+    assert_eq!(f.held.sent().len(), 1);
 }
 
 /// In an encrypted room an invitation that shares the history says so when

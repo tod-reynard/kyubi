@@ -844,7 +844,7 @@ impl Workspace {
         // stays.
         self.reader_acted(panel.raw(), cx);
         self.status = None;
-        if let Some(marking) = self.mark_rooms(account, vec![room], None, cx) {
+        if let Some(marking) = self.read_room((account, room), cx) {
             cx.spawn(async move |this, cx| {
                 marking.await;
                 let _told = this.update(cx, |ws, cx| {

@@ -195,6 +195,7 @@ fn task(acct: AcctId, act: ActFile, steps: Vec<StepFile>) -> TaskFile {
         reason: None,
         pattern: false,
         unshared: false,
+        answers: false,
         steps,
     }
 }
@@ -265,6 +266,7 @@ fn ban(workspace: &Entity<Workspace>, people: std::ops::Range<u64>, cx: &mut Vis
             act: Act::Ban,
             targets: targets.collect(),
             reason: "spam".to_owned(),
+            answers: false,
             pattern: false,
             yes: true,
             choose: false,
@@ -527,6 +529,28 @@ fn a_command_without_a_room_left_is_only_cleared(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(listed(&workspace, cx), Vec::<String>::new());
     assert_eq!(kept(cx), 0);
+}
+
+/// Answers to requests to join are still answers after a start: whoever has
+/// stopped asking by then is passed over, not invited.
+#[gpui::test]
+fn answers_to_requests_come_back_as_answers(cx: &mut TestAppContext) {
+    let acct = AcctId::new_random();
+    let account = Named::new(acct, &[1]);
+    let steps = [1, 2].map(|n| step(Item::Waiting, 1, Some(n))).to_vec();
+    let answers = TaskFile {
+        answers: true,
+        ..task(acct, ActFile::Invite, steps)
+    };
+    let handle: Arc<dyn AccountHandle> = Arc::<Named>::clone(&account);
+    let (workspace, cx) = started(cx, vec![handle], vec![answers]);
+    let kept = workspace.read_with(cx, |ws, _| ws.kept_tasks());
+    assert!(kept.0[0].answers, "it is written back so");
+    go_on(&workspace, cx);
+    cx.simulate_keystrokes("y");
+    cx.run_until_parked();
+    let runs = lock(&account.runs);
+    assert!(runs.first().expect("agreed to").batch.answers);
 }
 
 /// Only what had not ended is listed again, of accounts that are here and of

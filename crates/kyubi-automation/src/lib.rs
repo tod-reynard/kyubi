@@ -2539,6 +2539,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             show_read: inbox.show_read,
             waiting: inbox.waiting,
             invites: inbox.invites,
+            requests: inbox.requests,
             to_look: inbox.to_look,
             rows: inbox
                 .rows
@@ -2548,6 +2549,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     account: format!("acct:{}", row.account),
                     room: format!("room:{}", row.room),
                     message: row.message,
+                    user: row.user,
                     name: shown(&row.name, clear),
                     text: row.text.as_ref().map(|text| shown(text, clear)),
                     unread: row.unread,

@@ -425,6 +425,7 @@ impl Kyubi {
                 | AccountEvent::ReactionUses(_)
                 | AccountEvent::Mutes(_)
                 | AccountEvent::PutOut(_)
+                | AccountEvent::DeletedByOthers(_)
                 | AccountEvent::PutOutNotifies(_)
                 | AccountEvent::NetworkPulse(_)
                 | AccountEvent::ServiceStatus { .. } => {}

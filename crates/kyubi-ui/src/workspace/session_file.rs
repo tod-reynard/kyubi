@@ -438,6 +438,10 @@ pub(crate) struct TaskFile {
     /// Whether it invites without the room's history.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) unshared: bool,
+    /// Whether it answers requests to join, and so passes over whoever has
+    /// stopped asking.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) answers: bool,
     /// Its people or rooms, in order.
     pub(crate) steps: Vec<StepFile>,
 }

@@ -680,6 +680,7 @@ impl Workspace {
         model.strip.clear();
         model.tab_rooms.clear();
         model.out.clear();
+        model.deleted.clear();
         model.tab_rooms_for = None;
         model.space_children.clear();
         model.own_profile = None;
@@ -693,6 +694,7 @@ impl Workspace {
         self.knocking.forget_account(index);
         self.requests.forget_account(index);
         self.put_out.forget_account(index);
+        self.own_deleted.forget_account(index);
         self.avatars.forget_account(index);
         self.link_tips.forget_account(index);
         self.previews.forget_account(index);

@@ -1147,12 +1147,13 @@ pub(crate) mod facts {
     use kyubi_matrix::account::notify::{
         NotifyFacts, ProfileIds, ReadPart, ThreadsActive, Watch, watch_from,
     };
+    use kyubi_matrix::account::own_deleted::{self, OwnDeleted};
     use kyubi_matrix::account::own_reads::{KeptNews, KeptReceipt};
     use kyubi_matrix::account::own_users::{OwnUsers, ProfileUsers};
     use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
     use kyubi_matrix::account::rows::Keys;
     use kyubi_matrix::account::unread::SentReceipts;
-    use kyubi_matrix::storage::AcctId;
+    use kyubi_matrix::storage::{AcctId, StoreKey};
     use matrix_sdk::Client;
     use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
     use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent, AnyTimelineEvent};
@@ -1167,6 +1168,7 @@ pub(crate) mod facts {
     use tokio::sync::mpsc;
 
     use crate::mock_server::Server;
+    use crate::restore::MemoryStore;
 
     const SENDER: &str = "@carol:hs.test";
     /// The mock client's own user, `MockClientBuilder`'s default.
@@ -1400,11 +1402,12 @@ pub(crate) mod facts {
                         .run(MarkRead {
                             rooms: vec![read],
                             turn: None,
+                            stop: None,
                             done,
                         })
                         .await;
                     let marked = marked.recv().await.expect("an answer");
-                    assert!(marked.read.is_some(), "it is read");
+                    assert!(marked.read.is_ok(), "it is read");
                 }
                 "deleted" => {
                     let redaction = factory
@@ -1964,6 +1967,19 @@ pub(crate) mod facts {
             .take()
             .unwrap_or_else(|| mpsc::unbounded_channel().1);
         let acct = AcctId::new_random();
+        let key = StoreKey::create(&MemoryStore::default(), acct).expect("a store key");
+        let (_, hears, _, follow) = OwnDeleted::start(own_deleted::Parts {
+            client: client.clone(),
+            acct,
+            keys: Keys::default(),
+            ids: ids.clone(),
+            own_users: own_users.clone(),
+            lookups: None,
+            events: events.clone(),
+            key: Arc::new(key),
+        })
+        .await;
+        tokio::spawn(follow);
         let task = watch_from(
             Watch {
                 acct,
@@ -1981,6 +1997,7 @@ pub(crate) mod facts {
                 further,
                 events,
                 kept,
+                deletions: Some(hears),
             },
             states,
             started,
@@ -2666,6 +2683,57 @@ pub(crate) mod facts {
         let secret = ids.event(room(), event_id!("$secret:hs.test"));
         assert_eq!((missed.event, missed.body.as_str()), (secret, ""));
         assert_eq!(texts(&mut rx).await, ["newest"]);
+    }
+
+    /// D1081: a deletion that a cut sync left out is heard of as one that a
+    /// sync brings.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_missed_deletion_of_an_own_message_is_told() {
+        let own = user_id!("@example:localhost");
+        let newest = event_id!("$newest:hs.test");
+        let read = EventFactory::new()
+            .read_receipts()
+            .add(newest, own, ReceiptType::Read, ReceiptThread::Unthreaded)
+            .into_event();
+        for part in [cut_short("newest"), cut_short("newest").add_receipt(read)] {
+            a_missed_deletion(part).await;
+        }
+    }
+
+    async fn a_missed_deletion(part: JoinedRoomBuilder) {
+        let server = Server::new().await;
+        let ids = ProfileIds::default();
+        let (client, mut rx) = account_in_a_room(&server, &ids).await;
+        let mine = JoinedRoomBuilder::new(room());
+        let mine = mine.add_timeline_event(message("$mine:hs.test", "@example:localhost", "mine"));
+        server.sync_room(&client, mine).await;
+        let deletion = json!({
+            "type": "m.room.redaction",
+            "event_id": "$deletion:hs.test",
+            "sender": SENDER,
+            "origin_server_ts": 1_000,
+            "redacts": "$mine:hs.test",
+            "content": { "redacts": "$mine:hs.test", "reason": "Off topic" },
+        });
+        let deletion = serde_json::from_value(deletion).expect("a raw event");
+        server
+            .mock_room_messages()
+            .ok(older(vec![deletion, said("heard")], "start"))
+            .expect(1)
+            .mount()
+            .await;
+        server.sync_room(&client, part).await;
+        let told = async {
+            loop {
+                if let Some(AccountEvent::DeletedByOthers(list)) = rx.recv().await {
+                    break list;
+                }
+            }
+        };
+        let told = tokio::time::timeout(Duration::from_secs(10), told).await;
+        let list = told.expect("it is told");
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert_eq!(list[0].event, ids.event(room(), event_id!("$mine:hs.test")));
     }
 
     /// D432: what the user has read by then, on another device, is not

@@ -1428,18 +1428,22 @@ pub enum PanelModel {
     /// window that would have notified, under their rooms, and the
     /// invitations.
     Inbox {
-        /// The tab shown (D437): `notifications` or `invites`.
+        /// The tab shown (D437): `notifications`, `invites` or `requests`
+        /// (protocol 80).
         tab: String,
         /// Which messages the first tab lists: `all`, `mentions`, `direct`
         /// or `threads`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many messages and invitations wait, whatever the tab and the
-        /// filter.
+        /// How many messages, invitations and requests to join wait,
+        /// whatever the tab and the filter.
         waiting: usize,
         /// How many of them are invitations.
         invites: usize,
+        /// How many of them are requests to join a room (protocol 80).
+        #[serde(default)]
+        requests: usize,
         /// How many rooms are still to be looked through for older unread
         /// messages (D434).
         to_look: usize,
@@ -1804,21 +1808,31 @@ pub struct PrivacyFindingSnapshot {
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InboxRowSnapshot {
     /// `room`, `invitation`, `message`, `put_out` for having been removed or
-    /// banned (protocol 75), `more` or `older`.
+    /// banned (protocol 75), `more`, `older`, `bans` for the folded line of
+    /// bans from rooms one was never in, `ban` for one of these
+    /// (protocol 80), or `request` for somebody who asks to join a room
+    /// (protocol 80).
     pub kind: String,
-    /// `acct:<n>`.
+    /// `acct:<n>`, with 0 for the line of bans, which is of all.
     pub account: String,
-    /// `room:<k>`.
+    /// `room:<k>`, with 0 for the line of bans.
     pub room: String,
     /// The message's number, for a message: what `notifications::Select`
     /// takes.
     pub message: Option<u64>,
-    /// The room's name, or the sender's for a message, or a length marker.
+    /// The interned key of who asks to join, for a request: what
+    /// `notifications::Select` takes beside the room.
+    #[serde(default)]
+    pub user: Option<u64>,
+    /// The room's name, the sender's for a message, or that of who asks to
+    /// join, or a length marker.
     pub name: String,
-    /// The message's text, or the room's latest message where its line
-    /// shows it, or a length marker.
+    /// The message's text, the room's latest message where its line shows
+    /// it, or the reason somebody gives for asking to join, or a length
+    /// marker.
     pub text: Option<String>,
-    /// A room's unread messages, or how many more a row would show.
+    /// A room's unread messages, how many more a row would show, or how
+    /// many of the bans were not seen.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,

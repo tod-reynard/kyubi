@@ -321,6 +321,7 @@ async fn kyubi_lets_in_who_asks() {
                     own: None,
                 }],
                 reason: None,
+                answers: true,
                 pattern: false,
                 yes: true,
                 unshared: false,

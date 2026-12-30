@@ -10,7 +10,7 @@
 //! says when the user is notified: once, until they have looked. The
 //! notification names nobody and no room.
 //!
-//! For a view of all requests, such as a tab of the inbox:
+//! For the inbox's tab of all requests (`inbox_requests.rs`):
 //!
 //! - [`Workspace::requests`] gives the lists, each room once however many of
 //!   the profile's accounts are in it;
@@ -21,18 +21,20 @@
 //! - [`Workspace::looked_at_requests`] is to be called while the view is
 //!   seen, when it opens and when a list changes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
+use kyubi_core::account_state::AccountState;
+use kyubi_core::inbox::{Answers, Settle, settles, who_answers};
 use kyubi_core::knocking::Watch;
 use kyubi_core::levels::Level;
 use kyubi_core::moderation::Act;
 use kyubi_core::quiet::quiet_reason;
 use kyubi_matrix::account::members::Membership;
-use kyubi_matrix::account::requests::RoomRequests;
+use kyubi_matrix::account::requests::{Request, RoomRequests};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
 use super::Workspace;
@@ -57,7 +59,19 @@ pub(super) struct RequestsUi {
     /// What the user was told of in each room, by the profile's number for
     /// it.
     watches: HashMap<u64, Watch>,
+    /// The requests answered last, the oldest first: the profile's numbers
+    /// of the room and the person, and when they asked. A list that the
+    /// homeserver made before the answer may still name them.
+    answered: VecDeque<(u64, u64, u64)>,
+    /// From when a press that lets somebody in is counted, as the core keeps
+    /// it (IB-34).
+    from: Option<u64>,
+    /// Whether rows of people who ask have moved since the last frame.
+    moved: bool,
 }
+
+/// How many answered requests are remembered.
+const ANSWERED: usize = 200;
 
 impl RequestsUi {
     /// Forgets the removed account `account`. What the user was told of
@@ -90,29 +104,82 @@ pub struct RequestsSnap {
 
 impl Workspace {
     /// The lists of requests that wait for an answer, each room once: from
-    /// the first of the profile's accounts that may do the most in it. The
-    /// order is that of the accounts and the rooms' keys.
+    /// the one of the profile's accounts that the core names, the one that
+    /// may do the most (IB-33). The order is that of the accounts and the
+    /// rooms' keys.
     pub(super) fn requests(&self) -> Vec<(usize, &RoomRequests)> {
-        let mut rooms: BTreeMap<u64, (usize, usize, &RoomRequests)> = BTreeMap::new();
+        let mut rooms: BTreeMap<u64, BTreeMap<usize, &RoomRequests>> = BTreeMap::new();
         for ((account, _), list) in &self.requests.lists {
-            let does = list
-                .people
-                .iter()
-                .map(|p| usize::from(p.lets_in) + usize::from(p.turns_down) + usize::from(p.bans))
-                .sum();
-            let better = rooms
-                .get(&list.shared)
-                .is_none_or(|(other, best, _)| does > *best || (does == *best && account < other));
-            if better {
-                rooms.insert(list.shared, (*account, does, list));
-            }
+            rooms.entry(list.shared).or_default().insert(*account, list);
         }
         let mut lists: Vec<_> = rooms
             .into_values()
-            .map(|(account, _, list)| (account, list))
+            .filter_map(|of| {
+                let may: Vec<Answers> = of
+                    .iter()
+                    .map(|(account, list)| Answers {
+                        lets_in: list.people.iter().any(|asks| asks.lets_in),
+                        turns_down: list.people.iter().any(|asks| asks.turns_down),
+                        bans: list.people.iter().any(|asks| asks.bans),
+                        off: self.account_is_off(*account),
+                    })
+                    .collect();
+                of.into_iter().nth(who_answers(&may)?)
+            })
             .collect();
         lists.sort_by_key(|(account, list)| (*account, list.room.0));
         lists
+    }
+
+    /// Whether nothing goes out as `account` until the user has started it,
+    /// resumed it or signed it in again.
+    fn account_is_off(&self, account: usize) -> bool {
+        self.accounts.get(account).is_none_or(|model| {
+            matches!(
+                model.state,
+                AccountState::Locked
+                    | AccountState::Paused
+                    | AccountState::Unsupported
+                    | AccountState::SoftLoggedOut
+                    | AccountState::SignedOut
+                    | AccountState::Stopped
+            )
+        })
+    }
+
+    /// Tells the core of a turn that bears on whether the next press that
+    /// lets somebody in is taken (IB-34), and says whether this one is.
+    fn settle(&mut self, turn: Settle, cx: &Context<'_, Self>) -> bool {
+        let now = self.page_turns.clock(cx.background_executor().now());
+        let (from, taken) = settles(self.requests.from, turn, now);
+        self.requests.from = from;
+        taken
+    }
+
+    /// The rows of people who ask have changed their places, whatever the
+    /// reason. It counts from the frame that draws them so.
+    pub(super) fn askers_moved(&mut self) {
+        self.requests.moved = true;
+    }
+
+    /// Tells the core that rows have moved, once they are drawn.
+    pub(super) fn settle_moved(&mut self, cx: &Context<'_, Self>) {
+        if std::mem::take(&mut self.requests.moved) {
+            self.settle(Settle::Moved, cx);
+        }
+    }
+
+    /// The user moved the selection to somebody by hand.
+    pub(super) fn asker_chosen(&mut self, cx: &Context<'_, Self>) {
+        self.settle_moved(cx);
+        self.settle(Settle::Chosen, cx);
+    }
+
+    /// Whether a press that lets somebody in is taken. Every such press is
+    /// told, taken or not.
+    pub(super) fn takes_answer(&mut self, cx: &Context<'_, Self>) -> bool {
+        self.settle_moved(cx);
+        self.settle(Settle::Pressed, cx)
     }
 
     /// How many people ask to join `room` whom `account` may answer.
@@ -127,10 +194,15 @@ impl Workspace {
     pub(super) fn requests_told(
         &mut self,
         account: usize,
-        told: RoomRequests,
+        mut told: RoomRequests,
         cx: &mut Context<'_, Self>,
     ) {
         let (room, shared) = (told.room, told.shared);
+        let answered = &self.requests.answered;
+        let listed = told.people.len();
+        told.people
+            .retain(|asks| !answered.contains(&(shared, asks.shared, asks.at)));
+        told.total = told.total.saturating_sub(listed - told.people.len());
         // A setting that could not be read drops the notification; the
         // count stays.
         let muted = self
@@ -162,15 +234,54 @@ impl Workspace {
                 .post_requests(place, (account, room), shared, cx);
             notify::route(tag, self.window, &cx.entity(), id, cx);
         }
+        self.inbox_is_stale();
         self.data_revision += 1;
         cx.notify();
     }
 
+    /// Takes those of `people` who were let in, turned down or banned off
+    /// every account's list of their room. The actor reads a list again a
+    /// while later (KN-14), and tells of it then.
+    pub(super) fn requests_answered(&mut self, account: usize, people: &[(RoomKey, UserKey)]) {
+        for (room, user) in people {
+            let Some(list) = self.requests.lists.get(&(account, *room)) else {
+                continue;
+            };
+            let shared = list.shared;
+            let Some(who) = list.people.iter().find(|r| r.person.user == *user) else {
+                continue;
+            };
+            let answered = (shared, who.shared, who.at);
+            let who = who.shared;
+            self.requests.moved = true;
+            if self.requests.answered.len() >= ANSWERED {
+                self.requests.answered.pop_front();
+            }
+            self.requests.answered.push_back(answered);
+            for list in self.requests.lists.values_mut() {
+                if list.shared == shared {
+                    let listed = list.people.len();
+                    list.people.retain(|request| request.shared != who);
+                    let gone = listed - list.people.len();
+                    list.total = list.total.saturating_sub(gone);
+                }
+            }
+        }
+        self.requests.lists.retain(|_, list| list.total > 0);
+        self.inbox_is_stale();
+    }
+
+    /// The request of `user` to join a room of an account.
+    pub(super) fn request_of(
+        &self,
+        (account, room): (usize, RoomKey),
+        user: UserKey,
+    ) -> Option<&Request> {
+        let list = self.requests.lists.get(&(account, room))?;
+        list.people.iter().find(|r| r.person.user == user)
+    }
+
     /// The user has the lists of all rooms before them.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the inbox's tab of requests, TODO.md")
-    )]
     pub(super) fn looked_at_requests(&mut self) {
         let mut seen: HashMap<u64, Vec<u64>> = HashMap::new();
         for list in self.requests.lists.values() {
@@ -192,11 +303,14 @@ impl Workspace {
     }
 
     /// Notes, in a frame that is drawn, that the user sees the requests the
-    /// focused members view lists.
+    /// focused members view lists, or all of them in the inbox.
     pub(super) fn note_requests_seen(&mut self, window: &Window) {
         let panel = self.layout.focused_panel();
         if self.requests.watches.is_empty() || !window.is_window_active() {
             return;
+        }
+        if self.inbox_lists_requests() {
+            self.looked_at_requests();
         }
         if self.shown_membership(panel) == Some(Membership::Asking)
             && let Some((account, room)) = self.members_of(panel)
@@ -208,10 +322,6 @@ impl Workspace {
     /// Lets in, turns down or bans, as `act` says (`Act::Invite`,
     /// `Act::Remove` or `Act::Ban`), those of `people` who ask to join a
     /// room of `account`. Each is a room and a person there.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the inbox's tab of requests, TODO.md")
-    )]
     pub(super) fn answer_requests(
         &mut self,
         account: usize,
@@ -223,8 +333,7 @@ impl Workspace {
         let targets: Vec<Target> = people
             .iter()
             .filter_map(|(room, user)| {
-                let list = self.requests.lists.get(&(account, *room))?;
-                let request = list.people.iter().find(|r| r.person.user == *user)?;
+                let request = self.request_of((account, *room), *user)?;
                 let name = request.person.display_name().map(str::to_owned);
                 Some(Target {
                     room: *room,
@@ -250,6 +359,7 @@ impl Workspace {
             act,
             targets,
             reason: String::new(),
+            answers: true,
             pattern: false,
             yes: false,
             choose: false,

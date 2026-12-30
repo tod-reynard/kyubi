@@ -347,6 +347,7 @@ impl Account {
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
             | AccountEvent::PutOut(_)
+            | AccountEvent::DeletedByOthers(_)
             | AccountEvent::PutOutNotifies(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }

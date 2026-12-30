@@ -125,6 +125,8 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../own_deleted.rs"]
+mod own_deleted;
 #[path = "../own_invites.rs"]
 mod own_invites;
 #[path = "../own_member.rs"]

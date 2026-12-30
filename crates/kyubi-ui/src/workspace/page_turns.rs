@@ -71,7 +71,7 @@ impl PageTurns {
     }
 
     /// `now` on the queue's clock.
-    fn clock(&self, now: Instant) -> u64 {
+    pub(super) fn clock(&self, now: Instant) -> u64 {
         let passed = now.saturating_duration_since(self.since).as_millis();
         u64::try_from(passed).unwrap_or(u64::MAX)
     }

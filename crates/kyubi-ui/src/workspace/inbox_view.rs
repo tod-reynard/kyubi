@@ -22,7 +22,7 @@ use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
-use super::inbox::{InboxUi, Line, filter_name, more_words, older_words, tab_name};
+use super::inbox::{Asking, InboxUi, Line, Says, filter_name, older_words, tab_name};
 use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::membership::InvitationWords;
@@ -47,8 +47,9 @@ use crate::views::ViewKind;
 fn high() -> f32 {
     row_height(28., 18.)
 }
-/// The height of an invitation, whose row has two lines.
-fn invitation_high() -> f32 {
+/// The height of an invitation and of a request to join, whose rows have two
+/// lines.
+fn two_lines_high() -> f32 {
     row_height(46., 36.)
 }
 /// The height of the head.
@@ -67,9 +68,10 @@ const FILTERS: [(Filter, FilterArg); 4] = [
 ];
 
 /// The tabs, in the order the core steps through them (IB-23).
-const TABS: [(Tab, TabArg); 2] = [
+const TABS: [(Tab, TabArg); 3] = [
     (Tab::Notifications, TabArg::Notifications),
     (Tab::Invites, TabArg::Invites),
+    (Tab::Requests, TabArg::Requests),
 ];
 
 /// `count` of `one`, or of `many`.
@@ -81,6 +83,7 @@ fn counted(count: u64, one: &str, many: &str) -> String {
 fn nothing(inbox: &InboxUi) -> &'static str {
     let filter = match inbox.tab() {
         Tab::Invites => Filter::Invites,
+        Tab::Requests => return "Nobody asks to join",
         Tab::Notifications => inbox.filter(),
     };
     match filter {
@@ -118,6 +121,7 @@ impl Workspace {
         let listed = match self.inbox.tab() {
             Tab::Notifications => "Unread messages",
             Tab::Invites => "Invitations",
+            Tab::Requests => "Requests to join",
         };
         let empty = div()
             .id(SharedString::from(format!("inbox-{p}-empty")))
@@ -195,7 +199,7 @@ impl Workspace {
             );
         match self.inbox.tab() {
             Tab::Notifications => self.render_inbox_filters(p, head),
-            Tab::Invites => head,
+            Tab::Invites | Tab::Requests => head,
         }
     }
 
@@ -345,8 +349,13 @@ impl Workspace {
 
     /// The question before every room the inbox shows is marked read.
     fn render_mark_all_question(&self, p: u64) -> Option<AnyElement> {
-        let rooms = self.inbox.asking.as_ref()?;
+        let asking = self.inbox.asking.as_ref()?;
         let t = &self.tokens;
+        let Asking {
+            rooms,
+            bans,
+            deleted,
+        } = asking;
         let mut accounts: Vec<usize> = rooms.iter().map(|(account, _)| *account).collect();
         accounts.sort_unstable();
         accounts.dedup();
@@ -356,7 +365,17 @@ impl Workspace {
             0 | 1 => String::new(),
             n => format!("They are in {n} of your accounts, which take turns. "),
         };
-        let line = format!("{across}This can't be undone.");
+        let bans = match bans.len() {
+            0 => "",
+            1 => "The ban from another room is marked read, too. ",
+            _ => "The bans from other rooms are marked read, too. ",
+        };
+        let deleted = match deleted.len() {
+            0 => "",
+            1 => "The message of yours that was deleted counts as seen, too. ",
+            _ => "The messages of yours that were deleted count as seen, too. ",
+        };
+        let line = format!("{across}{bans}{deleted}This can't be undone.");
         let base = format!("kyubi.panel.notifications.{p}.mark_all_question");
         Some(
             div()
@@ -411,28 +430,43 @@ impl Workspace {
     fn render_inbox_row(&mut self, p: u64, i: usize) -> Option<AnyElement> {
         let line = self.inbox.lines.get(i).copied()?;
         let count = self.inbox.lines.len();
-        let (account, room) = line.place();
-        let key = self.timeline_context(account, room).raw();
+        let key = line.place().map_or(0, |(account, room)| {
+            self.timeline_context(account, room).raw()
+        });
         let of_room = |row| Select {
             room: Some(key),
-            message: None,
             row,
+            ..Select::default()
         };
         let (select, id) = match line {
-            Line::Room { .. } => (of_room(None), format!("room.{key}")),
+            Line::Room { .. } | Line::Ban { .. } => (of_room(None), format!("room.{key}")),
+            Line::Bans { .. } => (
+                Select {
+                    row: Some(RowArg::Bans),
+                    ..Select::default()
+                },
+                "bans".to_owned(),
+            ),
             Line::Note { event, .. } => (
                 Select {
-                    room: None,
                     message: Some(event),
-                    row: None,
+                    ..Select::default()
                 },
                 format!("message.{event}"),
+            ),
+            Line::Request { user, .. } => (
+                Select {
+                    user: Some(user.0),
+                    ..of_room(None)
+                },
+                format!("room.{key}.asks.{}", user.0),
             ),
             Line::More { .. } => (of_room(Some(RowArg::More)), format!("more.{key}")),
             Line::Older { .. } => (of_room(Some(RowArg::Older)), format!("older.{key}")),
         };
-        // A question about an invitation has the keys, and names it itself.
-        let asks = self.membership.question(p).is_some();
+        // A question about an invitation or a request has the keys, and names
+        // it itself.
+        let asks = self.membership.question(p).is_some() || self.acting.question(p).is_some();
         let selected = !asks && self.inbox.selected() == Some(i);
         let focused = self.panel_kind(self.layout.focused_panel())
             == PanelKind::View(ViewKind::Notifications);
@@ -445,22 +479,27 @@ impl Workspace {
             Line::Room { .. } => self.inbox_room_row(p, key, line)?,
             Line::Note { .. } => self.inbox_message_row(p, line)?,
             Line::More { at, more } => {
-                self.inbox_act_row(at, more_words(more), Icon::ChevronDown)?
+                let words = self.inbox.more_words(more);
+                self.inbox_act_row(at, words, Icon::ChevronDown)?
             }
+            Line::Bans { .. } => self.bans_row(p, line)?,
+            Line::Ban { .. } => self.ban_row(p, key, line)?,
+            Line::Request { .. } => self.request_row(p, key, line)?,
             Line::Older { at, looking } => {
                 self.inbox_act_row(at, older_words(looking).to_owned(), Icon::Clock)?
             }
         };
-        let height = if line.is_invitation() {
-            invitation_high()
-        } else {
-            high()
+        // The rows of one tab are of one height.
+        let height = match self.inbox.tab() {
+            Tab::Notifications => high(),
+            Tab::Invites | Tab::Requests => two_lines_high(),
         };
         let pick = select.clone();
         let split = select.clone();
         let subject = Subject::Inbox {
             room: select.room,
             message: select.message,
+            user: select.user,
         };
         let entry = div()
             .id(SharedString::from(format!("inbox-{p}-{id}")))
@@ -469,6 +508,10 @@ impl Workspace {
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
+            .map(|d| match line {
+                Line::Bans { open, .. } => d.aria_expanded(open),
+                _ => d,
+            })
             .on_a11y_action(
                 gpui::AccessibleAction::Click,
                 a11y::select_handler(Some(p), Box::new(select)),
@@ -524,9 +567,13 @@ impl Workspace {
                 .px(scaled(5.))
                 .flex()
                 .flex_row()
-                .when(!matches!(line, Line::Room { .. }), |d| {
-                    d.pl(scaled(5. + INDENT))
-                })
+                .when(
+                    !matches!(
+                        line,
+                        Line::Room { .. } | Line::Bans { .. } | Line::Request { .. }
+                    ),
+                    |d| d.pl(scaled(5. + INDENT)),
+                )
                 .child(entry)
                 .into_any_element(),
         )
@@ -660,7 +707,7 @@ impl Workspace {
 
     /// The avatar of an invitation's account, where several accounts are
     /// live.
-    fn inbox_account(&self, p: u64, key: u64, account: usize) -> Option<AnyElement> {
+    pub(super) fn inbox_account(&self, p: u64, key: u64, account: usize) -> Option<AnyElement> {
         let model = self.accounts.get(account)?;
         if self.live_accounts().len() < 2 {
             return None;
@@ -723,8 +770,12 @@ impl Workspace {
                         .debug_selector(|| format!("inbox-{p}-as-{key}"))
                         .child("as")
                         .child(
-                            id_draw::name_or_id(model.drawn_name(), model.drawn_id().is_some())
-                                .font_weight(FontWeight::BOLD),
+                            id_draw::name_on_one_line(
+                                model.drawn_name(),
+                                model.drawn_id().is_some(),
+                            )
+                            .max_w(scaled(SENDER))
+                            .font_weight(FontWeight::BOLD),
                         ),
                 )
             });
@@ -826,39 +877,12 @@ impl Workspace {
     fn answer_buttons(&self, p: u64, key: u64, at: (usize, RoomKey)) -> Vec<AnyElement> {
         let offered = self.offers_for(at.0, at.1);
         let button = |name: &str, label: &'static str, action: Box<dyn gpui::Action>| {
-            let t = &self.tokens;
             let id = format!("kyubi.panel.notifications.{p}.room.{key}.{name}");
-            let tip = self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone());
             let select = Select {
                 room: Some(key),
-                message: None,
-                row: None,
+                ..Select::default()
             };
-            div()
-                .id(SharedString::from(id.clone()))
-                .role(Role::Button)
-                .aria_label(label)
-                .debug_selector(|| id.clone())
-                // The row under it opens the room.
-                .pressable(
-                    id,
-                    super::timeline_view::click_all(p, vec![Box::new(select), action]),
-                )
-                .tooltip(tip)
-                .cursor_pointer()
-                .flex_none()
-                .h(scaled(20.))
-                .px(scaled(8.))
-                .flex()
-                .items_center()
-                .rounded(RADIUS_CONTROL)
-                .border(OUTLINE)
-                .border_color(t.divider)
-                .bg(t.surface_raised)
-                .hover(|d| d.border_color(t.border))
-                .text_size(scaled(12.))
-                .child(label)
-                .into_any_element()
+            self.inbox_row_button(p, id, label, select, action)
         };
         let mut buttons = Vec::new();
         if offered.accept {
@@ -868,6 +892,45 @@ impl Workspace {
             buttons.push(button("decline", "Decline", Box::new(DeclineInvitation)));
         }
         buttons
+    }
+
+    /// A button on a row that `select` names: it selects the row and does
+    /// `action`.
+    pub(super) fn inbox_row_button(
+        &self,
+        p: u64,
+        id: String,
+        label: &'static str,
+        select: Select,
+        action: Box<dyn gpui::Action>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let tip = self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone());
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::Button)
+            .aria_label(label)
+            .debug_selector(|| id.clone())
+            // The row under it opens the room.
+            .pressable(
+                id,
+                super::timeline_view::click_all(p, vec![Box::new(select), action]),
+            )
+            .tooltip(tip)
+            .cursor_pointer()
+            .flex_none()
+            .h(scaled(20.))
+            .px(scaled(8.))
+            .flex()
+            .items_center()
+            .rounded(RADIUS_CONTROL)
+            .border(OUTLINE)
+            .border_color(t.divider)
+            .bg(t.surface_raised)
+            .hover(|d| d.border_color(t.border))
+            .text_size(scaled(12.))
+            .child(label)
+            .into_any_element()
     }
 
     /// The button that marks the room of `key` read, on its line.
@@ -951,7 +1014,10 @@ impl Workspace {
             labels::row_head(&said.sender_label(), Some(time), said.shown())
         };
         for (holds, words) in [
-            (mention && !said.put_out && !everyone, "mentions you"),
+            (
+                mention && said.says == Says::Message && !everyone,
+                "mentions you",
+            ),
             (everyone, "to everyone"),
             (thread, "in a thread"),
             (read, "read"),
@@ -988,11 +1054,10 @@ impl Workspace {
                 div()
                     .flex_none()
                     .max_w(scaled(SENDER))
-                    .truncate()
                     .text_size(scaled(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink)
-                    .child(id_draw::name_or_id(&said.sender, !said.named))
+                    .child(id_draw::name_on_one_line(&said.sender, !said.named))
                     .into_any_element(),
             );
         }
@@ -1028,8 +1093,8 @@ impl Workspace {
         Some((label, body))
     }
 
-    /// The button that opens the inbox, with how many messages and
-    /// invitations wait.
+    /// The button that opens the inbox, with how many messages, invitations
+    /// and requests to join wait.
     pub(super) fn render_inbox_button(&self) -> AnyElement {
         let t = &self.tokens;
         let Waiting {

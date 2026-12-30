@@ -75,7 +75,8 @@ pub(super) struct Keeping {
 
 impl Task {
     fn is_kept(&self) -> bool {
-        kept(self.what.kind(), self.steps.len(), self.phase())
+        // What is unread is still unread at the next start (D1082).
+        !matches!(self.what, What::Read) && kept(self.what.kind(), self.steps.len(), self.phase())
     }
 
     /// The step that is read back at `at`, which the account has not answered
@@ -160,6 +161,7 @@ fn what_of(file: &TaskFile) -> Option<What> {
         reason: reason.clone(),
         pattern: file.pattern,
         unshared: file.unshared,
+        answers: file.answers,
     };
     let rooms = |act| What::Rooms {
         act,
@@ -275,13 +277,14 @@ impl Workspace {
     /// rooms and people yet.
     fn task_file(&self, task: &Task) -> Option<TaskFile> {
         let account = task.account?;
-        let (act, reason, pattern, unshared) = match &task.what {
+        let (act, reason, pattern, unshared, answers) = match &task.what {
             What::People {
                 act,
                 reason,
                 pattern,
                 unshared,
-            } => (ActFile::from(*act), reason, *pattern, *unshared),
+                answers,
+            } => (ActFile::from(*act), reason, *pattern, *unshared, *answers),
             What::Rooms { act, reason } => {
                 let act = match act {
                     room_commands::Act::Join => ActFile::Join,
@@ -289,9 +292,10 @@ impl Workspace {
                     room_commands::Act::Topic(topic) => ActFile::Topic(topic.clone()),
                     room_commands::Act::Name(name) => ActFile::Name(name.clone()),
                 };
-                (act, reason, false, false)
+                (act, reason, false, false, false)
             }
             What::Messages { .. }
+            | What::Read
             | What::Settings(_)
             | What::Broadcast { .. }
             | What::Save { .. }
@@ -307,6 +311,7 @@ impl Workspace {
             reason: reason.as_ref().map(|reason| reason.text().to_owned()),
             pattern,
             unshared,
+            answers,
             steps: steps
                 .map(|(at, step)| self.step_file(account, step, task.work.item(at)?))
                 .collect::<Option<_>>()?,

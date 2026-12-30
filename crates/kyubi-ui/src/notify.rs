@@ -89,6 +89,8 @@ pub mod actions {
         Notifications,
         /// The invitations.
         Invites,
+        /// Who asks to join a room (D742).
+        Requests,
     }
 
     /// Show a tab of the inbox, and open the inbox where it is not shown.
@@ -107,8 +109,9 @@ pub mod actions {
         pub filter: FilterArg,
     }
 
-    /// Select a row of the inbox: a room's, or a message's under it.
-    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    /// Select a row of the inbox: a room's, a message's under it, or that of
+    /// somebody who asks to join a room.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = notifications)]
     pub struct Select {
         /// A room's row, by its interned (account, room) key, as in its
@@ -121,9 +124,13 @@ pub mod actions {
         /// Another row of `room` than its own.
         #[serde(default)]
         pub row: Option<RowArg>,
+        /// Who asks to join `room`, by their interned key, as in their
+        /// `.room.<k>.asks.<n>` ID.
+        #[serde(default)]
+        pub user: Option<u64>,
     }
 
-    /// A row under a room of the inbox that is no message.
+    /// A row of the inbox that is no message and no room's own.
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
     #[serde(rename_all = "snake_case")]
     pub enum RowArg {
@@ -131,6 +138,9 @@ pub mod actions {
         More,
         /// The one that looks for its older messages.
         Older,
+        /// The folded line of the bans from other rooms, which goes without
+        /// a room.
+        Bans,
     }
 
     /// List all messages the inbox holds of a room, or only the newest five
@@ -221,6 +231,16 @@ pub mod actions {
             PrevFilter,
             /// Show or hide the messages already read.
             ToggleRead,
+            /// Show or hide the bans from rooms you were never in (D439).
+            ToggleBans,
+            /// Let the person of the selected request into the room (D742).
+            LetIn,
+            /// Turn the selected request down, after a question that takes a
+            /// reason.
+            TurnDown,
+            /// Ban the person of the selected request from the room, after a
+            /// question that takes a reason.
+            BanAsker,
         ]
     );
 }

@@ -119,6 +119,9 @@ account.looked debug|warn room:number,found:number,requests:number,failed:boolea
 account.put_out info told:boolean
 account.put_out_unreadable warn reason:string
 account.put_out_unwritten warn why:string
+account.own_deleted info entries:number
+account.own_deleted_unreadable warn reason:string
+account.own_deleted_unwritten warn why:string
 account.rooms_checked debug|warn answered:boolean,missing:number
 account.event_reached debug|warn room:number,found:boolean,ms:number
 notifications.history_cleared debug|warn ok:boolean

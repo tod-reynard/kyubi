@@ -423,6 +423,9 @@ struct PanelState {
     membership: Membership,
     /// The selected member, by key.
     selected: Option<UserKey>,
+    /// Who is selected once the list names them: a list may be asked for as
+    /// its view opens.
+    wanted: Option<UserKey>,
     /// The marked members of the membership shown, by key.
     marked: BTreeSet<u64>,
     /// Whether every marked member went off the list, by somebody else's
@@ -505,7 +508,7 @@ fn line_height(list: Membership) -> f32 {
 }
 
 /// A reason as it is drawn, with a mark where it goes on.
-fn with_end(reason: &ShownReason) -> String {
+pub(super) fn with_end(reason: &ShownReason) -> String {
     if reason.cut {
         format!("{}…", reason.text)
     } else {
@@ -518,6 +521,7 @@ impl Default for PanelState {
         Self {
             membership: Membership::Joined,
             selected: None,
+            wanted: None,
             marked: BTreeSet::new(),
             lost: false,
             of: None,
@@ -1016,10 +1020,21 @@ impl Workspace {
         of: Arc<Vec<Member>>,
         order: Ordered,
     ) {
+        let before: Vec<UserKey> = self
+            .listed_members(panel, key.0, key.1)
+            .iter()
+            .filter(|m| m.membership == Membership::Asking)
+            .map(|m| m.user)
+            .collect();
         let state = self.members.panels.entry(panel).or_default();
         state.ordering = None;
         state.drawn = state.membership;
         state.shown = order.shown;
+        let mut now = state.shown.iter().filter_map(|i| of.get(*i));
+        let same = before
+            .iter()
+            .all(|user| now.next().is_some_and(|m| m.user == *user));
+        let moved = state.drawn == Membership::Asking && !same;
         state.lines = order.lines;
         if !state.marked.is_empty() {
             let here: HashSet<u64> = of
@@ -1038,7 +1053,18 @@ impl Workspace {
         {
             state.selected = None;
         }
+        let place = |user| {
+            let mut shown = state.shown.iter();
+            shown.position(|i| of.get(*i).is_some_and(|m| m.user == user))
+        };
+        if let Some(at) = state.wanted.and_then(place) {
+            state.selected = state.wanted.take();
+            state.scroll_to(at);
+        }
         state.of = Some((key, of));
+        if moved {
+            self.askers_moved();
+        }
     }
 
     /// Makes a filter field for every members panel that has none, and
@@ -1160,10 +1186,12 @@ impl Workspace {
             .and_then(|key| keys.iter().position(|k| *k == key));
         let to = move_in(at, keys.len(), step);
         state.selected = to.and_then(|i| keys.get(i).copied());
+        state.wanted = None;
         state.lost = false;
         if let Some(i) = to {
             state.scroll_to(i);
         }
+        self.asker_chosen(cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -1189,6 +1217,7 @@ impl Workspace {
         };
         let state = self.members.panels.entry(panel.raw()).or_default();
         state.selected = Some(UserKey(member));
+        state.wanted = None;
         state.lost = false;
         state.scroll_to(at);
         self.status = None;
@@ -1205,6 +1234,7 @@ impl Workspace {
         }
         let state = self.members.panels.entry(panel.raw()).or_default();
         state.membership = next_membership(state.membership, forward);
+        state.wanted = None;
         state.marked.clear();
         state.lost = false;
         self.order_members(panel.raw(), cx);
@@ -1237,12 +1267,25 @@ impl Workspace {
         };
         if state.membership != membership {
             state.membership = membership;
+            state.wanted = None;
             state.marked.clear();
             state.lost = false;
         }
+        state.wanted = None;
         self.order_members(panel.raw(), cx);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Selects `user` in the focused members view, once its list names them.
+    pub(super) fn want_member(&mut self, user: UserKey, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        if self.members_of(panel).is_none() {
+            return;
+        }
+        let state = self.members.panels.entry(panel.raw()).or_default();
+        state.wanted = Some(user);
+        self.order_members(panel.raw(), cx);
     }
 
     /// `members::Mark` and `MarkMember`: marks `member`, or the selected
@@ -1496,6 +1539,8 @@ impl Workspace {
             },
             targets,
             reason: String::new(),
+            // Of those it lists as asking to join.
+            answers: self.shown_membership(panel) == Some(Membership::Asking),
             pattern: false,
             yes: false,
             choose: act == MemberAct::SetRole,
@@ -1536,6 +1581,7 @@ impl Workspace {
             act,
             targets: vec![target],
             reason: String::new(),
+            answers: false,
             pattern: false,
             yes: false,
             choose: false,

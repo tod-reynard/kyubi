@@ -105,7 +105,7 @@ fn invited(key: u64, name: &str) -> RoomEntry {
 }
 
 /// The centre of the element with this debug name.
-fn click(cx: &mut VisualTestContext, name: String) {
+pub(super) fn click(cx: &mut VisualTestContext, name: String) {
     let name: &'static str = Box::leak(name.into_boxed_str());
     let place = cx.debug_bounds(name).expect("it is drawn").center();
     cx.simulate_click(place, Modifiers::default());
@@ -113,7 +113,7 @@ fn click(cx: &mut VisualTestContext, name: String) {
 }
 
 /// The panel's number and the interned key of a room.
-fn numbers(
+pub(super) fn numbers(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     at: (usize, u64),
@@ -164,10 +164,13 @@ fn each_tab_lists_and_counts_its_own(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("j } ]");
     cx.run_until_parked();
+    assert_eq!(inbox(&workspace, cx).tab, "requests");
+    cx.simulate_keystrokes("]");
+    cx.run_until_parked();
     let snap = inbox(&workspace, cx);
     assert_eq!((snap.tab, snap.filter), ("notifications", "all"));
     assert_eq!(snap.selected, Some(2), "as it was left");
-    cx.simulate_keystrokes("[");
+    cx.simulate_keystrokes("[ [");
     cx.run_until_parked();
     assert_eq!(inbox(&workspace, cx).selected, Some(1), "as it was left");
 

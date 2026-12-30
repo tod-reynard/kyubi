@@ -76,6 +76,7 @@ use crate::picture::{Cut, pictured_later};
 use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
 use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
+use crate::views::ViewKind;
 
 /// Why a device of the user's own is not blocked.
 const OWN_DEVICE: &str = "Refused: this is a device of your own, which you can sign out instead";
@@ -453,8 +454,9 @@ impl Workspace {
     }
 
     /// Whom `user` names in panel `panel`, or whom the panel is on: the
-    /// person it shows, the member selected in it, the sender of the
-    /// invitation it shows, or the sender of the message selected in it.
+    /// person it shows, the member selected in it, who asks to join in the
+    /// inbox's selected row, the sender of the invitation it shows, or the
+    /// sender of the message selected in it.
     fn person_at(&self, panel: Option<u64>, user: Option<u64>) -> Result<Whom, &'static str> {
         let id = match panel {
             Some(raw) => self.panel_numbered(raw).ok_or("Refused: no such panel")?,
@@ -477,6 +479,11 @@ impl Workspace {
                 .selected_member(id.raw())
                 .map(|m| m.user)
                 .ok_or("Refused: no member selected")?;
+            Ok((account, PersonIn { room, user }))
+        } else if self.panel_kind(id) == PanelKind::View(ViewKind::Notifications) {
+            let ((account, room), user) = self
+                .asker_in_inbox()
+                .ok_or("Refused: the selected row is of nobody who asks to join")?;
             Ok((account, PersonIn { room, user }))
         } else if let PanelKind::Timeline(account, room) = self.panel_kind(id)
             && self.not_joined_yet(account, room)

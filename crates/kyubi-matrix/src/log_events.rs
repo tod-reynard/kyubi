@@ -288,6 +288,15 @@ pub const ACCOUNT_PUT_OUT_UNREADABLE: &str = "account.put_out_unreadable";
 /// That list could not be written, and is lost with the session; `why` as
 /// in [`ACCOUNT_COMMAND_FAILED`].
 pub const ACCOUNT_PUT_OUT_UNWRITTEN: &str = "account.put_out_unwritten";
+/// Somebody else deleted messages of the account's, which the inbox lists
+/// (D1081); `entries` is how many the list has now.
+pub const ACCOUNT_OWN_DELETED: &str = "account.own_deleted";
+/// The account's sealed list of these could not be read, and counts as empty;
+/// `reason` says whether the store or the seal failed.
+pub const ACCOUNT_OWN_DELETED_UNREADABLE: &str = "account.own_deleted_unreadable";
+/// That list could not be written, and is lost with the session; `why` as in
+/// [`ACCOUNT_COMMAND_FAILED`].
+pub const ACCOUNT_OWN_DELETED_UNWRITTEN: &str = "account.own_deleted_unwritten";
 /// The homeserver was asked which rooms the account is in (D438);
 /// `answered` says whether it said, and `missing` counts the rooms the
 /// client had as joined that it did not name. Why it did not say is in
@@ -1526,6 +1535,21 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PUT_OUT_UNWRITTEN,
+        level: "warn",
+        fields: &[("why", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_DELETED,
+        level: "info",
+        fields: &[("entries", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_DELETED_UNREADABLE,
+        level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_DELETED_UNWRITTEN,
         level: "warn",
         fields: &[("why", "string")],
     },

@@ -89,6 +89,7 @@ use super::late_keys::{LateKeys, id_of, in_clear, is_encrypted};
 use super::levels::{self, Levels};
 use super::look::{LookAsk, Looks, is_read, read_by_sending};
 use super::missed::{self, Flagged, Found, Gaps, Known, Part};
+use super::own_deleted;
 use super::own_reads::KeptReceipt;
 use super::own_users::ProfileUsers;
 use super::quiet::{self, Quiet};
@@ -429,6 +430,8 @@ pub struct Watch {
     /// The receipts that are kept on this computer, which no sync brings
     /// (D522).
     pub kept: mpsc::UnboundedReceiver<KeptReceipt>,
+    /// Where the deletions go that no sync brought by itself (D1081).
+    pub deletions: Option<own_deleted::Hears>,
 }
 
 /// What reaches the notification task, in the order it arrived.
@@ -471,11 +474,9 @@ fn hear_reading(client: &Client, tx: &mpsc::UnboundedSender<Heard>) {
         std::future::ready(())
     });
     let deletions = tx.clone();
-    client.add_event_handler(move |event: SyncRoomRedactionEvent, room: Room| {
-        let rules = room.clone_info().room_version_rules_or_default().redaction;
-        if let Some(event) = event.redacts(&rules) {
-            let _passed =
-                deletions.send(Heard::Deleted(room.room_id().to_owned(), event.to_owned()));
+    client.add_event_handler(move |event: Raw<SyncRoomRedactionEvent>, room: Room| {
+        if let Some(event) = missed::deletes(&room, event.cast_ref_unchecked()) {
+            let _passed = deletions.send(Heard::Deleted(room.room_id().to_owned(), event));
         }
         std::future::ready(())
     });
@@ -659,6 +660,11 @@ pub fn watch_from(
                     continue;
                 }
                 Some(found) = found_rx.recv() => {
+                    if let Some(hears) = &watch.deletions {
+                        for deletion in &found.deletions {
+                            hears.hear(&found.room, deletion);
+                        }
+                    }
                     for event in &found.deleted {
                         let event = watch.ids.event(found.room.room_id(), event);
                         let _sent = watch.events.send(AccountEvent::Deleted(event));

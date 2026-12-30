@@ -9215,6 +9215,18 @@ Backfilled on 2026-12-19 (issue 2).
   `search::ToggleScope`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `clippy::map_unwrap_or`, the change
+
+- **Check**: clippy over the workspace, on the inbox's quiet bans (D439)
+  after they were asked to land, in a cloud container.
+- **What failed**: `AccountModel::room_name` had a `map` before an
+  `unwrap_or_default`, which came with the merge of master.
+- **Cause**: the run before that let warnings pass, and only its exit
+  status was read. CI denies them.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: the script that runs clippy there denies warnings too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, the marks at the end of the rows, the change
 
 - **Check**:
@@ -9272,6 +9284,20 @@ Backfilled on 2026-12-19 (issue 2).
   with the other tests of its file or program.
 - **Bug**: none known.
 - **Follow-up**: none; an entry to find should either fail again.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `an_action_is_offered_wherever_a_key_runs_it`, the change
+
+- **Check**: `kyubi-ui`'s palette tests and clippy on `kyubi-core`, over
+  the inbox's tab of requests to join (D1080), in a cloud container,
+  before landing.
+- **What failed**: the palette offered `notifications::LetIn`,
+  `TurnDown` and `BanAsker` in the whole inbox by a predicate that does
+  not cover the tab's own context, where their keys work. Clippy's
+  `len_zero` fired once in `who_answers`.
+- **Cause**: the entries copied those of the inbox's first tab.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: the entries name the tab's context.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, `log_events::declared_events_match_the_pinned_list`, wrong check
@@ -9353,6 +9379,37 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the root workspace excludes the copy; the site is
   listed and the row names `carry_out`; the copy boxes that part of a
   save.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `clippy::missing_fields_in_debug` over the inbox's entries, slip
+
+- **Check**: `cargo clippy -p kyubi-core -- -D warnings`, a lint, in a
+  cloud container.
+- **Change under test**: D1081 in `kyubi_core::inbox`, which gives
+  `Note` the field `stands`. Verus and `cargo check` had passed.
+- **What failed**: the `Debug` of `Note` does not name the new field.
+- **Cause**: `kyubi_core::fmt` writes these by hand, and was not looked
+  at. The types of the new module `deletions` had no `Debug` at all,
+  which no check says of a type that nothing prints yet.
+- **Bug**: none.
+- **Follow-up**: both are written, in the same commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, clippy over `kyubi_core::inbox::standing`, two slips
+
+- **Check**: `cargo clippy -p kyubi-core -- -D warnings`, a lint, in a
+  cloud container.
+- **Change under test**: the entries of D1081 that are kept apart from
+  the messages, in the new module `inbox::standing`. Verus had passed.
+- **What failed**: an import that only specifications use, and an
+  `#![expect(clippy::semicolon_if_nothing_returned)]` that nothing there
+  fulfils.
+- **Cause**: the head of the file was taken from `deletions`, which
+  needs the expectation. Verus reads the specifications and so sees the
+  import used; rustc erases them.
+- **Bug**: none.
+- **Follow-up**: the import stands under `cfg(verus_only)` and the
+  expectation is gone, in the same commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, three new tests of sending encrypted state again, wrong tests

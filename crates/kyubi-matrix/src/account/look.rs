@@ -51,7 +51,7 @@ use super::everyone::Matches;
 use super::late_keys::is_encrypted;
 use super::levels;
 use super::mark_read::thread_root;
-use super::missed::flagged;
+use super::missed::{deletes, flagged};
 use super::notify::{self, NotifyFacts, ReadPart, Told, Watch, event_time};
 use super::own_reads;
 use super::rows::RoomKey;
@@ -364,7 +364,7 @@ fn roots(met: &[Met]) -> HashSet<OwnedEventId> {
 
 /// Waits until the cache holds `event`, no longer than `until`. Says whether
 /// it does.
-async fn settled(cache: &RoomEventCache, event: &EventId, until: Instant) -> bool {
+pub(super) async fn settled(cache: &RoomEventCache, event: &EventId, until: Instant) -> bool {
     loop {
         if matches!(cache.find_event(event).await, Ok(Some(_))) {
             return true;
@@ -428,6 +428,8 @@ struct Walk {
     met: Vec<Met>,
     /// Which those are.
     ids: HashSet<OwnedEventId>,
+    /// The deletions met that were not handed on yet.
+    deletions: Vec<Raw<AnySyncTimelineEvent>>,
     /// What is known of how far it got. Its counts of what is read and found
     /// are those after the last step.
     look: Look,
@@ -442,6 +444,7 @@ impl Walk {
             begun: false,
             met: Vec::new(),
             ids: HashSet::new(),
+            deletions: Vec::new(),
             look: Look {
                 requests: 0,
                 budget,
@@ -540,9 +543,11 @@ impl Walk {
         let mut read = Vec::with_capacity(events.len());
         for event in events {
             let threaded = self.look.threads_apart;
+            let deletion = deletes(&self.room, event.raw()).map(|_| event.raw().clone());
             if let Some(met) = Met::of(&self.room, cache, event, threaded).await
                 && self.ids.insert(met.id.clone())
             {
+                self.deletions.extend(deletion);
                 read.push(met);
             }
         }
@@ -573,6 +578,13 @@ impl Walk {
             // The user may have read on meanwhile, and the inbox was told of
             // it before it hears of these.
             let reaches = self.take_in(cache).await;
+            let deletions = std::mem::take(&mut self.deletions);
+            if let Some(hears) = &watch.deletions {
+                // The oldest first, as a sync would bring them.
+                for event in deletions.iter().rev() {
+                    hears.hear(&self.room, event);
+                }
+            }
             let receipts = Receipts::load(&self.room, roots(&self.met)).await;
             let unread = unread_events(&walked(&self.met, &receipts));
             let since = self.since();

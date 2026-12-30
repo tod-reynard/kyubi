@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use kyubi_core::moderation::{
     Act, ActPermit, ActQuestion, ActStep, Asked, Lasting, Needs, Own, Person, Power, Refusal,
-    act_step,
+    act_step, answer_step,
 };
 use kyubi_core::room_list::Membership;
 use kyubi_core::wrong_account;
@@ -105,6 +105,9 @@ pub struct Batch {
     /// The reason sent with an invitation, a removal, a ban or its lifting,
     /// which everyone in the room can read (D463).
     pub reason: Option<Reason>,
+    /// Whether it answers people who asked to join: whoever does not ask any
+    /// more is not let in (MO-24).
+    pub answers: bool,
     /// Whether the list came from a pattern or from "everywhere".
     pub pattern: bool,
     /// Whether a command came with `--yes`.
@@ -280,6 +283,7 @@ pub const fn refusal_name(refusal: Refusal) -> &'static str {
         Refusal::AlreadyBanned => "already_banned",
         Refusal::NotBanned => "not_banned",
         Refusal::Unchanged => "unchanged",
+        Refusal::NotAsking => "not_asking",
     }
 }
 
@@ -1048,7 +1052,10 @@ impl Run<'_> {
         if room.state() != RoomState::Joined {
             return Ok(None);
         }
-        membership_of(self.client, room, &user, !self.dry, &mut self.stop).await
+        // Who asks to join is read from the homeserver, and the store may not
+        // have heard of them (B410).
+        let fresh = !self.dry || self.batch.answers;
+        membership_of(self.client, room, &user, fresh, &mut self.stop).await
     }
 
     /// The core's answer for one pair, in a room whose standing is known.
@@ -1059,7 +1066,12 @@ impl Run<'_> {
         standing: &Standing,
     ) -> Result<ActStep, Failure> {
         let user = self.keys.user_id(pair.user).ok_or(Failure::UnknownPerson)?;
-        Ok(act_step(
+        let step = if self.batch.answers {
+            answer_step
+        } else {
+            act_step
+        };
+        Ok(step(
             pair.room.0,
             pair.user.0,
             self.batch.act,

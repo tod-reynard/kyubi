@@ -101,6 +101,8 @@ const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
+/// The inbox's tab of those who ask to join (D742).
+const IN_REQUESTS: &str = "Requests";
 const IN_TASKS: &str = "BackgroundTasks";
 /// Where a command that goes on has its question or its row.
 const AT_TASK: &str =
@@ -449,6 +451,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         INBOX,
         IN_INBOX,
+        "notifications::ToggleBans",
+        "Show or hide bans from rooms you were never in",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
         "notifications::ShowMore",
         "Show all messages of the selected room, or fewer",
     ),
@@ -457,6 +465,24 @@ pub(crate) const ROWS: &[Row] = &[
         IN_INBOX,
         "notifications::LookFurther",
         "Look for older unread messages of the selected room",
+    ),
+    one(
+        INBOX,
+        IN_REQUESTS,
+        "notifications::LetIn",
+        "Let the person who asks to join in",
+    ),
+    one(
+        INBOX,
+        IN_REQUESTS,
+        "notifications::TurnDown",
+        "Turn the selected request to join down",
+    ),
+    one(
+        INBOX,
+        IN_REQUESTS,
+        "notifications::BanAsker",
+        "Ban the person who asks to join",
     ),
     each(GO, ANYWHERE, "notifications::SetTab", inbox_tabs),
     each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
@@ -2605,6 +2631,7 @@ fn inbox_tabs(_: &Offer) -> Vec<Filled> {
     [
         (TabArg::Notifications, "Show the inbox's notifications"),
         (TabArg::Invites, "Show the invitations in the inbox"),
+        (TabArg::Requests, "Show who asks to join, in the inbox"),
     ]
     .into_iter()
     .map(|(tab, title)| filled(SetTab { tab }, title))

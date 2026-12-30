@@ -5,8 +5,9 @@
 //! the bottom dock; it lists the unread rooms of every account with the
 //! messages that notified; what was read, here or
 //! elsewhere, and what was deleted leaves it; opening a row opens its room
-//! at the message, wherever it stands (`landing.rs`, D435); marking read asks the room's own account alone, and
-//! marking all asks first and lets the accounts take turns.
+//! at the message, wherever it stands (`landing.rs`, D435); marking read
+//! asks the room's own account alone, and marking all asks first, lets the
+//! accounts take turns and is a task (D1082).
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -20,7 +21,7 @@ use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
 use kyubi_matrix::account::look::LookEvent;
-use kyubi_matrix::account::mark_read::{MarkRead, Marked};
+use kyubi_matrix::account::mark_read::{MarkRead, Marked, NotRead};
 use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::quiet::Mutes;
 use kyubi_matrix::account::rows::{
@@ -37,6 +38,7 @@ use super::super::inbox::InboxSnap;
 
 use super::super::quiet::NO_HOURS;
 use super::super::stage_tests::{Config, connect, show, staged};
+use super::super::tasks::{TaskSnap, actions as task_actions};
 use super::super::{PanelKind, Workspace};
 use super::rich::html_row;
 use super::{message_row, model, vim_workspace_of, workspace_in, workspace_of};
@@ -48,7 +50,9 @@ use crate::notify::actions::{
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
+mod deleted;
 pub(super) mod put_out;
+mod requests;
 mod tabs;
 
 /// A time every message here is near, in milliseconds.
@@ -192,7 +196,7 @@ fn answer(ask: MarkRead, read: impl Fn(RoomKey) -> Option<Vec<(ReadPart, u64)>>)
         // An account that was removed listens no more.
         let _told = ask.done.send(Marked {
             room,
-            read: read(room),
+            read: read(room).ok_or(NotRead::Failed),
         });
     }
     // It has nothing more to say.
@@ -485,6 +489,52 @@ fn it_names_nobody_by_id_and_shows_no_spoiler(cx: &mut TestAppContext) {
     assert!(said.contains("someone without a display name"), "{said}");
 }
 
+/// However long the sender's name or user ID is, it stays on its row's one
+/// line, and a user ID keeps its server.
+#[gpui::test]
+fn a_long_sender_stays_on_one_line(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    let mut facts = message(1, 10, "first");
+    facts.sender_name = "Ada".to_owned();
+    arrive(&workspace, cx, 0, facts.clone());
+    let short = cx.debug_bounds("name").expect("the name is drawn").size;
+    let names = [
+        (
+            "Harbour \u{1f1ef}\u{1f1f5} (Keeper of the Many Small Boats)",
+            true,
+        ),
+        (
+            "@keeper-of-the-many-small-boats-in-the-harbour:example.org",
+            false,
+        ),
+    ];
+    for (id, (name, named)) in (11..).zip(names) {
+        tell(
+            &workspace,
+            cx,
+            0,
+            AccountEvent::Deleted(SharedEvent {
+                room: 1,
+                id: id - 1,
+            }),
+        );
+        facts.event.id = id;
+        facts.sender_name = name.to_owned();
+        facts.sender_named = named;
+        arrive(&workspace, cx, 0, facts.clone());
+        let drawn = if named { "name" } else { "name-id-0" };
+        let long = cx.debug_bounds(drawn).expect("it is drawn").size;
+        assert!(long.height < short.height * 1.5, "{name}: {long:?}");
+        assert!(long.width > short.width, "{name}: {long:?}");
+    }
+    let server = cx.debug_bounds("name-id-0-server").expect("it is drawn");
+    let whole = cx.debug_bounds("name-id-0").expect("it is drawn");
+    assert!(server.right() <= whole.right() + gpui::px(0.5), "in full");
+}
+
 /// Each profile has an inbox of its own (D240): what arrives in the one
 /// behind is not in the inbox the window shows, and is there when the
 /// profile comes forward.
@@ -722,8 +772,7 @@ fn a_row_opens_its_room_at_the_message(cx: &mut TestAppContext) {
         cx,
         Select {
             room: garden,
-            message: None,
-            row: None,
+            ..Select::default()
         },
     );
     act(cx, PreviewSelected);
@@ -852,8 +901,216 @@ fn marking_all_read_asks_first_and_takes_turns(cx: &mut TestAppContext) {
     assert!(told(&mut second));
     answer(second, |_| Some(vec![(ReadPart::Whole, NOON)]));
     cx.run_until_parked();
+    let said = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    assert_eq!(said.as_deref(), Some("Marked 3 rooms read"));
     act(cx, MarkAllRead);
     assert!(inbox(&workspace, cx).asking.is_some(), "and then again");
+}
+
+/// The tasks that are listed: how each stands, and how many of its rooms
+/// are done, not done and never sent.
+fn tasks(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<String> {
+    let snap = cx.update(|_, cx| workspace.read(cx).tasks_snap());
+    let line = |task: &TaskSnap| {
+        let TaskSnap {
+            state,
+            done,
+            not_done,
+            not_sent,
+            ..
+        } = task;
+        format!("{state}: {done}, {not_done}, {not_sent} of {}", task.steps)
+    };
+    snap.tasks.iter().map(line).collect()
+}
+
+/// Answers for the room at `at` of a mark that goes on.
+fn answer_one(ask: &MarkRead, at: usize, read: Result<Vec<(ReadPart, u64)>, NotRead>) {
+    let room = ask.rooms.get(at).expect("a room").room;
+    let _told = ask.done.send(Marked { room, read });
+}
+
+/// The keys of `count` unread rooms of account `at` from `first` on, each
+/// with a message.
+fn many(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    (at, first, count): (usize, u64, u64),
+) {
+    let keys = first..first + count;
+    let rooms = keys
+        .clone()
+        .map(|key| room(key, &format!("room {key}"), 1, 0));
+    list(workspace, cx, at, rooms.collect());
+    for key in keys {
+        arrive(workspace, cx, at, message(key, 1_000 + key, "hello"));
+    }
+}
+
+/// Reads a room up to all of [`many`]'s messages.
+fn all_read() -> Vec<(ReadPart, u64)> {
+    vec![(ReadPart::Whole, NOON + 5_000)]
+}
+
+/// Marking a few rooms read is on the list of the tasks only once it takes
+/// long, and gone from there when it is done; the status bar says how it
+/// went (D1082).
+#[gpui::test]
+fn marking_a_few_rooms_read_is_listed_once_it_takes_long(cx: &mut TestAppContext) {
+    let (handles, marks) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    many(&workspace, cx, (0, 1, 19));
+    act(cx, MarkAllRead);
+    act(cx, ConfirmMarkAll);
+    let ask = marks.iter().flat_map(asked).next().expect("one mark");
+    assert_eq!(ask.rooms.len(), 19);
+    wait(cx, 4_900);
+    assert_eq!(tasks(&workspace, cx), Vec::<String>::new());
+    wait(cx, 200);
+    assert_eq!(tasks(&workspace, cx), ["running: 0, 0, 0 of 19"]);
+    wait(cx, 5_000);
+    answer(ask, |room| (room != RoomKey(7)).then(all_read));
+    wait(cx, 5_000);
+    assert_eq!(tasks(&workspace, cx), Vec::<String>::new());
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("1 room could not be marked read")
+    );
+}
+
+/// Marking many rooms read is a task at once, and stays on the list when it
+/// has ended. A cancel ends it: what waited stays unread, and "Try again"
+/// asks for it without a question, but for what was read since. Only one
+/// runs at a time.
+#[gpui::test]
+fn marking_many_rooms_read_is_a_task(cx: &mut TestAppContext) {
+    let (handles, marks) = accounts(1);
+    let (workspace, cx) = workspace_of(cx, handles);
+    let marks = marks.first().expect("one account");
+    act(cx, OpenInbox);
+    many(&workspace, cx, (0, 1, 20));
+    act(cx, MarkAllRead);
+    act(cx, ConfirmMarkAll);
+    let ask = asked(marks).pop().expect("one mark");
+    let stop = ask.stop.clone().expect("it can be stopped");
+    let at = |place: usize| ask.rooms.get(place).expect("a room").room;
+    let (second, others) = (at(1), [at(2), at(19)]);
+    assert_eq!(tasks(&workspace, cx), ["running: 0, 0, 0 of 20"]);
+    answer_one(&ask, 0, Ok(all_read()));
+    answer_one(&ask, 1, Err(NotRead::Failed));
+    cx.run_until_parked();
+    act(cx, task_actions::Open);
+    act(cx, task_actions::Cancel::default());
+    assert!(stop.asked(), "nothing more is sent");
+    for place in 2..20 {
+        answer_one(&ask, place, Err(NotRead::Stopped));
+    }
+    drop(ask);
+    wait(cx, 60_000);
+    assert_eq!(tasks(&workspace, cx), ["cancelled: 1, 1, 18 of 20"]);
+    let said = cx.update(|_, cx| workspace.read(cx).notice.clone());
+    assert_eq!(said.as_deref(), Some("Marked 1 of 20 rooms read"));
+
+    // All but three are read elsewhere before the rest is asked for again.
+    for key in 1..=20 {
+        if key != second.0 && others.iter().all(|other| other.0 != key) {
+            let elsewhere = AccountEvent::ReadUpTo {
+                room: RoomKey(key),
+                part: ReadPart::Whole,
+                at: NOON + 5_000,
+            };
+            tell(&workspace, cx, 0, elsewhere);
+            // As the account's list says then.
+            let read = room(key, &format!("room {key}"), 0, 0);
+            workspace.update(cx, |ws, _| {
+                let model = ws.accounts.first_mut().expect("one account");
+                for held in &mut model.rooms {
+                    if held.room == read.room {
+                        *held = read.clone();
+                    }
+                }
+            });
+        }
+    }
+    act(cx, MarkAllRead);
+    let task = cx.update(|_, cx| Some(workspace.read(cx).tasks_snap().tasks.first()?.id));
+    act(cx, task_actions::TryAgain { task });
+    let rest = asked(marks).pop().expect("asked again, with no question");
+    let mut of: Vec<RoomKey> = rest.rooms.iter().map(|read| read.room).collect();
+    of.sort_by_key(|room| room.0);
+    let mut left = vec![second, others[0], others[1]];
+    left.sort_by_key(|room| room.0);
+    assert_eq!(of, left);
+    assert_eq!(tasks(&workspace, cx), Vec::<String>::new(), "in its place");
+    // The question from before it began cannot start a second one beside it.
+    act(cx, ConfirmMarkAll);
+    assert!(asked(marks).is_empty());
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: the rooms are being marked read")
+    );
+    answer(rest, |_| Some(all_read()));
+    cx.run_until_parked();
+}
+
+/// While marking several accounts' rooms read is paused no account begins its
+/// turn and nothing is awaited, and after a cancel, or once one of the
+/// accounts is removed, none does.
+#[gpui::test]
+fn a_paused_mark_gives_no_account_its_turn(cx: &mut TestAppContext) {
+    for then in ["goes on", "is cancelled", "loses an account"] {
+        let (handles, marks) = accounts(2);
+        let (workspace, cx) = workspace_of(cx, handles);
+        act(cx, OpenInbox);
+        many(&workspace, cx, (0, 1, 10));
+        many(&workspace, cx, (1, 31, 10));
+        act(cx, MarkAllRead);
+        act(cx, ConfirmMarkAll);
+        let mut runs: Vec<MarkRead> = marks.iter().flat_map(asked).collect();
+        wait(cx, FAN_OUT_MAX_GAP_MS);
+        let first = runs.iter_mut().position(told).expect("one has its turn");
+        let first = runs.remove(first);
+        let mut second = runs.pop().expect("two accounts");
+        act(cx, task_actions::Open);
+        act(cx, task_actions::TogglePause::default());
+        assert_eq!(tasks(&workspace, cx), ["paused: 0, 0, 0 of 20"]);
+        let held = |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).tasks.held());
+        assert_eq!(held(cx), 2, "both accounts' work rests");
+        answer(first, |_| Some(all_read()));
+        wait(cx, 3 * FAN_OUT_MAX_GAP_MS);
+        assert_eq!(tasks(&workspace, cx), ["paused: 10, 0, 0 of 20"]);
+        assert_eq!(held(cx), 1);
+        assert!(!told(&mut second), "it is paused");
+        if then == "goes on" {
+            act(cx, task_actions::TogglePause::default());
+            assert!(told(&mut second));
+            answer(second, |_| Some(all_read()));
+            cx.run_until_parked();
+            assert_eq!(tasks(&workspace, cx), ["done: 20, 0, 0 of 20"]);
+            continue;
+        }
+        if then == "is cancelled" {
+            act(cx, task_actions::Cancel::default());
+        } else {
+            // The one whose turn it is not.
+            let of = usize::from(second.rooms.first().is_some_and(|read| read.room.0 > 30));
+            workspace.update(cx, |ws, cx| ws.account_removed(1 - of, cx));
+            cx.run_until_parked();
+        }
+        let turn = second.turn.as_mut().expect("it has turns");
+        assert_eq!(turn.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+        for place in 0..10 {
+            answer_one(&second, place, Err(NotRead::Stopped));
+        }
+        drop(second);
+        cx.run_until_parked();
+        assert_eq!(
+            tasks(&workspace, cx),
+            ["cancelled: 10, 0, 10 of 20"],
+            "{then}"
+        );
+    }
 }
 
 /// Of an account that was removed nothing is left: not its rooms, its
@@ -1040,8 +1297,7 @@ fn what_took_a_rows_place_is_not_opened(cx: &mut TestAppContext) {
     let general = cx.update(|_, cx| workspace.read(cx).interned_context(0, RoomKey(1)));
     let pick = Select {
         room: general,
-        message: None,
-        row: None,
+        ..Select::default()
     };
     act(cx, pick.clone());
     // Read elsewhere, and acted on before the next frame.

@@ -53,6 +53,7 @@ use super::message_edit::actions as edits;
 use super::messages_at::MessagesAt;
 use super::navigator::tab_key;
 use super::pointed::pointed;
+use super::put_out::join_words;
 use super::quiet::actions as quiet_actions;
 use super::rich_rows::actions::ToggleDetails;
 use super::status_bar::actions::Part;
@@ -64,6 +65,7 @@ use crate::a11y::{self, Pressable as _, Pressables};
 use crate::accounts::{self, navigator};
 use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
 use crate::features::{self, PaletteOffer};
+use crate::notify::actions::{RowArg, Select};
 use crate::theme::{
     OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, fonts, scaled, shape::Depth as _, spaced,
 };
@@ -158,6 +160,9 @@ pub mod actions {
             /// The message's number, as in its `.message.<n>` ID.
             #[serde(default)]
             message: Option<u64>,
+            /// Who asks to join the room, by their interned key.
+            #[serde(default)]
+            user: Option<u64>,
         },
         /// A row of the background tasks: a task's, or one of its steps'.
         Task {
@@ -419,6 +424,17 @@ pub(super) struct ContextMenu {
     _blur: Subscription,
 }
 
+/// The row a menu of the inbox is of where it names no room and no message:
+/// the folded line of bans.
+fn inbox_row(room: Option<u64>, message: Option<u64>, user: Option<u64>) -> Select {
+    Select {
+        room,
+        message,
+        row: (room.is_none() && message.is_none()).then_some(RowArg::Bans),
+        user,
+    }
+}
+
 impl Workspace {
     /// `context_menu::Open`: opens the menu of `on`, or of what is selected,
     /// at `at`, or at its subject. What the menu is of is selected first, as
@@ -573,15 +589,28 @@ impl Workspace {
     /// The inbox's selected row.
     fn selected_in_inbox(&self) -> Option<Subject> {
         Some(match self.inbox_line()? {
-            Line::Room { at, .. } | Line::More { at, .. } | Line::Older { at, .. } => {
-                Subject::Inbox {
-                    room: self.interned_context(at.0, at.1),
-                    message: None,
-                }
-            }
+            Line::Room { at, .. }
+            | Line::More { at, .. }
+            | Line::Older { at, .. }
+            | Line::Ban { at, .. } => Subject::Inbox {
+                room: self.interned_context(at.0, at.1),
+                message: None,
+                user: None,
+            },
+            Line::Request { at, user, .. } => Subject::Inbox {
+                room: self.interned_context(at.0, at.1),
+                message: None,
+                user: Some(user.0),
+            },
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
+                user: None,
+            },
+            Line::Bans { .. } => Subject::Inbox {
+                room: None,
+                message: None,
+                user: None,
             },
         })
     }
@@ -656,10 +685,14 @@ impl Workspace {
                     let _listed = self.select_thread_entry(*thread, cx);
                 }
             }
-            Subject::Inbox { room, message } => {
+            Subject::Inbox {
+                room,
+                message,
+                user,
+            } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(*room, *message, None, cx);
+                    self.select_inbox_row(&inbox_row(*room, *message, *user), cx);
                 }
             }
             Subject::Task { task, step } => {
@@ -856,9 +889,18 @@ impl Workspace {
                 self.thread_items(&mut items, *panel, ThreadKey(*thread), window, cx);
                 "Thread"
             }
-            Subject::Inbox { room, message } => {
-                self.inbox_items(&mut items, *room, *message);
-                if message.is_some() { "Message" } else { "Room" }
+            Subject::Inbox {
+                room,
+                message,
+                user,
+            } => {
+                self.inbox_items(&mut items, &inbox_row(*room, *message, *user));
+                match (room, message, user) {
+                    (_, Some(_), _) => "Message",
+                    (Some(_), None, Some(_)) => "Request to join",
+                    (Some(_), None, None) => "Room",
+                    (None, None, _) => "Bans",
+                }
             }
             Subject::Task { task, step } => {
                 self.task_items(&mut items, *task, *step);
@@ -1313,33 +1355,92 @@ impl Workspace {
     }
 
     /// The entries of a row of the inbox.
-    fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
-        use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
+    fn inbox_items(&self, items: &mut Items, row: &Select) {
+        use crate::notify::actions::{
+            MarkRead, SplitArg, SplitSelected, ToggleBans, WriteSelected,
+        };
         let Some(line) = self
-            .inbox_place(room, message, None)
+            .inbox_place(row)
             .and_then(|at| self.inbox.lines.get(at).copied())
         else {
             return;
         };
+        let Some((account, room)) = line.place() else {
+            let open = matches!(line, Line::Bans { open: true, .. });
+            let label = if open {
+                "Hide the bans"
+            } else {
+                "Show the bans"
+            };
+            items.on_chosen("bans", label, ToggleBans);
+            if self.inbox_marks(line) {
+                items.on_chosen("mark_read", "Mark read", MarkRead::default());
+            }
+            return;
+        };
+        if let Line::Request { at, user, .. } = line {
+            self.request_items(items, at, user);
+            return;
+        }
         items.on_chosen("open", "Open", WriteSelected);
         let split = |direction| SplitSelected { direction };
         items.on_chosen("open_right", "Open to the right", split(SplitArg::Right));
         items.on_chosen("open_below", "Open below", split(SplitArg::Down));
         if self.inbox_marks(line) {
             items.line();
-            items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
+            let label = match line {
+                Line::Ban { .. } => "Mark read",
+                _ => "Mark the room read",
+            };
+            items.on_chosen("mark_read", label, MarkRead::default());
         }
         items.line();
-        let (account, room) = line.place();
         if line.is_invitation() {
             self.membership_items(items, account, room);
         } else if let Some(out) = self.put_out_of(account, room) {
             if rejoins(&out.removal) {
-                items.on_chosen("join_again", "Join again", membership::JoinAgain);
+                items.on_chosen("join_again", join_words(out), membership::JoinAgain);
             }
         } else {
             self.quiet_items(items, account, room);
         }
+    }
+
+    /// The entries of the menu of a request.
+    fn request_items(
+        &self,
+        items: &mut Items,
+        at: (usize, RoomKey),
+        user: kyubi_matrix::account::rows::UserKey,
+    ) {
+        use super::person::actions as person;
+        use crate::notify::actions::{
+            BanAsker, LetIn, PreviewSelected, SplitArg, SplitSelected, TurnDown, WriteSelected,
+        };
+        let Some(asks) = self.request_of(at, user) else {
+            return;
+        };
+        if asks.lets_in {
+            items.on_chosen("let_in", "Let in", LetIn);
+        }
+        if asks.turns_down {
+            items.on_chosen("turn_down", "Turn down", TurnDown);
+        }
+        if asks.bans {
+            items.on_chosen("ban", "Ban from room", BanAsker);
+        }
+        items.line();
+        items.on_chosen("profile", "Show profile", person::Open::default());
+        items.on_chosen("open", "Show who asks to join", WriteSelected);
+        items.line();
+        items.on_chosen("preview", "Show the room", PreviewSelected);
+        let split = |direction| SplitSelected { direction };
+        items.on_chosen(
+            "open_right",
+            "Open the room to the right",
+            split(SplitArg::Right),
+        );
+        items.on_chosen("open_below", "Open the room below", split(SplitArg::Down));
     }
 
     /// The entries of a row of the background tasks.
@@ -1870,11 +1971,16 @@ impl Workspace {
                 of(*panel);
                 ("kyubi.panel.", format!(".entry.{thread}"))
             }
-            Subject::Inbox { room, message } => {
-                let end = match (room, message) {
-                    (_, Some(message)) => format!(".message.{message}"),
-                    (Some(room), None) => format!(".room.{room}"),
-                    (None, None) => String::new(),
+            Subject::Inbox {
+                room,
+                message,
+                user,
+            } => {
+                let end = match (room, message, user) {
+                    (_, Some(message), _) => format!(".message.{message}"),
+                    (Some(room), None, Some(user)) => format!(".room.{room}.asks.{user}"),
+                    (Some(room), None, None) => format!(".room.{room}"),
+                    (None, None, _) => ".bans".to_owned(),
                 };
                 ("kyubi.panel.notifications.", end)
             }

@@ -493,6 +493,7 @@ impl Workspace {
         self.searches_stopped(index);
         self.forget_network_map_account(index, false, cx);
         self.status = Some(StatusLine::failed(STAYED_STOPPED));
+        self.inbox_is_stale();
         self.data_revision += 1;
         cx.notify();
     }
@@ -508,6 +509,7 @@ impl Workspace {
         self.searches_stopped(index);
         self.forget_network_map_account(index, false, cx);
         self.status = Some(StatusLine::failed(NOT_LISTED));
+        self.inbox_is_stale();
         self.data_revision += 1;
         cx.notify();
     }
@@ -556,6 +558,7 @@ impl Workspace {
         }
         // `network.require_tor` speaks up again for the connection it has.
         self.tor_told.remove(&acct);
+        self.inbox_is_stale();
         // One that rests has nobody to ask, and the window shows what it
         // had.
         let starts = next.state == AccountState::Starting;

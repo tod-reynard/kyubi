@@ -131,6 +131,50 @@ pub(crate) fn name_or_id(text: &str, is_id: bool) -> Div {
     wrapped(&drawn, &[], "name")
 }
 
+/// The same on one line, for a row of a fixed height: what does not fit is
+/// cut, a name at its end and a user ID in its localpart, so that its
+/// server stays (D125). The caller says how wide it may be.
+pub(crate) fn name_on_one_line(text: &str, is_id: bool) -> Div {
+    let whole = 0..text.len();
+    let ids: &[Range<usize>] = if is_id {
+        std::slice::from_ref(&whole)
+    } else {
+        &[]
+    };
+    let drawn = draw_ids(text, ids);
+    let halves = drawn.ids.first().cloned().and_then(|id| {
+        let halves = parts(&drawn.text, &drawn.ids, &id).into_iter().next()?;
+        match halves {
+            Part::Id { local, server } => Some((local, server)),
+            Part::Plain(_) => None,
+        }
+    });
+    let line = div().min_w_0().overflow_hidden().whitespace_nowrap();
+    match halves {
+        Some((local, server)) => line
+            .flex()
+            .flex_row()
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(styled_part(&drawn, &[], &local))
+                    .debug_selector(|| "name-id-0-local".to_owned()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .child(styled_part(&drawn, &[], &server))
+                    .debug_selector(|| "name-id-0-server".to_owned()),
+            )
+            .debug_selector(|| "name-id-0".to_owned()),
+        None => line
+            .text_ellipsis()
+            .child(styled(drawn, &[]))
+            .debug_selector(|| "name".to_owned()),
+    }
+}
+
 /// `drawn` as styled text: each identifier in the monospace face, each
 /// escape on the tint, and each of `colours` (ranges of `drawn.text`) in
 /// its style. The text is cut wherever any of them starts or ends, so each

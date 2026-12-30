@@ -164,6 +164,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
         out: Vec::new(),
+        deleted: Vec::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
         told: crate::accounts::Told::default(),

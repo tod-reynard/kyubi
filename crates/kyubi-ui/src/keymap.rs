@@ -2022,6 +2022,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::notify::actions as inbox;
         const IN: &str = "Notifications && !Input";
         const ASKING: &str = "MarkingAllRead && !Input";
+        // Its tab of those who ask to join (D742).
+        const REQUESTS: &str = "Requests && !Input";
+        use crate::workspace::person_actions as person;
         rows.extend([
             vim("space o n", inbox::OpenInbox, WS),
             vim("space d n", inbox::ToggleInbox, WS),
@@ -2076,8 +2079,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("}", inbox::NextFilter, IN),
             bare("{", inbox::PrevFilter, IN),
             bare("r", inbox::ToggleRead, IN),
+            bare("b", inbox::ToggleBans, IN),
             bare("e", inbox::ShowMore::default(), IN),
             bare("o", inbox::LookFurther::default(), IN),
+            bare("a", inbox::LetIn, REQUESTS),
+            all("secondary-enter", inbox::LetIn, REQUESTS),
+            bare("d", inbox::TurnDown, REQUESTS),
+            all("secondary-backspace", inbox::TurnDown, REQUESTS),
+            bare("shift-b", inbox::BanAsker, REQUESTS),
+            bare("u", person::Open::default(), REQUESTS),
+            bare("shift-u", person::OpenRight::default(), REQUESTS),
             all("enter", inbox::ConfirmMarkAll, ASKING),
             all("escape", inbox::CancelMarkAll, ASKING),
         ]);

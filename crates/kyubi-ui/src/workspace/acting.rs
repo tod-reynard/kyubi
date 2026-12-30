@@ -32,7 +32,7 @@ use gpui::{
     Window,
 };
 use gpui_base::input::{InputEvent, InputState};
-use kyubi_core::moderation::{Act, ActQuestion, Lasting};
+use kyubi_core::moderation::{Act, ActQuestion, Lasting, Refusal};
 use kyubi_core::navigator::Step;
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
@@ -192,6 +192,10 @@ pub(super) struct Wanted {
     pub(super) targets: Vec<Target>,
     /// The reason to start with; the question lets the user change it.
     pub(super) reason: String,
+    /// Whether it answers people who asked to join: nobody is let in who does
+    /// not ask any more (MO-24), nor by a press that was meant for somebody
+    /// before them in the list (IB-34).
+    pub(super) answers: bool,
     /// Whether the list came from a pattern or from "everywhere".
     pub(super) pattern: bool,
     /// Whether a command came with `--yes`.
@@ -284,6 +288,8 @@ pub(super) struct Acting {
     /// The rooms of the space the list is about, where it is about one.
     pub(super) space_rooms: Vec<RoomKey>,
     pub(super) with_rooms: bool,
+    /// Whether it answers people who asked to join.
+    answers: bool,
     pattern: bool,
     yes: bool,
     /// Whether it only shows what would happen.
@@ -440,7 +446,6 @@ fn done_text(act: Act, asking: bool, people: usize, rooms: usize) -> String {
 
 /// Why something was not done to someone, in a few words.
 pub(super) fn answer_text(answer: Answer) -> String {
-    use kyubi_core::moderation::Refusal;
     match answer {
         Answer::Ready | Answer::Asks(_) => String::new(),
         Answer::AsksOwn(_) => "Another account of yours".to_owned(),
@@ -458,6 +463,7 @@ pub(super) fn answer_text(answer: Answer) -> String {
             Refusal::AlreadyBanned => "Banned already".to_owned(),
             Refusal::NotBanned => "Not banned".to_owned(),
             Refusal::Unchanged => "Has this role".to_owned(),
+            Refusal::NotAsking => "Does not ask to join any more".to_owned(),
         },
         Answer::Failed(failure) => match failure {
             Failure::UnknownRoom => "You do not have this room",
@@ -603,6 +609,23 @@ impl ActingUi {
     }
 }
 
+/// Whether `answer` leaves nothing to do about somebody: it is done, or, of
+/// an answer to a request, they were let in, turned down or banned by
+/// another, or withdrew.
+fn is_settled(answers: bool, answer: Option<Answer>) -> bool {
+    match answer {
+        Some(Answer::Done) => true,
+        Some(Answer::Refused(
+            Refusal::NotAsking
+            | Refusal::NotThere
+            | Refusal::AlreadyIn
+            | Refusal::IsBanned
+            | Refusal::AlreadyBanned,
+        )) => answers,
+        _ => false,
+    }
+}
+
 impl Workspace {
     /// Acts on people, asking first where the core wants it (D470). The
     /// question opens in the focused panel. For screens and commands alike.
@@ -615,6 +638,12 @@ impl Workspace {
         cx.notify();
         if wanted.targets.is_empty() {
             self.status = Some(StatusLine::refused("Refused: nobody is chosen"));
+            return;
+        }
+        if wanted.answers && wanted.act == Act::Invite && !self.takes_answer(cx) {
+            self.status = Some(StatusLine::refused(
+                "Refused: the list moved just now; look again, then press",
+            ));
             return;
         }
         // One that is under way goes on in the background tasks.
@@ -657,8 +686,14 @@ impl Workspace {
         // the question is drawn only if one comes back. The core answers for
         // both the same way. Several are drawn from the start, to be counted
         // and stopped.
+        // An answer that takes a reason has its question at once: what is
+        // typed until the homeserver has said something would be commands of
+        // the list (B1412).
         let several = wanted.targets.len() > 1;
-        let straight = !wanted.choose && !wanted.dry && (wanted.targets.len() == 1 || wanted.yes);
+        let straight = !wanted.choose
+            && !wanted.dry
+            && (wanted.targets.len() == 1 || wanted.yes)
+            && !(wanted.answers && wanted.act != Act::Invite);
         self.acting.question = Some(Acting {
             id,
             panel,
@@ -670,6 +705,7 @@ impl Workspace {
             with_rooms: false,
             listed: listed(&wanted.targets),
             asked_for: wanted.targets,
+            answers: wanted.answers,
             pattern: wanted.pattern,
             yes: wanted.yes,
             dry: wanted.dry,
@@ -786,12 +822,22 @@ impl Workspace {
     /// question of a command may come after an answer of the homeserver: it
     /// leaves the keys to whoever writes on meanwhile, whose `y` would answer
     /// it.
+    ///
+    /// About people who ask to join it begins in the field for the reason
+    /// (D1080, B1412): a reason typed at the buttons answers it by its first
+    /// `y` or `n`, and an `a` after that lets in whoever is next in the list.
     fn show_acting(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(question) = self.acting.question.as_ref() else {
             return;
         };
         let panel = question.panel;
         let waits = !question.shown;
+        let begins_in_field = waits
+            && question.asking
+            && match question.act {
+                Act::Remove | Act::Ban => true,
+                Act::SetLevel(_) | Act::Invite | Act::Unban => false,
+            };
         let writes = question
             .typed
             .as_ref()
@@ -805,6 +851,9 @@ impl Workspace {
         } else if self.layout.focused_panel().raw() == panel {
             self.activate_sidebar(panel, false);
             self.sync_focus(window, cx);
+            if begins_in_field {
+                self.focus_acting_field(window, cx);
+            }
         }
         cx.notify();
     }
@@ -866,6 +915,7 @@ impl Workspace {
             act: question.act,
             pairs,
             reason: reason.clone(),
+            answers: question.answers,
             pattern: question.pattern,
             yes: question.yes,
             unshared,
@@ -893,6 +943,7 @@ impl Workspace {
             }
         }
         let (id, act, account) = (question.id, question.act, question.account);
+        let answers_requests = question.answers;
         let targets: Vec<Target> = places
             .iter()
             .filter_map(|at| question.listed.get(*at).map(|l| l.target.clone()))
@@ -923,6 +974,7 @@ impl Workspace {
                 reason,
                 pattern,
                 unshared,
+                answers: answers_requests,
             };
             // What is asked about again is this task's from here on.
             let mut left = Vec::new();
@@ -998,7 +1050,13 @@ impl Workspace {
                     this.task_gone(task, cx);
                 }
                 if !dry {
-                    this.reread_members(account, &targets, &told, cx);
+                    let done = targets
+                        .iter()
+                        .zip(&told)
+                        .filter(|(_, answer)| is_settled(answers_requests, **answer))
+                        .map(|(target, _)| (target.room, target.user));
+                    this.requests_answered(account, &done.collect::<Vec<_>>());
+                    this.reread_members(account, answers_requests, &targets, &told, cx);
                 }
                 if this
                     .acting
@@ -1041,6 +1099,7 @@ impl Workspace {
     fn reread_members(
         &mut self,
         account: usize,
+        answers: bool,
         targets: &[Target],
         told: &[Option<Answer>],
         cx: &mut Context<'_, Self>,
@@ -1048,7 +1107,7 @@ impl Workspace {
         let rooms: BTreeSet<u64> = targets
             .iter()
             .zip(told)
-            .filter(|(_, answer)| answer.is_some_and(was_done))
+            .filter(|(_, answer)| answer.is_some_and(was_done) || is_settled(answers, **answer))
             .map(|(target, _)| target.room.0)
             .collect();
         for room in rooms {
@@ -1203,7 +1262,12 @@ impl Workspace {
         };
         match question.stage {
             Stage::Asked if question.dry => self.close_acting(window, cx),
-            Stage::Asked if question.going() > 0 => self.run_acting(false, window, cx),
+            Stage::Asked if question.going() > 0 => {
+                // The field goes while requests are out, and the keys with
+                // it: `escape` stops them from the buttons.
+                self.sync_focus(window, cx);
+                self.run_acting(false, window, cx);
+            }
             Stage::Finished if question.retries() => self.run_acting(true, window, cx),
             Stage::Checking | Stage::Acting => {
                 self.status = Some(StatusLine::refused(

@@ -1368,6 +1368,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             show_read,
             waiting,
             invites,
+            requests,
             to_look,
             rows,
             selected,
@@ -1382,6 +1383,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("kind", row.kind.clone())
                         .attr("account", row.account.clone())
                         .attr("room", row.room.clone())
+                        .attr_opt("user", row.user.map(|n| n.to_string()))
                         .attr_opt("message", row.message.map(|n| n.to_string()))
                         .attr_opt("text", row.text.clone())
                         .attr_opt("unread", (row.unread > 0).then(|| row.unread.to_string()))
@@ -1396,6 +1398,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("show_read", *show_read)
                 .attr("waiting", waiting.to_string())
                 .attr("invites", invites.to_string())
+                .attr("requests", requests.to_string())
                 .attr_opt("to_look", (*to_look > 0).then(|| to_look.to_string()))
                 .child(list);
             if let Some(rooms) = asking {

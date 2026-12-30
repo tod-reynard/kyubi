@@ -125,18 +125,29 @@ pub(super) fn row_words(out: &OutOf) -> String {
     format!("{}: {}{lifted}", what(out), why(out))
 }
 
+/// What the button that asks to join says: "again" only of a room the
+/// account was in.
+pub(super) const fn join_words(out: &OutOf) -> &'static str {
+    if out.quiet { "Join" } else { "Join again" }
+}
+
 /// The bar's second line.
 fn second_line(out: &OutOf) -> String {
     let mut line = match &out.reason {
+        // One that ends a sentence itself needs no second full stop.
+        Some(reason) if reason.cut || reason.text.ends_with(['.', '!', '?']) => {
+            format!("Reason: {}", why(out))
+        }
         Some(_) => format!("Reason: {}.", why(out)),
         None if out.by.is_some() => "No reason was given.".to_owned(),
         None => "Your homeserver does not say why.".to_owned(),
     };
     if out.removal.how == How::Banned {
-        line.push_str(if out.removal.lifted {
-            " The ban was lifted since, so you can join again."
-        } else {
-            " You can't join again until the ban is lifted."
+        line.push_str(match (out.removal.lifted, out.quiet) {
+            (true, false) => " The ban was lifted since, so you can join again.",
+            (true, true) => " The ban was lifted since, so you can ask to join.",
+            (false, false) => " You can't join again until the ban is lifted.",
+            (false, true) => " You can't join until the ban is lifted.",
         });
     }
     line
@@ -291,7 +302,7 @@ impl Workspace {
             PanelKind::Timeline(account, room) | PanelKind::Thread(account, room, _) => {
                 (account, room)
             }
-            PanelKind::View(crate::views::ViewKind::Notifications) => self.inbox_line()?.place(),
+            PanelKind::View(crate::views::ViewKind::Notifications) => self.inbox_line()?.place()?,
             _ => return None,
         };
         let out = self.put_out_of(at.0, at.1)?;
@@ -437,7 +448,7 @@ impl Workspace {
                 self.text_button(
                     p,
                     format!("{base}.join_again"),
-                    "Join again",
+                    join_words(out),
                     true,
                     Box::new(JoinAgain),
                 )

@@ -70,6 +70,7 @@ pub mod moderation;
 pub mod network_map;
 pub mod new_room;
 pub mod notify;
+pub mod own_deleted;
 pub mod own_member;
 pub mod own_reads;
 pub mod own_users;

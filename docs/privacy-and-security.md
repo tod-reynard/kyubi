@@ -3712,6 +3712,25 @@ is proposed:*
   values unencrypted (matrix-sdk-sqlite 0.20.0 `set_custom_value`). A
   value that does not open is read as an empty memory, and the next
   write replaces it.
+- **The rooms an account was put out of** (2026-12-26,
+  [D438, D439](architecture.md#decision-records),
+  `kyubi_matrix::account::put_out`): the room and event IDs, who did it
+  with the name they had, the reason, when, and whether it was seen, for
+  at most 100 rooms the account was in and 100 it was never in, are two
+  sealed values in the account's store, as its drafts are (labels
+  `kyubi put out v1` and `kyubi other bans v1`). A value that does not
+  open is read as an empty list. They go with the store when the account
+  is removed.
+- **The account's own messages that somebody else deleted** (2026-12-26,
+  [D1081](architecture.md#decision-records),
+  `kyubi_matrix::account::own_deleted`): the room, the IDs of the
+  message, of its deletion and of the first deletion told with it, who
+  deleted it with the name they had, the reason, when, and whether the
+  user saw it, for at most the 100 latest, is one more such value (label
+  `kyubi own deleted v1`). What the message said is not in it. Nothing
+  is asked of the homeserver for the list, and nothing tells it that the
+  user saw an entry. A value that does not open is read as an empty
+  list. It goes with the store when the account is removed.
 - **How often each reaction was sent** (2026-12-25,
   [D516](architecture.md#decision-records),
   `kyubi_matrix::account::reaction_uses`): at most 64 emoji or addresses

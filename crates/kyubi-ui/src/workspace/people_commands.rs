@@ -418,6 +418,7 @@ impl Workspace {
             act: act.unwrap_or(Act::SetLevel(0)),
             targets: Vec::new(),
             reason: reason.trim().to_owned(),
+            answers: false,
             pattern,
             yes: given.has(YES),
             choose: false,

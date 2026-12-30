@@ -2797,7 +2797,7 @@ expression: schema
                 "const": "inbox"
               },
               "tab": {
-                "description": "The tab shown (D437): `notifications` or `invites`.",
+                "description": "The tab shown (D437): `notifications`, `invites` or `requests`\n(protocol 80).",
                 "type": "string"
               },
               "filter": {
@@ -2809,7 +2809,7 @@ expression: schema
                 "type": "boolean"
               },
               "waiting": {
-                "description": "How many messages and invitations wait, whatever the tab and the\nfilter.",
+                "description": "How many messages, invitations and requests to join wait,\nwhatever the tab and the filter.",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -2819,6 +2819,13 @@ expression: schema
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
+              },
+              "requests": {
+                "description": "How many of them are requests to join a room (protocol 80).",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "default": 0
               },
               "to_look": {
                 "description": "How many rooms are still to be looked through for older unread\nmessages (D434).",
@@ -6182,15 +6189,15 @@ expression: schema
         "type": "object",
         "properties": {
           "kind": {
-            "description": "`room`, `invitation`, `message`, `put_out` for having been removed or\nbanned (protocol 75), `more` or `older`.",
+            "description": "`room`, `invitation`, `message`, `put_out` for having been removed or\nbanned (protocol 75), `more`, `older`, `bans` for the folded line of\nbans from rooms one was never in, `ban` for one of these\n(protocol 80), or `request` for somebody who asks to join a room\n(protocol 80).",
             "type": "string"
           },
           "account": {
-            "description": "`acct:<n>`.",
+            "description": "`acct:<n>`, with 0 for the line of bans, which is of all.",
             "type": "string"
           },
           "room": {
-            "description": "`room:<k>`.",
+            "description": "`room:<k>`, with 0 for the line of bans.",
             "type": "string"
           },
           "message": {
@@ -6202,19 +6209,29 @@ expression: schema
             "format": "uint64",
             "minimum": 0
           },
+          "user": {
+            "description": "The interned key of who asks to join, for a request: what\n`notifications::Select` takes beside the room.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0,
+            "default": null
+          },
           "name": {
-            "description": "The room's name, or the sender's for a message, or a length marker.",
+            "description": "The room's name, the sender's for a message, or that of who asks to\njoin, or a length marker.",
             "type": "string"
           },
           "text": {
-            "description": "The message's text, or the room's latest message where its line\nshows it, or a length marker.",
+            "description": "The message's text, the room's latest message where its line shows\nit, or the reason somebody gives for asking to join, or a length\nmarker.",
             "type": [
               "string",
               "null"
             ]
           },
           "unread": {
-            "description": "A room's unread messages, or how many more a row would show.",
+            "description": "A room's unread messages, how many more a row would show, or how\nmany of the bans were not seen.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0

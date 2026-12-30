@@ -438,6 +438,7 @@ fn act_on(
         act,
         targets: people.iter().map(target).collect(),
         reason: String::new(),
+        answers: false,
         pattern: false,
         yes,
         choose: false,

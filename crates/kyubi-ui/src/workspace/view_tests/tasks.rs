@@ -140,6 +140,7 @@ impl<'a> Shown<'a> {
             act,
             targets: targets.collect(),
             reason: String::new(),
+            answers: false,
             pattern: false,
             yes: true,
             choose: false,
