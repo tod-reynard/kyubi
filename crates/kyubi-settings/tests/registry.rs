@@ -74,6 +74,7 @@ fn inventory_collects_every_first_setting() {
         "encryption.backup_download",
         "encryption.receive_from",
         "encryption.send_to",
+        "encryption.share_after_join",
         "labs.encrypted_state",
         "key_pool.enabled",
         "network.require_tor",
@@ -184,6 +185,8 @@ fn defaults_are_the_documented_ones() {
         // D135: decrypt from any device, with a warning shield.
         ("encryption.receive_from", json!("any-device")),
         ("encryption.send_to", json!("cross-signed-devices")),
+        // D1104: nothing goes by itself.
+        ("encryption.share_after_join", json!("ask")),
         // D1093.
         ("labs.encrypted_state", json!(false)),
         ("key_pool.enabled", json!(true)),

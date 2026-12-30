@@ -102,6 +102,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::Instrument as _;
 
+use crate::account::history_share::{ImportedKeys, keys_received};
 use crate::account::notify::html_body;
 use crate::account::polls::is_poll_start_type;
 use crate::account::rows::{
@@ -1444,25 +1445,11 @@ pub(crate) async fn take_seat(
     acct: AcctId,
     receive_from: ReceiveFrom,
     client: &Client,
+    imported: Option<&ImportedKeys>,
 ) -> Option<(Seat, SeatTasks)> {
-    let keys: Option<BoxStream<'static, KeyBatch>> = client
-        .encryption()
-        .room_keys_received_stream()
+    let keys: Option<BoxStream<'static, KeyBatch>> = keys_received(client, imported)
         .await
-        .map(|stream| {
-            stream
-                .map(|batch| {
-                    batch
-                        .map(|infos| {
-                            infos
-                                .into_iter()
-                                .map(|info| (info.room_id, info.session_id))
-                                .collect()
-                        })
-                        .map_err(|_lost| Lagged)
-                })
-                .boxed()
-        });
+        .map(|stream| stream.map(|batch| batch.ok_or(Lagged)).boxed());
     let (seat, mut tasks) = pool.attach(acct, receive_from, keys.is_some())?;
     tasks.keys = keys;
     Some((seat, tasks))
@@ -2361,13 +2348,12 @@ async fn decrypt_for(
         reported: reported(&event.encryption_info.verification_state),
         // The decrypting account's view of the sender, as matrix-sdk-ui
         // would shield its own row (accounts-and-crypto.md, Shields).
-        shield: rows::shield_of(
-            event
-                .encryption_info
-                .verification_state
-                .to_shield_state_lax()
-                .into(),
-        ),
+        shield: {
+            let info = &event.encryption_info;
+            let state = info.verification_state.to_shield_state_lax().into();
+            let own = client.user_id() == Some(&**sender);
+            rows::shield_of(own, info.forwarder.is_some(), state).0
+        },
         room: keys.room(&room_id),
     }
 }

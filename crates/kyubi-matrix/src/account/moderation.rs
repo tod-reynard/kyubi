@@ -21,6 +21,8 @@
 //! What a room is set to, and the edits of it, are in `super::room_admin`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use kyubi_core::moderation::{
@@ -52,6 +54,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy};
 use super::deleting;
 use super::encrypted_state::{self, Inside};
+use super::history_share::ahead::{AheadChoice, AheadNote, AheadNotes};
 use super::members::{self, Member};
 use super::own_member::{OwnChange, OwnChanged, OwnError, change_own};
 use super::reach::{OwnAsked, ReachStep, Reaches};
@@ -116,6 +119,9 @@ pub struct Batch {
     /// the user's choice once [`Failure::HistoryUnshared`] was the answer
     /// (Q70).
     pub unshared: bool,
+    /// What invitations to spaces share ahead, a choice for each space
+    /// (D1104); a space without one shares nothing.
+    pub ahead: Vec<Arc<AheadChoice>>,
 }
 
 impl std::fmt::Debug for Batch {
@@ -1376,28 +1382,21 @@ pub async fn run_batch(
     stop: Stop,
     answers: &mpsc::UnboundedSender<(usize, Answer)>,
 ) {
-    let _invited = carry_out(
-        client,
-        keys,
-        (read_only, reaches),
-        batch,
-        dry,
-        stop,
-        answers,
-    )
-    .await;
+    let of = (client, keys, read_only, reaches);
+    let _invited = run_told(of, batch, dry, stop, answers, None).await;
 }
 
-/// As [`run_batch`], and says who was invited.
-async fn carry_out(
-    client: &Client,
-    keys: &Keys,
-    (read_only, reaches): (&ReadOnly, &Reaches),
+/// As [`run_batch`], tells `ahead` of the invitations that are out, and says
+/// who was invited.
+pub(super) async fn run_told(
+    (client, keys, read_only, reaches): (&Client, &Keys, &ReadOnly, &Reaches),
     batch: &Batch,
     dry: bool,
     stop: Stop,
     answers: &mpsc::UnboundedSender<(usize, Answer)>,
+    ahead: Option<&AheadNotes>,
 ) -> Vec<Invited> {
+    let told = Invitations::new(batch, ahead.filter(|_| !dry));
     let mut run = Run {
         client,
         keys,
@@ -1417,6 +1416,9 @@ async fn carry_out(
                 outcome = answer.name()
             );
         }
+        if let Some(pair) = batch.pairs.get(at) {
+            told.answered(*pair, answer);
+        }
         let _gone = answers.send((at, answer));
     };
     if let Act::SetLevel(_) = batch.act {
@@ -1435,7 +1437,62 @@ async fn carry_out(
             say(at, answer);
         }
     }
+    told.over();
     run.invited
+}
+
+/// Tells the account's notes of the invitations of one batch that are out:
+/// what a space's shares ahead goes after them (D1104).
+struct Invitations<'a> {
+    batch: &'a Batch,
+    notes: Option<&'a AheadNotes>,
+    /// Tells this batch from every other of the run.
+    number: u64,
+}
+
+impl<'a> Invitations<'a> {
+    fn new(batch: &'a Batch, notes: Option<&'a AheadNotes>) -> Self {
+        static BATCHES: AtomicU64 = AtomicU64::new(0);
+        Self {
+            batch,
+            notes: notes.filter(|_| batch.act == Act::Invite),
+            number: BATCHES.fetch_add(1, Ordering::Relaxed),
+        }
+    }
+
+    fn answered(&self, pair: Pair, answer: Answer) {
+        // Without its reason an invitation is out all the same.
+        let out = matches!(
+            answer,
+            Answer::Done | Answer::Failed(Failure::ReasonNotSent)
+        );
+        let Some(notes) = self.notes.filter(|_| out) else {
+            return;
+        };
+        let chosen = self
+            .batch
+            .ahead
+            .iter()
+            .find(|choice| choice.space == pair.room);
+        notes.tell(match chosen {
+            Some(choice) => AheadNote::Invited {
+                batch: self.number,
+                person: pair.user,
+                choice: Arc::clone(choice),
+            },
+            None if self.batch.unshared => return,
+            None => AheadNote::RoomInvited {
+                room: pair.room,
+                person: pair.user,
+            },
+        });
+    }
+
+    fn over(&self) {
+        if let Some(notes) = self.notes {
+            notes.tell(AheadNote::BatchOver { batch: self.number });
+        }
+    }
 }
 
 /// The account's moderation: its followed rooms, and what is under way.
@@ -1448,6 +1505,7 @@ pub struct Moderation {
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
     turns: Turns,
+    ahead: Option<AheadNotes>,
     rooms: HashMap<RoomKey, room_admin::Followed>,
     tasks: Vec<JoinHandle<()>>,
 }
@@ -1472,9 +1530,17 @@ impl Moderation {
             events,
             busy,
             turns,
+            ahead: None,
             rooms: HashMap::new(),
             tasks: Vec::new(),
         }
+    }
+
+    /// With whom to tell of invitations.
+    #[must_use]
+    pub(super) fn with_ahead(mut self, ahead: AheadNotes) -> Self {
+        self.ahead = Some(ahead);
+        self
     }
 
     /// Carries out a command. What asks the homeserver runs on a task of its
@@ -1608,11 +1674,11 @@ impl Moderation {
     ) {
         let parts = self.resend_parts();
         let stop = stop.at(&self.turns);
+        let ahead = self.ahead.clone();
         let reaches = self.reaches.clone();
         self.spawn(async move {
-            let (client, keys, gate) = (&parts.client, &parts.keys, &parts.read_only);
-            let invited =
-                carry_out(client, keys, (gate, &reaches), &batch, dry, stop, &answers).await;
+            let of = (&parts.client, &parts.keys, &parts.read_only, &reaches);
+            let invited = run_told(of, &batch, dry, stop, &answers, ahead.as_ref()).await;
             // The batch has ended for the user.
             drop(answers);
             parts.invited(&invited).await;

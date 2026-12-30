@@ -24,10 +24,18 @@
 //! reading that a locked account makes the list unread waits on
 //! [Q258](../../../../docs/open-questions.md#for-the-user) (2).
 //!
+//! Sharing a room's older messages takes no such list: [`OwnUsers::all`]
+//! reads the sessions of the accounts that have no entry, of every profile,
+//! and where one of them can't be read nobody gets keys (D1100).
+//!
 //! User IDs are identifiers: nothing here logs them, and `Debug` gives
 //! counts only.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use futures_util::future::BoxFuture;
 
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 
@@ -45,7 +53,14 @@ struct Entry {
 #[derive(Clone, Default)]
 pub struct OwnUsers {
     inner: Arc<Mutex<Vec<Entry>>>,
+    /// The accounts whose session could not be read for [`Self::all`], and
+    /// when that was.
+    unread: Arc<tokio::sync::Mutex<HashMap<AcctId, Instant>>>,
 }
+
+/// How long [`OwnUsers::all`] doesn't try again to read a session that could
+/// not be read. An account that is unlocked is recorded at once.
+const UNREAD_FOR: Duration = Duration::from_secs(60);
 
 impl std::fmt::Debug for OwnUsers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -104,6 +119,42 @@ impl OwnUsers {
         self.lock().retain(|e| e.acct != acct);
     }
 
+    /// The user IDs of all of `accounts`, each with its profile, whether or
+    /// not its profile was opened in this run: `read` gets the ID of one that
+    /// is not recorded yet out of its session. `None` if one can't be read,
+    /// since the list then says of nobody that they are not on it (Q258).
+    pub async fn all<F>(
+        &self,
+        accounts: &[(AcctId, String)],
+        read: impl Fn(AcctId) -> F,
+    ) -> Option<Vec<OwnedUserId>>
+    where
+        F: Future<Output = Option<OwnedUserId>>,
+    {
+        let recorded = |acct: AcctId| self.lock().iter().any(|e| e.acct == acct);
+        if !accounts.iter().all(|(acct, _)| recorded(*acct)) {
+            // One reader at a time: a session is opened once.
+            let mut unread = self.unread.lock().await;
+            for (acct, profile) in accounts {
+                if recorded(*acct) {
+                    continue;
+                }
+                let lately = unread.get(acct).map(Instant::elapsed);
+                if lately.is_some_and(|since| since < UNREAD_FOR) {
+                    return None;
+                }
+                let Some(user) = read(*acct).await else {
+                    unread.insert(*acct, Instant::now());
+                    return None;
+                };
+                unread.remove(acct);
+                self.record(*acct, profile, &user);
+            }
+        }
+        // With one that is being removed, which `accounts` has no more.
+        Some(self.lock().iter().map(|e| e.user.clone()).collect())
+    }
+
     /// Whether `user` is the user ID of a recorded account, in any profile.
     #[must_use]
     pub fn holds(&self, user: &str) -> bool {
@@ -117,6 +168,35 @@ impl OwnUsers {
             users: self.clone(),
             profile: profile.to_owned(),
         }
+    }
+}
+
+type ReadsAll = dyn Fn() -> BoxFuture<'static, Option<Vec<OwnedUserId>>> + Send + Sync;
+
+/// Reads the user IDs of every account kyubi holds, of every profile, for
+/// what may go to none of them (D46, D821). `None` where one of them can't be
+/// read. It stays on this computer.
+#[derive(Clone)]
+pub struct EveryAccount(Arc<ReadsAll>);
+
+impl std::fmt::Debug for EveryAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EveryAccount").finish_non_exhaustive()
+    }
+}
+
+impl EveryAccount {
+    /// Reads them by `read`.
+    pub fn new<F>(read: impl Fn() -> F + Send + Sync + 'static) -> Self
+    where
+        F: Future<Output = Option<Vec<OwnedUserId>>> + Send + 'static,
+    {
+        Self(Arc::new(move || Box::pin(read())))
+    }
+
+    /// The user IDs as they are now.
+    pub async fn read(&self) -> Option<Vec<OwnedUserId>> {
+        (self.0)().await
     }
 }
 
@@ -152,5 +232,48 @@ impl ProfileUsers {
     #[must_use]
     pub fn read_every(&self) -> Vec<OwnedUserId> {
         self.users.lock().iter().map(|e| e.user.clone()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use matrix_sdk::ruma::user_id;
+
+    use super::*;
+
+    /// Accounts of other profiles are read where they are not recorded, once;
+    /// while one can't be read there is no list, and it is not tried again at
+    /// every question. Recorded meanwhile, it counts at once.
+    #[tokio::test]
+    async fn all_reads_who_is_not_recorded() {
+        let users = OwnUsers::new();
+        let [hana, yuki, mio] = [
+            user_id!("@hana:hs.test"),
+            user_id!("@yuki:hs.test"),
+            user_id!("@mio:hs.test"),
+        ];
+        let [first, second, third] = [(); 3].map(|()| AcctId::new_random());
+        users.record(first, "home", hana);
+        let accounts = [
+            (first, "home".to_owned()),
+            (second, "work".to_owned()),
+            (third, "work".to_owned()),
+        ];
+        let reads = AtomicUsize::new(0);
+        let read = |acct| {
+            reads.fetch_add(1, Ordering::Relaxed);
+            std::future::ready((acct == second).then(|| yuki.to_owned()))
+        };
+        for _ in 0..3 {
+            assert_eq!(users.all(&accounts, read).await, None);
+        }
+        assert_eq!(reads.load(Ordering::Relaxed), 2);
+        users.record(third, "work", mio);
+        let all = users.all(&accounts, read).await.expect("all are known");
+        assert_eq!(all, [hana, yuki, mio]);
+        assert_eq!(reads.load(Ordering::Relaxed), 2);
+        assert_eq!(users.profile("home").read(), [hana]);
     }
 }

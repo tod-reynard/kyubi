@@ -6789,6 +6789,108 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       Windows, Linux and macOS, and no decoder of received media runs in
       the main process.
 
+- [ ] Share a room's older messages with somebody already in it
+      ([D1100 to D1103](docs/architecture.md#decision-records), the
+      owner's ask of 2026-12-26). Problem: somebody who joins an
+      encrypted room of a space by themselves can read nothing said
+      before, and nobody can help them without removing and inviting
+      them. Outcome: `/sharehistory` and the person's menu share the
+      keys; an offered bundle waits for the user's approval; a message
+      read with a shared key says who shared it. Design:
+      [Sharing history with somebody already in the room](docs/accounts-and-crypto.md#sharing-history-with-somebody-already-in-the-room).
+      Done when component 186 is verified, and a test against the local
+      server shares into a room joined through a space, both between two
+      Kyubi accounts and from a client that uses another SDK. The SDK's
+      own calls would replace the detour of D1103 (upstream wait
+      `matrix-sdk-history-share`). Built on 2026-12-26: the command, the
+      entries of the member menu, the profile and the palette, the
+      question and the notice of offers. Tested that day: two Kyubi
+      accounts in the end-to-end tests; and by hand in the running app,
+      on the local server, getting what matrix-js-sdk 45.4.0 shared for
+      a room before and after Kyubi joined it. Left: the entry on the
+      line that says somebody joined, once timelines show it; and the
+      look into the SDK's store for a person and room after a join,
+      which "The callers" in verification.md §186 describes, since the
+      stream of arrivals can drop some when many come at once.
+
+- [ ] Share the history of a space's rooms with its invitation
+      ([D1104 to D1107](docs/architecture.md#decision-records), the
+      owner's asks of 2026-12-26). Problem: somebody invited to a space
+      joins its restricted rooms and can read nothing until a member
+      shares each room by hand. Outcome: the invitation shares the rooms
+      ticked on it; messages that came later are asked about, or go as
+      the invitation says; what arrives with an accepted space
+      invitation is taken without a question. Design:
+      [Sharing ahead with a space invitation](docs/accounts-and-crypto.md#sharing-ahead-with-a-space-invitation).
+      Built on 2026-12-27: component 189, the shell, the window and the
+      end-to-end tests. Left: a walk of the running app by mouse and by
+      keys, and the landing. Done when component 189 is verified; an
+      end-to-end test invites to a space with two ticked rooms, and the
+      person reads both after joining them, without a question; another
+      sends messages between the sharing and the join, and the notice
+      shares them; each of the four choices has a test; and the size and
+      time of a bundle of 5,000 sessions are written down.
+
+- [ ] **People who lack keys, in the inbox**
+      ([D1105](docs/architecture.md#decision-records), 2026-12-27).
+      Problem: the card that says that somebody the user invited to a
+      space joined a room without all its keys stands only in that room,
+      so whoever doesn't open the room never sees it. Outcome: an entry
+      in the inbox, beside the requests to join, that names the room and
+      how many lack keys, and opens it. `AccountEvent::LackingKeys`
+      already comes for rooms that are not open. Done when a view test
+      opens the room from the entry, by mouse and by keys, and the entry
+      goes when the card does.
+
+- [ ] **The property test of shared history** (HX-1 to HX-20,
+      [verification.md §186](docs/verification.md#186-sharing-history-with-somebody-already-in-the-room)),
+      in `kyubi-matrix`, by neither Verus role (D77), from D1100 to
+      D1102, the design and the prose of the properties, without reading
+      `history_share`'s specification functions. Problem: nothing checks
+      the specification apart from its author. Done when every
+      combination of a share's facts, with up to three devices and every
+      kind of yes, is checked against the design's list of refusals and
+      its rule on when the user is asked again; `device_gets` against
+      the settings, for each way the user can know a person; random runs
+      of arrivals, the same bundle again among them, approvals, ends,
+      not-nows and what they leave on a person's next bundles,
+      invitations, leavings and ignored people against a model of the
+      test's own; the same runs with so many people and bundles that
+      both limits are met, with people the account knows and strangers;
+      what a room shows, for random facts; lists to read back that hold
+      anything, and what is written read back; the limits (4, 128, 512,
+      24 hours, 32 MiB, 50,000 keys) one below, at and one above; random
+      keys of few sessions; and every shield with and without a sharer;
+      the table of property tests says so, and the test fails on the
+      frozen stubs.
+
+- [ ] **The property test of sharing ahead** (HA-1 to HA-17,
+      [verification.md §189](docs/verification.md#189-sharing-a-spaces-history-ahead)),
+      in `kyubi-matrix`, by neither Verus role (D77), from D1104 to
+      D1107, the design and the prose of the properties, without reading
+      `history_ahead`'s specification functions. Problem: nothing checks
+      the specification apart from its author. Done when random spaces
+      are checked against a filter of the test's own, with 199, 200, 201
+      and more rooms that fit; every combination of the facts of a share
+      ahead, on each occasion and after each choice, against the
+      design's list; `device_gets` under every identity, key and
+      setting, with notes that changed since the permit in every way;
+      random runs of every call against a model that keeps the whole
+      history of invitations, whose they are, uploads, rooms given up,
+      joinings with the keys read or not, and answers, with so many
+      people that each limit is met (1,024, 65,536, 1,000,000), and what
+      the notice says and what goes by itself against that history, so
+      that with *Ask me* nobody whose keys the rules let go is left with
+      neither, also who was in a ticked room before the invitation; that
+      after a stop nothing of the invitation goes on any occasion;
+      joinings by this account's invitation, another's and one not
+      known; the moment of the invitation, the seven days and the year
+      one millisecond below, at and above; lists to read back that hold
+      anything, and what is written read back; and every combination of
+      the facts of a bundle, with several records of one space, one
+      millisecond below, at and above an hour and 24 hours; the table of
+      property tests says so, and the test fails on the frozen stubs.
+
 ## Work from questions decided by recommendation
 
 What the answers of 2026-12-23 call for and no other item holds

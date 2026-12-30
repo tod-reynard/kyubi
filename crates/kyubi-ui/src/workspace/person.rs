@@ -53,7 +53,7 @@ use kyubi_matrix::account::person::{
     Verified,
 };
 use kyubi_matrix::account::reach::OwnAsked;
-use kyubi_matrix::account::rows::UserKey;
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
 use super::badges::Badged as _;
 use super::device_blocks::{BlockAnswer, BlockAsk};
@@ -503,6 +503,11 @@ impl Workspace {
             let user = row.sender.ok_or("Refused: the message has no sender")?;
             Ok((account, PersonIn { room, user }))
         }
+    }
+
+    /// Whom the focused panel shows, or has selected.
+    pub(super) fn person_shown_or_chosen(&self) -> Result<Whom, &'static str> {
+        self.person_at(None, None)
     }
 
     /// Whether `person::Open` would open somebody now.
@@ -1447,7 +1452,7 @@ impl Workspace {
                     .gap(scaled(16.))
                     .child(self.person_head(p, whom, details))
                     .children(self.person_profile(p, details))
-                    .child(self.person_ways(p, account, details, cx))
+                    .child(self.person_ways(p, (account, person.room), details, cx))
                     .children(self.person_chat_ask(key, |own| {
                         self.ask(
                             p,
@@ -1831,7 +1836,13 @@ impl Workspace {
     }
 
     /// The ways on from the view.
-    fn person_ways(&self, p: u64, account: usize, details: &PersonDetails, cx: &App) -> Div {
+    fn person_ways(
+        &self,
+        p: u64,
+        (account, room): (usize, RoomKey),
+        details: &PersonDetails,
+        cx: &App,
+    ) -> Div {
         let at = (PERSON_VIEW, p);
         let row = div().flex().flex_row().flex_wrap().gap(scaled(6.));
         let row = row.when(!details.own, |d| {
@@ -1851,6 +1862,18 @@ impl Workspace {
                     Box::new(actions::Verify),
                 ))
             })
+        });
+        let shares = !details.own
+            && details.membership == Some(Membership::Joined)
+            && self.has_keys_to_share(account, room);
+        let row = row.when(shares, |d| {
+            d.child(self.info_button(
+                at,
+                "share_history",
+                Icon::Key,
+                "Share older messages",
+                Box::new(super::share_history::actions::Open),
+            ))
         });
         let label = if details.profile_asked == Asked::No {
             "Load the profile"

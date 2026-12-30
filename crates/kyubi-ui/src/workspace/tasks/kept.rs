@@ -301,7 +301,9 @@ impl Workspace {
             | What::Broadcast { .. }
             | What::Save { .. }
             | What::Images(_)
-            | What::NetworkMembers => {
+            | What::NetworkMembers
+            // The account keeps this itself, and goes on by itself.
+            | What::Ahead { .. } => {
                 return None;
             }
         };

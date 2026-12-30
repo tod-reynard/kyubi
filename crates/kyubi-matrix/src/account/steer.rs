@@ -182,6 +182,12 @@ impl Stop {
         self.wish() == Wish::End
     }
 
+    /// Whether the user has cancelled in so many words. Work whose controls
+    /// went while it was paused, as when the window closes, only ends.
+    pub(super) fn cancelled(&self) -> bool {
+        *self.wish.borrow() == Wish::End
+    }
+
     /// The same controls for work that is one step of a list, at `place`.
     #[must_use]
     pub fn step(&self, place: usize) -> Self {

@@ -1342,9 +1342,15 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
-        IN_TIMELINE,
+        "Timeline || Navigator",
         "invite::Open",
-        "Invite someone to this room",
+        "Invite someone to this room or space",
+    ),
+    one(
+        ROOM,
+        IN_NAVIGATOR,
+        "invite::OpenSpace",
+        "Invite someone to the space",
     ),
     found_by(
         ROOM,
@@ -1422,6 +1428,34 @@ pub(crate) const ROWS: &[Row] = &[
         "part exit quit space",
     ),
     each(ROOM, IN_TIMELINE, "invite::RetryWithHistory", retry_invite),
+    found_by(
+        ROOM,
+        IN_TIMELINE,
+        "share_history::GetMessages",
+        "Get the older messages somebody offers",
+        "history keys accept",
+    ),
+    found_by(
+        ROOM,
+        IN_TIMELINE,
+        "share_history::NotNow",
+        "Don't get the older messages somebody offers now",
+        "history keys decline",
+    ),
+    found_by(
+        ROOM,
+        IN_TIMELINE,
+        "share_history::ShareMissing",
+        "Share older messages with the people you invited",
+        "history keys space joined lack",
+    ),
+    found_by(
+        ROOM,
+        IN_TIMELINE,
+        "share_history::KeepMissing",
+        "Don't share older messages with the people you invited",
+        "history keys space joined lack",
+    ),
     each(ROOM, ANYWHERE, "room::OpenSettings", open_own_settings),
     each(ROOM, ANYWHERE, "room::ResetSettings", reset_own_settings),
     each(
@@ -1768,6 +1802,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Open the direct chat with this person",
     ),
     one(MEMBERS, IN_PERSON, "person::Verify", "Verify this person"),
+    found_by(
+        MEMBERS,
+        "Timeline || Members || Person",
+        "share_history::Open",
+        "Share the room's older messages with this person",
+        "sharehistory history keys past",
+    ),
     one(
         MEMBERS,
         IN_PERSON,

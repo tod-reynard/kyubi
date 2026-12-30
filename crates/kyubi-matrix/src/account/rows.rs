@@ -25,6 +25,8 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use futures_util::{StreamExt as _, stream};
 use kyubi_core::decoding::drawing::declares_drawing;
+pub use kyubi_core::history_share::SharedWords;
+use kyubi_core::history_share::{SdkShield, ShieldCode, ShieldLook, row_says};
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 use kyubi_core::levels::quoted::less_quoted;
 pub use kyubi_core::replied::{QuoteShown, Quoted};
@@ -47,7 +49,8 @@ use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{
     EventSendState, EventTimelineItem, InReplyToDetails, MsgLikeKind, Profile, TimelineDetails,
-    TimelineEventShieldState, TimelineItem, TimelineItemContent, VirtualTimelineItem,
+    TimelineEventShieldState, TimelineEventShieldStateCode, TimelineItem, TimelineItemContent,
+    VirtualTimelineItem,
 };
 
 use super::arrivals;
@@ -561,6 +564,22 @@ pub enum Shield {
     Red(&'static str),
 }
 
+/// The code of a grey shield that has no other reason than that somebody
+/// else shared the message's key (D1102): kyubi's own, not the SDK's.
+pub const KEY_SHARED: &str = "shared key";
+
+/// Who shared the key that an event was decrypted with, after an invitation
+/// or an offer (D1102). Nothing proves that the event's sender wrote it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SharedKey {
+    /// Who shared it.
+    pub by: Person,
+    /// Whether that is the event's sender.
+    pub by_sender: bool,
+    /// What the row says of it, as the core decides (HX-18).
+    pub says: SharedWords,
+}
+
 /// An event row's source, for renderers and for view source: the event's
 /// JSON as the server sent it, and how it was encrypted. It holds Matrix
 /// identifiers (see the module's documentation).
@@ -574,6 +593,8 @@ pub struct RowSource {
     pub encrypted: bool,
     /// The event's shield.
     pub shield: Shield,
+    /// Who shared its key, where the sender's device did not send it.
+    pub shared: Option<Arc<SharedKey>>,
     /// The message's `formatted_body`, when its `format` is
     /// `org.matrix.custom.html`: the rich text `kyubi-ui` parses and the
     /// core's sanitizer reduces (verification.md section 16). Read from the
@@ -1757,6 +1778,7 @@ pub(super) fn raw_source(
         image: image(keys, said, false),
         file: file(keys, said, whose),
         shield: Shield::None,
+        shared: None,
         utd,
         replaces: Replaces::default(),
         unsent: None,
@@ -1775,6 +1797,20 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
     };
     let (html, caption_html) = (html_body(said), caption_html(said));
     let emoji = html.as_ref().or(caption_html.as_ref());
+    let forwarder = event
+        .encryption_info()
+        .and_then(|info| info.forwarder.as_ref())
+        .map(|forwarder| &forwarder.user_id);
+    let state = event.get_shield(false);
+    let (shield, says) = shield_of(event.is_own(), forwarder.is_some(), state);
+    let shared = forwarder.zip(says).map(|(user, says)| {
+        let profile = event.forwarder_profile();
+        Arc::new(SharedKey {
+            by: person_of(keys, user, profile.unwrap_or(&TimelineDetails::Unavailable)),
+            by_sender: user == event.sender(),
+            says,
+        })
+    });
     RowSource {
         original: event.original_json().map(json_text),
         latest_edit: event.latest_edit_json().map(json_text),
@@ -1785,22 +1821,38 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         addressed: addressed(said),
         image: image(keys, said, echo),
         file: file(keys, said, whose),
-        shield: shield_of(event.get_shield(false)),
+        shield,
+        shared,
         utd: event.content().as_unable_to_decrypt().map(utd_of),
         replaces: Replaces::of(event),
         unsent: Unsent::of(event),
     }
 }
 
-/// The row's form of a shield matrix-sdk-ui gives: the code's name, without
-/// the SDK's message. The key pool converts the decrypting account's shield
-/// for a pooled row with it too (D135).
-pub(crate) fn shield_of(state: TimelineEventShieldState) -> Shield {
-    match state {
-        TimelineEventShieldState::None => Shield::None,
-        TimelineEventShieldState::Grey { code } => Shield::Grey(shield_code(code)),
-        TimelineEventShieldState::Red { code } => Shield::Red(shield_code(code)),
-    }
+/// The row's form of a shield matrix-sdk-ui gives, without the SDK's
+/// message, and what the row says of who shared the key, both as the core
+/// decides (HX-18): `own` is whether the message's sender is the account's
+/// user, `shared` whether it is known who shared its key. The key pool
+/// converts the decrypting account's shield for a pooled row with it too
+/// (D135).
+pub(crate) fn shield_of(
+    own: bool,
+    shared: bool,
+    state: TimelineEventShieldState,
+) -> (Shield, Option<SharedWords>) {
+    let given = match state {
+        TimelineEventShieldState::None => SdkShield::Nothing,
+        TimelineEventShieldState::Grey { code } => SdkShield::Grey(core_code(code)),
+        TimelineEventShieldState::Red { code } => SdkShield::Red(core_code(code)),
+    };
+    let says = row_says(own, shared, given);
+    let code = says.reason.map_or(KEY_SHARED, shield_code);
+    let shield = match says.look {
+        ShieldLook::Nothing => Shield::None,
+        ShieldLook::Grey => Shield::Grey(code),
+        ShieldLook::Red => Shield::Red(code),
+    };
+    (shield, says.shared)
 }
 
 /// A message's plain text as it is shown and copied: without the white
@@ -2124,17 +2176,30 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
     })
 }
 
-/// A shield code's name.
-fn shield_code(code: matrix_sdk_ui::timeline::TimelineEventShieldStateCode) -> &'static str {
-    use matrix_sdk_ui::timeline::TimelineEventShieldStateCode as Code;
+/// The core's form of a shield code.
+const fn core_code(code: TimelineEventShieldStateCode) -> ShieldCode {
+    use TimelineEventShieldStateCode as Code;
     match code {
-        Code::AuthenticityNotGuaranteed => "authenticity not guaranteed",
-        Code::UnknownDevice => "unknown device",
-        Code::UnsignedDevice => "unsigned device",
-        Code::UnverifiedIdentity => "unverified identity",
-        Code::VerificationViolation => "verification violation",
-        Code::MismatchedSender => "mismatched sender",
-        Code::SentInClear => "sent in clear",
+        Code::AuthenticityNotGuaranteed => ShieldCode::AuthenticityNotGuaranteed,
+        Code::UnknownDevice => ShieldCode::UnknownDevice,
+        Code::UnsignedDevice => ShieldCode::UnsignedDevice,
+        Code::UnverifiedIdentity => ShieldCode::UnverifiedIdentity,
+        Code::VerificationViolation => ShieldCode::VerificationViolation,
+        Code::MismatchedSender => ShieldCode::MismatchedSender,
+        Code::SentInClear => ShieldCode::SentInClear,
+    }
+}
+
+/// A shield code's name.
+const fn shield_code(code: ShieldCode) -> &'static str {
+    match code {
+        ShieldCode::AuthenticityNotGuaranteed => "authenticity not guaranteed",
+        ShieldCode::UnknownDevice => "unknown device",
+        ShieldCode::UnsignedDevice => "unsigned device",
+        ShieldCode::UnverifiedIdentity => "unverified identity",
+        ShieldCode::VerificationViolation => "verification violation",
+        ShieldCode::MismatchedSender => "mismatched sender",
+        ShieldCode::SentInClear => "sent in clear",
     }
 }
 
@@ -2365,9 +2430,39 @@ mod tests {
     use matrix_sdk::ruma::events::room::message::{MessageType, TextMessageEventContent};
 
     use super::{
-        Keys, RoomKey, RowContent, SPOILER_TEXT, message_content, others_avatar, quoted_text,
-        shown_text,
+        KEY_SHARED, Keys, RoomKey, RowContent, SPOILER_TEXT, SharedWords, Shield,
+        TimelineEventShieldState, TimelineEventShieldStateCode, message_content, others_avatar,
+        quoted_text, shield_of, shown_text,
     };
+
+    /// A row whose key somebody shared has a shield and says so, keeps a red
+    /// one, and is the SDK's where nobody did (D1102, HX-18).
+    #[test]
+    fn a_shared_key_shows_in_the_shield() {
+        let none = TimelineEventShieldState::None;
+        let red = TimelineEventShieldState::Red {
+            code: TimelineEventShieldStateCode::MismatchedSender,
+        };
+        let grey = TimelineEventShieldState::Grey {
+            code: TimelineEventShieldStateCode::AuthenticityNotGuaranteed,
+        };
+        let of = |own, shared, state| {
+            let (shield, says) = shield_of(own, shared, state);
+            let says = says.map(|says| match says {
+                SharedWords::SaysFromYou => "from you",
+                SharedWords::CannotTell => "cannot tell",
+            });
+            (shield, says)
+        };
+        let general = Shield::Grey("authenticity not guaranteed");
+        assert_eq!(of(false, false, none), (Shield::None, None));
+        assert_eq!(of(false, false, grey), (general, None));
+        let shared = Shield::Grey(KEY_SHARED);
+        assert_eq!(of(false, true, grey), (shared, Some("cannot tell")));
+        assert_eq!(of(true, true, none), (shared, Some("from you")));
+        let mismatched = Shield::Red("mismatched sender");
+        assert_eq!(of(false, true, red), (mismatched, Some("cannot tell")));
+    }
 
     /// D708: a plain message loses the white space around it, and none in
     /// it.

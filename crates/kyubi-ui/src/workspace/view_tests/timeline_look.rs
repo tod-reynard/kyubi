@@ -778,6 +778,7 @@ fn the_shields_stand_in_one_column(cx: &mut TestAppContext) {
             latest_edit: None,
             encrypted: true,
             shield,
+            shared: None,
             html: None,
             caption_html: None,
             addressed: None,

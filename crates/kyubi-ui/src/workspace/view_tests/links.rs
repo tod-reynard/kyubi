@@ -117,6 +117,7 @@ pub(super) fn linked_row(key: u64, href: &str) -> TimelineRow {
             latest_edit: None,
             encrypted: false,
             shield: Shield::None,
+            shared: None,
             html: Some(Arc::from(body.as_str())),
             caption_html: None,
             addressed: None,

@@ -782,7 +782,7 @@ pub fn share_history(facts: ShareFacts, devices: &[TheirDevice]) -> (answer: Sha
         person: facts.person,
         not_signed,
         blocked,
-        same_name: SameName::NotRead,
+        same_name: same_name(facts.same_name),
         not_verified: !matches!(facts.identity, PersonIdentity::Verified),
         replaced: matches!(facts.identity, PersonIdentity::Replaced),
     };
@@ -1009,8 +1009,32 @@ fn covers(yes: ShareYes, now: Mentions) -> (covers: bool)
     ensures
         covers == spec_covers(yes, now),
 {
-    let _ = (yes, now);
-    false
+    match yes {
+        ShareYes::NotAsked => false,
+        ShareYes::Answered(said) => {
+            let name_said = match now.same_name {
+                SameName::Nobody => true,
+                SameName::NotRead => !matches!(said.same_name, SameName::Nobody),
+                SameName::Somebody => matches!(said.same_name, SameName::Somebody),
+            };
+            now.room == said.room && now.person == said.person && now.not_signed <= said.not_signed
+                && now.blocked <= said.blocked && name_said && (!now.not_verified
+                || said.not_verified) && (!now.replaced || said.replaced)
+        },
+        ShareYes::Skipped => matches!(now.same_name, SameName::Nobody) && !now.replaced,
+    }
+}
+
+/// What the question says of the name ([`spec_same_name`]).
+fn same_name(another: Option<bool>) -> (same_name: SameName)
+    ensures
+        same_name == spec_same_name(another),
+{
+    match another {
+        Some(false) => SameName::Nobody,
+        None => SameName::NotRead,
+        Some(true) => SameName::Somebody,
+    }
 }
 
 /// HX-1, HX-3. What the two counts of devices say, the one way and the other.
@@ -2390,6 +2414,7 @@ impl Offers {
                 &&& first <= offer.key
                 &&& offer.phase == OfferPhase::Waiting || offer.phase == OfferPhase::Dismissed
                 &&& spec_from_saved(saved@, offer)
+                &&& offer.declined ==> spec_declined_in_saved(saved@, offer.room, offer.sender)
             } by {
                 assert(offers@.offers.contains(offers@.offers[i]));
             }
@@ -2440,7 +2465,7 @@ impl Offers {
                     bundle: offer.bundle,
                     known: offer.known,
                     dismissed: matches!(offer.phase, OfferPhase::Dismissed),
-                    declined: false,
+                    declined: offer.declined,
                 },
             );
             i += 1;
@@ -2500,50 +2525,14 @@ impl Offers {
         proof {
             use_type_invariant(self);
         }
-        let mut shown: Vec<ShownOffer> = Vec::new();
-        // The places that are taken: by all that are being fetched, and by each
-        // other that is shown.
-        let mut taken = count_held(self.offers.as_slice(), room, facts);
-        let ghost all = spec_shown(self.offers@, room, facts@);
-        let mut i = self.offers.len();
+        let held = count_held(self.offers.as_slice(), room, facts);
+        let mut shown = shown_in(self.offers.as_slice(), room, facts, false, held);
+        let taken = shown.len();
+        let mut behind = shown_in(self.offers.as_slice(), room, facts, true, taken);
         proof {
-            assert(self.offers@.take(i as int) =~= self.offers@);
-            assert(all + shown@ =~= all);
             lemma_shown_in_words(self.offers@, room, facts@);
         }
-        while i > 0
-            invariant
-                i <= self.offers@.len(),
-                self.offers@.len() <= 512,
-                taken <= 2 * self.offers@.len() - i,
-                all == spec_shown_in(
-                    self.offers@.take(i as int),
-                    room,
-                    facts@,
-                    false,
-                    MOST_SHOWN - taken,
-                ) + shown@,
-            decreases i,
-        {
-            let ghost here = self.offers@.take(i as int);
-            assert(here.drop_last() =~= self.offers@.take(i - 1));
-            i -= 1;
-            let offer = self.offers[i];
-            if let Some(one) = shown_offer(offer, room, facts, taken < MOST_SHOWN) {
-                if !matches!(offer.phase, OfferPhase::Fetching) {
-                    taken += 1;
-                }
-                shown.insert(0, one);
-                assert(all =~= spec_shown_in(
-                    here.drop_last(),
-                    room,
-                    facts@,
-                    false,
-                    MOST_SHOWN - taken,
-                ) + shown@);
-            }
-        }
-        assert(all =~= shown@);
+        shown.append(&mut behind);
         shown
     }
 
@@ -2641,7 +2630,7 @@ impl Offers {
             },
             OfferInput::Approved { key, shown_as, now } => before.approved(key, shown_as, now),
             OfferInput::NotNow { key } => (
-                before.phased(key, OfferPhase::Dismissed, false),
+                before.phased(key, OfferPhase::Dismissed, true),
                 OfferAction::Nothing,
             ),
             OfferInput::Ended { key, end } => before.ended(key, end),
@@ -2681,6 +2670,7 @@ impl Offers {
                 lemma_without_none(m.offers, Gone::Pair(new.room, new.sender));
             }
         }
+        let mut declined = new.declined;
         if let Some(i) = older {
             if offers[i].bundle == new.bundle {
                 offers[i].known = offers[i].known || new.known;
@@ -2691,6 +2681,7 @@ impl Offers {
             proof {
                 lemma_without_pair(m.offers, i as int);
             }
+            declined = declined || offers[i].declined;
             offers.remove(i);
         }
         assert(offers@ == others);
@@ -2712,7 +2703,7 @@ impl Offers {
                 bundle: new.bundle,
                 known: new.known,
                 phase,
-                declined: false,
+                declined,
             },
         );
         if full {
@@ -2977,14 +2968,16 @@ fn goes_sooner(offers: &[Offer], a: Offer, b: Offer) -> (sooner: bool)
     ensures
         sooner == spec_goes_sooner(offers@, a, b),
 {
+    let a_done = matches!(a.phase, OfferPhase::Dismissed);
+    let b_done = matches!(b.phase, OfferPhase::Dismissed);
+    if a_done || b_done {
+        return a_done && !b_done;
+    }
     let (a_reason, b_reason) = (has_reason(offers, a.sender), has_reason(offers, b.sender));
-    let (a_has, b_has) = (count_of(offers, a.sender), count_of(offers, b.sender));
-    if a_reason != b_reason {
-        b_reason
-    } else if a_has != b_has {
-        a_has > b_has
+    if a_reason == b_reason {
+        count_of(offers, a.sender) > count_of(offers, b.sender)
     } else {
-        matches!(a.phase, OfferPhase::Dismissed) && !matches!(b.phase, OfferPhase::Dismissed)
+        b_reason
     }
 }
 
@@ -3019,7 +3012,8 @@ fn to_go(offers: &[Offer], own: bool) -> (place: Option<usize>)
     {
         let offer = offers[i];
         let may_go = !matches!(offer.phase, OfferPhase::Fetching) && (!own || offer.sender
-            == newest.sender) && (for_known || !has_reason(offers, offer.sender));
+            == newest.sender) && (for_known || matches!(offer.phase, OfferPhase::Dismissed)
+            || !has_reason(offers, offer.sender));
         if may_go {
             let sooner = match place {
                 Some(k) => goes_sooner(offers, offer, offers[k]),
@@ -3643,6 +3637,7 @@ proof fn lemma_put_origin(m: OffersModel, new: SavedOffer, offer: Offer) -> (was
                 &&& m.offers.contains(was)
                 &&& spec_same_offer(was, offer)
                 &&& was.phase == offer.phase
+                &&& was.declined == offer.declined
                 &&& was.room == new.room && was.sender == new.sender ==> was.bundle == new.bundle
             }
         }),
@@ -3680,6 +3675,14 @@ spec fn spec_from_saved(saved: Seq<SavedOffer>, offer: Offer) -> bool {
         }
 }
 
+/// HX-13. Whether a list that was written down says that the user declined what
+/// this person offered for this room.
+spec fn spec_declined_in_saved(saved: Seq<SavedOffer>, room: u64, sender: u64) -> bool {
+    exists|j: int|
+        0 <= j < saved.len() && (#[trigger] saved[j]).room == room && saved[j].sender == sender
+            && saved[j].declined
+}
+
 /// HX-13. What comes back of any list.
 proof fn lemma_restored(saved: Seq<SavedOffer>, first: u64)
     ensures
@@ -3692,6 +3695,7 @@ proof fn lemma_restored(saved: Seq<SavedOffer>, first: u64)
                     &&& first <= offer.key
                     &&& offer.phase == OfferPhase::Waiting || offer.phase == OfferPhase::Dismissed
                     &&& spec_from_saved(saved, offer)
+                    &&& offer.declined ==> spec_declined_in_saved(saved, offer.room, offer.sender)
                 }
         }),
     decreases saved.len(),
@@ -3705,10 +3709,18 @@ proof fn lemma_restored(saved: Seq<SavedOffer>, first: u64)
             &&& first <= offer.key
             &&& offer.phase == OfferPhase::Waiting || offer.phase == OfferPhase::Dismissed
             &&& spec_from_saved(saved, offer)
+            &&& offer.declined ==> spec_declined_in_saved(saved, offer.room, offer.sender)
         } by {
             let old_one = lemma_put_origin(was, saved.last(), offer);
             if offer == spec_new_offer(was, saved.last()) {
                 assert(saved[saved.len() - 1] == saved.last());
+                if spec_declined(was.offers, offer.room, offer.sender) {
+                    let i = choose|i: int|
+                        0 <= i < was.offers.len() && (#[trigger] was.offers[i]).room == offer.room
+                            && was.offers[i].sender == offer.sender && was.offers[i].declined;
+                    assert(was.offers.contains(was.offers[i]));
+                    assert(spec_declined_in_saved(before, offer.room, offer.sender));
+                }
             } else {
                 assert(spec_from_saved(before, old_one));
             }
@@ -4409,7 +4421,6 @@ fn count_held(offers: &[Offer], room: u64, facts: &[FreshFacts]) -> (count: usiz
         count == spec_held(offers@, room, facts@),
         count <= offers@.len(),
 {
-    let _ = facts;
     let mut count: usize = 0;
     let mut i: usize = 0;
     while i < offers.len()
@@ -4420,13 +4431,63 @@ fn count_held(offers: &[Offer], room: u64, facts: &[FreshFacts]) -> (count: usiz
         decreases offers.len() - i,
     {
         assert(offers@.take(i + 1).drop_last() =~= offers@.take(i as int));
-        if offers[i].room == room && matches!(offers[i].phase, OfferPhase::Fetching) {
+        let offer = offers[i];
+        let fetching = matches!(offer.phase, OfferPhase::Fetching);
+        let failed = matches!(offer.phase, OfferPhase::Failed);
+        if offer.room == room && (fetching || (failed && shown_as(facts, offer.key).is_some())) {
             count += 1;
         }
         i += 1;
     }
     assert(offers@.take(i as int) =~= offers@);
     count
+}
+
+/// Those of the offers that are shown which stand behind the others, or those which
+/// do not ([`spec_shown_in`]). `taken` is how many of the places are taken before
+/// any goes to an offer that has none for certain.
+fn shown_in(
+    offers: &[Offer],
+    room: u64,
+    facts: &[FreshFacts],
+    behind: bool,
+    taken: usize,
+) -> (shown: Vec<ShownOffer>)
+    ensures
+        shown@ == spec_shown_in(offers@, room, facts@, behind, MOST_SHOWN - taken),
+{
+    let mut shown: Vec<ShownOffer> = Vec::new();
+    let mut taken = taken;
+    let ghost all = spec_shown_in(offers@, room, facts@, behind, MOST_SHOWN - taken);
+    let mut i = offers.len();
+    proof {
+        assert(offers@.take(i as int) =~= offers@);
+    }
+    while i > 0
+        invariant
+            i <= offers@.len(),
+            all == spec_shown_in(offers@.take(i as int), room, facts@, behind, MOST_SHOWN - taken)
+                + shown@,
+        decreases i,
+    {
+        let ghost here = offers@.take(i as int);
+        assert(here.drop_last() =~= offers@.take(i - 1));
+        i -= 1;
+        let offer = offers[i];
+        if (matches!(offer.phase, OfferPhase::Waiting) && offer.declined) == behind {
+            // One that is being fetched has its place, and so has one that failed for
+            // now where the facts allow it.
+            let certain = matches!(offer.phase, OfferPhase::Fetching | OfferPhase::Failed);
+            if let Some(one) = shown_offer(offer, room, facts, certain || taken < MOST_SHOWN) {
+                if !certain {
+                    taken += 1;
+                }
+                shown.insert(0, one);
+            }
+        }
+    }
+    assert(all =~= shown@);
+    shown
 }
 
 /// HX-20. An offer as the room shows it, if it does. `place` is whether one is

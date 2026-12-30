@@ -49,7 +49,7 @@ use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
-use matrix_sdk::ruma::room::{JoinRule, RoomType};
+use matrix_sdk::ruma::room::{AllowRule, JoinRule, Restricted, RoomType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
     EventId, Int, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, UInt, UserId,
@@ -608,6 +608,21 @@ impl Peer {
         Ok(room.room_id().to_owned())
     }
 
+    /// Lists `child` in `space`, with this peer's server as its `via`.
+    ///
+    /// # Errors
+    ///
+    /// When the peer has no session, the space is unknown or the request
+    /// fails.
+    pub async fn add_child(&self, space: &RoomId, child: &RoomId) -> Result<(), PeerError> {
+        let via = self
+            .client
+            .user_id()
+            .map(|u| u.server_name().to_owned())
+            .ok_or(PeerError::NoSession)?;
+        self.add_to_space(space, child, via).await
+    }
+
     /// Creates a public space named `name`, which anyone may join and whose
     /// children anyone may page, whose children are `children`. Each child
     /// gets an `m.space.child` state event with this peer's server as its
@@ -710,6 +725,44 @@ impl Peer {
                 JoinRule::Knock,
             ))
             .to_raw_any(),
+        ];
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
+    /// Creates an encrypted room named `name` that the members of `space`
+    /// may join by themselves (a `restricted` join rule), whose history is
+    /// `shared`: what a room of a space usually is.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn create_space_members_room(
+        &self,
+        name: &str,
+        space: &RoomId,
+    ) -> Result<OwnedRoomId, PeerError> {
+        let rule = JoinRule::Restricted(Restricted::new(vec![AllowRule::room_membership(
+            space.to_owned(),
+        )]));
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PrivateChat);
+        request.initial_state = vec![
+            InitialStateEvent::with_empty_state_key(
+                RoomEncryptionEventContent::with_recommended_defaults(),
+            )
+            .to_raw_any(),
+            InitialStateEvent::with_empty_state_key(RoomHistoryVisibilityEventContent::new(
+                HistoryVisibility::Shared,
+            ))
+            .to_raw_any(),
+            InitialStateEvent::with_empty_state_key(RoomJoinRulesEventContent::new(rule))
+                .to_raw_any(),
         ];
         let room = self
             .client

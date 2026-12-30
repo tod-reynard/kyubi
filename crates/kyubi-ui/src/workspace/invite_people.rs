@@ -267,7 +267,7 @@ impl Workspace {
     /// The people panel `p`'s dialog lists.
     pub(super) fn render_suggestions(
         &self,
-        p: u64,
+        (p, view): (u64, &str),
         (account, room): (usize, RoomKey),
         people: &Suggestions,
     ) -> Option<AnyElement> {
@@ -275,7 +275,7 @@ impl Workspace {
             return None;
         }
         let t = &self.tokens;
-        let base = format!("kyubi.panel.timeline.{p}.invite.people");
+        let base = format!("kyubi.panel.{view}.{p}.invite.people");
         let count = people.listed.len();
         let chosen = people.selected.and_then(|at| people.listed.get(at));
         let chosen = crate::live_region::selection(

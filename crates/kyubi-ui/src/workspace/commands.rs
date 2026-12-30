@@ -492,11 +492,16 @@ impl Workspace {
                 "timeline::OpenMembers",
                 "timeline::OpenRequests",
                 "manage::Open",
+                "invite::Open",
             ],
         );
         needs(
             matches!(self.nav.tab, Tab::Space(_)),
-            &["timeline::OpenSpaceMembers", "manage::OpenSpace"],
+            &[
+                "timeline::OpenSpaceMembers",
+                "manage::OpenSpace",
+                "invite::OpenSpace",
+            ],
         );
         let manage = self.manage_offers(cx);
         needs(manage.save, &["manage::Save", "manage::Discard"]);
@@ -532,6 +537,15 @@ impl Workspace {
         needs(
             self.person_in_focus(),
             &["person::Open", "person::OpenRight"],
+        );
+        needs(self.may_share_with_somebody(), &["share_history::Open"]);
+        needs(
+            self.has_offered_history(),
+            &["share_history::GetMessages", "share_history::NotNow"],
+        );
+        needs(
+            self.has_lacking_keys(),
+            &["share_history::ShareMissing", "share_history::KeepMissing"],
         );
         let person = self.person_offers();
         needs(person.other, &["person::Message", "person::Verify"]);

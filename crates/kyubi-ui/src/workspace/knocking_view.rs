@@ -55,7 +55,7 @@ const fn ended_text(outcome: Outcome) -> Option<(&'static str, &'static str)> {
 
 /// A room's name in a sentence of kyubi's own: without what reorders text,
 /// which would turn the rest of the sentence around, and cut as names are.
-fn plain_name(name: &str) -> Option<String> {
+pub(super) fn plain_name(name: &str) -> Option<String> {
     shown_reason(name).and_then(|name| shown_name(&name.text))
 }
 

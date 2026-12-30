@@ -496,9 +496,12 @@ impl Workspace {
                         .children(self.render_acting(p, "timeline", cx))
                         .children(self.render_deleting(p, "timeline", cx))
                         .children(self.render_knock(p, "timeline"))
+                        .children(self.render_sharing(p, "timeline"))
                         .children(self.render_failed_invites(p, account, room))
+                        .children(self.render_lacking_keys(p, account, room))
+                        .children(self.render_offered_history(p, account, room))
                         .children(self.render_report(p, &room_name))
-                        .children(self.render_invite(p, &room_name, cx))
+                        .children(self.render_invite(p, "timeline", cx))
                         .children(self.render_poll_dialog(p, cx))
                         .children(self.render_message_text(p))
                         .children(self.render_review(p, model, cx))
@@ -1975,8 +1978,8 @@ impl Workspace {
         let key = r.key.0;
         // D135: every panel's row label ends with the shield's words, as
         // its own node says them.
-        let label = match trust_mark::of(r) {
-            Some((_, words)) => format!("{label}, warning: {words}"),
+        let label = match trust_mark::said(r, Reader::Tree) {
+            Some((words, _)) => format!("{label}, warning: {words}"),
             None => label,
         };
         let label = if run.late {

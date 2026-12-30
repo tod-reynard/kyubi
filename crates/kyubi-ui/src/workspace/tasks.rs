@@ -274,6 +274,10 @@ pub(super) enum What {
     Images(RoomKey),
     /// It fetches missing full member lists for the profile network map (D1071).
     NetworkMembers,
+    /// It shares the older messages of rooms ahead, with so many people
+    /// invited to this space (D1104). The account does it, at times of its
+    /// own.
+    Ahead { space: RoomKey, people: usize },
 }
 
 /// What is done to messages.
@@ -286,7 +290,7 @@ impl What {
     const fn kind(&self) -> Kind {
         match self {
             Self::People { .. } => Kind::People,
-            Self::Rooms { .. } | Self::Read => Kind::Rooms,
+            Self::Rooms { .. } | Self::Ahead { .. } | Self::Read => Kind::Rooms,
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
             Self::Settings(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
@@ -1275,6 +1279,9 @@ impl Workspace {
             // The window keeps the text of its last message alone.
             offers.again &= self.broadcast_goes_again(id);
         }
+        // The account tries again by itself, and not at all once it was
+        // stopped.
+        offers.again &= !matches!(task.what, What::Ahead { .. });
         Some(offers)
     }
 
@@ -1383,7 +1390,8 @@ impl Workspace {
             | What::OnMessages { .. }
             | What::Read
             | What::Settings(_)
-            | What::Images(_) => {}
+            | What::Images(_)
+            | What::Ahead { .. } => {}
         }
         self.task_moved(id, cx);
     }
@@ -1546,7 +1554,7 @@ impl Workspace {
                 self.messages_again(id, (account, room), act, left, window, cx);
             }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
-            What::Save { .. } | What::Images(_) | What::NetworkMembers => {}
+            What::Save { .. } | What::Images(_) | What::Ahead { .. } | What::NetworkMembers => {}
         }
     }
 
@@ -1763,6 +1771,12 @@ impl Workspace {
                 counted(steps, "room", "rooms")
             ),
             What::Save { name } => format!("Fetch {name} to save it"),
+            What::Ahead { space, people } => format!(
+                "Share the older messages of {} with {} invited to {}",
+                counted(steps, "room", "rooms"),
+                counted(*people, "person", "people"),
+                self.task_room_name(task.account, *space)
+            ),
             What::NetworkMembers => {
                 format!("Fetch member lists for {}", counted(steps, "room", "rooms"))
             }

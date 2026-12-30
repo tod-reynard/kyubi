@@ -608,7 +608,7 @@ impl Home {
                 refresh_token: None,
             },
         };
-        let (client, index) = restore(&spec, session).await.expect("the account's client");
+        let (client, beside) = restore(&spec, session).await.expect("the account's client");
         let store = FileStore::new(&self.dir.join("secrets")).expect("fixture store");
         let writer = SessionWriter {
             store: Arc::new(store) as Arc<dyn SecretStore>,
@@ -617,7 +617,8 @@ impl Home {
             key: Arc::clone(&self.key),
         };
         let options = Options {
-            index: Some(index),
+            index: Some(beside.index),
+            sharing: Some(beside.history),
             indexes: Some(self.indexes.clone()),
             room_settings: Some(self.settings()),
             history_times: Some(TIMES),

@@ -74,6 +74,7 @@ fn locked(key: u64, utd: Utd) -> TimelineRow {
             replaces: Replaces::Nothing,
             unsent: None,
             emoji: Arc::default(),
+            shared: None,
         })),
         ..message_row(key, false)
     }

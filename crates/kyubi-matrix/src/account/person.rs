@@ -1422,7 +1422,7 @@ pub(super) const fn rule(send_to: SendTo) -> person::SendTo {
     }
 }
 
-fn own_identity(identity: Option<&UserIdentity>) -> OwnIdentity {
+pub(super) fn own_identity(identity: Option<&UserIdentity>) -> OwnIdentity {
     match identity {
         None => OwnIdentity::Missing,
         Some(identity) if identity.is_verified() => OwnIdentity::Verified,
@@ -1430,7 +1430,7 @@ fn own_identity(identity: Option<&UserIdentity>) -> OwnIdentity {
     }
 }
 
-fn owner_identity(identity: Option<&UserIdentity>) -> OwnerIdentity {
+pub(super) fn owner_identity(identity: Option<&UserIdentity>) -> OwnerIdentity {
     match identity {
         None => OwnerIdentity::Missing,
         Some(identity) if identity.has_verification_violation() => OwnerIdentity::Changed,
@@ -1447,7 +1447,7 @@ pub(super) fn verified(identity: Option<&UserIdentity>) -> Verified {
     }
 }
 
-fn device_facts(device: &Device, this: bool, own_user: bool) -> PersonDevice {
+pub(super) fn device_facts(device: &Device, this: bool, own_user: bool) -> PersonDevice {
     PersonDevice {
         own_user,
         this,

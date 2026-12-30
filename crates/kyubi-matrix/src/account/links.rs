@@ -77,6 +77,7 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
+use super::history_share::OwnJoins;
 use super::moderation::{Failure, Sent, Stop, Tries, failure, once, patiently};
 use super::notify::ProfileIds;
 use super::reach::{OwnAsked, ReachStep, Reaches};
@@ -422,9 +423,22 @@ struct LinksInner {
     /// Where the homeserver may be asked for what a link names (D713), once
     /// the account's actor said it. Without one it isn't asked.
     look_ups: Option<LookUps>,
+    /// Whom to tell of the rooms this device joins (D1107).
+    joins: Option<OwnJoins>,
 }
 
 impl Links {
+    /// Has `joins` told of the rooms joined by a link.
+    pub(super) fn tell(&self, joins: Option<OwnJoins>) {
+        let mut links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        links.joins = joins;
+    }
+
+    fn joins(&self) -> Option<OwnJoins> {
+        let links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        links.joins.clone()
+    }
+
     /// Has account `acct` ask its homeserver for what a link names where
     /// `settings` allow it.
     pub(super) fn look_up_with(&self, acct: AcctId, settings: Option<RoomSettingsLookups>) {
@@ -629,7 +643,9 @@ pub(super) async fn command(
             stop,
             done,
         } => {
-            let joined = join_listed(client, keys, read_only, &href, reason.as_ref(), &stop);
+            let joins = links.joins();
+            let of = (client, keys, read_only);
+            let joined = join_told(of, &href, reason.as_ref(), &stop, joins.as_ref());
             let _gone = done.send(joined.await);
             return;
         }
@@ -758,7 +774,14 @@ async fn carry_out(
         }
         LinkOpens::Join => {
             read_only.check_account(Act::Join).await?;
+            let before = match links.joins() {
+                Some(joins) => Some(joins.before(None).await),
+                None => None,
+            };
             let joined = join(client, &uri, link.reason).await;
+            if let (Some(before), Ok(room)) = (before, &joined) {
+                before.joined(room);
+            }
             log_events::ended!(
                 joined.is_ok(), info | warn,
                 name: log_events::ACCOUNT_LINK_JOINED,
@@ -1118,6 +1141,17 @@ pub async fn join_listed(
     reason: Option<&Reason>,
     stop: &Stop,
 ) -> Result<(), Failure> {
+    join_told((client, keys, read_only), href, reason, stop, None).await
+}
+
+/// As [`join_listed`], and tells `joins` of the room.
+pub(super) async fn join_told(
+    (client, keys, read_only): (&Client, &Keys, &ReadOnly),
+    href: &str,
+    reason: Option<&Reason>,
+    stop: &Stop,
+    joins: Option<&OwnJoins>,
+) -> Result<(), Failure> {
     let mut tries = Tries::new(stop, vec![0]);
     loop {
         let _kept = tries.stop.keep().await?;
@@ -1145,18 +1179,23 @@ pub async fn join_listed(
             Some(RoomState::Joined) if reason.is_some() => return Err(Failure::ReasonForJoined),
             _ => {}
         }
+        let before = match joins {
+            Some(joins) => Some(joins.before(None).await),
+            None => None,
+        };
         let sent = if let Some(room) = invited {
+            let id_of = room.room_id().to_owned();
             let join = Box::pin(with_the_sdk(client, &id, &via));
             match tries.sdk(JOIN_WAITS, join).await {
                 Ok(Sent::Paused) => Sent::Paused,
-                Ok(Sent::Got(Ok(_joined))) => Sent::Got(()),
+                Ok(Sent::Got(Ok(_joined))) => Sent::Got(id_of),
                 // What the SDK does after the request may fail, or its
                 // answer be lost: whether the account joined is read from
                 // the room.
                 Ok(Sent::Got(Err(_))) | Err(Failure::Unclear)
                     if room.state() == RoomState::Joined =>
                 {
-                    Sent::Got(())
+                    Sent::Got(id_of)
                 }
                 Ok(Sent::Got(Err(error))) => return Err(failure(&error)),
                 Err(failure) => return Err(failure),
@@ -1167,10 +1206,18 @@ pub async fn join_listed(
             request.reason = Reason::field(reason);
             let request = client.send(request).with_request_config(once());
             tries
-                .act(async move { request.await.map(|_joined| ()).map_err(Into::into) })
+                .act(async move {
+                    request
+                        .await
+                        .map(|joined| joined.room_id)
+                        .map_err(Into::into)
+                })
                 .await?
         };
-        if let Sent::Got(()) = sent {
+        if let Sent::Got(room) = sent {
+            if let Some(before) = before {
+                before.joined(&room);
+            }
             tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = true);
             return Ok(());
         }

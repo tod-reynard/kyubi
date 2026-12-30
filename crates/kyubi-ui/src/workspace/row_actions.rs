@@ -802,7 +802,9 @@ pub(crate) fn undecryptable_text(row: &TimelineRow) -> String {
     let why = match row.source.as_deref().and_then(|s| s.utd) {
         None => return UNDECRYPTABLE_TEXT.to_owned(),
         Some(Utd::KeyMissing) => "Waiting for this message's key",
-        Some(Utd::SentBeforeJoined) => "Sent before this account joined the room, so it has no key",
+        Some(Utd::SentBeforeJoined) => {
+            "Sent before this account joined the room, so it has no key; a member who can read it may share the key (/sharehistory in Kyubi)"
+        }
         Some(Utd::HistoryWithoutBackup) => {
             "Sent before this device existed, and there is no key backup to read it from"
         }
@@ -930,6 +932,7 @@ mod tests {
                 latest_edit: None,
                 encrypted: true,
                 shield: Shield::None,
+                shared: None,
                 html: None,
                 caption_html: None,
                 addressed: None,

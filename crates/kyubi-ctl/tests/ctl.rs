@@ -217,11 +217,13 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             attachment: None,
             invite: None,
             failed_invites: Vec::new(),
+            offered_history: Vec::new(),
             invitation: None,
             put_out: None,
             leaving: None,
             members: None,
             threads: None,
+            lacking_keys: None,
         }),
     };
     Snapshot {
@@ -277,6 +279,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         acting: None,
         deleting: None,
         knock: None,
+        sharing_history: None,
         requests: Vec::new(),
     }
 }

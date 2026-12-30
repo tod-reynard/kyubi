@@ -426,6 +426,46 @@ expression: s
         ]
       }
     },
+    "encryption.share_after_join": {
+      "description": "An invitation to a space can share the older messages of its rooms\nahead. If more is written there before the person joins, they lack\nthe keys to it. This is what the invitation starts with; you can\nchoose something else on each one.",
+      "type": "string",
+      "enum": [
+        "never",
+        "ask",
+        "with-my-next-message",
+        "when-they-join"
+      ],
+      "enumDescriptions": [
+        "Nothing is shared, and nothing is said.",
+        "A notice in the room asks you.",
+        "The keys go when you next write in the room.",
+        "The keys go as soon as they join. That tells them, and the\nhomeserver, that you are online."
+      ],
+      "markdownEnumDescriptions": [
+        "Nothing is shared, and nothing is said.",
+        "A notice in the room asks you.",
+        "The keys go when you next write in the room.",
+        "The keys go as soon as they join. That tells them, and the\nhomeserver, that you are online."
+      ],
+      "title": "Messages written after a space invitation",
+      "markdownDescription": "An invitation to a space can share the older messages of its rooms\nahead. If more is written there before the person joins, they lack\nthe keys to it. This is what the invitation starts with; you can\nchoose something else on each one.",
+      "default": "ask",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "security",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "ask",
+          "with-my-next-message",
+          "when-they-join"
+        ]
+      }
+    },
     "fixture.derive.velocity": {
       "type": "integer",
       "format": "uint32",
@@ -2190,6 +2230,46 @@ expression: s
               "verified-devices",
               "cross-signed-devices",
               "all-devices"
+            ]
+          }
+        },
+        "share_after_join": {
+          "description": "An invitation to a space can share the older messages of its rooms\nahead. If more is written there before the person joins, they lack\nthe keys to it. This is what the invitation starts with; you can\nchoose something else on each one.",
+          "type": "string",
+          "enum": [
+            "never",
+            "ask",
+            "with-my-next-message",
+            "when-they-join"
+          ],
+          "enumDescriptions": [
+            "Nothing is shared, and nothing is said.",
+            "A notice in the room asks you.",
+            "The keys go when you next write in the room.",
+            "The keys go as soon as they join. That tells them, and the\nhomeserver, that you are online."
+          ],
+          "markdownEnumDescriptions": [
+            "Nothing is shared, and nothing is said.",
+            "A notice in the room asks you.",
+            "The keys go when you next write in the room.",
+            "The keys go as soon as they join. That tells them, and the\nhomeserver, that you are online."
+          ],
+          "title": "Messages written after a space invitation",
+          "markdownDescription": "An invitation to a space can share the older messages of its rooms\nahead. If more is written there before the person joins, they lack\nthe keys to it. This is what the invitation starts with; you can\nchoose something else on each one.",
+          "default": "ask",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "ask",
+              "with-my-next-message",
+              "when-they-join"
             ]
           }
         }

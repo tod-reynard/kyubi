@@ -420,11 +420,22 @@ impl Workspace {
             };
             notes.push(Note::plain(Kind::Late, words));
         }
-        if let Some((level, words)) = trust_mark::of(r) {
-            notes.push(Note::plain(
-                Kind::Shield(level, words),
-                trust_mark::capitalised(words),
-            ));
+        if let Some((level, words)) = trust_mark::of(r)
+            && let Some((text, id)) = trust_mark::said(r, reader)
+        {
+            // A name or a user ID that comes first stays as it is written.
+            let shared = r.source.as_deref().is_some_and(|s| s.shared.is_some());
+            let named = shared && level == Level::Grey;
+            notes.push(Note {
+                kind: Kind::Shield(level, words),
+                text: if named {
+                    text
+                } else {
+                    trust_mark::capitalised(&text)
+                },
+                ids: id.into_iter().collect(),
+                also: None,
+            });
         }
         if r.edited {
             notes.push(Note::plain(Kind::Edited, "Edited"));

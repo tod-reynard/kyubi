@@ -362,6 +362,10 @@ mod settings;
 #[cfg(test)]
 mod settings_tabs_tests;
 mod several_messages;
+mod share_ahead;
+mod share_ahead_view;
+mod share_history;
+mod share_history_view;
 mod shared_rooms;
 #[cfg(test)]
 mod sidebar_tests;
@@ -441,6 +445,7 @@ mod view_place;
 #[cfg(test)]
 mod view_tests;
 mod vim;
+mod visits;
 #[cfg(test)]
 mod walk_tests;
 mod wheel;
@@ -504,6 +509,10 @@ pub use room_settings::actions as room_settings_actions;
 use row_actions::{Act, TimelineUi};
 pub use search::actions as search_actions;
 pub use settings::actions as account_settings_actions;
+pub use share_ahead::AheadSnap;
+pub use share_ahead::actions as share_ahead_actions;
+pub use share_history::actions as share_history_actions;
+pub use share_history::{LackingKeysSnap, OfferedHistorySnap, SharingSnap};
 pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
@@ -905,6 +914,11 @@ pub struct Workspace {
     /// The question before a request to join, and what became of the
     /// accounts' own requests (`knocking.rs`).
     knocking: knocking::KnockUi,
+    /// The question before older messages are shared, and what others offer
+    /// (`share_history.rs`).
+    share_history: share_history::ShareHistoryUi,
+    /// Which room the user went to.
+    visits: visits::Visits,
     /// The requests to join that the accounts may answer (`requests.rs`).
     requests: requests::RequestsUi,
     /// The poll dialogs of timeline panels (`poll_dialog.rs`).
@@ -1085,6 +1099,7 @@ impl Workspace {
         let id = window.window_handle().window_id();
         let counted = cx.observe_keystrokes(move |this: &mut Self, event, window, cx| {
             if window.window_handle().window_id() == id {
+                this.visits.press();
                 this.count_ends(event, window, cx);
             }
         });
@@ -1236,6 +1251,8 @@ impl Workspace {
             acting: acting::ActingUi::default(),
             deleting: deleting::DeletingUi::default(),
             knocking: knocking::KnockUi::default(),
+            share_history: share_history::ShareHistoryUi::default(),
+            visits: visits::Visits::default(),
             requests: requests::RequestsUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
             broadcasts: broadcast::Broadcasts::default(),
@@ -1609,6 +1626,7 @@ impl Workspace {
             + self.acting.pending()
             + self.deleting.pending()
             + self.knocking.pending()
+            + self.share_history.pending()
             + self.manage.pending()
             + self.manager.pending
             + self.broadcast_busy()
@@ -2572,6 +2590,7 @@ impl Workspace {
         self.acting.keep(&live);
         self.deleting.keep(&live);
         self.knocking.keep(&live);
+        self.share_history.keep(&live);
         self.file_facts.keep(&live);
         self.keep_poll_dialogs(&live, cx);
         self.text_dialogs.keep(&live);
@@ -2771,6 +2790,7 @@ impl Workspace {
         all.extend(self.acting.panel_keys());
         all.extend(self.deleting.panel_keys());
         all.extend(self.knocking.panel_keys());
+        all.extend(self.share_history.panel_keys());
         all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
@@ -2837,6 +2857,7 @@ impl Workspace {
             || self.acting.question(panel).is_some()
             || self.deleting.question(panel).is_some()
             || self.knocking.question(panel).is_some()
+            || self.share_history.question(panel).is_some()
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -3188,6 +3209,7 @@ impl Workspace {
             acting: self.acting_snap(cx),
             deleting: self.deleting_snap(cx),
             knock: self.knock_snap(cx),
+            sharing: self.sharing_snap(),
             requests: self.requests_snap(),
             notifications: {
                 let (delivery, posted, withheld) = crate::notify::counts(cx);
@@ -3427,8 +3449,10 @@ impl Workspace {
                     link: self.link_snap(panel.raw()),
                     poll: self.poll_draft_snap(panel.raw(), cx),
                     attachment: self.review_snap(panel.raw(), cx).map(Box::new),
-                    invite: self.invite_snap(panel.raw(), cx),
+                    invite: self.invite_snap(panel.raw(), cx).map(Box::new),
                     failed_invites: self.failed_invites_snap(account, room),
+                    offered_history: self.offered_history_snap(account, room),
+                    lacking_keys: self.lacking_keys_snap(account, room),
                     invitation: self.invitation_snap(account, room).map(Box::new),
                     put_out: self.put_out_snap(account, room),
                     leaving: self.leaving_snap(panel.raw(), cx).map(Box::new),
@@ -3720,9 +3744,12 @@ impl Workspace {
                 // Before a room is left, its question alone takes keys.
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
                 _ if self.room_commands.asks(panel.raw()) => "RoomsQuestion",
-                _ if self.acting.question(panel.raw()).is_some() => "Acting",
+                _ if self.acting.question(panel.raw()).is_some() => {
+                    self.acting.key_context(panel.raw())
+                }
                 _ if self.deleting.question(panel.raw()).is_some() => "DeletingMessages",
                 _ if self.knocking.question(panel.raw()).is_some() => "KnockQuestion",
+                _ if self.share_history.question(panel.raw()).is_some() => "SharingHistory",
                 PanelKind::Timeline(account, room) if self.request_ended(account, room) => {
                     "Invitation request_ended"
                 }
@@ -4187,7 +4214,10 @@ impl Workspace {
             };
             let knock = match kind {
                 PanelKind::Timeline(..) => None,
-                _ => self.render_knock(panel.raw(), view),
+                _ => self
+                    .render_knock(panel.raw(), view)
+                    .or_else(|| self.render_sharing(panel.raw(), view))
+                    .or_else(|| self.render_invite(panel.raw(), view, cx)),
             };
             group = group.child(
                 body.children(acting)
@@ -4630,6 +4660,7 @@ impl Render for Workspace {
         self.reconcile_focused(cx);
         self.reconcile_members(window, cx);
         self.note_requests_seen(window);
+        self.note_visit(window);
         self.reconcile_manage(window, cx);
         self.reconcile_search(window, cx);
         self.reconcile_room_info();
@@ -4683,7 +4714,10 @@ impl Render for Workspace {
                     cx.stop_propagation();
                 }
             }))
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.drop_count()))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.visits.press();
+                this.drop_count();
+            }))
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
                 this.held_keys.borrow_mut().released(&event.keystroke);
             }))
@@ -6305,8 +6339,13 @@ impl Render for Workspace {
             .map(|d| acting::on_actions(d, cx))
             .map(|d| deleting::on_actions(d, cx))
             .map(|d| knocking::on_actions(d, cx))
+            .map(|d| share_history::on_actions(d, cx))
+            .map(|d| share_ahead::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
+            .on_action(cx.listener(|this, _: &invites::actions::OpenSpace, w, cx| {
+                this.open_space_invite(w, cx);
+            }))
             .on_action(cx.listener(|this, _: &invites::actions::Open, w, cx| {
                 this.open_invite(w, cx);
             }))
@@ -7192,6 +7231,22 @@ impl Workspace {
             // room's timelines (`invites.rs`).
             kyubi_matrix::account::actor::AccountEvent::InviteFailed { invite, room } => {
                 this.invite_failed(index, invite, room, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::OfferedHistory { room, offers } => {
+                this.history_offered(index, room, offers, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::LackingKeys { room, people } => {
+                this.keys_lacking(index, room, people, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::SharingAhead(run) => {
+                this.shares_ahead(index, run, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::AheadNotNoted { space } => {
+                this.ahead_not_noted(index, space);
                 None
             }
             // The account's verifications and its device,

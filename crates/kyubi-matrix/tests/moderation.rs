@@ -299,6 +299,7 @@ impl Fixture {
             pattern: false,
             yes: false,
             unshared: false,
+            ahead: Vec::new(),
         }
     }
 

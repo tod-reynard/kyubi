@@ -325,6 +325,10 @@ pub struct Snapshot {
     /// (D740, protocol 71).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub knock: Option<KnockSnapshot>,
+    /// The question before a room's older messages are shared with somebody
+    /// in it, while it is open (D1100, protocol 84).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharing_history: Option<SharingHistorySnapshot>,
     /// The rooms somebody asks to join whom an account may answer (D742,
     /// protocol 71).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -392,6 +396,84 @@ pub struct KnockSnapshot {
     pub reason_chars: usize,
 }
 
+/// The question before a room's older messages are shared with somebody in
+/// it (D1100): nobody by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SharingHistorySnapshot {
+    /// The panel it stands in.
+    pub panel: u64,
+    /// `room:<n>`: the room.
+    pub room: String,
+    /// `user:<n>`: the person.
+    pub user: String,
+    /// Whether the keys are on their way.
+    pub sending: bool,
+    /// How many of the person's devices get nothing for want of their
+    /// signature.
+    pub not_signed: usize,
+    /// How many get nothing because the user blocked them.
+    pub blocked: usize,
+    /// Whether somebody else in the room has their name: `nobody`,
+    /// `not_read` or `somebody`.
+    pub same_name: String,
+    /// `verified`, `not_verified` or `replaced`: how the user knows them.
+    pub known_as: String,
+}
+
+/// Older messages that somebody offers in a room (D1101): nobody by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct OfferedHistorySnapshot {
+    /// `offer:<k>`: the key `share_history::GetMessages` and `NotNow` take
+    /// as `{"offer": k}`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `user:<n>`: who offers them.
+    pub user: String,
+    /// `verified`, `not_verified` or `replaced`: how the user knows them;
+    /// none where they could not be approved any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_as: Option<String>,
+    /// `waiting`, `fetching`, `failed` or `dismissed`.
+    pub phase: String,
+}
+
+/// Whom the user invited to a space and who lacks keys to a room's messages
+/// (D1107): nobody by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LackingKeysSnapshot {
+    /// `user:<n>` of each.
+    pub people: Vec<String>,
+    /// Whether the keys are on their way.
+    pub sharing: bool,
+}
+
+/// What goes along with an invitation to a space (D1105): no room by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SharingAheadSnapshot {
+    /// Each room whose older messages can go along.
+    pub rooms: Vec<SharingAheadRoomSnapshot>,
+    /// Whether the rooms are listed, to choose among them.
+    pub listed: bool,
+    /// The place of the room the keys are on, while they are listed.
+    pub selected: Option<usize>,
+    /// What becomes of messages written after the invitation: `ask`,
+    /// `with-my-next-message`, `when-they-join` or `never`.
+    pub after: String,
+    /// How many more rooms the space has that can't go along.
+    pub left_out: usize,
+    /// How many of the people get nothing, for want of an identity.
+    pub without_identity: usize,
+}
+
+/// One room whose older messages can go along with an invitation.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SharingAheadRoomSnapshot {
+    /// `room:<k>`.
+    pub room: String,
+    /// Whether they do.
+    pub ticked: bool,
+}
+
 /// Who asks to join one room (D742): nobody by name.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RequestsSnapshot {
@@ -429,6 +511,10 @@ pub struct ActingSnapshot {
     pub space_rooms: Option<bool>,
     /// The reason's length.
     pub reason_chars: usize,
+    /// The older messages that go along with an invitation to a space;
+    /// none where none can (protocol 85).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<SharingAheadSnapshot>,
 }
 
 /// One person in one room of the question before people are acted on.
@@ -909,6 +995,14 @@ pub enum PanelModel {
         /// wait for the user's choice, oldest first (protocol 20).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         failed_invites: Vec<FailedInviteSnapshot>,
+        /// The older messages that others offer in the room (D1101,
+        /// protocol 84).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        offered_history: Vec<OfferedHistorySnapshot>,
+        /// Whom the user invited to a space and who lacks keys to messages
+        /// of this room (D1107, protocol 85).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lacking_keys: Option<LackingKeysSnapshot>,
         /// The invitation shown in the place of the rows, or the account's
         /// request to join (D280, protocol 39).
         #[serde(default)]

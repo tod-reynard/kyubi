@@ -22,8 +22,11 @@ use std::time::Duration;
 use eyeball_im::Vector;
 use kyubi_core::device_name::NameDialog;
 use kyubi_core::egress::Stage;
+use kyubi_core::history_ahead::AfterJoin;
+use kyubi_core::history_share::ShareYes;
 use kyubi_core::identity_reset::ResetStep;
 use kyubi_core::key_pool::EnabledRead;
+use kyubi_core::moderation::Act;
 use kyubi_core::network::Environment;
 use kyubi_e2e_peer::relay::{Fault, Relay};
 use kyubi_e2e_peer::{Fixture, Peer, PeerError};
@@ -36,10 +39,19 @@ use kyubi_matrix::account::crypto::{
     IdentityStatus, InviteKey, Invitee, OtherUser, RecoveryKey, VerificationStep,
 };
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
+use kyubi_matrix::account::history_share::ahead::{
+    AheadChoice, AheadPlan, AheadRun, AheadStep, LackingKeys,
+};
+use kyubi_matrix::account::history_share::offers::{OfferedHistory, TakeOutcome, Taken};
+use kyubi_matrix::account::history_share::{HistoryCommand, ShareEnd, ShareOutcome};
 use kyubi_matrix::account::identities::{IdentityChange, IdentityNotice};
 use kyubi_matrix::account::identity_reset::{
     Cause, Outcome, ResetMove, ResetReport, ResetStage, Said,
 };
+use kyubi_matrix::account::links::{LinkCommand, LinkOutcome};
+use kyubi_matrix::account::members::{MembersCommand, Membership};
+use kyubi_matrix::account::moderation::{self, Answer, Batch, ModerationCommand};
+use kyubi_matrix::account::own_users::{EveryAccount, OwnUsers};
 use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
@@ -47,9 +59,10 @@ use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendFailure, SendState, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::account::steer::stopper;
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::account::{
-    AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, url_parts,
+    AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, restore, url_parts,
 };
 use kyubi_matrix::key_pool::{KeyLookup, KeyPool};
 use kyubi_matrix::reason::Reason;
@@ -165,6 +178,12 @@ struct Account {
     new_key: Option<RecoveryKey>,
     /// The rows of each open thread timeline.
     threads: HashMap<ThreadKey, Vector<TimelineRow>>,
+    /// What others offer to share of each room (D1101).
+    offers: HashMap<RoomKey, Vec<OfferedHistory>>,
+    /// What went along with invitations to spaces (D1104).
+    ahead: Vec<AheadRun>,
+    /// Who lacks keys of each room (D1105).
+    lacking: HashMap<RoomKey, Vec<LackingKeys>>,
     /// What the open rooms say of changed identities.
     notices: HashMap<RoomKey, IdentityNotice>,
 }
@@ -216,10 +235,29 @@ impl Account {
             threading: kyubi_matrix::account::Threading::Off,
             versions: kyubi_matrix::account::Versions::Discover,
         };
-        let (client, _session) =
+        let (mut client, session) =
             login_password(&spec, &user.localpart, &user.password, &|_host| {})
                 .await
                 .expect("kyubi logs in to the harness through its own constructors");
+        let mut history = None;
+        let mut own_users = None;
+        if how.shares_history {
+            // As the account manager does it: sharing needs the store that
+            // the client holds, and the list of the user's own accounts.
+            drop(client);
+            let restored = restore(&spec, session).await.expect("the session restores");
+            client = restored.0;
+            // Of the accounts in this test each kyubi holds its own alone.
+            let held = vec![user.user_id.clone()];
+            let every = EveryAccount::new(move || {
+                let held = held.clone();
+                async move { Some(held) }
+            });
+            history = Some(restored.1.history.with_accounts(every));
+            let users = OwnUsers::new();
+            users.record(acct, "own", &user.user_id);
+            own_users = Some(users.profile("own"));
+        }
         let writer = SessionWriter {
             store,
             data: dirs.data.clone(),
@@ -243,9 +281,10 @@ impl Account {
             }),
             notify: None,
             facts_timer: None,
-            own_users: None,
+            own_users,
             linked: None,
             index: None,
+            sharing: history,
             indexes: None,
             restart_bounds: None,
             history_times: None,
@@ -270,6 +309,9 @@ impl Account {
             reset: None,
             new_key: None,
             threads: HashMap::new(),
+            offers: HashMap::new(),
+            ahead: Vec::new(),
+            lacking: HashMap::new(),
             notices: HashMap::new(),
         }
     }
@@ -296,6 +338,13 @@ impl Account {
             AccountEvent::InviteFailed { invite, .. } => self.failed_invites.push(invite),
             AccountEvent::IdentityReset(report) => self.reset = Some(report),
             AccountEvent::NewRecoveryKey(key) => self.new_key = Some(key),
+            AccountEvent::OfferedHistory { room, offers } => {
+                self.offers.insert(room, offers);
+            }
+            AccountEvent::SharingAhead(run) => self.ahead.push(run),
+            AccountEvent::LackingKeys { room, people } => {
+                self.lacking.insert(room, people);
+            }
             AccountEvent::Threads(ThreadEvent::Timeline { thread, diffs, .. }) => {
                 let rows = self.threads.entry(thread).or_default();
                 for diff in diffs {
@@ -357,6 +406,7 @@ impl Account {
             | AccountEvent::PutOutNotifies(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
+            | AccountEvent::AheadNotNoted { .. }
             | AccountEvent::OwnIdentity { .. }
             | AccountEvent::ServiceStatus { .. } => {}
         }
@@ -635,6 +685,8 @@ struct How {
     /// `composer.confirm_send` for every room; none, and the account has no
     /// settings route.
     confirm_send: Option<&'static str>,
+    /// Whether it can share a room's older messages and take them (D1100).
+    shares_history: bool,
 }
 
 impl How {
@@ -2526,6 +2578,370 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
             |k| bodies.iter().all(|b| k.shows(b)),
         )
         .await;
+    // MSC4268 has a client say whose word that is (B1240).
+    let by = Some(a.user_id.to_string());
+    assert_eq!(sharers(&invitee, at_invitee, &bodies), [by.clone(), by]);
+}
+
+/// The rows of the older messages `bodies` that `a` shows in `room`, each as
+/// the user ID and name of who shared its key.
+fn sharers(a: &Account, room: RoomKey, bodies: &[String]) -> Vec<Option<String>> {
+    let shared = |body: &String| {
+        let source = a.row_of(room, body)?.source.as_ref()?;
+        let shared = source.shared.as_ref()?;
+        Some(shared.by.user_id().to_owned())
+    };
+    bodies.iter().map(shared).collect()
+}
+
+/// D1100 to D1102, in the case the design starts from: a room of a space
+/// that its members join by themselves. Whoever joined can read nothing said
+/// before; another member shares the keys, nothing is fetched until the user
+/// says so, and each message then says who shared its key.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_member_shares_history_with_somebody_who_joined_through_the_space() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "keys-a").await;
+    let b = new_user(&fixture, "keys-b").await;
+    let how = || How {
+        shares_history: true,
+        ..How::default()
+    };
+    let mut sharer = Account::login_with(&fixture.homeserver, &a, "keys-a", how()).await;
+    let mut joiner = Account::login_with(&fixture.homeserver, &b, "keys-b", how()).await;
+    let creator = new_user(&fixture, "keys-space").await;
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &creator.localpart,
+        &creator.password,
+        None,
+    )
+    .await
+    .expect("the creator logs in");
+    let both = [a.user_id.clone(), b.user_id.clone()];
+    let space = peer
+        .create_space("keys-space", &both, &[])
+        .await
+        .expect("the creator makes a space");
+    let room_id = peer
+        .create_space_members_room("keys-room", &space)
+        .await
+        .expect("the creator makes a room for its members");
+
+    let at_sharer = joined_through_the_space(&mut sharer, &room_id).await;
+    let bodies = [
+        format!("before one {}", fixture.run_id),
+        format!("before two {}", fixture.run_id),
+    ];
+    for body in &bodies {
+        sharer.send(at_sharer, body).await;
+    }
+    let at_joiner = joined_through_the_space(&mut joiner, &room_id).await;
+    joiner
+        .until("the older messages, which it cannot read", |k| {
+            let rows = k.rows.get(&at_joiner);
+            let hidden = |r: &&TimelineRow| matches!(r.content, RowContent::Undecryptable);
+            rows.is_some_and(|rows| rows.iter().filter(hidden).count() == bodies.len())
+        })
+        .await;
+
+    let deadline = tokio::time::Instant::now() + STEP;
+    let person = loop {
+        let members = sharer
+            .ask(|done| {
+                Command::Members(MembersCommand::Everybody {
+                    room: at_sharer,
+                    done,
+                })
+            })
+            .await;
+        let found = members
+            .into_iter()
+            .flatten()
+            .find(|m| m.user_id == b.user_id && m.membership == Membership::Joined);
+        if let Some(member) = found {
+            break member.user;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "the joiner is seen");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    let share = |yes| {
+        move |done| {
+            Command::ShareHistory(HistoryCommand::Share {
+                room: at_sharer,
+                user: person,
+                yes,
+                done,
+            })
+        }
+    };
+    let first: ShareOutcome = sharer.ask(share(ShareYes::NotAsked)).await;
+    let Ok(ShareEnd::Ask(mentions)) = first else {
+        unreachable!("the user is asked first: {first:?}");
+    };
+    let sent = sharer.ask(share(ShareYes::Answered(mentions))).await;
+    assert!(
+        matches!(sent, Ok(ShareEnd::Sent { devices: 1, sessions }) if sessions >= 1),
+        "{sent:?}"
+    );
+
+    joiner
+        .until_within("the offer", TO_DEVICE_STEP, |k| {
+            k.offers.get(&at_joiner).is_some_and(|o| !o.is_empty())
+        })
+        .await;
+    let offer = joiner.offers[&at_joiner][0].clone();
+    assert_eq!(offer.user_id, a.user_id.as_str());
+    assert!(!joiner.shows(&bodies[0]), "nothing is fetched unasked");
+    let shown_as = offer.known_as.expect("it can be approved");
+    let taken: TakeOutcome = joiner
+        .ask(|done| {
+            Command::ShareHistory(HistoryCommand::Take {
+                key: offer.key,
+                shown_as,
+                done,
+            })
+        })
+        .await;
+    assert!(
+        matches!(taken, Ok(Taken::Here { sessions }) if sessions >= 1),
+        "{taken:?}"
+    );
+    joiner
+        .until("the older messages to decrypt", |k| {
+            bodies.iter().all(|b| k.shows(b)) && k.offers[&at_joiner].is_empty()
+        })
+        .await;
+    let by = Some(a.user_id.to_string());
+    assert_eq!(
+        sharers(&joiner, at_joiner, &bodies),
+        [by.clone(), by],
+        "each says who shared its key"
+    );
+    assert_eq!(sharers(&sharer, at_sharer, &bodies), [None, None]);
+}
+
+/// Has `account` accept the invitation to `keys-space` and then join
+/// `room_id` by itself, which that space's members may, and opens it.
+async fn joined_through_the_space(account: &mut Account, room_id: &OwnedRoomId) -> RoomKey {
+    let space = account.room("keys-space").await;
+    account.join(space).await;
+    joined_by_link(account, room_id, "keys-room").await
+}
+
+/// Has `account` join `room_id`, which has the name `name`, by its address,
+/// and opens it as the user does.
+async fn joined_by_link(account: &mut Account, room_id: &OwnedRoomId, name: &str) -> RoomKey {
+    let server = room_id.server_name().map_or("localhost", |s| s.as_str());
+    let link = format!("https://matrix.to/#/{room_id}?via={server}");
+    let opened: LinkOutcome = account
+        .ask(|done| {
+            Command::Links(LinkCommand::Open {
+                href: link,
+                confirmed: true,
+                reason: None,
+                own: None,
+                done,
+            })
+        })
+        .await;
+    opened.expect("a member of the space joins the room");
+    let room = account.room(name).await;
+    account.open(room);
+    account
+        .handle
+        .command(Command::ShareHistory(HistoryCommand::Visited { room }))
+        .expect("the actor takes commands");
+    room
+}
+
+/// D1104 to D1107: an invitation to a space takes the older messages of the
+/// two rooms ticked on it along. Whoever accepts it reads both after joining
+/// them, without a question. A message that somebody wrote in between is
+/// missing, the inviter's room says so, and sharing from there closes the
+/// gap.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_space_invitation_shares_the_history_of_its_rooms() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "ahead-a").await;
+    let b = new_user(&fixture, "ahead-b").await;
+    let how = || How {
+        shares_history: true,
+        ..How::default()
+    };
+    let mut inviter = Account::login_with(&fixture.homeserver, &a, "ahead-a", how()).await;
+    let mut invited = Account::login_with(&fixture.homeserver, &b, "ahead-b", how()).await;
+    let creator = new_user(&fixture, "ahead-space").await;
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &creator.localpart,
+        &creator.password,
+        None,
+    )
+    .await
+    .expect("the creator logs in");
+    let space_id = peer
+        .create_space("keys-space", std::slice::from_ref(&a.user_id), &[])
+        .await
+        .expect("the creator makes a space");
+    let names = ["ahead-one", "ahead-two"];
+    let mut ids = Vec::new();
+    for name in names {
+        let room = peer
+            .create_space_members_room(name, &space_id)
+            .await
+            .expect("the creator makes a room for its members");
+        peer.add_child(&space_id, &room)
+            .await
+            .expect("the space lists the room");
+        ids.push(room);
+    }
+    let space = inviter.room("keys-space").await;
+    inviter.join(space).await;
+    let bodies = names.map(|name| format!("before in {name} {}", fixture.run_id));
+    let mut rooms = Vec::new();
+    for (at, name) in names.into_iter().enumerate() {
+        let room = joined_by_link(&mut inviter, &ids[at], name).await;
+        inviter.send(room, &bodies[at]).await;
+        rooms.push(room);
+    }
+
+    let person = inviter
+        .ask(|done| {
+            Command::Moderation(ModerationCommand::Person {
+                id: b.user_id.to_string(),
+                done,
+            })
+        })
+        .await
+        .expect("it is a user ID");
+    let deadline = tokio::time::Instant::now() + STEP;
+    let plan = loop {
+        let plans: Vec<AheadPlan> = inviter
+            .ask(|done| {
+                Command::ShareHistory(HistoryCommand::AheadRooms {
+                    spaces: vec![space],
+                    people: vec![person],
+                    done,
+                })
+            })
+            .await;
+        let whole = |p: &AheadPlan| p.rooms.len() == 2 && p.people[0].1.is_some();
+        if let Some(plan) = plans.into_iter().find(whole) {
+            break plan;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "both rooms can go");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    let (_stopper, stop) = stopper();
+    let (answers, mut answered) = mpsc::unbounded_channel();
+    inviter
+        .handle
+        .command(Command::Moderation(ModerationCommand::Act {
+            batch: Batch {
+                act: Act::Invite,
+                pairs: vec![moderation::Pair {
+                    room: space,
+                    user: person,
+                    agreed: None,
+                    own: None,
+                }],
+                reason: None,
+                answers: false,
+                pattern: false,
+                yes: false,
+                unshared: false,
+                ahead: vec![Arc::new(AheadChoice {
+                    space,
+                    rooms: plan.rooms.iter().map(|room| (*room, true)).collect(),
+                    after_join: AfterJoin::Ask,
+                    people: vec![(person, plan.people[0].1.expect("it is known"))],
+                })],
+            },
+            stop,
+            answers,
+        }))
+        .expect("the actor takes commands");
+    assert_eq!(answered.recv().await, Some((0, Answer::Done)));
+    inviter
+        .until("the rooms to go", |k| !k.ahead.is_empty())
+        .await;
+    let mut run = inviter.ahead.remove(0);
+    for at in 0..2 {
+        let step = tokio::time::timeout(STEP, run.steps.recv())
+            .await
+            .expect("a room goes in time");
+        assert_eq!(step, Some((at, AheadStep::Shared(1))));
+    }
+
+    // What the creator writes now has a key that nobody shared.
+    let between = format!("in between {}", fixture.run_id);
+    peer.send_text(&ids[0], &between)
+        .await
+        .expect("the creator writes");
+    inviter
+        .until("the creator's message", |k| k.shows(&between))
+        .await;
+
+    let at_invited = invited.room("keys-space").await;
+    invited.join(at_invited).await;
+    let first = joined_by_link(&mut invited, &ids[0], names[0]).await;
+    invited
+        .until_within("the first room to be read", TO_DEVICE_STEP, |k| {
+            k.shows(&bodies[0])
+        })
+        .await;
+    let second = joined_by_link(&mut invited, &ids[1], names[1]).await;
+    invited
+        .until_within("the second room to be read", TO_DEVICE_STEP, |k| {
+            k.shows(&bodies[1])
+        })
+        .await;
+    let asked = |k: &Account, room| k.offers.get(&room).is_some_and(|o| !o.is_empty());
+    assert!(!asked(&invited, first) && !asked(&invited, second));
+    let by = Some(a.user_id.to_string());
+    assert_eq!(sharers(&invited, first, &bodies[..1]), [by]);
+    assert!(!invited.shows(&between), "that key was not shared");
+
+    inviter
+        .until("the room to say who lacks keys", |k| {
+            k.lacking.get(&rooms[0]).is_some_and(|l| !l.is_empty())
+        })
+        .await;
+    let lacking = &inviter.lacking[&rooms[0]];
+    assert_eq!(lacking.len(), 1);
+    assert_eq!((lacking[0].user, lacking[0].sessions), (person, 1));
+    assert!(lacking[0].last_ms.is_some());
+    let share = |yes| {
+        let room = rooms[0];
+        move |done| {
+            Command::ShareHistory(HistoryCommand::Share {
+                room,
+                user: person,
+                yes,
+                done,
+            })
+        }
+    };
+    let Ok(ShareEnd::Ask(mentions)) = inviter.ask(share(ShareYes::NotAsked)).await else {
+        unreachable!("a share by hand asks");
+    };
+    let sent: ShareOutcome = inviter.ask(share(ShareYes::Answered(mentions))).await;
+    assert!(matches!(sent, Ok(ShareEnd::Sent { .. })), "{sent:?}");
+    inviter
+        .until("nobody to lack keys", |k| k.lacking[&rooms[0]].is_empty())
+        .await;
+    invited
+        .until_within("the message in between", TO_DEVICE_STEP, |k| {
+            k.shows(&between)
+        })
+        .await;
+    assert!(
+        inviter.lacking.get(&rooms[1]).is_none_or(Vec::is_empty),
+        "the second room lacks nothing"
+    );
 }
 
 /// MSC4268's failure path (Q70): the history share fails (the relay in

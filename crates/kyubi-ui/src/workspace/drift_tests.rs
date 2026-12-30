@@ -101,6 +101,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["theme_editor::Adjust", "theme_editor::NextSlider"],
     ),
     (
+        "share_ahead::Choose",
+        "absolute select",
+        &["share_ahead::NextChoice", "share_ahead::PrevChoice"],
+    ),
+    (
         "privacy::Select",
         "absolute select",
         &["privacy::SelectNext", "privacy::SelectPrev"],

@@ -852,6 +852,7 @@ fn no_key_means_two_things_in_one_panel() {
         "Navigation Person block_asking",
         "Manage",
         "Acting",
+        "Acting ahead ahead_rooms",
     ];
     // While somebody is marked, `u` takes the marks off, and where who is
     // banned is listed, `shift-u` lifts a ban: the narrower row is meant.

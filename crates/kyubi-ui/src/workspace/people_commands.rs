@@ -133,7 +133,10 @@ async fn rights_in(handle: &Arc<dyn AccountHandle>, room: RoomKey) -> Option<Rig
 
 /// Everyone the account knows of in `room`, whatever their membership;
 /// `None` where they could not be read.
-async fn everybody_in(handle: &Arc<dyn AccountHandle>, room: RoomKey) -> Option<Vec<Member>> {
+pub(super) async fn everybody_in(
+    handle: &Arc<dyn AccountHandle>,
+    room: RoomKey,
+) -> Option<Vec<Member>> {
     let make = |done| Command::Members(MembersCommand::Everybody { room, done });
     ask(handle, make).await.flatten()
 }

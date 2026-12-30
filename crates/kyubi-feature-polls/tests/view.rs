@@ -115,6 +115,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
                 latest_edit: None,
                 encrypted: false,
                 shield: Shield::None,
+                shared: None,
                 html: None,
                 caption_html: None,
                 addressed: None,

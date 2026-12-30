@@ -41684,6 +41684,1068 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   LR-10's statement is unchanged. The five values that hold no secret
   are read off `lemma_no_secret`, which asks where `ac` and `au` stand.
 
+### 2026-12-26, Sharing history with somebody already in the room, verified
+
+- **Component and properties**:
+  [186. Sharing history with somebody already in the room](verification.md#186-sharing-history-with-somebody-already-in-the-room),
+  a new component, HX-1 to HX-20, in a new module,
+  `kyubi-core::history_share` (`share_history`,
+  `SharePermit::device_gets`, `session_goes`, `Offers` with `restored`,
+  `saved`, `shown`, `wanted` and `step`, `offer_judged`,
+  `download_goes_on`, `bundle_keys`, `row_says`), for
+  [D1100 to D1103](architecture.md#decision-records). Specified and
+  frozen with stub bodies; revised once before its audit and once after
+  it (below); proved the same day, all of HX-1 to HX-20, against the
+  frozen text of commit c9dc9dbd4. Revised a third time after a second
+  audit (below); proved again the same day, all of HX-1 to HX-20,
+  against the frozen text of commit 98d287932. The entry stands here and
+  not with those of its day because other branches add at the end.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its three revisions,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds the feature (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8, a new subagent each time. The audit,
+  Fable 5.2, as the verus-auditor. The bodies and the proof,
+  `claude-opus-5-6`, as the verus-prover, a subagent of the same session
+  at the same setting, in one context that was summarised once. The
+  bodies and the proof after the third revision, the same model, role
+  and setting, in a new subagent and one context. No switch of model,
+  and no question back to the specifier.
+
+- **Size**: 74 specification functions, 26 lemmas with empty bodies and
+  17 exec functions. Twelve of these are stubs; `none` and the four that
+  read a field have their bodies. The file has 3,386 lines, comments
+  among them. Before the audit it was 67, 22, 22 and 2,771. Proved, the
+  file has 6,373 lines: 85 specification functions, 91 lemmas and 38
+  exec functions, 11, 65 and 21 of them the prover's, all private. By a
+  count of each function from its first line to its last brace, without
+  the comments above it, the exec functions take 1,135 lines with their
+  contracts, invariants and hints, the lemmas 2,655 and the
+  specification functions 1,182. Nothing of the frozen text is changed
+  but the bodies: the diff takes out the stubs' 24 lines and no other.
+  After the third revision the file has 7,209 lines, 91 specification
+  functions, 97 lemmas and 38 exec functions. Proved again, it has 7,270
+  lines, 92 specification functions, 97 lemmas and 40 exec functions.
+  New are `same_name` and `shown_in` (exec) and
+  `spec_declined_in_saved`, all private. Two of the prover's own lemmas,
+  `lemma_put_origin` and `lemma_restored`, say one thing more each, on
+  `declined`. Nothing else of the frozen text is changed but the bodies.
+
+- **The revision before the audit**, 2026-12-26, added a second list,
+  `Ahead`, for bundles that come before the account has joined the room.
+  The audit's first finding took it out again.
+
+- **The audit** (D89), 2026-12-26, on the text before this one, and what
+  came of it. The session that builds the feature decided the answers
+  and wrote them into D1100 to D1102; the specification followed. No
+  finding was held to be wrong.
+  1. A bundle that may not be shown, such as one from a device that is
+     not signed, took one of the 4 places of its room and of the 32 of
+     the account, and nobody could see or free it. Changed: one list,
+     `Offers`, remembers bundles whether or not they may be shown, up to
+     512 and 128 of a person (HX-7, HX-8). What a room shows is a
+     function of the list and of fresh facts (HX-20). `Ahead` and the
+     input for a joining are gone.
+  2. A person whose identity is another one than Kyubi first saw, but
+     whom the user never verified, went without a word. Changed:
+     `PersonIdentity::Replaced`, which the question mentions and `--yes`
+     does not skip (HX-2, HX-3), and which is a kind of its own in an
+     offer (HX-14).
+  3. A newer bundle takes the older one's place in the SDK's store, so
+     an approval could fetch another bundle than the one approved.
+     Changed: each offer has its bundle's number, `wanted` asks for it,
+     and another bundle is a new offer (HX-7, HX-15).
+  4. Who has to make place let a stranger push out somebody the user
+     deals with. Changed: `known`, and the order of HX-8. A stranger's
+     bundle is not kept where only those of known people could go.
+  5. A yes covered whatever the next judgement would have asked.
+     Changed: `yes` has three values, and `Answered` carries what the
+     question said (HX-2).
+  6. Another account Kyubi holds could offer keys. Changed: `whose` in
+     place of a yes or no on the account's own user, refused in HX-7 and
+     HX-14.
+  7. An approved bundle can put a false key under the number of a
+     session not held yet. Nothing in the core can tell; it stands in
+     D1102 and in section 186's *Not proved*.
+  8. Notes became offers at a joining only as far as 32 places went.
+     Gone with finding 1.
+  9. The notice could say "verified" of somebody who no longer was when
+     the user pressed. Changed: an approval carries `shown_as`, and
+     `ShowAgain` answers it where the fresh facts say less (HX-10).
+  10. `receive_room_key_bundle` says success also where it took nothing.
+      The callers in section 186 now say what to count.
+  11. The SDK's media calls know no limit of size. The callers read the
+      file by a download of their own.
+
+  What the audit found the text silent on: the store never forgets a
+  bundle, so one the user had declined would have come back with the
+  next look. An offer the user is done with is now kept as `Dismissed`
+  until another bundle comes (HX-11), and `saved` writes that down
+  (HX-13). What happened while Kyubi was closed needs no input, since
+  the facts for showing and approving are read anew; section 186 says
+  so.
+
+  Two things follow from the answers and are new. `device_gets` is a
+  function of the permit, so that a device of a person known less well
+  than at the yes gets nothing (HX-5). And `offer_judged` has its
+  `# Errors` section. The property numbers from HX-7 on are regrouped.
+
+- **The revision after the second audit**, 2026-12-26. That audit read
+  the proved text and found nothing wrong. The session that builds the
+  feature took up what could be tighter, before anything landed:
+  1. Which offer goes when a limit is met (HX-8). A dismissed one goes
+     first, the oldest, also for a stranger's; then the order is as
+     before. Before, a dismissed one went first only among those of
+     whoever had the most.
+  2. A member list that was not read whole counted as one without
+     another member of the name. `ShareFacts::same_name` is an
+     `Option<bool>`, the question has three values for it (`SameName`),
+     and `--yes` does not cover the unknown (HX-2, HX-3).
+  3. A bundle's number in an approval was asked for, unless it would be
+     idle. It would be, in an approval, a not-now and an end alike: a
+     key names one bundle for good. No field was added.
+     `lemma_hx9_an_approval_gets_what_was_seen` says it over any run,
+     and `lemma_hx9_a_new_start_reuses_no_key` over a new start of the
+     account. The second has a condition the shell does not meet yet: it
+     begins each start with the key 0. A number would not have helped
+     there, since the shell counts bundles anew as well. An item of
+     `TODO.md` says so.
+  4. What a room shows (HX-20). An offer whose fetch failed for now has
+     its place for certain. One that followed an offer the user declined
+     comes after the others. For that an offer has `declined`, the
+     user's last answer to the person for the room, which the next
+     bundle takes over, an approval that fetches ends, and the saved
+     list holds (HX-7, HX-11, HX-13).
+  5. A yes counts for one person and one room (HX-2). They stand in
+     `Mentions`, not beside it, so the shell gives back what the
+     question held. If it filled them in at the yes, from what it asks
+     then, the comparison could never fail.
+  6. `lemma_hx12_endings_in_values` has a dismissed offer, and HX-4 has
+     a second statement,
+     `lemma_hx4_how_the_permit_knows_them_in_values`.
+  7. Records and prose: an offer that is left to the SDK and that it
+     fails to take, and that nobody is invited again by itself.
+
+- **What the third revision leaves to the prover**: the bodies of
+  `share_history` with `covers`, `goes_sooner`, `to_go`, `put`, `step`,
+  `saved`, `restored`, `shown` and `count_held`. `covers` is a stub that
+  covers nothing, so every share asks. The question says of each name
+  that it was not read. The other bodies stand as they were, with
+  `declined` set to false. All lemmas verified. The specifier carried
+  their hints over, and changed the statements of the prover's private
+  ones where the rule changed, to know that the statements hold. The
+  prover may write them anew.
+
+- **Effort**: one session for the first text and one for each revision,
+  with Verus in their own container. This text in the crate, the module
+  alone: 57 verified, 34 errors, all postconditions, of the twelve stubs
+  and of 22 lemmas; the other four lemmas verify with empty bodies. Each
+  stub fails the clause on its specification function and a second one,
+  so a function that always refuses, shows nothing or never changes the
+  offers does not pass. Clippy with warnings denied finds nothing in the
+  crate. Before the freeze the statements were tried against a throwaway
+  implementation and proof outside the repository, with the standalone
+  `verus`: 189 verified, no errors, in 27 s on one thread at the default
+  limit, so every clause and lemma is provable. The third revision was
+  tried the same way: the module alone with 186 verified and 11 errors,
+  all in the ten exec functions named above, and with throwaway bodies
+  199 verified and no errors. The shell's seven tests of sharing pass on
+  those bodies; on the committed ones a share always asks, so those that
+  send fail. Where the attempt showed the text to be wrong or unwieldy,
+  the text was changed: a value lemma looked past the end of a short
+  list, and two conditions stood in triggers where Verus takes a named
+  function only.
+
+  The proof: written without a look at that attempt. The runs were
+  local, at the request of the session, on a machine shared with an
+  ordinary build, first on the module alone with the standalone `verus`
+  (17 to 27 s a run) and then in the crate. The finished module: 190
+  verified, no errors, 17 s, 51.8 million units of the resource limit in
+  all, the heaviest `lemma_has_to_go` with 3.6 million of the default
+  30; the same with the seeds 7, 42 and 1234. The whole crate as CI runs
+  it, with `--no-cheating`: 10,309 verified, no errors, 8 min 38 s.
+  Clippy with warnings denied and the API scan (933 files) find nothing.
+
+  Failed runs were not counted; their causes, none of them the code's
+  answer:
+  - The clause of `share_history` that says when the answer is `Go` came
+    and went. It is proved in two lemmas now (`lemma_nothing_stands`,
+    `lemma_share_goes`), one condition at a time.
+  - `bundle_keys` and `lemma_places` ran over the limit in the matching
+    loop the specifier foretold. `spec_has_session` and `spec_taken_by`
+    are hidden there, and a lemma of its own gives the place of a
+    session.
+  - `hide` stood behind another statement, which Verus refuses.
+  - Triggers and facts that were missing: a `contains` term in
+    `lemma_without_ordered` and in `restored`, that nothing goes sooner
+    than itself in `lemma_to_go`, and the first invariant of
+    `bundle_keys`.
+  - Six of the lemmas in values (HX-7, HX-8, HX-12, HX-13, HX-17, HX-20)
+    needed their recursive functions unfolded, or helpers for lists of
+    two and of five.
+  - Clippy had 14 findings and then 3, on shape alone.
+  - Of 486 hints that a script tried to take out, 153 went. The total of
+    units rose and `saved` failed now and then, so the hints of about 17
+    functions were put back. `lemma_goes_of_five` still moved between
+    2.7 and 11 million units and then failed; it now names its five
+    places and hides `spec_has_reason`.
+
+  The proof after the third revision: also local, on the module alone in
+  the crate with `cargo verus focus`, about three minutes a run, since
+  the crate is read whole. The first run of the new bodies: 199
+  verified, no errors. The finished module: 199 verified, no errors,
+  76.5 million units, the heaviest
+  `lemma_hx20_who_comes_first_in_values` with 9.0 million and `put` with
+  8.0; the same with the seeds 7, 42 and 1234. The whole crate as CI
+  runs it, with `--no-cheating`: 10,614 verified, no errors, 8 min 10 s.
+  Clippy with warnings denied and the API scan (1,065 files) find
+  nothing, and the shell's seven tests of sharing pass. `shown` asks one
+  private function twice, for what stands behind the others and for the
+  rest, and hands it the places that are taken, not those that are left,
+  so nothing can go below zero. Failed runs, neither with a wrong
+  answer:
+  - One that tried four hints less: three went, and that a list holds
+    its own offer (`lemma_restored`) was needed.
+  - Clippy once, on a condition with `!=` and an `else`.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer.
+
+- **Second statements**: section 186 names them for each property. In
+  short: HX-1 to HX-4, the literal clauses of `share_history`,
+  `spec_stands` with `spec_rank`, and the lemmas in values,
+  `lemma_hx4_how_the_permit_knows_them_in_values` among them. HX-5 and
+  HX-6, the literal clauses of `device_gets` and `session_goes`, and
+  `lemma_hx5_a_share_reaches_a_device`. HX-7 to HX-12,
+  `spec_step_in_words`, a clause of `Offers::step` made of
+  `spec_arrival_in_words`, `spec_new_in_words`,
+  `spec_approval_in_words`, `spec_end_in_words` and
+  `spec_only_these_went`, which speak of who is in the list before and
+  after, and the lemmas named after them. HX-13, the literal clauses of
+  `saved` and `restored`, `lemma_hx13_there_and_back` and
+  `lemma_hx13_restored_in_values`. HX-14, those of `offer_judged`.
+  HX-15, that of `wanted` and `lemma_hx15_only_what_was_approved`. HX-16
+  and HX-17, those of `download_goes_on` and `bundle_keys`,
+  `lemma_hx16_the_edge` and `lemma_hx17_keys_in_values`. HX-18, those of
+  `row_says` and `lemma_hx18_rows_in_values`. HX-20,
+  `spec_shown_in_words`, `lemma_hx20_shown_in_values`,
+  `lemma_hx20_who_comes_first_in_values` and
+  `lemma_hx20_a_hidden_offer_takes_no_place`. HX-19 has none: a function
+  without a precondition is total if it verifies.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - HX-1. Misreadings: `shared` history counts as closed (tried); an
+    unread list of accounts counts as naming nobody (tried); a replaced
+    identity passes under `verified-devices` (tried); unknown encryption
+    counts as encrypted. Slip: somebody who knocked counts as a member.
+  - HX-2. Misreadings: a verified person of a name nobody else has needs
+    no question (tried); `--yes` skips the replaced identity (tried); a
+    yes covers whatever came up since (tried); any other count of
+    devices asks again, a smaller one too (tried); the two counts are
+    compared as one sum (tried). Slip: the question and the permit
+    exchanged.
+  - HX-3. Misreadings: a device that is unsigned and blocked counts as
+    blocked too (tried); a replaced identity is not said to be
+    unverified (tried). Slip: `not_verified` inverted.
+  - HX-4. Misreading: the permit names how the user knew the person at
+    the question, not now. Slip: the room and the person exchanged
+    (tried).
+  - HX-5. Misreadings: `all-devices` gives an unsigned device the key
+    (tried); an identity replaced since a yes to an unverified person is
+    as good (tried); a changed identity is one that is not verified
+    (tried). Slip: `verified-devices` lets everybody through.
+  - HX-6. Misreading: a session of the room goes whatever its creator
+    marked (tried). Slip: the room is not compared.
+  - HX-7. Misreadings: the SDK takes a bundle at 24 hours too (tried);
+    whoever invited counts, not the sender (tried); an own other
+    account's is kept (tried); an ignored person's is kept (tried);
+    nothing is kept while the accounts are not read (tried); the same
+    bundle again waits again (tried); `known` follows the last arrival
+    (tried); a bundle that is not kept leaves the older offer (tried).
+    Slip: the account's own user is not looked at (tried).
+  - HX-8. Misreadings: 129 of a person (tried) and 513 in all (tried); a
+    stranger's pushes out a known person's (tried); one being fetched
+    goes too (tried); the oldest of all strangers goes, not of who has
+    the most (tried); who has the most goes before who is a stranger
+    (tried); a dismissed one goes first whoever has it (tried); a
+    dismissed one is as good as another (tried); beyond 512 the sender's
+    own oldest goes (tried), or the new one is not taken (tried); one
+    more of a person with 128 is not taken (tried); the new one is not
+    counted (tried). Slip: of equals the newest goes (tried).
+  - HX-9. Misreading: another bundle keeps the key of the one it
+    replaces (tried). Slip: the counter does not move.
+  - HX-10. Misreadings: an approval of an offer being fetched fetches
+    again (tried); a dismissed offer can be approved (tried); only the
+    same said of the person passes, not more (tried); what the notice
+    said does not matter (tried); a replaced identity is as good as an
+    unverified one (tried); a refused approval drops the offer. Slip:
+    the phase is not changed.
+  - HX-11. Misreadings: a failure that can pass dismisses (tried); an
+    end counts for an offer that waits (tried); one that is done waits
+    again (tried). Slip: *Not now* does nothing to an offer that is
+    being fetched.
+  - HX-12. Misreadings: an accepted invitation ends all offers of the
+    room (tried); ignoring somebody ends one of theirs alone; what was
+    dismissed stays. Slip: leaving a room ends the waiting offers alone.
+  - HX-13. Misreadings: what was dismissed waits again (tried); of two
+    entries of one person for one room the first counts; a list past the
+    limits is taken whole. Slips: `saved` does not say what was
+    dismissed (tried); the first key is 0 whatever was asked for.
+  - HX-14. Misreadings: somebody not verified cannot be approved
+    (tried); a replaced identity is told as an unverified one (tried);
+    an own other account may offer (tried). Slips: the sender's
+    membership is not looked at; `Verified` for everybody.
+  - HX-15. Misreadings: a bundle may be imported while its offer is
+    there in any phase (tried); whatever bundle there is now may be
+    (tried). Slip: always true.
+  - HX-16. Misreadings: exactly 32 MiB is too much (tried); exactly
+    50,000 keys are too many (tried). Slip: a larger bundle is cut, not
+    refused.
+  - HX-17. Misreadings: a session is the account's only where both keys
+    are (tried); an unusable key hides a later one of its session
+    (tried). Slip: the last of a session is taken.
+  - HX-18. Misreadings: a red shield turns grey when somebody shared the
+    key (tried); every grey reason gives way (tried). Slip: no shield
+    stays none with a sharer.
+  - HX-19. Slip: `next + 1` without a look at the largest number.
+  - HX-20. Misreadings: a hidden offer takes a place (tried); one that
+    is being fetched does not count (tried), or is left out where its
+    facts refuse (tried); what the user is done with is shown (tried);
+    five at a time (tried); the oldest four are shown. Slip: the room is
+    not compared.
+
+  Those marked *tried* were run on the throwaway text, to see whether
+  the statements suffice, and Verus rejected each,
+  *the new one is not taken* only at a higher limit on resources; at the
+  default one it gave up on that lemma. All but three failed in a
+  literal clause, at a type invariant, in a lemma in values, or in one
+  of the functions in words, or at a step of the throwaway proof that
+  says the same. The three, all of HX-20, failed in helper lemmas alone,
+  on which the frozen statements rest there: that a hidden offer takes a
+  place contradicts `lemma_hx20_a_hidden_offer_takes_no_place`, and the
+  other two contradict cases of `lemma_hx20_shown_in_values`. That is by
+  reading, so the prover should run them again.
+  *A verified person needs no question* and *one sum* were at first
+  rejected by a clause of `share_history` alone; two cases in
+  `lemma_hx2_what_a_yes_covers_in_values` now reject them as well, and
+  the two were run again. The specifier did not run the others.
+
+  The prover ran 47 on the finished proof, at the request of the session
+  and against its own definition (D84): the 26 that had not been run,
+  the five of HX-20 about hidden, fetched and dismissed offers and about
+  five at a time, and 16 of the other tried ones, from HX-1, HX-2, HX-5,
+  HX-7 to HX-11 and HX-14 to HX-18. Verus rejected all 47. The 26 and
+  the five:
+  - 18 slips, of the body alone, each fail in the function they are in,
+    at the clause on its specification function or, where the counter
+    does not move or is not looked at, in `put`.
+  - *Unknown encryption counts as encrypted* fails in `share_history`
+    and `lemma_hx1_shares_in_values`;
+    *the permit names how the user knew the person at the question* in
+    the clause of `share_history` that says what is in the permit, and
+    nowhere else.
+  - *Ignoring somebody ends one of theirs alone* fails in `step` and
+    `lemma_hx12_endings_in_values`, *the first of two entries counts* in
+    `lemma_hx13_restored_in_values`, and
+    *a list past the limits is taken whole* in `restored`.
+  - All six misreadings of HX-20 fail in `lemma_hx20_shown_in_values`,
+    so none of them rests on a helper lemma any more.
+  - *A refused approval drops the offer* and *what was dismissed stays*
+    failed in the prover's helpers alone, as did five of the 16:
+    *`known` follows the last arrival*,
+    *a stranger's pushes out a known person's*,
+    *beyond 512 the new one is not taken*,
+    *another bundle keeps the key* and
+    *a failure that can pass dismisses*. A failed helper does not say
+    that the frozen text is false, so for each of these seven, and for
+    the six of HX-20, a lemma was written into the mutated module that
+    proves the contradiction, from a sound list for which
+    `spec_step_in_words` or `spec_new_in_words` does not hold, or from
+    `lemma_hx7_arrivals_in_values`, `lemma_hx8_who_goes_in_values` or
+    `lemma_hx20_shown_in_values`. All 13 verify.
+
+  *What was dismissed stays* was rejected by `spec_only_these_went`
+  alone, since `lemma_hx12_endings_in_values` had no dismissed offer. It
+  has one since the third revision.
+
+  The third revision's own, each tried by the specifier on its throwaway
+  text, in the bodies and the specification functions together. Verus
+  rejected all 15:
+  - HX-2 and HX-3: a list that was not read counts as one without the
+    name; a yes to a question that said it is not known covers that
+    somebody has it; `--yes` covers that it is not known; a yes counts
+    for whatever person, or whatever room. Each fails in
+    `lemma_hx2_what_a_yes_covers_in_values`, the first in
+    `lemma_hx3_mentions_in_values` too.
+  - HX-4: the permit names how the question had it. It fails in the last
+    clause of `share_history` and in
+    `lemma_hx4_how_the_permit_knows_them_in_values`, where before only
+    the clause caught it.
+  - HX-8: a known person's dismissed offer is safe from a stranger's; of
+    the dismissed ones that of who has the most goes. Each fails in the
+    step of `lemma_hx8_who_goes_in_values` that goes through the five
+    offers.
+  - HX-7 and HX-11: the next bundle does not take over that the user
+    declined; an approval does not end it; a fetch that is done counts
+    as declining. Each fails in
+    `lemma_hx11_what_not_now_leaves_in_values`.
+  - HX-12: what was dismissed stays (in the specification function
+    alone). It fails in `lemma_hx12_endings_in_values`.
+  - HX-20: one that failed for now has no place for certain; it has one
+    whatever the facts say; one that followed a declined offer counts
+    like any other. Each fails in
+    `lemma_hx20_who_comes_first_in_values`.
+
+  Planned slips, for the prover: the name is always told as not read;
+  *Not now* does not set `declined`; `saved` leaves it out; the declined
+  ones are shown first. They are planned, not run by the prover (D84).
+
+  The independent pass (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of shared history").
+
+- **Human help**: the owner's request behind D1100; none with the
+  specification or the proof.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: against D1100 to D1103 and the design's section by
+  its author, with matrix-sdk 0.20.1's sharing, accepting and importing
+  of bundles, its identities and its shields read for what the callers
+  pass. The shell is being written; section 186 says what each caller is
+  to do. The audit's findings and the answers are above; the auditor has
+  not read this text yet. The readings are in section 186. Q1100 is
+  answered by recommendation (D840), and the owner may change it. The
+  component is on the high-stakes list: it decides what leaves the
+  machine and what is imported. The owner has not read its top-level
+  statements yet. The third revision was checked against the changed
+  D1100 and D1101 by its author, and no auditor has read it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 186's *Not proved* lists.
+
+- **Notes**: for the prover: the clauses of `Offers::step` follow most
+  easily from one lemma for each kind of change to the list (some gone,
+  one pushed, one pushed and one gone, one in another phase, one more
+  `known`), each saying which offers are in the list after it, and from
+  the fact that keys ascend, so that a key has one place. A lemma on
+  `spec_to_go`, that what it finds may go and that nothing goes sooner,
+  carries all of HX-8. In `shown` the loop's proof exceeds the limit on
+  one thread unless the functions in words are hidden. The clauses of
+  `bundle_keys` that look into `places` run into a matching loop unless
+  `spec_taken_by` and `spec_has_session` stay hidden in the loop. The
+  check for a repeated session is quadratic when written as the
+  specification reads; 50,000 keys call for a set, for which `u64` is a
+  key `vstd` knows.
+
+  From the prover: `bundle_keys` has that set. `to_go` counts a person's
+  offers anew for each candidate, so it is quadratic, but it runs only
+  when a list is full, over 512 offers at most. The proof follows the
+  advice above, with one lemma for each kind of change.
+
+### 2026-12-26, Sharing a space's history ahead, specified, not verified
+
+- **Component and properties**:
+  [189. Sharing a space's history ahead](verification.md#189-sharing-a-spaces-history-ahead),
+  a new component, HA-1 to HA-17, in a new module,
+  `kyubi-core::history_ahead` (`invite_rooms`, `Notes` with `restored`,
+  `saved`, `invited`, `sent_ahead`, `joined_room`, `step`, `may_go`,
+  `missing` and `shown`, `AheadPermit::device_gets`, `taken_unasked`),
+  for [D1104 to D1107](architecture.md#decision-records). Specified and
+  frozen with stub bodies in the commit that adds this entry. Outcome:
+  not verified, and not audited yet (D89). The entry stands here, beside
+  component 186's, because other branches add at the end.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, in one context that was summarised once.
+
+- **Size**: 64 specification functions, 49 lemmas and 16 exec functions,
+  4,117 lines with comments. Eleven of the exec functions are stubs;
+  `none`, `saved` and the three that read a field of the permit have
+  their bodies. The lemmas are proved: 18 of them state the rules a
+  second time, and the others carry those.
+
+- **Effort**: one session. The runs were local, at the request of the
+  session: with the standalone `verus` on a copy of the module (about 25
+  s a run), and in the crate with `cargo verus focus` on the module
+  alone (2 to 3 minutes). The last run in the crate: 89 verified, 11
+  errors, which are postconditions of the eleven stubs and nothing else.
+  So a function that always refuses, lists nothing, shows nothing or
+  never changes the notes does not meet its contract. The whole crate
+  was not run through Verus. Clippy finds nothing in it.
+
+  Before the freeze the statements were tried outside the repository.
+  The clauses in words follow from the specification functions for every
+  call that changes the notes, and each of these calls keeps
+  `spec_sound`; so do the literal clauses of `shown`. Throwaway bodies
+  of `may_go`, `device_gets` and `taken_unasked` meet their contracts on
+  the public contracts of component 186 alone. Two lemmas that claim
+  `false` under the contracts fail, as they should. Nothing of this is
+  in the repository, so that the prover writes the bodies by themselves.
+  Where the attempt showed the text to be wrong, the text was changed:
+  - Settling a pair at a joining took back what was still to go along
+    with the invitation. It does not any more (HA-11): only *Not now*
+    and a share do.
+  - The notice named somebody for a ticked room whose keys were still on
+    their way. It does not any more (HA-13).
+  - `lemma_ha12_settled_for_good` spoke of a note's key alone, which two
+    notes of an unsound list can share. It names the person now.
+
+- **Exec bugs a failed proof exposed**: none; there are no bodies yet.
+
+- **Second statements**: section 189 names them for each property. In
+  short: HA-1 and HA-2, the literal clauses of `invite_rooms`,
+  `lemma_ha1_the_list_in_values` and `lemma_ha2_the_first_ones_stay`.
+  HA-3, HA-4 and HA-14, the clause of `may_go` on `Go`,
+  `lemma_ha3_along_with_the_invitation_in_values`,
+  `lemma_ha4_what_is_asked` and `lemma_ha14_by_itself_in_values`. HA-5,
+  the last clause of `may_go`, the literal clause of `device_gets` and
+  `lemma_ha5_which_device_in_values`. HA-6 to HA-9 and HA-12,
+  `spec_invited_in_words`, `spec_step_in_words` and
+  `spec_sent_in_words`, clauses of the calls, which speak of who is in
+  the lists before and after, and the lemmas named after them. HA-10,
+  the last clause of `missing` and
+  `lemma_ha10_what_went_is_not_missing`. HA-11, the literal clauses of
+  `joined_room`. HA-13, those of `shown`,
+  `lemma_ha13_the_notice_in_values` and
+  `lemma_ha13_what_is_asked_about_in_values`. HA-15, those of `saved`
+  and `restored`, and `lemma_ha15_lists_in_values`. HA-16, those of
+  `taken_unasked` and `lemma_ha16_the_edge`. HA-17 has none: a function
+  without a precondition is total if it verifies.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - HA-1. Misreadings: a room the space does not list counts (tried); a
+    public room lets in the space's members (tried). Slip: `door.spaces`
+    is not looked at.
+  - HA-2. Misreading: a room listed twice is offered twice (tried).
+    Slip: `left_out` counts the rooms that do not fit.
+  - HA-3. Misreadings: somebody who left the space still gets the keys
+    (tried); one banned from the room does (tried). Slip: the note's
+    person is not compared.
+  - HA-4. Misreading: after a joining, too, the person counts as in the
+    room (tried). Slip: an `Ask` of `share_history` is answered with a
+    yes and goes.
+  - HA-5. Misreadings: a replaced identity is as good as an unverified
+    one (tried); any key will do of somebody verified now (tried); that
+    the person is known less well does not matter (tried). Slip: the key
+    is not compared.
+  - HA-6. Misreadings: an older note of the person and space stays
+    (tried); the rooms the person is in already are not settled (tried).
+    Slip: every room is noted as ticked.
+  - HA-7. Misreading: the newest note gives way (tried). Slip: 1,025
+    notes.
+  - HA-8. Misreadings: the note still holds at the end of the year
+    (tried); somebody who left keeps it (tried); it ends with a room
+    still to send (tried). Slip: the sessions of an ended note stay.
+  - HA-9. Misreadings: a stop changes nothing in the notes (tried); an
+    upload is noted for a room that was not ticked (tried). Slip: the
+    upload's sessions are noted, and the counter does not move.
+  - HA-10. Misreadings: what went to anybody counts for everybody
+    (tried); a session that may not be shared is missing (tried). Slip:
+    the room is not compared.
+  - HA-11. Misreading: nothing is settled at a joining (tried). Slip:
+    the condition on the space inverted.
+  - HA-12. Misreadings: *Not now* leaves a room that is still to go
+    (tried); what is settled still goes by itself (tried). Slip: the
+    pair is settled with the person and room exchanged.
+  - HA-13. Misreadings: a changed identity is shown (tried); a person is
+    named once for each note (tried); *never* still asks about a room
+    that was not ticked (tried). Slip: `last_ms` is the earliest time.
+  - HA-14. Misreadings: *as soon as they join* also sends with a message
+    (tried); a room that was not ticked goes (tried). Slip: `joined` of
+    the note is not looked at.
+  - HA-15. Misreading: keys need only differ, not ascend (tried). Slip:
+    the list of sessions comes back empty.
+  - HA-16. Misreadings: at 24 hours too (tried); the invitation may be
+    anybody's (tried). Slip: `WhenOpened` and `Take` exchanged.
+  - HA-17. Slip: `invited_ms + NOTE_LASTS_MS` in 64 bits.
+
+  The 30 marked *tried* were put into the specification functions, in a
+  copy of the module with the throwaway proofs, and Verus rejected each.
+  In 16, all of HA-1 to HA-5 and HA-14 among them, a lemma in values or
+  a literal clause was found false. In the other 14 a helper lemma or a
+  step of a proof failed first: both of HA-6, HA-9 and HA-10, those of
+  HA-7, HA-11 and HA-15, *at the end of the year* and
+  *who left keeps it* of HA-8, *leaves a room that is still to go* of
+  HA-12, *once for each note* of HA-13, and *anybody's* of HA-16. That a
+  frozen statement contradicts each of these is by reading, so the
+  prover should run them again. The slips were not run, since there are
+  no bodies.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of sharing ahead").
+
+- **Human help**: the owner's requests behind D1104; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: against D1104 to D1107, the design's three
+  subsections and component 186's contracts, by its author alone. The
+  verus-auditor has not read it, and neither has the owner. The shell is
+  not written; section 189 says what each caller is to do. The 21
+  readings are in section 189, and three of them are Q1340 to Q1342,
+  answered by recommendation (D840). Added 2026-12-27: it was audited
+  since, and revised, as the next entry says. The component is on the
+  high-stakes list: it decides what leaves the machine without another
+  question, and what is imported without one.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body, and what section 189's *Not proved*
+  lists.
+
+- **Notes**: for the prover: `may_go` needs about 69 million units of
+  the resource limit when its long clause is proved in one piece, over
+  twice the default, so give the clause on `Go` a lemma of its own, as
+  `share_history` has. Steps that filter a list go through
+  `lemma_filter`, which says what is left of a list; that its order is
+  kept needs a lemma of its own, which `spec_sound` calls for after each
+  call. The lists may hold 1,024 notes with 200 rooms each, and a
+  million sessions: `spec_tidied` as it reads is quadratic, so its body
+  wants a set of `u64`. `missing` is asked while a timeline is on
+  screen, and wants one too.
+
+### 2026-12-27, Sharing a space's history ahead, revised after its audit, not verified
+
+- **Component and properties**:
+  [189. Sharing a space's history ahead](verification.md#189-sharing-a-spaces-history-ahead),
+  HA-1 to HA-17, in `kyubi-core::history_ahead`. Changed: HA-3, HA-5,
+  HA-7 to HA-9, HA-11, HA-13, HA-14 and HA-16. Frozen again with stub
+  bodies in the commit that adds this entry, which replaces the spec of
+  the entry above. Outcome: not verified, and the revision has not been
+  audited.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the revision, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The audit, Claude Fable 5.2, as the verus-auditor.
+
+- **Size**: 73 specification functions, 67 lemmas and 16 exec functions,
+  5,302 lines with comments. Eleven of the exec functions are stubs. The
+  lemmas are proved, and 24 of them state the rules a second time.
+
+- **Effort**: one session, with local runs at the request of the
+  session. The last run in the crate, `cargo verus focus` on the module
+  alone (131 s): 110 verified, 11 errors, which are postconditions of
+  the eleven stubs and nothing else. The whole crate was not run through
+  Verus. Clippy finds nothing in `kyubi-core`.
+
+  As before, the statements were tried outside the repository, on a copy
+  of the module (35 s a run): the clauses in words follow from the
+  specification functions for every call that changes the notes, each of
+  these calls keeps `spec_sound`, and throwaway bodies of `may_go`,
+  `device_gets` and `taken_unasked` meet their contracts. Two lemmas
+  that claim `false` under the contracts fail, as they should. The
+  attempt left out the bodies of the other eight.
+
+- **Exec bugs a failed proof exposed**: none; there are no bodies yet.
+
+- **Second statements**: section 189 names them. New are
+  `lemma_ha3_never_again` and `lemma_ha3_too_late_is_noted`;
+  `lemma_ha5_the_notes_in_values` and
+  `lemma_ha5_what_ended_keeps_the_key`;
+  `lemma_ha11_what_settles_in_values`; `lemma_ha13_keys_or_a_notice`;
+  `lemma_ha16_the_last_one_counts`; and in the clauses in words
+  `spec_as_was`, `spec_has_all`, `spec_rooms_last` and the case of
+  `CannotGo`. The seven days, the year, the hour and the day stand there
+  as numbers.
+
+- **Mutants** (planned, besides those of the entry above; all were
+  tried, in the specification functions, in the copy with the throwaway
+  proofs, and Verus rejected each):
+  - HA-3. Misreadings: the seven days include their last moment, in
+    `may_go` and in the notes; only a call that changes the notes ends
+    them; a missed room is tried again; giving up changes nothing. Slip:
+    `CannotGo` compares the note and not the room.
+  - HA-5. Misreadings: the notes are not asked again; it is enough that
+    the note is there. Slip: the occasion of the permit is not looked
+    at.
+  - HA-8. Misreading: another account's invitation keeps the note. Slip:
+    `ours` is read for somebody who joined too.
+  - HA-9. Misreadings: a stop leaves what is missed ticked; an upload
+    that went after the seven days is not noted. Slip: a stop also
+    unticks what was sent.
+  - HA-11. Misreadings: what was not read is nothing missing; somebody
+    whose joining of the space was not seen came another way. Slip: the
+    pair is settled where something is missing.
+  - HA-13. Misreadings: a room that is still to go is silent for good; a
+    missed room is silent. Slip: the time is compared with the end of
+    the year.
+  - HA-14. Misreading: a missed room counts as not ticked. Slip: only a
+    room that was sent goes.
+  - HA-16. Misreadings: it is enough that the room is open; the hour
+    includes its last moment; an invitation to the room that is not
+    known of is none; any record of the space counts. Slip: the first
+    record is taken.
+
+  In 14 of the 19 a lemma named after its property, or its literal
+  clause, was found false. In the other five a helper lemma or a step of
+  a throwaway proof failed first: the last moment in the notes and
+  *giving up changes nothing* of HA-3, that of HA-8 and both of HA-9.
+  That a frozen statement contradicts these is by reading, so the prover
+  should run them again. The slips were not run, since there are no
+  bodies. The misreadings of the entry above were not run again.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of sharing ahead"), which now asks for the seven days, the hour,
+  notes that change after a permit, and that *Ask me* leaves nobody with
+  neither keys nor a notice.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: the audit by Claude Fable 5.2 (D89) had eleven
+  findings, and none of them let keys reach a wrong person. The design
+  was amended for them first (D1104, D1107). What follows is what the
+  session that ordered the audit handed on, with the answers. Four were
+  given as medium:
+  - A ticked room could go months after the invitation. It goes within
+    seven days or never: `may_go` takes the time, every call notes what
+    is missed, and nothing takes that back (HA-3).
+  - The permit outlived its note. `device_gets` takes the notes and the
+    time, and asks them again (HA-5).
+  - A ticked room that never went kept the notice silent. It does so
+    only while it can still go; `Missed` and `CannotGo` are new (HA-3,
+    HA-13).
+  - A pair was settled for good on a fact that passes. `joined_room`
+    settles only where the keys were read and none is missing (HA-11).
+
+  The others:
+  - Another account's invitation in place of this one's kept the note.
+    `SpaceChanged` says whose it is, and another's ends it (HA-8).
+  - The day of a bundle counted from a joining on any device, by a time
+    that might not be this computer's, and an invitation to the room
+    itself was not asked about. Both are asked now, and what is not
+    known asks (HA-16).
+  - A bundle that comes long after the joining was fetched at once where
+    the room was open, which tells its sender that the account is
+    online. That holds for an hour; then it waits for the user (HA-16).
+  - Of several records of one space any counted. The last one does
+    (HA-16).
+  - Section 189 did not say that `joined_room` comes again after
+    `sent_ahead`, that `already_in` is every room both are in, when
+    `Ahead` is asked again, and that another account's invitation is to
+    be told. It does.
+  - The design ticked the first 200 rooms of a longer list, and HA-2
+    lists only those. HA-2 stays, and the design says the same now.
+
+  Chosen in the answers, and different from what was proposed: nothing
+  concludes any more that somebody came to a room another way. Every
+  note is of somebody who joined its space or whose invitation stands,
+  so with the second case left open, none is left
+  ([Q1344](open-questions.md#for-the-user)). An upload that was under
+  way when the seven days ended is noted as sent, so that the notice
+  stays true. Also new: Q1343, when a room is given up, and Q1345, what
+  an invitation to the room itself counts as, both answered by
+  recommendation (D840). The owner has not read the spec. Added the same
+  day: it was audited again and revised, as the next entry says.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body, and what section 189's *Not proved*
+  lists.
+
+- **Notes**: for the prover, besides the entry above: `spec_as_was` says
+  what time leaves of a room, and `lemma_missed` and `lemma_aged` carry
+  it. `lemma_has_all` links the two ways to say that a person has every
+  room, and needs `spec_sound`. The throwaway `device_gets` went through
+  the notes in a private function of `Notes` that takes the permit.
+  Compare times in `u128`, or subtract only where the clock is not
+  behind.
+
+### 2026-12-27, Sharing a space's history ahead, revised after its second audit, not verified
+
+- **Component and properties**:
+  [189. Sharing a space's history ahead](verification.md#189-sharing-a-spaces-history-ahead),
+  HA-1 to HA-17, in `kyubi-core::history_ahead`. Changed: HA-3, HA-5,
+  HA-6, HA-8, HA-9, HA-13 and HA-14. Frozen again with stub bodies in
+  the commit that adds this entry, which replaces the spec of the entry
+  above. Outcome: not verified, and this revision has not been audited.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the revision, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. The audit, Claude Fable 5.2, as the verus-auditor.
+
+- **Size**: 81 specification functions, 83 lemmas and 16 exec functions,
+  6,232 lines with comments. Eleven of the exec functions are stubs. The
+  lemmas are proved, and 28 of them state the rules a second time.
+
+- **Effort**: one session, with local runs at the request of the
+  session. The last run in the crate, `cargo verus focus` on the module
+  alone (126 s): 127 verified, 11 errors, which are postconditions of
+  the eleven stubs and nothing else. The whole crate was not run through
+  Verus. Clippy finds nothing in `kyubi-core`.
+
+  As before, the statements were tried outside the repository, on a copy
+  of the module: the clauses in words follow from the specification
+  functions for every call that changes the notes, each of these calls
+  keeps `spec_sound`, and throwaway bodies of `may_go`, `device_gets`
+  and `taken_unasked` meet their contracts. Three lemmas that claim
+  `false` fail, as they should, one of them under what
+  `lemma_ha13_from_the_invitation_on` requires. The attempt left out the
+  bodies of the other eight.
+
+- **Exec bugs a failed proof exposed**: none; there are no bodies yet.
+
+- **Second statements**: section 189 names them. New are
+  `lemma_ha3_a_clock_behind`, `lemma_ha6_who_is_in_already_in_values`,
+  `lemma_ha9_a_stop_in_values` and `lemma_ha13_from_the_invitation_on`.
+  `lemma_ha9_stopped_is_stopped` speaks of every occasion now and of any
+  run of calls after the stop, and `lemma_ha5_what_ended_keeps_the_key`
+  and `lemma_ha8_over_is_over` of the new endings. The clauses in words
+  say who stays ticked and open, what a stop does to the choice, that
+  other notes keep theirs, and that who took this account's invitation
+  is noted as joined.
+
+- **Mutants** (planned, besides those of the two entries above; the
+  misreadings were tried in the specification functions, in the copy
+  with the throwaway proofs, and Verus rejected each):
+  - HA-6. Misreadings: every room the person is in is settled, ticked or
+    not; none that is on the list is. Slip: the tick is read of the
+    first room of the list.
+  - HA-3, HA-5 and HA-14. Misreadings: the clock is not looked at; it is
+    looked at along with the invitation alone. Slip: `<=` for `<` at the
+    moment of the invitation.
+  - HA-13. Misreading: behind the clock a room that is to go keeps the
+    notice silent. Slip: the two ends of the seven days are exchanged.
+  - HA-9. Misreadings: a stop leaves the choice; it makes *Ask me* of
+    *Never*; it changes every note. Slip: only one of the two automatic
+    choices ends.
+  - HA-8. Misreadings: who joined by another's invitation keeps the
+    note; an invitation of another's that stands keeps it. Slip: `ours`
+    is read the wrong way round for a joining.
+
+  In eight of the ten a lemma named after its property was found false.
+  In the two of HA-8 a helper lemma failed first. The first of them was
+  run again with the helpers changed too, and then
+  `lemma_ha8_over_is_over` and `lemma_ha5_what_ended_keeps_the_key`
+  failed; that a frozen statement contradicts the second is by reading.
+  The slips were not run, since there are no bodies. The misreadings of
+  the entries above were not run again.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of sharing ahead"), which now asks for the stop, for whose
+  invitation a joining answered, for the moment of the invitation, and
+  for people who were in a ticked room before.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: the second audit by Claude Fable 5.2 (D89), of the
+  spec of the entry above, had five findings, and none of them let keys
+  reach a wrong person. What follows is what the session that ordered
+  the audit handed on, with what was changed:
+  - `invited` settled a ticked room for good where the person was in it
+    already, so neither a later gap nor a room that was missed was ever
+    asked about. It settles only the rooms that are not ticked (HA-6).
+  - With a clock set back to before the invitation the seven days never
+    ended. Nothing goes then, on any occasion, and nothing is written
+    down for it; `may_go` says `ClockBehind`, a new refusal. The notice
+    goes on asking (HA-3, HA-5, HA-13, HA-14).
+  - A stop left the automatic choice, so what was missing in the rooms
+    that went still went by itself after the joining. The stop ends the
+    choice too (HA-9), and the design says so.
+  - Somebody who joined by another account's invitation kept the note,
+    where the change was seen only then. `SpaceChanged` says for a
+    joining, too, whose invitation it answered (HA-8).
+  - Section 189 did not say that `TheyJoined` is asked for a room that
+    became missed, nor that the keys count as read only once the
+    backup's are fetched, and it had an invitation to the room itself
+    settle the pair. It says the first two now, and such an invitation
+    is noted with the sessions that went
+    ([Q1345](open-questions.md#for-the-user), whose answer changed).
+  - The prose of HA-13 promised more than its lemma proves. It names the
+    two cases with neither keys nor a notice, for up to seven days.
+
+  Added to what was handed on: `sent_ahead` notes nothing where the room
+  was not ticked or went before, so there the actor still gives `Shared`
+  for an invitation to the room itself, or the notice would say
+  something untrue. And found while writing the lemma: an invitation of
+  the person to a second space, which does not tick a room that the
+  first one ticked and they are in, still settles the pair. It was left
+  as it is, and stands under *Not proved*. The owner has not read the
+  spec.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body, and what section 189's *Not proved*
+  lists.
+
+- **Notes**: for the prover, besides the entries above: a stop maps the
+  notes, so the list keeps its order and its keys, but a note after it
+  is not one from before; `spec_was_automatic` says which it was, and
+  `lemma_call_notes` gives a note from before with the same key and
+  person. `spec_settled_at_once` is a filter, and `lemma_filter` says
+  what it leaves.
+
+### 2026-12-27, Sharing a space's history ahead, verified
+
+- **Component and properties**:
+  [189. Sharing a space's history ahead](verification.md#189-sharing-a-spaces-history-ahead),
+  HA-1 to HA-17, in `kyubi-core::history_ahead`. Outcome: verified, all
+  of them, against the text frozen in commit 8fb2a94cf (the entry
+  above). Component 186 is unchanged and used through its public
+  contracts.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, as the entries above say. The bodies and the proof,
+  `claude-opus-5-6`, as the verus-prover, a subagent of the same session
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, in one context that was summarised once. No switch of model, and
+  no question back to the specifier.
+
+- **Size**: the file has 11,211 lines, comments among them, where the
+  frozen one has 6,232: 98 specification functions, 139 lemmas and 81
+  exec functions, 17, 56 and 65 of them the prover's, all private. By a
+  count of each function from its first line to its last brace, the exec
+  functions take 3,107 lines with their contracts, invariants and hints,
+  the lemmas 5,029 and the specification functions 1,475. Of the frozen
+  text only the stubs' bodies went, and the `use` lines were regrouped.
+  Three hints are new in the body of a lemma of the specifier's (below).
+
+- **Effort**: one session, written without a look at the specifier's
+  throwaway proofs. The runs were local, at the request of the session:
+  first on the module alone with the standalone `verus` (about 35 s a
+  run), then in the crate. The finished module: 321 verified, no errors,
+  73 million units of the resource limit, the heaviest
+  `lemma_ha13_the_notice_in_values` and `lemma_sent_words` with 8
+  million each of the default 30. The same with the seeds 7, 42 and 1234
+  (about four and a half minutes a run in the crate). The whole crate as
+  CI runs it, with `--no-cheating` and `--check-toolchain`: 11,447
+  verified, no errors, 12 min 13 s. Clippy with warnings denied and the
+  API scan (1,161 files) find nothing.
+
+  Failed runs were not counted. Their causes, none of them the code's
+  answer:
+  - The clause of `may_go` on `Go`, foretold by the specifier, has a
+    lemma of its own (`lemma_goes`). It connected only once the lemma
+    took plain arguments and not the struct of a permit.
+  - Triggers and terms that were missing: in `lemma_fitting` and in the
+    third clause of `invite_rooms`, in `lemma_filter_places`, in
+    `lemma_shown` (its "for each, there is" stands in a named function
+    now) and in `shown`, that a slice's length fits a `usize`.
+  - A condition written as a closure stood in a trigger, which Verus
+    refuses (`lemma_had_here`).
+  - `at + 1` in `last_of_space` had no bound in sight.
+  - `invited` called `notes_but` with a literal `false`. The closure in
+    its `ensures` then is not the one that the caller writes; with the
+    value in a variable of the same name it is.
+  - Clippy had 26 findings, then one, then one more, on shape alone.
+  - Of 570 hints that a script tried to take out, 187 went. Those of
+    `lemma_invited_words` were put back, since it failed once they were
+    all gone and each function was run with the others.
+  - `lemma_ha13_the_notice_in_values`, the specifier's, took between 18
+    and 26.5 million units, by the seed. Three `hide`s in its body, for
+    functions whose values another lemma gives, make that 8.
+
+- **Exec bugs a failed proof exposed**: none. A measurement found one
+  slow case that no property speaks of: `shown` built the set of the
+  sessions that went to a person anew for each person, which took 8.5 s
+  for 1,024 people with everything full, and 117 ms for 200 people
+  invited together to a room of 5,000 sessions. It keeps the last answer
+  now, for whoever got the same uploads (`count_missing`): 67 ms and 1.3
+  ms. What each call costs stands in section 189.
+
+- **Second statements**: those of the specification, unchanged. New
+  private lemmas prove the clauses in words from the specification
+  functions: `lemma_step_words`, `lemma_joined_words`,
+  `lemma_sent_words` and `lemma_invited_words`.
+
+- **Mutants**: planned, not run by the prover (D84); the plan is that of
+  the three entries above. The session asked for one part of it, which
+  does not stand for that pass: the 21 misreadings that had failed only
+  in a helper lemma or a step of a proof. Each was put into the
+  specification function in a copy of the proved module, as it was
+  before its hints were trimmed, and in each case a frozen statement is
+  false. The bodies in the copies stayed as they are.
+  - In seven a clause in words, or a lemma named after its property, is
+    itself what failed: *the rooms they are in already are not settled*
+    (HA-6), *giving up changes nothing* (HA-3), all four of HA-9, and
+    *nothing is settled at a joining* (HA-11).
+  - For the other 14, or 13 different texts, a proof in the copy shows
+    with fixed values that the frozen statement is false, and the same
+    proof fails on the module as it is: *an older note stays* (HA-6),
+    both of HA-10, those of HA-7 and HA-15,
+    *the last moment of the seven days* (HA-3),
+    *at the end of the year*, *who left keeps it* and both on another
+    account's invitation (HA-8), *leaves a room that is still to go*
+    (HA-12), *once for each note* (HA-13) and *anybody's* (HA-16). The
+    statements are `spec_invited_in_words`, `spec_step_in_words`,
+    `lemma_ha7_who_gives_way`, `lemma_ha11_what_settles_in_values`,
+    `lemma_ha13_the_notice_in_values`, `lemma_ha15_lists_in_values`, and
+    the literal clauses of `shown` and `taken_unasked`.
+
+  For the specifier: HA-10 is held by the values of HA-11 and HA-13
+  alone. The last clause of `missing` goes through `spec_is_missing`, so
+  it follows a misreading of it, and nothing that was tried showed
+  `lemma_ha10_what_went_is_not_missing` false under either of the two.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of sharing ahead").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: none since the entry above. The second revision has
+  not been audited, and the owner has not read it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 189's *Not proved* lists. The time a
+  call takes is measured and not proved.
+
+- **Notes**: `spec_sound` is `spec_ordered` and `spec_whole`
+  (`lemma_sound`), and tidying makes ordered lists sound
+  (`lemma_tidied_sound`), so each call has to show the first of its
+  change alone. `lemma_nothing_to_tidy` spares the copying where no note
+  ends.
+
 ### 2026-12-21, Docks and the centre's edits, not verified
 
 - **Component and properties**:

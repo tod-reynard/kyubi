@@ -22,19 +22,30 @@
 //!
 //! Rooms, spaces, people, identity keys and sessions are the shell's interned
 //! keys, never Matrix identifiers: one number for each, for the length of a run.
+#![expect(
+    clippy::semicolon_if_nothing_returned,
+    reason = "a `proof` block that ends a unit function or branch is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
+)]
+#![expect(
+    clippy::collapsible_if,
+    reason = "Verus does not support `if let` chains"
+)]
+
 use crate::history_share::{
-    HeldSession, HistoryVisibility, KnownAs, Offer, OfferFacts, PersonIdentity, ShareFacts,
-    SharePermit, ShareRefusal, TheirDevice,
+    HeldSession, HistoryVisibility, KnownAs, Offer, OfferFacts, OfferPhase, PersonIdentity,
+    SenderDevice, ShareAnswer, ShareFacts, SharePermit, ShareRefusal, ShareYes, TheirDevice,
+    share_history,
 };
 #[cfg(verus_only)]
-use crate::history_share::{
-    OfferPhase, OwnSigning, SenderDevice, ShareYes, spec_rank, spec_stands,
-};
+use crate::history_share::{OwnSigning, spec_rank, spec_stands};
 use crate::key_verification::PartyKind;
 use crate::membership::JoinRule;
 use crate::person::SendTo;
 use crate::room_list::Membership;
+use std::collections::BTreeSet;
 use vstd::prelude::*;
+#[cfg(verus_only)]
+use vstd::std_specs::btree::btree_set_wf;
 
 verus! {
 
@@ -215,8 +226,109 @@ pub fn invite_rooms(space: u64, rooms: &[RoomFacts]) -> (list: InviteList)
             0 <= a < b < list.rooms@.len() ==> (#[trigger] list.rooms@[a]).room != (
             #[trigger] list.rooms@[b]).room,
 {
-    let _ = (space, rooms);
-    InviteList { rooms: Vec::new(), left_out: 0 }
+    let mut listed: Vec<ListedRoom> = Vec::new();
+    let mut left_out: usize = 0;
+    // The rooms that fit, of those before `i`. A set, since a space may have thousands.
+    let mut seen: BTreeSet<u64> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            btree_set_wf(&seen),
+            ({
+                let fitting = spec_fitting(space, rooms@.take(i as int));
+                &&& forall|room: u64| #[trigger] seen@.contains(room) <==> fitting.contains(room)
+                &&& fitting.len() <= i
+                &&& listed@.len() + left_out == fitting.len()
+                &&& listed@.len() == if fitting.len() <= 200 {
+                    fitting.len()
+                } else {
+                    200
+                }
+                &&& forall|a: int|
+                    0 <= a < listed@.len() ==> #[trigger] listed@[a] == (ListedRoom {
+                        room: fitting[a],
+                        ticked: true,
+                    })
+            }),
+        decreases rooms@.len() - i,
+    {
+        proof {
+            assert(rooms@.take(i + 1).drop_last() =~= rooms@.take(i as int));
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        }
+        if fits(space, &rooms[i]) && seen.insert(rooms[i].room) {
+            if listed.len() < MOST_ROOMS {
+                listed.push(ListedRoom { room: rooms[i].room, ticked: true });
+            } else {
+                left_out += 1;
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(rooms@.take(i as int) =~= rooms@);
+        lemma_fitting(space, rooms@);
+        let fitting = spec_fitting(space, rooms@);
+        assert forall|a: int| 0 <= a < fitting.len() implies fitting.contains(
+            #[trigger] fitting[a],
+        ) by {}
+        assert forall|room: u64|
+            left_out == 0 && #[trigger] fitting.contains(room) implies listed@.contains(
+            ListedRoom { room, ticked: true },
+        ) by {
+            let a = choose|a: int| 0 <= a < fitting.len() && fitting[a] == room;
+            assert(listed@[a].room == room);
+        }
+    }
+    InviteList { rooms: listed, left_out }
+}
+
+/// HA-1. Whether a room is one whose history can go along with an invitation to
+/// `space`.
+fn fits(space: u64, facts: &RoomFacts) -> (fits: bool)
+    ensures
+        fits == spec_fits(space, *facts),
+{
+    facts.listed && facts.shareable_key && matches!(facts.membership, Some(Membership::Joined))
+        && matches!(facts.encrypted, Some(true))
+        && matches!(
+        facts.visibility,
+        HistoryVisibility::Shared | HistoryVisibility::WorldReadable
+    )
+        && lets_in(&facts.door, space)
+}
+
+/// HA-1. Whether a room lets in the members of a space, by naming that space.
+fn lets_in(door: &Door, space: u64) -> (lets_in: bool)
+    ensures
+        lets_in == spec_lets_in(*door, space),
+{
+    matches!(door.rule, Some(JoinRule::Restricted | JoinRule::KnockRestricted)) && holds(
+        &door.spaces,
+        space,
+    )
+}
+
+/// Whether a list has a key.
+fn holds(keys: &[u64], key: u64) -> (holds: bool)
+    ensures
+        holds == keys@.contains(key),
+{
+    let mut i: usize = 0;
+    while i < keys.len()
+        invariant
+            i <= keys@.len(),
+            forall|k: int| 0 <= k < i ==> keys@[k] != key,
+        decreases keys@.len() - i,
+    {
+        if keys[i] == key {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 // ---------------------------------------------------------------------------
@@ -1406,8 +1518,257 @@ impl AheadPermit {
                     && self@.known_as != KnownAs::Verified && send_to != SendTo::Verified)
             },
     {
-        let _ = (self.identity, self.occasion, notes, now_ms, key, identity, send_to, device);
-        false
+        proof {
+            use_type_invariant(self);
+            use_type_invariant(notes);
+            lemma_places(notes@, self.note, self@.room);
+        }
+        if !matches!(key, Some(key) if key == self.identity) || !self.share.device_gets(
+            identity,
+            send_to,
+            device,
+        ) {
+            return false;
+        }
+        match note_of(&notes.lists.notes, self.note) {
+            Some(of) if of.identity == self.identity => note_refusal(
+                &notes.lists,
+                now_ms,
+                self.note,
+                self.share.person(),
+                self.share.room(),
+                self.occasion,
+            ).is_none(),
+            _ => false,
+        }
+    }
+}
+
+/// Whether some time is over: `lasts` milliseconds from `from` on, their last moment
+/// not among them. It never overflows.
+fn is_over(now_ms: u64, from: u64, lasts: u64) -> (over: bool)
+    ensures
+        over == (now_ms >= from + lasts),
+{
+    now_ms >= from && now_ms - from >= lasts
+}
+
+/// Where the note with a key stands. The keys ascend, so it is looked up by halves.
+fn place_of_note(notes: &[Note], key: u64) -> (place: Option<usize>)
+    requires
+        spec_ascend(notes@),
+    ensures
+        place matches Some(i) ==> i < notes@.len() && notes@[i as int].key == key,
+        place is None ==> forall|i: int|
+            0 <= i < notes@.len() ==> (#[trigger] notes@[i]).key != key,
+{
+    let mut low: usize = 0;
+    let mut high: usize = notes.len();
+    while low < high
+        invariant
+            low <= high <= notes@.len(),
+            spec_ascend(notes@),
+            forall|i: int| 0 <= i < low ==> (#[trigger] notes@[i]).key < key,
+            forall|i: int| high <= i < notes@.len() ==> (#[trigger] notes@[i]).key > key,
+        decreases high - low,
+    {
+        let middle = low + (high - low) / 2;
+        let there = notes[middle].key;
+        if there == key {
+            return Some(middle);
+        }
+        if there < key {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    None
+}
+
+/// The note with a key, if there is one.
+fn note_of(notes: &[Note], key: u64) -> (note: Option<Note>)
+    requires
+        spec_ascend(notes@),
+    ensures
+        note == spec_note(notes@, key),
+{
+    let place = place_of_note(notes, key);
+    proof {
+        match place {
+            Some(i) => {
+                lemma_note_at(notes@, i as int);
+            },
+            None => {
+                lemma_no_note(notes@, key);
+            },
+        }
+    }
+    let i = place?;
+    Some(notes[i])
+}
+
+/// How far a room of a note is, `None` where its list does not have it. The rooms stand
+/// in the notes' order, so a note's are looked up by halves, and there are 200 at most.
+fn stage_of(rooms: &[RoomNote], note: u64, room: u64) -> (stage: Option<RoomStage>)
+    requires
+        spec_in_order(rooms@),
+    ensures
+        stage == spec_stage(rooms@, note, room),
+{
+    let mut low: usize = 0;
+    let mut high: usize = rooms.len();
+    while low < high
+        invariant
+            low <= high <= rooms@.len(),
+            spec_in_order(rooms@),
+            forall|i: int| 0 <= i < low ==> (#[trigger] rooms@[i]).note < note,
+            forall|i: int| high <= i < rooms@.len() ==> (#[trigger] rooms@[i]).note >= note,
+        decreases high - low,
+    {
+        let middle = low + (high - low) / 2;
+        if rooms[middle].note < note {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    let mut i: usize = low;
+    while i < rooms.len() && rooms[i].note == note
+        invariant
+            i <= rooms@.len(),
+            spec_in_order(rooms@),
+            forall|k: int|
+                0 <= k < i ==> !((#[trigger] rooms@[k]).note == note && rooms@[k].room == room),
+            forall|k: int| i <= k < rooms@.len() ==> (#[trigger] rooms@[k]).note >= note,
+        ensures
+            i <= rooms@.len(),
+            forall|k: int|
+                0 <= k < i ==> !((#[trigger] rooms@[k]).note == note && rooms@[k].room == room),
+            i < rooms@.len() ==> rooms@[i as int].note > note,
+        decreases rooms@.len() - i,
+    {
+        if rooms[i].room == room {
+            proof {
+                lemma_stage_at(rooms@, i as int);
+            }
+            return Some(rooms[i].stage);
+        }
+        i += 1;
+    }
+    proof {
+        lemma_stage(rooms@, note, room);
+    }
+    None
+}
+
+/// HA-12. Whether a person and a room are settled.
+fn is_settled(settled: &[Settled], person: u64, room: u64) -> (is_settled: bool)
+    ensures
+        is_settled == settled@.contains(Settled { person, room }),
+{
+    let mut i: usize = 0;
+    while i < settled.len()
+        invariant
+            i <= settled@.len(),
+            forall|k: int| 0 <= k < i ==> settled@[k] != (Settled { person, room }),
+        decreases settled@.len() - i,
+    {
+        if settled[i].person == person && settled[i].room == room {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// HA-3, HA-5, HA-14. What the notes alone say against the keys of a room going to a
+/// person on an occasion, at a time.
+fn note_refusal(
+    lists: &SavedNotes,
+    now_ms: u64,
+    note: u64,
+    person: u64,
+    room: u64,
+    occasion: Occasion,
+) -> (why: Option<AheadRefusal>)
+    requires
+        spec_sound(lists@),
+    ensures
+        why == spec_note_refusal(lists@, now_ms, note, person, room, occasion),
+{
+    let of = match note_of(&lists.notes, note) {
+        Some(of) if of.person == person && !is_over(now_ms, of.invited_ms, NOTE_LASTS_MS) => of,
+        _ => return Some(AheadRefusal::NoNote),
+    };
+    let stage = match stage_of(&lists.rooms, note, room) {
+        None | Some(RoomStage::NotTicked) => return Some(AheadRefusal::NotTicked),
+        Some(stage) => stage,
+    };
+    let chosen = match occasion {
+        Occasion::Ahead => {
+            if matches!(stage, RoomStage::Sent { .. }) {
+                return Some(AheadRefusal::Done);
+            }
+            if matches!(stage, RoomStage::Missed) || is_over(now_ms, of.invited_ms, AHEAD_MS) {
+                return Some(AheadRefusal::Missed);
+            }
+            true
+        },
+        Occasion::TheyJoined => matches!(of.after_join, AfterJoin::WhenTheyJoin),
+        Occasion::UserWrites => matches!(of.after_join, AfterJoin::WithMyNextMessage),
+    };
+    if !matches!(occasion, Occasion::Ahead) && is_settled(&lists.settled, person, room) {
+        Some(AheadRefusal::Done)
+    } else if !chosen {
+        Some(AheadRefusal::NotChosen)
+    } else if now_ms < of.invited_ms {
+        Some(AheadRefusal::ClockBehind)
+    } else {
+        None
+    }
+}
+
+/// HA-3, HA-14. What stands against the keys of a room going without another
+/// question, before component 186 is asked.
+fn own_refusal(
+    lists: &SavedNotes,
+    now_ms: u64,
+    note: u64,
+    occasion: Occasion,
+    facts: AheadFacts,
+    door: &Door,
+) -> (why: Option<AheadRefusal>)
+    requires
+        spec_sound(lists@),
+    ensures
+        why == spec_own_refusal(lists@, now_ms, note, occasion, facts, *door),
+{
+    let refusal = note_refusal(lists, now_ms, note, facts.share.person, facts.share.room, occasion);
+    if refusal.is_some() {
+        return refusal;
+    }
+    let Some(of) = note_of(&lists.notes, note) else {
+        return Some(AheadRefusal::NoNote);
+    };
+    let ahead = matches!(occasion, Occasion::Ahead);
+    let in_space = match facts.in_space {
+        Some(Membership::Joined) => ahead || of.joined,
+        Some(Membership::Invited) => ahead,
+        _ => false,
+    };
+    if !in_space || !matches!(facts.own_in_space, Some(Membership::Joined)) {
+        Some(AheadRefusal::NotInSpace)
+    } else if ahead && !facts.listed || !lets_in(door, of.space) {
+        Some(AheadRefusal::NotOfSpace)
+    } else if matches!(facts.share.their_membership, Some(Membership::Banned)) {
+        Some(AheadRefusal::Banned)
+    } else if facts.ignored {
+        Some(AheadRefusal::Ignored)
+    } else if !matches!(facts.identity, Some(identity) if identity == of.identity) {
+        Some(AheadRefusal::OtherIdentity)
+    } else {
+        None
     }
 }
 
@@ -1993,9 +2354,34 @@ impl Notes {
             // HA-15.
             notes matches Some(notes) ==> notes@ == saved@,
     {
-        let lists = saved;
-        let _ = &lists;
-        None
+        let checked = stand_in_order(&saved.notes, saved.next) && saved.settled.len()
+            <= MOST_SETTLED && saved.went.len() <= MOST_WENT && rooms_stand(
+            &saved.rooms,
+            &saved.notes,
+            saved.next,
+        ) && settled_belongs(&saved.settled, &saved.notes) && went_belongs(
+            &saved.went,
+            &saved.rooms,
+        );
+        if checked {
+            Some(Notes { lists: saved })
+        } else {
+            None
+        }
+    }
+
+    /// The lists, for a call that changes them and puts them back.
+    fn taken(&mut self) -> (lists: SavedNotes)
+        ensures
+            lists@ == old(self)@,
+            spec_sound(lists@),
+    {
+        let mut taken = Notes::none();
+        core::mem::swap(self, &mut taken);
+        proof {
+            use_type_invariant(&taken);
+        }
+        taken.lists
     }
 
     /// What is written down, and what the shell shows of the sending: a room is
@@ -2054,8 +2440,60 @@ impl Notes {
                 noted,
             ),
     {
-        let _ = (&self.lists, now_ms, new, rooms, already_in);
-        Err(NotNoted::Full)
+        let mut lists = self.taken();
+        let ghost m = lists@;
+        let ghost aged = spec_aged(m, now_ms);
+        let ghost other = |note: Note| !(note.person == new.person && note.space == new.space);
+        let ghost less = NotesModel { notes: aged.notes.filter(other), ..aged };
+        age(&mut lists, now_ms);
+        let (person, space, only_joined) = (new.person, new.space, false);
+        let notes = notes_but(&lists.notes, person, space, only_joined);
+        let whole = notes.len() == lists.notes.len();
+        lists.notes = notes;
+        proof {
+            lemma_filter_same(
+                aged.notes,
+                |note: Note|
+                    !(note.person == person && note.space == space && (only_joined
+                        ==> note.joined)),
+                other,
+            );
+            lemma_fewer_ordered(aged, other);
+            lemma_filter_whole(aged.notes, other);
+            lemma_tidied_sound(less);
+        }
+        tidy(&mut lists, whole);
+        let ghost before = lists@;
+        let noted = if rooms.len() > MOST_ROOMS {
+            Err(NotNoted::TooManyRooms)
+        } else if is_twice(rooms) {
+            Err(NotNoted::RoomTwice)
+        } else if lists.next == u64::MAX || already_in.len() > MOST_SETTLED - lists.settled.len()
+            || !make_place(&mut lists) {
+            Err(NotNoted::Full)
+        } else {
+            let key = lists.next;
+            lists.next = key + 1;
+            lists.notes.push(
+                Note {
+                    key,
+                    person: new.person,
+                    space: new.space,
+                    identity: new.identity,
+                    after_join: new.after_join,
+                    invited_ms: now_ms,
+                    joined: false,
+                },
+            );
+            list_rooms(&mut lists.rooms, key, rooms);
+            settle_at_once(&mut lists.settled, new.person, rooms, already_in);
+            Ok(key)
+        };
+        proof {
+            lemma_invited_words(m, now_ms, new, rooms@, already_in@);
+        }
+        *self = Notes { lists };
+        noted
     }
 
     /// Notes that one upload of a room went to the people of these notes, along with
@@ -2077,7 +2515,27 @@ impl Notes {
             spec_sent_in_words(old(self)@, now_ms, room, to@, sessions@, final(self)@),
             spec_rooms_last(old(self)@, final(self)@),
     {
-        let _ = (&self.lists, now_ms, room, to, sessions);
+        let mut lists = self.taken();
+        let ghost m = lists@;
+        let ghost aged = spec_aged(m, now_ms);
+        age(&mut lists, now_ms);
+        let place = lists.went.len() <= MOST_WENT && sessions.len() <= MOST_WENT - lists.went.len()
+            && lists.next < u64::MAX;
+        let next = lists.next;
+        let upload = if place {
+            Some(next)
+        } else {
+            None
+        };
+        let went = mark_sent(&mut lists, now_ms, room, to, upload);
+        if went && place {
+            note_sessions(&mut lists.went, next, sessions);
+            lists.next = next + 1;
+        }
+        proof {
+            lemma_sent_words(m, now_ms, room, to@, sessions@);
+        }
+        *self = Notes { lists };
     }
 
     /// Notes that a person is in a room. The shell gives it when it sees them join,
@@ -2130,7 +2588,29 @@ impl Notes {
                         #[trigger] held@[i],
                     )),
     {
-        let _ = (&self.lists, now_ms, person, room, held);
+        let mut lists = self.taken();
+        let ghost m = lists@;
+        let ghost aged = spec_aged(m, now_ms);
+        age(&mut lists, now_ms);
+        let lacks_nothing = match held {
+            Some(held) => {
+                let gone = went_to(&lists, person, room);
+                places_missing(Ghost(aged), Ghost(person), room, held, gone.as_ref()).is_empty()
+            },
+            None => false,
+        };
+        proof {
+            lemma_aged_sound(m, now_ms);
+            lemma_joined_words(m, now_ms, person, room, spec_read(held));
+        }
+        if lacks_nothing {
+            let whole = settle(&mut lists, person, room, false);
+            tidy(&mut lists, whole);
+            proof {
+                lemma_tidied_sound(spec_settle(aged, person, room, false));
+            }
+        }
+        *self = Notes { lists };
     }
 
     /// Takes one input.
@@ -2157,7 +2637,46 @@ impl Notes {
             spec_step_in_words(old(self)@, now_ms, input, final(self)@),
             spec_rooms_last(old(self)@, final(self)@),
     {
-        let _ = (&self.lists, now_ms, input);
+        let mut lists = self.taken();
+        let ghost m = lists@;
+        let ghost aged = spec_aged(m, now_ms);
+        age(&mut lists, now_ms);
+        let whole = match input {
+            NotesInput::Passed => true,
+            NotesInput::SpaceChanged { person, space, membership, ours } => change_space(
+                &mut lists,
+                person,
+                space,
+                membership,
+                ours,
+            ),
+            NotesInput::NotNow { person, room } | NotesInput::Shared { person, room } => settle(
+                &mut lists,
+                person,
+                room,
+                true,
+            ),
+            NotesInput::Stopped { note } => {
+                stop(&mut lists, note);
+                true
+            },
+            NotesInput::CannotGo { note, room } => {
+                give_up(&mut lists, note, room);
+                true
+            },
+        };
+        proof {
+            lemma_after_ordered(aged, input);
+        }
+        if !matches!(input, NotesInput::Passed) {
+            tidy(&mut lists, whole);
+        }
+        proof {
+            lemma_aged_sound(m, now_ms);
+            lemma_tidied_sound(spec_after(aged, input));
+            lemma_step_words(m, now_ms, input);
+        }
+        *self = Notes { lists };
     }
 
     /// Decides whether the keys of a room go to the person of a note without another
@@ -2293,8 +2812,46 @@ impl Notes {
                 })
             },
     {
-        let _ = (&self.lists, now_ms, note, occasion, facts, door, devices);
-        AheadAnswer::Refused(AheadRefusal::NoNote)
+        proof {
+            use_type_invariant(self);
+        }
+        let ghost issued = AheadIssued {
+            notes: self@,
+            now_ms,
+            note,
+            occasion,
+            facts,
+            door: *door,
+            devices: devices@,
+        };
+        proof {
+            lemma_goes(self@, now_ms, note, occasion, facts, *door, devices@);
+        }
+        if let Some(why) = own_refusal(&self.lists, now_ms, note, occasion, facts, door) {
+            return AheadAnswer::Refused(why);
+        }
+        let identity = match note_of(&self.lists.notes, note) {
+            Some(of) => of.identity,
+            None => return AheadAnswer::Refused(AheadRefusal::NoNote),
+        };
+        let asked = ShareFacts {
+            their_membership: if matches!(occasion, Occasion::Ahead) {
+                Some(Membership::Joined)
+            } else {
+                facts.share.their_membership
+            },
+            same_name: Some(false),
+            yes: ShareYes::Skipped,
+            ..facts.share
+        };
+        let answer = share_history(asked, devices);
+        match answer {
+            ShareAnswer::Refused(why) => AheadAnswer::Refused(AheadRefusal::Share(why)),
+            ShareAnswer::Ask(_) => AheadAnswer::Refused(AheadRefusal::AsksFirst),
+            ShareAnswer::Go(share) => AheadAnswer::Go(
+                AheadPermit { share, note, occasion, identity, _issued: Ghost(issued) },
+            ),
+        }
     }
 
     /// Which of the sessions that the account holds may be shared for a room and did not
@@ -2323,8 +2880,35 @@ impl Notes {
                     held@[i as int],
                 ),
     {
-        let _ = (&self.lists, person, room, held);
-        Vec::new()
+        proof {
+            use_type_invariant(self);
+        }
+        let gone = went_to(&self.lists, person, room);
+        let places = places_missing(Ghost(self@), Ghost(person), room, held, gone.as_ref());
+        proof {
+            lemma_missing(self@, person, room, held@);
+            let is = places@.map_values(|place: usize| place as int);
+            assert forall|a: int, b: int| 0 <= a < b < places@.len() implies places@[a]
+                < places@[b] by {
+                assert(is[a] < is[b]);
+            }
+            assert forall|i: usize| #[trigger]
+                places@.contains(i) <==> i < held@.len() && spec_is_missing(
+                    self@,
+                    person,
+                    room,
+                    held@[i as int],
+                ) by {
+                if places@.contains(i) {
+                    let a = choose|a: int| 0 <= a < places@.len() && places@[a] == i;
+                    assert(is[a] == i as int);
+                }
+                if is.contains(i as int) {
+                    let a = choose|a: int| 0 <= a < is.len() && is[a] == i as int;
+                }
+            }
+        }
+        places
     }
 
     /// Decides of whom the notice over a room's composer speaks. They are one notice,
@@ -2397,9 +2981,2117 @@ impl Notes {
                     == HistoryVisibility::WorldReadable
             },
     {
-        let _ = (&self.lists, now_ms, now, people, held);
-        Vec::new()
+        proof {
+            use_type_invariant(self);
+        }
+        let ghost m = self@;
+        let mut shown: Vec<Lacking> = Vec::new();
+        proof {
+            lemma_shown(m, now_ms, *now, people@, held@, m.notes.len() as int);
+        }
+        if !open_room(now) {
+            return shown;
+        }
+        let notes = &self.lists.notes;
+        let facts = facts_of(notes, people);
+        let here = entries_of(&self.lists.rooms, now.room);
+        let quiet = settled_in(&self.lists.settled, now.room);
+        // Where the sessions of the room's uploads stand. Looked for once it matters: a
+        // million may be noted, and mostly nobody is left to ask about.
+        let mut runs: Option<Vec<Run>> = None;
+        let mut last: Option<Counted> = None;
+        let mut i: usize = 0;
+        while i < notes.len()
+            invariant
+                i <= m.notes.len(),
+                spec_sound(m),
+                m == self@,
+                *notes == self.lists.notes,
+                spec_open_room(*now),
+                facts@.len() == m.notes.len(),
+                forall|k: int|
+                    0 <= k < facts@.len() ==> #[trigger] facts@[k] == spec_now(
+                        people@,
+                        m.notes[k].key,
+                    ),
+                here@ == m.rooms.filter(|of: RoomNote| of.room == now.room),
+                btree_set_wf(&quiet),
+                forall|person: u64| #[trigger]
+                    quiet@.contains(person) <==> m.settled.contains(
+                        Settled { person, room: now.room },
+                    ),
+                runs matches Some(runs) ==> spec_runs(
+                    runs@,
+                    m.went,
+                    |upload: u64| spec_used(here@, upload),
+                ) && spec_counted(m, now.room, held@, runs@, last),
+                runs is None ==> last is None,
+                shown@ == spec_shown(m, now_ms, *now, people@, held@, i as int),
+            decreases m.notes.len() - i,
+        {
+            let note = notes[i];
+            let asked = match facts[i] {
+                Some(person) => may_lack(&self.lists, now_ms, now, &note, &person)
+                    && !quiet.contains(&note.person) && !is_named(&shown, note.person),
+                None => false,
+            };
+            if asked {
+                if runs.is_none() {
+                    let uploads = uploads_of(&here);
+                    runs = Some(runs_of(&self.lists.went, &uploads));
+                }
+                if let Some(runs) = &runs {
+                    let sessions = count_missing(
+                        &self.lists,
+                        &here,
+                        runs,
+                        note.person,
+                        now.room,
+                        held,
+                        &mut last,
+                    );
+                    proof {
+                        lemma_last_here(m.notes, m.rooms, note.person, now.room);
+                    }
+                    if sessions > 0 {
+                        shown.push(
+                            Lacking {
+                                note: note.key,
+                                person: note.person,
+                                space: note.space,
+                                sessions,
+                                last_ms: last_sent(notes, &here, note.person, now.room),
+                            },
+                        );
+                    }
+                }
+            }
+            i += 1;
+        }
+        proof {
+            assert forall|a: int| 0 <= a < shown@.len() implies {
+                let one = #[trigger] shown@[a];
+                &&& one.sessions > 0
+                &&& exists|k: int|
+                    0 <= k < held@.len() && spec_is_missing(
+                        m,
+                        one.person,
+                        now.room,
+                        #[trigger] held@[k],
+                    )
+            } by {
+                let one = shown@[a];
+                let places = spec_missing(m, one.person, now.room, held@);
+                lemma_missing(m, one.person, now.room, held@);
+                assert(held@.len() == held.len());
+                assert(places.contains(places[0]));
+            }
+            lemma_last_for_all(m.notes, m.rooms, now.room);
+        }
+        shown
     }
+}
+
+/// HA-13. Whether a room's older messages can be shared at all as things stand.
+fn open_room(now: &RoomNow) -> (open: bool)
+    ensures
+        open == spec_open_room(*now),
+{
+    matches!(now.membership, Some(Membership::Joined)) && matches!(now.encrypted, Some(true))
+        && matches!(now.visibility, HistoryVisibility::Shared | HistoryVisibility::WorldReadable)
+}
+
+/// HA-13. Whether the notice asks about a room for a note at a time, by what the user
+/// chose.
+fn asks(note: &Note, now_ms: u64, stage: Option<RoomStage>, lets_in: bool) -> (asks: bool)
+    ensures
+        asks == spec_asks(*note, now_ms, stage, lets_in),
+{
+    let ticked = !matches!(stage, None | Some(RoomStage::NotTicked));
+    let ahead = matches!(stage, Some(RoomStage::ToSend)) && note.invited_ms <= now_ms && !is_over(
+        now_ms,
+        note.invited_ms,
+        AHEAD_MS,
+    );
+    let by_itself =
+        matches!(
+        note.after_join,
+        AfterJoin::WhenTheyJoin | AfterJoin::WithMyNextMessage
+    );
+    !matches!(note.after_join, AfterJoin::Never) && (ticked || lets_in) && !(lets_in && (ahead
+        || ticked && by_itself))
+}
+
+/// HA-13. All that the notice wants of the person of a note, but that they lack something,
+/// that the pair is not settled, and that they are not named yet.
+fn may_lack(
+    lists: &SavedNotes,
+    now_ms: u64,
+    now: &RoomNow,
+    note: &Note,
+    person: &PersonNow,
+) -> (may_lack: bool)
+    requires
+        spec_sound(lists@),
+    ensures
+        forall|held: Seq<Held>| #[trigger]
+            spec_lacks(lists@, now_ms, *now, *note, *person, held) <==> may_lack
+                && !lists@.settled.contains(Settled { person: note.person, room: now.room })
+                && spec_missing(lists@, note.person, now.room, held).len() > 0,
+{
+    note.joined && !is_over(now_ms, note.invited_ms, NOTE_LASTS_MS)
+        && matches!(
+        person.own_in_space,
+        Some(Membership::Joined)
+    )
+        && matches!(person.in_space, Some(Membership::Joined))
+        && matches!(
+        person.in_room,
+        Some(Membership::Joined)
+    )
+        && matches!(person.whose, PartyKind::Other) && !person.ignored
+        && matches!(person.key, Some(key) if key == note.identity)
+        && matches!(
+        person.identity,
+        PersonIdentity::Verified | PersonIdentity::NotVerified
+    )
+        && asks(
+        note,
+        now_ms,
+        stage_of(&lists.rooms, note.key, now.room),
+        lets_in(&now.door, note.space),
+    )
+}
+
+/// The facts of each note: the first there are.
+fn facts_of(notes: &[Note], people: &[PersonNow]) -> (facts: Vec<Option<PersonNow>>)
+    requires
+        spec_ascend(notes@),
+    ensures
+        facts@.len() == notes@.len(),
+        forall|k: int|
+            0 <= k < facts@.len() ==> #[trigger] facts@[k] == spec_now(people@, notes@[k].key),
+{
+    let mut facts: Vec<Option<PersonNow>> = Vec::new();
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            facts@.len() == i,
+            forall|k: int| 0 <= k < i ==> #[trigger] facts@[k] == None::<PersonNow>,
+        decreases notes@.len() - i,
+    {
+        facts.push(None);
+        i += 1;
+    }
+    let mut at: usize = 0;
+    while at < people.len()
+        invariant
+            at <= people@.len(),
+            spec_ascend(notes@),
+            facts@.len() == notes@.len(),
+            forall|k: int|
+                0 <= k < facts@.len() ==> #[trigger] facts@[k] == spec_now(
+                    people@.take(at as int),
+                    notes@[k].key,
+                ),
+        decreases people@.len() - at,
+    {
+        let ghost before = facts@;
+        let place = place_of_note(notes, people[at].note);
+        if let Some(place) = place {
+            if facts[place].is_none() {
+                facts.set(place, Some(people[at]));
+            }
+        }
+        proof {
+            assert(people@.take(at + 1).drop_last() =~= people@.take(at as int));
+        }
+        at += 1;
+    }
+    proof {
+        assert(people@.take(at as int) =~= people@);
+    }
+    facts
+}
+
+/// What the notes say of one room.
+fn entries_of(rooms: &[RoomNote], room: u64) -> (here: Vec<RoomNote>)
+    ensures
+        here@ == rooms@.filter(|of: RoomNote| of.room == room),
+{
+    let ghost keep = |of: RoomNote| of.room == room;
+    let mut here: Vec<RoomNote> = Vec::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            keep == |of: RoomNote| of.room == room,
+            here@ == rooms@.take(i as int).filter(keep),
+        decreases rooms@.len() - i,
+    {
+        proof {
+            lemma_filter_step(rooms@, i as int, keep);
+        }
+        if rooms[i].room == room {
+            here.push(rooms[i]);
+        }
+        i += 1;
+    }
+    proof {
+        assert(rooms@.take(i as int) =~= rooms@);
+    }
+    here
+}
+
+/// HA-12. The people for whom a room is settled.
+fn settled_in(settled: &[Settled], room: u64) -> (people: BTreeSet<u64>)
+    ensures
+        btree_set_wf(&people),
+        forall|person: u64| #[trigger]
+            people@.contains(person) <==> settled@.contains(Settled { person, room }),
+{
+    let mut people: BTreeSet<u64> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < settled.len()
+        invariant
+            i <= settled@.len(),
+            btree_set_wf(&people),
+            forall|person: u64| #[trigger]
+                people@.contains(person) <==> settled@.take(i as int).contains(
+                    Settled { person, room },
+                ),
+        decreases settled@.len() - i,
+    {
+        proof {
+            assert(settled@.take(i + 1) =~= settled@.take(i as int).push(settled@[i as int]));
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        }
+        if settled[i].room == room {
+            people.insert(settled[i].person);
+        }
+        i += 1;
+    }
+    proof {
+        assert(settled@.take(i as int) =~= settled@);
+    }
+    people
+}
+
+/// Whether a person is among those of the notice.
+fn is_named(shown: &[Lacking], person: u64) -> (named: bool)
+    ensures
+        named == spec_named(shown@, person),
+{
+    let mut i: usize = 0;
+    while i < shown.len()
+        invariant
+            i <= shown@.len(),
+            forall|k: int| 0 <= k < i ==> (#[trigger] shown@[k]).person != person,
+        decreases shown@.len() - i,
+    {
+        if shown[i].person == person {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether a note with a key is of a person.
+fn is_note_of(notes: &[Note], key: u64, person: u64) -> (is: bool)
+    requires
+        spec_ascend(notes@),
+    ensures
+        is == spec_note_of(notes@, key, person),
+{
+    let place = place_of_note(notes, key);
+    proof {
+        if let Some(place) = place {
+        }
+    }
+    match place {
+        Some(place) => notes[place].person == person,
+        None => false,
+    }
+}
+
+/// HA-13. When keys of a room last went ahead to a person, going over `rooms`.
+fn last_sent(notes: &[Note], rooms: &[RoomNote], person: u64, room: u64) -> (last: Option<u64>)
+    requires
+        spec_ascend(notes@),
+    ensures
+        last == spec_last(notes@, rooms@, person, room),
+{
+    let mut last: Option<u64> = None;
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            spec_ascend(notes@),
+            last == spec_last(notes@, rooms@.take(i as int), person, room),
+        decreases rooms@.len() - i,
+    {
+        proof {
+            assert(rooms@.take(i + 1).drop_last() =~= rooms@.take(i as int));
+        }
+        let one = rooms[i];
+        if let RoomStage::Sent { at_ms, .. } = one.stage {
+            if one.room == room && is_note_of(notes, one.note, person) {
+                last =
+                match last {
+                    Some(before) if before >= at_ms => Some(before),
+                    _ => Some(at_ms),
+                };
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(rooms@.take(i as int) =~= rooms@);
+    }
+    last
+}
+
+// ---------------------------------------------------------------------------
+// What went to a person.
+// ---------------------------------------------------------------------------
+/// Sessions of one upload that stand side by side in the notes. The sessions of an upload
+/// are noted together, so there is mostly one run for each.
+#[derive(Clone, Copy)]
+struct Run {
+    /// The upload.
+    upload: u64,
+    /// The place of the first of them.
+    from: usize,
+    /// The place after the last of them.
+    to: usize,
+}
+
+/// The runs of the uploads that a condition keeps.
+fn runs_of(went: &[Went], uploads: &BTreeSet<u64>) -> (runs: Vec<Run>)
+    requires
+        btree_set_wf(uploads),
+    ensures
+        spec_runs(runs@, went@, |upload: u64| uploads@.contains(upload)),
+{
+    let mut runs: Vec<Run> = Vec::new();
+    if uploads.is_empty() {
+        return runs;
+    }
+    let mut i: usize = 0;
+    while i < went.len()
+        invariant
+            i <= went@.len(),
+            btree_set_wf(uploads),
+            forall|r: int| 0 <= r < runs@.len() ==> spec_run_of(#[trigger] runs@[r], went@),
+            forall|k: int|
+                0 <= k < i && uploads@.contains((#[trigger] went@[k]).upload) ==> spec_in_a_run(
+                    runs@,
+                    k,
+                ),
+        decreases went@.len() - i,
+    {
+        let from = i;
+        let upload = went[i].upload;
+        i += 1;
+        while i < went.len() && went[i].upload == upload
+            invariant
+                from < i <= went@.len(),
+                forall|k: int| from <= k < i ==> (#[trigger] went@[k]).upload == upload,
+            decreases went@.len() - i,
+        {
+            i += 1;
+        }
+        let ghost before = runs@;
+        if uploads.contains(&upload) {
+            runs.push(Run { upload, from, to: i });
+        }
+        proof {
+            assert forall|k: int|
+                0 <= k < i && uploads@.contains((#[trigger] went@[k]).upload) implies spec_in_a_run(
+                runs@,
+                k,
+            ) by {
+                if k < from {
+                    let r = choose|r: int|
+                        0 <= r < before.len() && (#[trigger] before[r]).from <= k < before[r].to;
+                    assert(runs@[r] == before[r]);
+                } else {
+                    assert(runs@[before.len() as int].from <= k);
+                }
+            }
+        }
+    }
+    runs
+}
+
+/// HA-10. The uploads of a room that went to a person, going over `rooms`; `None` where one
+/// went whose sessions are not noted.
+fn uploads_to(notes: &[Note], rooms: &[RoomNote], person: u64, room: u64) -> (uploads: Option<
+    BTreeSet<u64>,
+>)
+    requires
+        spec_ascend(notes@),
+    ensures
+        match uploads {
+            None => spec_had_by(notes@, rooms@, person, room, None),
+            Some(uploads) => {
+                &&& btree_set_wf(&uploads)
+                &&& !spec_had_by(notes@, rooms@, person, room, None)
+                &&& forall|upload: u64| #[trigger]
+                    uploads@.contains(upload) <==> spec_had_by(
+                        notes@,
+                        rooms@,
+                        person,
+                        room,
+                        Some(upload),
+                    )
+            },
+        },
+{
+    let mut uploads: BTreeSet<u64> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            spec_ascend(notes@),
+            btree_set_wf(&uploads),
+            !spec_had_by(notes@, rooms@.take(i as int), person, room, None),
+            forall|upload: u64| #[trigger]
+                uploads@.contains(upload) <==> spec_had_by(
+                    notes@,
+                    rooms@.take(i as int),
+                    person,
+                    room,
+                    Some(upload),
+                ),
+        decreases rooms@.len() - i,
+    {
+        proof {
+            lemma_had_step(notes@, rooms@, i as int, person, room);
+        }
+        let one = rooms[i];
+        if let RoomStage::Sent { upload, .. } = one.stage {
+            if one.room == room && is_note_of(notes, one.note, person) {
+                uploads.insert(upload?);
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(rooms@.take(i as int) =~= rooms@);
+    }
+    Some(uploads)
+}
+
+/// The sessions that some of the uploads of these runs had.
+fn sessions_of(went: &[Went], runs: &[Run], uploads: &BTreeSet<u64>) -> (sessions: BTreeSet<u64>)
+    requires
+        btree_set_wf(uploads),
+        forall|r: int| 0 <= r < runs@.len() ==> spec_run_of(#[trigger] runs@[r], went@),
+        forall|k: int|
+            0 <= k < went@.len() && uploads@.contains((#[trigger] went@[k]).upload)
+                ==> spec_in_a_run(runs@, k),
+    ensures
+        btree_set_wf(&sessions),
+        forall|session: u64| #[trigger]
+            sessions@.contains(session) <==> exists|k: int|
+                0 <= k < went@.len() && (#[trigger] went@[k]).session == session
+                    && uploads@.contains(went@[k].upload),
+{
+    let mut sessions: BTreeSet<u64> = BTreeSet::new();
+    let mut r: usize = 0;
+    while r < runs.len()
+        invariant
+            r <= runs@.len(),
+            btree_set_wf(uploads),
+            btree_set_wf(&sessions),
+            forall|q: int| 0 <= q < runs@.len() ==> spec_run_of(#[trigger] runs@[q], went@),
+            forall|session: u64| #[trigger]
+                sessions@.contains(session) ==> exists|k: int|
+                    0 <= k < went@.len() && (#[trigger] went@[k]).session == session
+                        && uploads@.contains(went@[k].upload),
+            forall|q: int, k: int|
+                0 <= q < r && (#[trigger] runs@[q]).from <= k < runs@[q].to && uploads@.contains(
+                    (#[trigger] went@[k]).upload,
+                ) ==> sessions@.contains(went@[k].session),
+        decreases runs@.len() - r,
+    {
+        let run = runs[r];
+        if uploads.contains(&run.upload) {
+            let mut k: usize = run.from;
+            let ghost before = sessions@;
+            while k < run.to
+                invariant
+                    run.from <= k <= run.to <= went@.len(),
+                    spec_run_of(run, went@),
+                    uploads@.contains(run.upload),
+                    btree_set_wf(&sessions),
+                    forall|session: u64| #[trigger]
+                        before.contains(session) ==> sessions@.contains(session),
+                    forall|session: u64| #[trigger]
+                        sessions@.contains(session) ==> exists|k: int|
+                            0 <= k < went@.len() && (#[trigger] went@[k]).session == session
+                                && uploads@.contains(went@[k].upload),
+                    forall|j: int|
+                        run.from <= j < k ==> sessions@.contains((#[trigger] went@[j]).session),
+                decreases run.to - k,
+            {
+                sessions.insert(went[k].session);
+                k += 1;
+            }
+        }
+        r += 1;
+    }
+    sessions
+}
+
+/// HA-10. The sessions of a room that went to a person, `None` where that can't be told.
+fn went_to(lists: &SavedNotes, person: u64, room: u64) -> (gone: Option<BTreeSet<u64>>)
+    requires
+        spec_ascend(lists@.notes),
+    ensures
+        spec_gone(lists@, person, room, gone),
+{
+    proof {
+        lemma_had_by(lists@, person, room);
+    }
+    match uploads_to(&lists.notes, &lists.rooms, person, room) {
+        None => None,
+        Some(uploads) => {
+            let runs = runs_of(&lists.went, &uploads);
+            Some(sessions_of(&lists.went, &runs, &uploads))
+        },
+    }
+}
+
+/// How many sessions are missing for whoever got these of the runs.
+struct Counted {
+    /// Which of the runs went.
+    which: Vec<bool>,
+    /// How many are missing.
+    sessions: usize,
+}
+
+/// Which of the runs are of these uploads.
+fn runs_among(runs: &[Run], uploads: &BTreeSet<u64>) -> (which: Vec<bool>)
+    requires
+        btree_set_wf(uploads),
+    ensures
+        which@.len() == runs@.len(),
+        forall|r: int|
+            0 <= r < runs@.len() ==> which@[r] == uploads@.contains((#[trigger] runs@[r]).upload),
+{
+    let mut which: Vec<bool> = Vec::new();
+    let mut r: usize = 0;
+    while r < runs.len()
+        invariant
+            r <= runs@.len(),
+            btree_set_wf(uploads),
+            which@.len() == r,
+            forall|q: int|
+                0 <= q < r ==> which@[q] == uploads@.contains((#[trigger] runs@[q]).upload),
+        decreases runs@.len() - r,
+    {
+        which.push(uploads.contains(&runs[r].upload));
+        r += 1;
+    }
+    which
+}
+
+/// Whether two lists of yes and no are the same.
+fn same_marks(one: &[bool], other: &[bool]) -> (same: bool)
+    ensures
+        same == (one@ == other@),
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < one.len()
+        invariant
+            i <= one@.len() == other@.len(),
+            forall|k: int| 0 <= k < i ==> one@[k] == other@[k],
+        decreases one@.len() - i,
+    {
+        if one[i] != other[i] {
+            return false;
+        }
+        i += 1;
+    }
+    proof {
+        assert(one@ =~= other@);
+    }
+    true
+}
+
+/// HA-10, HA-13. How many sessions are missing for a person, with what the notes say of
+/// the room, and the runs of its uploads, at hand. `last` keeps the answer for the next
+/// person: who was invited along with this one mostly got the same.
+fn count_missing(
+    lists: &SavedNotes,
+    here: &[RoomNote],
+    runs: &[Run],
+    person: u64,
+    room: u64,
+    held: &[Held],
+    last: &mut Option<Counted>,
+) -> (sessions: usize)
+    requires
+        spec_ascend(lists@.notes),
+        here@ == lists@.rooms.filter(|of: RoomNote| of.room == room),
+        spec_runs(runs@, lists@.went, |upload: u64| spec_used(here@, upload)),
+        spec_counted(lists@, room, held@, runs@, *old(last)),
+    ensures
+        sessions == spec_missing(lists@, person, room, held@).len(),
+        spec_counted(lists@, room, held@, runs@, *final(last)),
+{
+    let ghost m = lists@;
+    proof {
+        lemma_had_here(m.notes, m.rooms, here@, person, room);
+        lemma_had_by(m, person, room);
+    }
+    let Some(uploads) = uploads_to(&lists.notes, here, person, room) else {
+        proof {
+            lemma_nothing_missing(m, person, room, held@);
+        }
+        return 0;
+    };
+    proof {
+        assert forall|upload: u64| #[trigger] uploads@.contains(upload) implies spec_used(
+            here@,
+            upload,
+        ) by {
+            let i = choose|i: int|
+                {
+                    &&& 0 <= i < here@.len()
+                    &&& (#[trigger] here@[i]).room == room
+                    &&& here@[i].stage matches RoomStage::Sent { upload: is, .. } && is == Some(
+                        upload,
+                    )
+                    &&& spec_note_of(m.notes, here@[i].note, person)
+                };
+            assert(here@[i].stage is Sent);
+        }
+    }
+    let which = runs_among(runs, &uploads);
+    proof {
+        assert(spec_got(m, person, room, runs@, which@));
+        lemma_got_the_same(m, room, held@, runs@, here@, which@);
+    }
+    if let Some(counted) = last {
+        if same_marks(&counted.which, &which) {
+            return counted.sessions;
+        }
+    }
+    let gone = sessions_of(&lists.went, runs, &uploads);
+    let sessions = places_missing(Ghost(m), Ghost(person), room, held, Some(&gone)).len();
+    *last = Some(Counted { which, sessions });
+    sessions
+}
+
+/// HA-10. The places of the sessions that are missing, by those that went.
+fn places_missing(
+    Ghost(m): Ghost<NotesModel>,
+    Ghost(person): Ghost<u64>,
+    room: u64,
+    held: &[Held],
+    gone: Option<&BTreeSet<u64>>,
+) -> (places: Vec<usize>)
+    requires
+        spec_gone(
+            m,
+            person,
+            room,
+            match gone {
+                Some(gone) => Some(*gone),
+                None => None,
+            },
+        ),
+    ensures
+        places@.map_values(|place: usize| place as int) == spec_missing(m, person, room, held@),
+        places@.len() == spec_missing(m, person, room, held@).len(),
+{
+    let ghost as_int = |place: usize| place as int;
+    let mut places: Vec<usize> = Vec::new();
+    let Some(gone) = gone else {
+        proof {
+            lemma_nothing_missing(m, person, room, held@);
+        }
+        return places;
+    };
+    let mut i: usize = 0;
+    while i < held.len()
+        invariant
+            i <= held@.len(),
+            btree_set_wf(gone),
+            spec_gone(m, person, room, Some(*gone)),
+            as_int == |place: usize| place as int,
+            places@.map_values(as_int) == spec_missing(m, person, room, held@.take(i as int)),
+        decreases held@.len() - i,
+    {
+        proof {
+            assert(held@.take(i + 1).drop_last() =~= held@.take(i as int));
+        }
+        let one = held[i];
+        if one.of.room == room && one.of.shareable && !gone.contains(&one.session) {
+            places.push(i);
+        }
+        i += 1;
+    }
+    proof {
+        assert(held@.take(i as int) =~= held@);
+    }
+    places
+}
+
+// ---------------------------------------------------------------------------
+// What lists that were written down have to be.
+// ---------------------------------------------------------------------------
+/// HA-15. Whether the notes are such as an account may have.
+fn stand_in_order(notes: &[Note], next: u64) -> (stand: bool)
+    ensures
+        stand <==> {
+            &&& notes@.len() <= 1024
+            &&& spec_ascend(notes@)
+            &&& forall|i: int| 0 <= i < notes@.len() ==> (#[trigger] notes@[i]).key < next
+            &&& forall|i: int, j: int|
+                0 <= i < j < notes@.len() ==> !((#[trigger] notes@[i]).person == (
+                #[trigger] notes@[j]).person && notes@[i].space == notes@[j].space)
+        },
+{
+    if notes.len() > MOST_NOTES {
+        return false;
+    }
+    let mut seen: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            btree_set_wf(&seen),
+            forall|person: u64, space: u64| #[trigger]
+                seen@.contains((person, space)) <==> exists|k: int|
+                    0 <= k < i && (#[trigger] notes@[k]).person == person && notes@[k].space
+                        == space,
+            forall|a: int, b: int|
+                0 <= a < b < i ==> (#[trigger] notes@[a]).key < (#[trigger] notes@[b]).key,
+            forall|a: int| 0 <= a < i ==> (#[trigger] notes@[a]).key < next,
+            forall|a: int, b: int|
+                0 <= a < b < i ==> !((#[trigger] notes@[a]).person == (#[trigger] notes@[b]).person
+                    && notes@[a].space == notes@[b].space),
+        decreases notes@.len() - i,
+    {
+        let one = notes[i];
+        if one.key >= next || i > 0 && notes[i - 1].key >= one.key {
+            return false;
+        }
+        if !seen.insert((one.person, one.space)) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// HA-15. Whether the rooms are such as an account with these notes may have.
+fn rooms_stand(rooms: &[RoomNote], notes: &[Note], next: u64) -> (stand: bool)
+    requires
+        spec_ascend(notes@),
+    ensures
+        stand <==> {
+            &&& forall|i: int|
+                0 <= i < rooms@.len() ==> spec_noted(notes@, (#[trigger] rooms@[i]).note)
+            &&& spec_in_order(rooms@)
+            &&& forall|i: int, j: int|
+                0 <= i && j == i + 200 && j < rooms@.len() ==> (#[trigger] rooms@[i]).note != (
+                #[trigger] rooms@[j]).note
+            &&& forall|i: int|
+                0 <= i < rooms@.len() ==> ((#[trigger] rooms@[i]).stage matches RoomStage::Sent {
+                    upload: Some(upload),
+                    ..
+                } ==> upload < next)
+        },
+{
+    let mut seen: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            spec_ascend(notes@),
+            btree_set_wf(&seen),
+            forall|note: u64, room: u64| #[trigger]
+                seen@.contains((note, room)) <==> exists|k: int|
+                    0 <= k < i && (#[trigger] rooms@[k]).note == note && rooms@[k].room == room,
+            forall|a: int| 0 <= a < i ==> spec_noted(notes@, (#[trigger] rooms@[a]).note),
+            forall|a: int, b: int|
+                0 <= a < b < i ==> (#[trigger] rooms@[a]).note <= (#[trigger] rooms@[b]).note && !(
+                rooms@[a].note == rooms@[b].note && rooms@[a].room == rooms@[b].room),
+            forall|a: int, b: int|
+                0 <= a && b == a + 200 && b < i ==> (#[trigger] rooms@[a]).note != (
+                #[trigger] rooms@[b]).note,
+            forall|a: int|
+                0 <= a < i ==> ((#[trigger] rooms@[a]).stage matches RoomStage::Sent {
+                    upload: Some(upload),
+                    ..
+                } ==> upload < next),
+        decreases rooms@.len() - i,
+    {
+        let one = rooms[i];
+        if let RoomStage::Sent { upload: Some(upload), .. } = one.stage {
+            if upload >= next {
+                return false;
+            }
+        }
+        if i > 0 && rooms[i - 1].note > one.note || i >= MOST_ROOMS && rooms[i - MOST_ROOMS].note
+            == one.note {
+            return false;
+        }
+        if !seen.insert((one.note, one.room)) {
+            return false;
+        }
+        let place = place_of_note(notes, one.note);
+        if place.is_none() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// HA-15. Whether everything that is settled is of a person of these notes.
+fn settled_belongs(settled: &[Settled], notes: &[Note]) -> (belongs: bool)
+    ensures
+        belongs <==> forall|i: int|
+            0 <= i < settled@.len() ==> spec_known(notes@, (#[trigger] settled@[i]).person),
+{
+    let people = people_of(notes);
+    let mut i: usize = 0;
+    while i < settled.len()
+        invariant
+            i <= settled@.len(),
+            btree_set_wf(&people),
+            forall|person: u64| #[trigger] people@.contains(person) <==> spec_known(notes@, person),
+            forall|k: int| 0 <= k < i ==> spec_known(notes@, (#[trigger] settled@[k]).person),
+        decreases settled@.len() - i,
+    {
+        if !people.contains(&settled[i].person) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// HA-15. Whether every session is of an upload that these rooms name.
+fn went_belongs(went: &[Went], rooms: &[RoomNote]) -> (belongs: bool)
+    ensures
+        belongs <==> forall|i: int|
+            0 <= i < went@.len() ==> spec_used(rooms@, (#[trigger] went@[i]).upload),
+{
+    let uploads = uploads_of(rooms);
+    let mut i: usize = 0;
+    while i < went.len()
+        invariant
+            i <= went@.len(),
+            btree_set_wf(&uploads),
+            forall|upload: u64| #[trigger] uploads@.contains(upload) <==> spec_used(rooms@, upload),
+            forall|k: int| 0 <= k < i ==> spec_used(rooms@, (#[trigger] went@[k]).upload),
+        decreases went@.len() - i,
+    {
+        // The sessions of one upload stand together, so mostly the one before says it.
+        let as_before = i > 0 && went[i - 1].upload == went[i].upload;
+        if !as_before && !uploads.contains(&went[i].upload) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// What the calls that change the notes are made of.
+// ---------------------------------------------------------------------------
+/// HA-3, HA-8. Leaves of the notes what time does. It goes over the rooms once, and over
+/// everything else only where a note ended.
+fn age(lists: &mut SavedNotes, now_ms: u64)
+    requires
+        spec_sound(old(lists)@),
+    ensures
+        final(lists)@ == spec_aged(old(lists)@, now_ms),
+        spec_sound(final(lists)@),
+{
+    let ghost m = lists@;
+    let ghost young = |note: Note| now_ms < note.invited_ms + NOTE_LASTS_MS;
+    mark_missed(lists, now_ms);
+    let notes = young_notes(&lists.notes, now_ms);
+    let whole = notes.len() == lists.notes.len();
+    lists.notes = notes;
+    proof {
+        lemma_late(m, now_ms);
+        lemma_filter_whole(m.notes, young);
+    }
+    tidy(lists, whole);
+    proof {
+        lemma_aged_sound(m, now_ms);
+    }
+}
+
+/// HA-3. Notes the rooms as missed that are still to go and whose seven days are over.
+fn mark_missed(lists: &mut SavedNotes, now_ms: u64)
+    requires
+        spec_ascend(old(lists)@.notes),
+    ensures
+        final(lists)@ == (NotesModel { rooms: spec_missed(old(lists)@, now_ms), ..old(lists)@ }),
+{
+    let ghost m = lists@;
+    let ghost missed = spec_missed(m, now_ms);
+    let mut i: usize = 0;
+    while i < lists.rooms.len()
+        invariant
+            i <= lists.rooms@.len() == m.rooms.len(),
+            missed == spec_missed(m, now_ms),
+            spec_ascend(m.notes),
+            lists@ == (NotesModel { rooms: lists.rooms@, ..m }),
+            forall|k: int| 0 <= k < i ==> #[trigger] lists.rooms@[k] == missed[k],
+            forall|k: int| i <= k < m.rooms.len() ==> #[trigger] lists.rooms@[k] == m.rooms[k],
+        decreases m.rooms.len() - i,
+    {
+        let room = lists.rooms[i];
+        if matches!(room.stage, RoomStage::ToSend) {
+            let place = place_of_note(&lists.notes, room.note);
+            if let Some(at) = place {
+                if is_over(now_ms, lists.notes[at].invited_ms, AHEAD_MS) {
+                    lists.rooms.set(i, RoomNote { stage: RoomStage::Missed, ..room });
+                }
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(lists.rooms@ =~= missed);
+    }
+}
+
+/// HA-8. The notes that are not a year old.
+fn young_notes(notes: &[Note], now_ms: u64) -> (young: Vec<Note>)
+    ensures
+        young@ == notes@.filter(|note: Note| now_ms < note.invited_ms + NOTE_LASTS_MS),
+{
+    let ghost keep = |note: Note| now_ms < note.invited_ms + NOTE_LASTS_MS;
+    let mut young: Vec<Note> = Vec::new();
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            keep == |note: Note| now_ms < note.invited_ms + NOTE_LASTS_MS,
+            young@ == notes@.take(i as int).filter(keep),
+        decreases notes@.len() - i,
+    {
+        proof {
+            lemma_filter_step(notes@, i as int, keep);
+        }
+        if !is_over(now_ms, notes[i].invited_ms, NOTE_LASTS_MS) {
+            young.push(notes[i]);
+        }
+        i += 1;
+    }
+    proof {
+        assert(notes@.take(i as int) =~= notes@);
+    }
+    young
+}
+
+/// HA-8. Leaves out the notes that are finished, and everything that belongs to no note
+/// any more. `whole` says that no note is gone yet: where none is finished either, there
+/// is nothing to leave out.
+fn tidy(lists: &mut SavedNotes, whole: bool)
+    requires
+        spec_ascend(old(lists)@.notes),
+        whole ==> spec_whole(old(lists)@),
+    ensures
+        final(lists)@ == spec_tidied(old(lists)@),
+{
+    let ghost m = lists@;
+    let done = finished(lists);
+    if whole && !some_true(&done) {
+        proof {
+            assert forall|i: int| 0 <= i < m.notes.len() implies !spec_finished(
+                m,
+                #[trigger] m.notes[i],
+            ) by {
+                assert(!done@[i]);
+            }
+            lemma_nothing_to_tidy(m);
+        }
+        return;
+    }
+    let notes = unfinished(lists, &done);
+    proof {
+        let places = lemma_filter_places(m.notes, |note: Note| !spec_finished(m, note));
+        assert forall|i: int, j: int| 0 <= i < j < notes@.len() implies (#[trigger] notes@[i]).key
+            < (#[trigger] notes@[j]).key by {
+            assert(m.notes[places[i]].key < m.notes[places[j]].key);
+        }
+    }
+    let rooms = rooms_of(&lists.rooms, &notes);
+    let settled = settled_of(&lists.settled, &notes);
+    let went = went_of(&lists.went, &rooms);
+    *lists = SavedNotes { next: lists.next, notes, rooms, settled, went };
+}
+
+/// HA-8. What a change of the person's membership of the space does to the notes. Tells
+/// whether each of them is still there.
+fn change_space(
+    lists: &mut SavedNotes,
+    person: u64,
+    space: u64,
+    membership: Membership,
+    ours: bool,
+) -> (whole: bool)
+    ensures
+        final(lists)@ == spec_space_changed(old(lists)@, person, space, membership, ours),
+        whole ==> final(lists)@.notes.len() == old(lists)@.notes.len(),
+{
+    let ghost m = lists@;
+    if ours && matches!(membership, Membership::Joined) {
+        let ghost joined = spec_space_changed(m, person, space, membership, ours).notes;
+        let mut i: usize = 0;
+        while i < lists.notes.len()
+            invariant
+                i <= lists.notes@.len() == m.notes.len(),
+                joined == spec_space_changed(m, person, space, Membership::Joined, true).notes,
+                lists@ == (NotesModel { notes: lists.notes@, ..m }),
+                forall|k: int| 0 <= k < i ==> #[trigger] lists.notes@[k] == joined[k],
+                forall|k: int| i <= k < m.notes.len() ==> #[trigger] lists.notes@[k] == m.notes[k],
+            decreases m.notes.len() - i,
+        {
+            let note = lists.notes[i];
+            if note.person == person && note.space == space {
+                lists.notes.set(i, Note { joined: true, ..note });
+            }
+            i += 1;
+        }
+        proof {
+            assert(lists.notes@ =~= joined);
+        }
+        return true;
+    }
+    let only_joined = ours && matches!(membership, Membership::Invited);
+    let notes = notes_but(&lists.notes, person, space, only_joined);
+    proof {
+        let but = |note: Note|
+            !(note.person == person && note.space == space && (only_joined ==> note.joined));
+        if only_joined {
+            lemma_filter_same(
+                m.notes,
+                but,
+                |note: Note| !(note.person == person && note.space == space && note.joined),
+            );
+        } else {
+            lemma_filter_same(
+                m.notes,
+                but,
+                |note: Note| !(note.person == person && note.space == space),
+            );
+        }
+    }
+    let whole = notes.len() == lists.notes.len();
+    lists.notes = notes;
+    whole
+}
+
+/// The notes but those of a person for a space, or of these only those that say that the
+/// person joined.
+fn notes_but(notes: &[Note], person: u64, space: u64, only_joined: bool) -> (left: Vec<Note>)
+    ensures
+        left@ == notes@.filter(
+            |note: Note|
+                !(note.person == person && note.space == space && (only_joined ==> note.joined)),
+        ),
+{
+    let ghost keep = |note: Note|
+        !(note.person == person && note.space == space && (only_joined ==> note.joined));
+    let mut left: Vec<Note> = Vec::new();
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            keep == |note: Note|
+                !(note.person == person && note.space == space && (only_joined ==> note.joined)),
+            left@ == notes@.take(i as int).filter(keep),
+        decreases notes@.len() - i,
+    {
+        proof {
+            lemma_filter_step(notes@, i as int, keep);
+        }
+        let note = notes[i];
+        if note.person != person || note.space != space || only_joined && !note.joined {
+            left.push(note);
+        }
+        i += 1;
+    }
+    proof {
+        assert(notes@.take(i as int) =~= notes@);
+    }
+    left
+}
+
+/// The notes of everybody else.
+fn notes_of_others(notes: &[Note], person: u64) -> (left: Vec<Note>)
+    ensures
+        left@ == notes@.filter(|note: Note| note.person != person),
+{
+    let ghost keep = |note: Note| note.person != person;
+    let mut left: Vec<Note> = Vec::new();
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            keep == |note: Note| note.person != person,
+            left@ == notes@.take(i as int).filter(keep),
+        decreases notes@.len() - i,
+    {
+        proof {
+            lemma_filter_step(notes@, i as int, keep);
+        }
+        if notes[i].person != person {
+            left.push(notes[i]);
+        }
+        i += 1;
+    }
+    proof {
+        assert(notes@.take(i as int) =~= notes@);
+    }
+    left
+}
+
+/// HA-11, HA-12. Settles a person and a room; with `back`, what was still to go along is
+/// taken back too. Tells whether each note is still there.
+fn settle(lists: &mut SavedNotes, person: u64, room: u64, back: bool) -> (whole: bool)
+    requires
+        spec_ascend(old(lists)@.notes),
+    ensures
+        final(lists)@ == spec_settle(old(lists)@, person, room, back),
+        whole ==> final(lists)@.notes == old(lists)@.notes,
+{
+    let ghost m = lists@;
+    if !is_known(&lists.notes, person) {
+        return true;
+    }
+    if back {
+        take_back(lists, person, room);
+    }
+    if is_settled(&lists.settled, person, room) {
+        return true;
+    }
+    if lists.settled.len() >= MOST_SETTLED {
+        let notes = notes_of_others(&lists.notes, person);
+        lists.notes = notes;
+        return false;
+    }
+    lists.settled.push(Settled { person, room });
+    true
+}
+
+/// Whether a person has a note.
+fn is_known(notes: &[Note], person: u64) -> (known: bool)
+    ensures
+        known == spec_known(notes@, person),
+{
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            forall|k: int| 0 <= k < i ==> (#[trigger] notes@[k]).person != person,
+        decreases notes@.len() - i,
+    {
+        if notes[i].person == person {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// HA-12. A room of a person is not to go along any more.
+fn take_back(lists: &mut SavedNotes, person: u64, room: u64)
+    requires
+        spec_ascend(old(lists)@.notes),
+    ensures
+        final(lists)@ == (NotesModel {
+            rooms: spec_taken_back(old(lists)@, person, room),
+            ..old(lists)@
+        }),
+{
+    let ghost m = lists@;
+    let ghost back = spec_taken_back(m, person, room);
+    let mut i: usize = 0;
+    while i < lists.rooms.len()
+        invariant
+            i <= lists.rooms@.len() == m.rooms.len(),
+            back == spec_taken_back(m, person, room),
+            spec_ascend(m.notes),
+            lists@ == (NotesModel { rooms: lists.rooms@, ..m }),
+            forall|k: int| 0 <= k < i ==> #[trigger] lists.rooms@[k] == back[k],
+            forall|k: int| i <= k < m.rooms.len() ==> #[trigger] lists.rooms@[k] == m.rooms[k],
+        decreases m.rooms.len() - i,
+    {
+        let of = lists.rooms[i];
+        if of.room == room && matches!(of.stage, RoomStage::ToSend) && is_note_of(
+            &lists.notes,
+            of.note,
+            person,
+        ) {
+            lists.rooms.set(i, RoomNote { stage: RoomStage::NotTicked, ..of });
+        }
+        i += 1;
+    }
+    proof {
+        assert(lists.rooms@ =~= back);
+    }
+}
+
+/// HA-9. The user stopped the sending of a note.
+fn stop(lists: &mut SavedNotes, note: u64)
+    ensures
+        final(lists)@ == spec_stopped(old(lists)@, note),
+{
+    let ghost m = lists@;
+    let ghost stopped = spec_stopped(m, note);
+    let mut i: usize = 0;
+    while i < lists.notes.len()
+        invariant
+            i <= lists.notes@.len() == m.notes.len(),
+            stopped == spec_stopped(m, note),
+            lists@ == (NotesModel { notes: lists.notes@, ..m }),
+            forall|k: int| 0 <= k < i ==> #[trigger] lists.notes@[k] == stopped.notes[k],
+            forall|k: int| i <= k < m.notes.len() ==> #[trigger] lists.notes@[k] == m.notes[k],
+        decreases m.notes.len() - i,
+    {
+        let of = lists.notes[i];
+        if of.key == note
+            && matches!(
+            of.after_join,
+            AfterJoin::WhenTheyJoin | AfterJoin::WithMyNextMessage
+        ) {
+            lists.notes.set(i, Note { after_join: AfterJoin::Ask, ..of });
+        }
+        i += 1;
+    }
+    proof {
+        assert(lists.notes@ =~= stopped.notes);
+    }
+    let mut j: usize = 0;
+    while j < lists.rooms.len()
+        invariant
+            j <= lists.rooms@.len() == m.rooms.len(),
+            stopped == spec_stopped(m, note),
+            lists@ == (NotesModel { notes: stopped.notes, rooms: lists.rooms@, ..m }),
+            forall|k: int| 0 <= k < j ==> #[trigger] lists.rooms@[k] == stopped.rooms[k],
+            forall|k: int| j <= k < m.rooms.len() ==> #[trigger] lists.rooms@[k] == m.rooms[k],
+        decreases m.rooms.len() - j,
+    {
+        let room = lists.rooms[j];
+        if room.note == note && matches!(room.stage, RoomStage::ToSend | RoomStage::Missed) {
+            lists.rooms.set(j, RoomNote { stage: RoomStage::NotTicked, ..room });
+        }
+        j += 1;
+    }
+    proof {
+        assert(lists.rooms@ =~= stopped.rooms);
+    }
+}
+
+/// HA-3. A room of a note can't go along any more.
+fn give_up(lists: &mut SavedNotes, note: u64, room: u64)
+    ensures
+        final(lists)@ == spec_given_up(old(lists)@, note, room),
+{
+    let ghost m = lists@;
+    let ghost given_up = spec_given_up(m, note, room).rooms;
+    let mut i: usize = 0;
+    while i < lists.rooms.len()
+        invariant
+            i <= lists.rooms@.len() == m.rooms.len(),
+            given_up == spec_given_up(m, note, room).rooms,
+            lists@ == (NotesModel { rooms: lists.rooms@, ..m }),
+            forall|k: int| 0 <= k < i ==> #[trigger] lists.rooms@[k] == given_up[k],
+            forall|k: int| i <= k < m.rooms.len() ==> #[trigger] lists.rooms@[k] == m.rooms[k],
+        decreases m.rooms.len() - i,
+    {
+        let of = lists.rooms[i];
+        if of.note == note && of.room == room && matches!(of.stage, RoomStage::ToSend) {
+            lists.rooms.set(i, RoomNote { stage: RoomStage::Missed, ..of });
+        }
+        i += 1;
+    }
+    proof {
+        assert(lists.rooms@ =~= given_up);
+    }
+}
+
+/// Which notes are among those with these keys.
+fn named_notes(notes: &[Note], keys: &[u64]) -> (named: Vec<bool>)
+    requires
+        spec_ascend(notes@),
+    ensures
+        named@.len() == notes@.len(),
+        forall|i: int|
+            0 <= i < named@.len() ==> #[trigger] named@[i] == keys@.contains(notes@[i].key),
+{
+    let mut named: Vec<bool> = Vec::new();
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            named@.len() == i,
+            forall|k: int| 0 <= k < i ==> !#[trigger] named@[k],
+        decreases notes@.len() - i,
+    {
+        named.push(false);
+        i += 1;
+    }
+    let mut at: usize = 0;
+    while at < keys.len()
+        invariant
+            at <= keys@.len(),
+            spec_ascend(notes@),
+            named@.len() == notes@.len(),
+            forall|k: int|
+                0 <= k < named@.len() ==> #[trigger] named@[k] == keys@.take(at as int).contains(
+                    notes@[k].key,
+                ),
+        decreases keys@.len() - at,
+    {
+        let ghost before = named@;
+        let place = place_of_note(notes, keys[at]);
+        if let Some(place) = place {
+            named.set(place, true);
+        }
+        proof {
+            assert(keys@.take(at + 1) =~= keys@.take(at as int).push(keys@[at as int]));
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        }
+        at += 1;
+    }
+    proof {
+        assert(keys@.take(at as int) =~= keys@);
+    }
+    named
+}
+
+/// HA-9. Notes an upload of a room as sent for the people of these notes. Tells whether
+/// it went to anybody whose note had the room ticked and not sent.
+fn mark_sent(
+    lists: &mut SavedNotes,
+    now_ms: u64,
+    room: u64,
+    to: &[u64],
+    upload: Option<u64>,
+) -> (went: bool)
+    requires
+        spec_sound(old(lists)@),
+    ensures
+        final(lists)@ == (NotesModel {
+            rooms: spec_marked(old(lists)@.rooms, now_ms, room, to@, upload),
+            ..old(lists)@
+        }),
+        went <==> exists|i: int|
+            0 <= i < old(lists)@.rooms.len() && spec_goes_to(
+                room,
+                to@,
+                #[trigger] old(lists)@.rooms[i],
+            ),
+        !went ==> final(lists)@.rooms == old(lists)@.rooms,
+{
+    let ghost m = lists@;
+    let ghost marked = spec_marked(m.rooms, now_ms, room, to@, upload);
+    let named = named_notes(&lists.notes, to);
+    let mut went = false;
+    let mut i: usize = 0;
+    while i < lists.rooms.len()
+        invariant
+            i <= lists.rooms@.len() == m.rooms.len(),
+            marked == spec_marked(m.rooms, now_ms, room, to@, upload),
+            spec_sound(m),
+            named@.len() == m.notes.len(),
+            forall|k: int|
+                0 <= k < named@.len() ==> #[trigger] named@[k] == to@.contains(m.notes[k].key),
+            lists@ == (NotesModel { rooms: lists.rooms@, ..m }),
+            went <==> exists|k: int| 0 <= k < i && spec_goes_to(room, to@, #[trigger] m.rooms[k]),
+            forall|k: int| 0 <= k < i ==> #[trigger] lists.rooms@[k] == marked[k],
+            forall|k: int| i <= k < m.rooms.len() ==> #[trigger] lists.rooms@[k] == m.rooms[k],
+        decreases m.rooms.len() - i,
+    {
+        let of = lists.rooms[i];
+        if of.room == room && matches!(of.stage, RoomStage::ToSend | RoomStage::Missed) {
+            if let Some(place) = place_of_note(&lists.notes, of.note) {
+                if named[place] {
+                    lists.rooms.set(
+                        i,
+                        RoomNote { stage: RoomStage::Sent { upload, at_ms: now_ms }, ..of },
+                    );
+                    went = true;
+                }
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(lists.rooms@ =~= marked);
+        if !went {
+        }
+    }
+    went
+}
+
+/// HA-9. Notes the sessions of an upload.
+fn note_sessions(went: &mut Vec<Went>, upload: u64, sessions: &[u64])
+    ensures
+        final(went)@ == old(went)@ + sessions@.map_values(|session: u64| Went { upload, session }),
+{
+    let ghost before = went@;
+    let ghost more = sessions@.map_values(|session: u64| Went { upload, session });
+    let mut i: usize = 0;
+    while i < sessions.len()
+        invariant
+            i <= sessions@.len(),
+            more == sessions@.map_values(|session: u64| Went { upload, session }),
+            went@ == before + more.take(i as int),
+        decreases sessions@.len() - i,
+    {
+        went.push(Went { upload, session: sessions[i] });
+        i += 1;
+    }
+}
+
+/// Whether a room is listed twice.
+fn is_twice(rooms: &[ListedRoom]) -> (twice: bool)
+    ensures
+        twice == spec_twice(rooms@),
+{
+    let mut seen: BTreeSet<u64> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            btree_set_wf(&seen),
+            forall|room: u64| #[trigger]
+                seen@.contains(room) <==> exists|k: int|
+                    0 <= k < i && (#[trigger] rooms@[k]).room == room,
+            forall|a: int, b: int|
+                0 <= a < b < i ==> (#[trigger] rooms@[a]).room != (#[trigger] rooms@[b]).room,
+        decreases rooms@.len() - i,
+    {
+        if !seen.insert(rooms[i].room) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The keys of the notes with a room that is still to go.
+fn sending_notes(rooms: &[RoomNote]) -> (keys: BTreeSet<u64>)
+    ensures
+        btree_set_wf(&keys),
+        forall|key: u64| #[trigger] keys@.contains(key) <==> spec_sending(rooms@, key),
+{
+    let mut keys: BTreeSet<u64> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            btree_set_wf(&keys),
+            forall|key: u64| #[trigger]
+                keys@.contains(key) <==> exists|k: int|
+                    0 <= k < i && (#[trigger] rooms@[k]).note == key && rooms@[k].stage is ToSend,
+        decreases rooms@.len() - i,
+    {
+        if matches!(rooms[i].stage, RoomStage::ToSend) {
+            keys.insert(rooms[i].note);
+        }
+        i += 1;
+    }
+    keys
+}
+
+/// HA-7. Makes a place for one more note, and tells whether there is one.
+fn make_place(lists: &mut SavedNotes) -> (is_place: bool)
+    requires
+        spec_sound(old(lists)@),
+    ensures
+        match spec_with_place(old(lists)@) {
+            Some(place) => is_place && final(lists)@ == place,
+            None => !is_place && final(lists)@ == old(lists)@,
+        },
+{
+    if lists.notes.len() < MOST_NOTES {
+        return true;
+    }
+    let ghost m = lists@;
+    let sending = sending_notes(&lists.rooms);
+    let mut i: usize = 0;
+    proof {
+        lemma_gives_way(m, m.notes.len() as int);
+    }
+    while i < lists.notes.len()
+        invariant
+            i <= m.notes.len(),
+            m == lists@,
+            btree_set_wf(&sending),
+            forall|key: u64| #[trigger] sending@.contains(key) <==> spec_sending(m.rooms, key),
+            forall|k: int| 0 <= k < i ==> #[trigger] spec_sending(m.rooms, m.notes[k].key),
+        ensures
+            i <= m.notes.len(),
+            forall|k: int| 0 <= k < i ==> #[trigger] spec_sending(m.rooms, m.notes[k].key),
+            i < m.notes.len() ==> !spec_sending(m.rooms, m.notes[i as int].key),
+        decreases m.notes.len() - i,
+    {
+        if !sending.contains(&lists.notes[i].key) {
+            break;
+        }
+        i += 1;
+    }
+    if i >= lists.notes.len() {
+        return false;
+    }
+    lists.notes.remove(i);
+    tidy(lists, false);
+    true
+}
+
+/// HA-6. Notes the rooms of an invitation, with their ticks.
+fn list_rooms(noted: &mut Vec<RoomNote>, note: u64, rooms: &[ListedRoom])
+    ensures
+        final(noted)@ == old(noted)@ + rooms@.map_values(
+            |room: ListedRoom|
+                RoomNote {
+                    note,
+                    room: room.room,
+                    stage: if room.ticked {
+                        RoomStage::ToSend
+                    } else {
+                        RoomStage::NotTicked
+                    },
+                },
+        ),
+{
+    let ghost before = noted@;
+    let ghost more = rooms@.map_values(
+        |room: ListedRoom|
+            RoomNote {
+                note,
+                room: room.room,
+                stage: if room.ticked {
+                    RoomStage::ToSend
+                } else {
+                    RoomStage::NotTicked
+                },
+            },
+    );
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len() == more.len(),
+            forall|k: int|
+                0 <= k < more.len() ==> #[trigger] more[k] == (RoomNote {
+                    note,
+                    room: rooms@[k].room,
+                    stage: if rooms@[k].ticked {
+                        RoomStage::ToSend
+                    } else {
+                        RoomStage::NotTicked
+                    },
+                }),
+            noted@ == before + more.take(i as int),
+        decreases rooms@.len() - i,
+    {
+        let stage = if rooms[i].ticked {
+            RoomStage::ToSend
+        } else {
+            RoomStage::NotTicked
+        };
+        noted.push(RoomNote { note, room: rooms[i].room, stage });
+        i += 1;
+    }
+}
+
+/// HA-6. Settles the rooms that the person is in already and whose history is not to go.
+fn settle_at_once(settled: &mut Vec<Settled>, person: u64, rooms: &[ListedRoom], already_in: &[u64])
+    ensures
+        final(settled)@ == spec_with_settled(
+            old(settled)@,
+            person,
+            spec_settled_at_once(rooms@, already_in@),
+        ),
+{
+    let ghost before = settled@;
+    let ghost at_once = |room: u64| !rooms@.contains(ListedRoom { room, ticked: true });
+    let mut ticked: BTreeSet<u64> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            btree_set_wf(&ticked),
+            forall|room: u64| #[trigger]
+                ticked@.contains(room) <==> exists|k: int|
+                    0 <= k < i && #[trigger] rooms@[k] == (ListedRoom { room, ticked: true }),
+        decreases rooms@.len() - i,
+    {
+        if rooms[i].ticked {
+            ticked.insert(rooms[i].room);
+        }
+        i += 1;
+    }
+    let mut known: BTreeSet<u64> = BTreeSet::new();
+    let mut j: usize = 0;
+    while j < settled.len()
+        invariant
+            j <= settled@.len(),
+            settled@ == before,
+            btree_set_wf(&known),
+            forall|room: u64| #[trigger]
+                known@.contains(room) <==> exists|k: int|
+                    0 <= k < j && #[trigger] before[k] == (Settled { person, room }),
+        decreases settled@.len() - j,
+    {
+        if settled[j].person == person {
+            known.insert(settled[j].room);
+        }
+        j += 1;
+    }
+    let mut at: usize = 0;
+    while at < already_in.len()
+        invariant
+            at <= already_in@.len(),
+            at_once == |room: u64| !rooms@.contains(ListedRoom { room, ticked: true }),
+            btree_set_wf(&ticked),
+            btree_set_wf(&known),
+            forall|room: u64| #[trigger] ticked@.contains(room) == !at_once(room),
+            forall|room: u64| #[trigger]
+                known@.contains(room) == settled@.contains(Settled { person, room }),
+            settled@ == spec_with_settled(
+                before,
+                person,
+                already_in@.take(at as int).filter(at_once),
+            ),
+        decreases already_in@.len() - at,
+    {
+        let room = already_in[at];
+        proof {
+            lemma_filter_step(already_in@, at as int, at_once);
+            let so_far = already_in@.take(at as int).filter(at_once);
+            assert(so_far.push(room).drop_last() =~= so_far);
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        }
+        if !ticked.contains(&room) && known.insert(room) {
+            settled.push(Settled { person, room });
+        }
+        at += 1;
+    }
+    proof {
+        assert(already_in@.take(at as int) =~= already_in@);
+    }
+}
+
+/// Whether one of these is true.
+fn some_true(marks: &[bool]) -> (some: bool)
+    ensures
+        some <==> marks@.contains(true),
+{
+    let mut i: usize = 0;
+    while i < marks.len()
+        invariant
+            i <= marks@.len(),
+            forall|k: int| 0 <= k < i ==> !#[trigger] marks@[k],
+        decreases marks@.len() - i,
+    {
+        if marks[i] {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// HA-8. Which notes hold on by themselves or by a room that is still to go: their person
+/// has not joined the space, or some of it can go along yet.
+fn held_by_sending(lists: &SavedNotes) -> (holds: Vec<bool>)
+    requires
+        spec_ascend(lists@.notes),
+    ensures
+        holds@.len() == lists@.notes.len(),
+        forall|i: int|
+            0 <= i < holds@.len() ==> #[trigger] holds@[i] == spec_holds(
+                lists@,
+                i,
+                lists@.rooms.len() as int,
+                0,
+            ),
+{
+    let ghost m = lists@;
+    let mut holds: Vec<bool> = Vec::new();
+    let mut i: usize = 0;
+    while i < lists.notes.len()
+        invariant
+            i <= m.notes.len(),
+            m == lists@,
+            holds@.len() == i,
+            forall|k: int| 0 <= k < i ==> #[trigger] holds@[k] == spec_holds(m, k, 0, 0),
+        decreases m.notes.len() - i,
+    {
+        holds.push(!lists.notes[i].joined);
+        i += 1;
+    }
+    let mut at: usize = 0;
+    while at < lists.rooms.len()
+        invariant
+            at <= m.rooms.len(),
+            m == lists@,
+            spec_ascend(m.notes),
+            holds@.len() == m.notes.len(),
+            forall|k: int|
+                0 <= k < holds@.len() ==> #[trigger] holds@[k] == spec_holds(m, k, at as int, 0),
+        decreases m.rooms.len() - at,
+    {
+        let room = lists.rooms[at];
+        let ghost before = holds@;
+        let place = if matches!(room.stage, RoomStage::ToSend) {
+            place_of_note(&lists.notes, room.note)
+        } else {
+            None
+        };
+        if let Some(place) = place {
+            holds.set(place, true);
+        }
+        at += 1;
+    }
+    holds
+}
+
+/// HA-8. Which notes are finished.
+fn finished(lists: &SavedNotes) -> (done: Vec<bool>)
+    requires
+        spec_ascend(lists@.notes),
+    ensures
+        done@.len() == lists@.notes.len(),
+        forall|i: int|
+            0 <= i < done@.len() ==> #[trigger] done@[i] == spec_finished(lists@, lists@.notes[i]),
+{
+    let ghost m = lists@;
+    let ghost all = m.rooms.len() as int;
+    let mut holds = held_by_sending(lists);
+    let open = some_false(&holds);
+    let mut at: usize = 0;
+    if open {
+        let settled = pairs_of(&lists.settled);
+        while at < lists.rooms.len()
+            invariant
+                at <= m.rooms.len(),
+                m == lists@,
+                all == m.rooms.len(),
+                spec_ascend(m.notes),
+                btree_set_wf(&settled),
+                forall|person: u64, room: u64| #[trigger]
+                    settled@.contains((person, room)) <==> m.settled.contains(
+                        Settled { person, room },
+                    ),
+                holds@.len() == m.notes.len(),
+                forall|k: int|
+                    0 <= k < holds@.len() ==> #[trigger] holds@[k] == spec_holds(
+                        m,
+                        k,
+                        all,
+                        at as int,
+                    ),
+            decreases m.rooms.len() - at,
+        {
+            let room = lists.rooms[at];
+            let ghost before = holds@;
+            let place = place_of_note(&lists.notes, room.note);
+            if let Some(place) = place {
+                if !holds[place] && !settled.contains(&(lists.notes[place].person, room.room)) {
+                    holds.set(place, true);
+                }
+            }
+            at += 1;
+        }
+    }
+    let mut done: Vec<bool> = Vec::new();
+    let mut i: usize = 0;
+    while i < holds.len()
+        invariant
+            i <= holds@.len() == m.notes.len(),
+            m == lists@,
+            all == m.rooms.len(),
+            0 <= at <= all,
+            at < all ==> forall|k: int| 0 <= k < holds@.len() ==> #[trigger] holds@[k],
+            forall|k: int|
+                0 <= k < holds@.len() ==> #[trigger] holds@[k] == spec_holds(m, k, all, at as int),
+            done@.len() == i,
+            forall|k: int| 0 <= k < i ==> #[trigger] done@[k] == spec_finished(m, m.notes[k]),
+        decreases holds@.len() - i,
+    {
+        proof {
+            assert(holds@[i as int] == spec_holds(m, i as int, all, at as int));
+        }
+        done.push(!holds[i]);
+        i += 1;
+    }
+    done
+}
+
+/// Whether one of these is false.
+fn some_false(marks: &[bool]) -> (some: bool)
+    ensures
+        some <==> marks@.contains(false),
+{
+    let mut i: usize = 0;
+    while i < marks.len()
+        invariant
+            i <= marks@.len(),
+            forall|k: int| 0 <= k < i ==> #[trigger] marks@[k],
+        decreases marks@.len() - i,
+    {
+        if !marks[i] {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// HA-12. What is settled, as a set: a look through the list for each room of each note
+/// would take too long.
+fn pairs_of(settled: &[Settled]) -> (pairs: BTreeSet<(u64, u64)>)
+    ensures
+        btree_set_wf(&pairs),
+        forall|person: u64, room: u64| #[trigger]
+            pairs@.contains((person, room)) <==> settled@.contains(Settled { person, room }),
+{
+    let mut pairs: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < settled.len()
+        invariant
+            i <= settled@.len(),
+            btree_set_wf(&pairs),
+            forall|person: u64, room: u64| #[trigger]
+                pairs@.contains((person, room)) <==> settled@.take(i as int).contains(
+                    Settled { person, room },
+                ),
+        decreases settled@.len() - i,
+    {
+        proof {
+            assert(settled@.take(i + 1) =~= settled@.take(i as int).push(settled@[i as int]));
+            broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        }
+        pairs.insert((settled[i].person, settled[i].room));
+        i += 1;
+    }
+    proof {
+        assert(settled@.take(i as int) =~= settled@);
+    }
+    pairs
+}
+
+/// HA-8. The notes that are not finished.
+fn unfinished(lists: &SavedNotes, done: &[bool]) -> (notes: Vec<Note>)
+    requires
+        done@.len() == lists@.notes.len(),
+        forall|i: int|
+            0 <= i < done@.len() ==> #[trigger] done@[i] == spec_finished(lists@, lists@.notes[i]),
+    ensures
+        notes@ == lists@.notes.filter(|note: Note| !spec_finished(lists@, note)),
+{
+    let ghost m = lists@;
+    let ghost keep = |note: Note| !spec_finished(m, note);
+    let mut notes: Vec<Note> = Vec::new();
+    let mut i: usize = 0;
+    while i < lists.notes.len()
+        invariant
+            i <= m.notes.len(),
+            m == lists@,
+            keep == |note: Note| !spec_finished(m, note),
+            done@.len() == m.notes.len(),
+            forall|k: int|
+                0 <= k < done@.len() ==> #[trigger] done@[k] == spec_finished(m, m.notes[k]),
+            notes@ == m.notes.take(i as int).filter(keep),
+        decreases m.notes.len() - i,
+    {
+        proof {
+            lemma_filter_step(m.notes, i as int, keep);
+        }
+        if !done[i] {
+            notes.push(lists.notes[i]);
+        }
+        i += 1;
+    }
+    proof {
+        assert(m.notes.take(i as int) =~= m.notes);
+    }
+    notes
+}
+
+/// HA-8. The rooms of these notes.
+fn rooms_of(rooms: &[RoomNote], notes: &[Note]) -> (left: Vec<RoomNote>)
+    requires
+        spec_ascend(notes@),
+    ensures
+        left@ == rooms@.filter(|room: RoomNote| spec_noted(notes@, room.note)),
+{
+    let ghost keep = |room: RoomNote| spec_noted(notes@, room.note);
+    let mut left: Vec<RoomNote> = Vec::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            spec_ascend(notes@),
+            keep == |room: RoomNote| spec_noted(notes@, room.note),
+            left@ == rooms@.take(i as int).filter(keep),
+        decreases rooms@.len() - i,
+    {
+        proof {
+            lemma_filter_step(rooms@, i as int, keep);
+        }
+        if place_of_note(notes, rooms[i].note).is_some() {
+            left.push(rooms[i]);
+        }
+        i += 1;
+    }
+    proof {
+        assert(rooms@.take(i as int) =~= rooms@);
+    }
+    left
+}
+
+/// The people of these notes.
+fn people_of(notes: &[Note]) -> (people: BTreeSet<u64>)
+    ensures
+        btree_set_wf(&people),
+        forall|person: u64| #[trigger] people@.contains(person) <==> spec_known(notes@, person),
+{
+    let mut people: BTreeSet<u64> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < notes.len()
+        invariant
+            i <= notes@.len(),
+            btree_set_wf(&people),
+            forall|person: u64| #[trigger]
+                people@.contains(person) <==> exists|k: int|
+                    0 <= k < i && (#[trigger] notes@[k]).person == person,
+        decreases notes@.len() - i,
+    {
+        people.insert(notes[i].person);
+        i += 1;
+    }
+    people
+}
+
+/// HA-8. What is settled of the people of these notes.
+fn settled_of(settled: &[Settled], notes: &[Note]) -> (left: Vec<Settled>)
+    ensures
+        left@ == settled@.filter(|pair: Settled| spec_known(notes@, pair.person)),
+{
+    let ghost keep = |pair: Settled| spec_known(notes@, pair.person);
+    let people = people_of(notes);
+    let mut left: Vec<Settled> = Vec::new();
+    let mut i: usize = 0;
+    while i < settled.len()
+        invariant
+            i <= settled@.len(),
+            btree_set_wf(&people),
+            forall|person: u64| #[trigger] people@.contains(person) <==> spec_known(notes@, person),
+            keep == |pair: Settled| spec_known(notes@, pair.person),
+            left@ == settled@.take(i as int).filter(keep),
+        decreases settled@.len() - i,
+    {
+        proof {
+            lemma_filter_step(settled@, i as int, keep);
+        }
+        if people.contains(&settled[i].person) {
+            left.push(settled[i]);
+        }
+        i += 1;
+    }
+    proof {
+        assert(settled@.take(i as int) =~= settled@);
+    }
+    left
+}
+
+/// The uploads that these rooms name.
+fn uploads_of(rooms: &[RoomNote]) -> (uploads: BTreeSet<u64>)
+    ensures
+        btree_set_wf(&uploads),
+        forall|upload: u64| #[trigger] uploads@.contains(upload) <==> spec_used(rooms@, upload),
+{
+    let mut uploads: BTreeSet<u64> = BTreeSet::new();
+    let mut i: usize = 0;
+    while i < rooms.len()
+        invariant
+            i <= rooms@.len(),
+            btree_set_wf(&uploads),
+            forall|upload: u64| #[trigger]
+                uploads@.contains(upload) <==> exists|k: int|
+                    0 <= k < i && ((#[trigger] rooms@[k]).stage matches RoomStage::Sent {
+                        upload: Some(is),
+                        ..
+                    } && is == upload),
+        decreases rooms@.len() - i,
+    {
+        if let RoomStage::Sent { upload: Some(upload), .. } = rooms[i].stage {
+            uploads.insert(upload);
+        }
+        i += 1;
+    }
+    uploads
+}
+
+/// HA-8. The sessions of the uploads that these rooms name. The sessions of one upload
+/// were noted together, so the answer for the last one mostly serves the next too.
+fn went_of(went: &[Went], rooms: &[RoomNote]) -> (left: Vec<Went>)
+    ensures
+        left@ == went@.filter(|went: Went| spec_used(rooms@, went.upload)),
+{
+    let ghost keep = |went: Went| spec_used(rooms@, went.upload);
+    let uploads = uploads_of(rooms);
+    let mut left: Vec<Went> = Vec::new();
+    let mut last: Option<(u64, bool)> = None;
+    let mut i: usize = 0;
+    while i < went.len()
+        invariant
+            i <= went@.len(),
+            btree_set_wf(&uploads),
+            forall|upload: u64| #[trigger] uploads@.contains(upload) <==> spec_used(rooms@, upload),
+            last matches Some((upload, used)) ==> used == spec_used(rooms@, upload),
+            keep == |went: Went| spec_used(rooms@, went.upload),
+            left@ == went@.take(i as int).filter(keep),
+        decreases went@.len() - i,
+    {
+        proof {
+            lemma_filter_step(went@, i as int, keep);
+        }
+        let one = went[i];
+        let used = match last {
+            Some((upload, used)) if upload == one.upload => used,
+            _ => uploads.contains(&one.upload),
+        };
+        last = Some((one.upload, used));
+        if used {
+            left.push(one);
+        }
+        i += 1;
+    }
+    proof {
+        assert(went@.take(i as int) =~= went@);
+    }
+    left
 }
 
 // ---------------------------------------------------------------------------
@@ -2575,8 +5267,108 @@ pub fn taken_unasked(
             KnownAs::NotVerified
         },
 {
-    let _ = (offer, facts, door, accepted);
-    Unasked::Ask
+    let known_as = match facts.now.identity {
+        PersonIdentity::Verified => KnownAs::Verified,
+        PersonIdentity::NotVerified => KnownAs::NotVerified,
+        _ => return Unasked::Ask,
+    };
+    let ago = match facts.joined_ms_ago {
+        Some(ago) if ago < UNASKED_MS => ago,
+        _ => return Unasked::Ask,
+    };
+    if !matches!(offer.phase, OfferPhase::Waiting) || offer.declined
+        || !matches!(
+        facts.now.whose,
+        PartyKind::Other
+    )
+        || !matches!(facts.now.membership, Some(Membership::Joined))
+        || !matches!(
+        facts.now.their_membership,
+        Some(Membership::Joined)
+    )
+        || facts.now.ignored || !matches!(facts.now.device, SenderDevice::Signed)
+        || !matches!(
+        facts.invited_to_room,
+        Some(false)
+    ) || !belongs(
+        offer,
+        facts,
+        door,
+        accepted,
+    ) {
+        return Unasked::Ask;
+    }
+    match facts.open {
+        RoomOpen::After => Unasked::Take(known_as),
+        RoomOpen::Before if ago < AT_ONCE_MS => Unasked::Take(known_as),
+        _ => Unasked::WhenOpened,
+    }
+}
+
+/// HA-16. Whether an offer belongs to an invitation to a space that the account
+/// accepted, the last one there is of that space.
+fn belongs(
+    offer: &Offer,
+    facts: &UnaskedFacts,
+    door: &Door,
+    accepted: &[AcceptedSpace],
+) -> (belongs: bool)
+    ensures
+        belongs == spec_belongs(*offer, *facts, *door, accepted@),
+{
+    let Some(key) = facts.key else {
+        return false;
+    };
+    let mut i: usize = 0;
+    while i < accepted.len()
+        invariant
+            i <= accepted@.len(),
+            facts.key == Some(key),
+            forall|k: int|
+                0 <= k < i ==> !((#[trigger] accepted@[k]).by == offer.sender && facts.key == Some(
+                    accepted@[k].identity,
+                ) && accepted@[k].still_in && spec_lets_in(*door, accepted@[k].space) && forall|
+                    j: int,
+                |
+                    k < j < accepted@.len() ==> (#[trigger] accepted@[j]).space
+                        != accepted@[k].space),
+        decreases accepted@.len() - i,
+    {
+        let one = accepted[i];
+        if one.by == offer.sender && one.identity == key && one.still_in && lets_in(door, one.space)
+            && last_of_space(accepted, i) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// HA-16. Whether no later record is of the space of this one.
+fn last_of_space(accepted: &[AcceptedSpace], at: usize) -> (last: bool)
+    requires
+        at < accepted@.len(),
+    ensures
+        last <==> forall|j: int|
+            at < j < accepted@.len() ==> (#[trigger] accepted@[j]).space
+                != accepted@[at as int].space,
+{
+    let len = accepted.len();
+    let mut j: usize = at + 1;
+    while j < len
+        invariant
+            len == accepted@.len(),
+            at < j <= accepted@.len(),
+            forall|k: int|
+                at < k < j ==> (#[trigger] accepted@[k]).space != accepted@[at as int].space,
+        decreases accepted@.len() - j,
+    {
+        if accepted[j].space == accepted[at].space {
+            return false;
+        }
+        j += 1;
+    }
+    true
 }
 
 // ---------------------------------------------------------------------------
@@ -3946,6 +6738,9 @@ proof fn lemma_ha13_the_notice_in_values(now: RoomNow, closed: RoomNow, another:
             >::empty()
         }),
 {
+    hide(spec_missing);
+    hide(spec_last);
+    hide(spec_stage);
     reveal_with_fuel(spec_shown, 3);
     reveal_with_fuel(spec_now, 3);
     assert(now.door.spaces@[0] == 5);
@@ -6227,6 +9022,2190 @@ proof fn lemma_lists_values()
     assert(loose.went[0].upload == 42);
     let doubled = NotesModel { rooms: seq![m.rooms[0], m.rooms[0]].add(m.rooms.skip(1)), ..m };
     assert(doubled.rooms[0] == doubled.rooms[1]);
+}
+
+// ---------------------------------------------------------------------------
+// What the bodies rest on.
+// ---------------------------------------------------------------------------
+/// HA-3, HA-4, HA-14. All that has to hold before a key goes, in one place: what
+/// [`Notes::may_go`] promises of [`AheadAnswer::Go`].
+proof fn lemma_goes(
+    m: NotesModel,
+    now_ms: u64,
+    note: u64,
+    occasion: Occasion,
+    facts: AheadFacts,
+    door: Door,
+    devices: Seq<TheirDevice>,
+)
+    requires
+        spec_sound(m),
+    ensures
+        spec_goes(AheadIssued { notes: m, now_ms, note, occasion, facts, door, devices }) <==> {
+            &&& exists|i: int, j: int|
+                {
+                    let of = m.notes[i];
+                    let room = m.rooms[j];
+                    &&& 0 <= i < m.notes.len()
+                    &&& 0 <= j < m.rooms.len()
+                    &&& (#[trigger] m.notes[i]).key == note
+                    &&& of.person == facts.share.person
+                    &&& facts.identity == Some(of.identity)
+                    &&& of.invited_ms <= now_ms
+                    &&& door.spaces@.contains(of.space)
+                    &&& (#[trigger] m.rooms[j]).note == note
+                    &&& room.room == facts.share.room
+                    &&& match occasion {
+                        Occasion::Ahead => {
+                            &&& room.stage == RoomStage::ToSend
+                            &&& now_ms < of.invited_ms + 604_800_000
+                            &&& facts.in_space == Some(Membership::Invited) || facts.in_space
+                                == Some(Membership::Joined)
+                            &&& facts.listed
+                            &&& facts.share.their_membership != Some(Membership::Banned)
+                        },
+                        Occasion::TheyJoined | Occasion::UserWrites => {
+                            &&& room.stage != RoomStage::NotTicked
+                            &&& now_ms < of.invited_ms + 31_536_000_000
+                            &&& of.after_join == if occasion == Occasion::TheyJoined {
+                                AfterJoin::WhenTheyJoin
+                            } else {
+                                AfterJoin::WithMyNextMessage
+                            }
+                            &&& of.joined
+                            &&& facts.in_space == Some(Membership::Joined)
+                            &&& facts.share.their_membership == Some(Membership::Joined)
+                            &&& !m.settled.contains(
+                                Settled { person: of.person, room: facts.share.room },
+                            )
+                        },
+                    }
+                }
+            &&& door.rule == Some(JoinRule::Restricted) || door.rule == Some(
+                JoinRule::KnockRestricted,
+            )
+            &&& facts.own_in_space == Some(Membership::Joined)
+            &&& !facts.ignored
+            &&& facts.share.whose == PartyKind::Other
+            &&& facts.share.membership == Some(Membership::Joined)
+            &&& facts.share.encrypted == Some(true)
+            &&& facts.share.visibility == HistoryVisibility::Shared || facts.share.visibility
+                == HistoryVisibility::WorldReadable
+            &&& facts.share.signing == OwnSigning::DeviceSigned
+            &&& facts.share.identity == PersonIdentity::Verified || (facts.share.identity
+                == PersonIdentity::NotVerified && facts.share.send_to != SendTo::Verified)
+            &&& exists|d: int|
+                0 <= d < devices.len() && (#[trigger] devices[d]).signed && !devices[d].blocked
+            &&& facts.share.sessions > 0
+        },
+{
+    lemma_places(m, note, facts.share.room);
+}
+
+/// HA-6. The keys of the notes ascend.
+spec fn spec_ascend(notes: Seq<Note>) -> bool {
+    forall|i: int, j: int|
+        0 <= i < j < notes.len() ==> (#[trigger] notes[i]).key < (#[trigger] notes[j]).key
+}
+
+/// HA-6. The rooms stand in the notes' order, and each once for a note.
+spec fn spec_in_order(rooms: Seq<RoomNote>) -> bool {
+    forall|i: int, j: int|
+        0 <= i < j < rooms.len() ==> (#[trigger] rooms[i]).note <= (#[trigger] rooms[j]).note && !(
+        rooms[i].note == rooms[j].note && rooms[i].room == rooms[j].room)
+}
+
+/// The note that stands at a place is the one with its key.
+proof fn lemma_note_at(notes: Seq<Note>, i: int)
+    requires
+        spec_ascend(notes),
+        0 <= i < notes.len(),
+    ensures
+        spec_note(notes, notes[i].key) == Some(notes[i]),
+{
+    lemma_note(notes, notes[i].key);
+    let n = spec_note(notes, notes[i].key)->0;
+    let j = choose|j: int| 0 <= j < notes.len() && notes[j] == n;
+    if i < j {
+    } else if j < i {
+    }
+}
+
+/// The room that stands at a place is the one its note and its key lead to.
+proof fn lemma_stage_at(rooms: Seq<RoomNote>, i: int)
+    requires
+        spec_in_order(rooms),
+        0 <= i < rooms.len(),
+    ensures
+        spec_stage(rooms, rooms[i].note, rooms[i].room) == Some(rooms[i].stage),
+{
+    let r = rooms[i];
+    lemma_stage(rooms, r.note, r.room);
+    let is = RoomNote { stage: spec_stage(rooms, r.note, r.room)->0, ..r };
+    let j = choose|j: int| 0 <= j < rooms.len() && rooms[j] == is;
+    if i < j {
+    } else if j < i {
+    }
+}
+
+/// HA-3. What the notes say of a note and of a room of it, by the places where the two
+/// stand.
+proof fn lemma_places(m: NotesModel, note: u64, room: u64)
+    requires
+        spec_sound(m),
+    ensures
+        forall|i: int|
+            0 <= i < m.notes.len() && (#[trigger] m.notes[i]).key == note ==> spec_note(
+                m.notes,
+                note,
+            ) == Some(m.notes[i]),
+        spec_note(m.notes, note) matches Some(of) ==> exists|i: int|
+            0 <= i < m.notes.len() && #[trigger] m.notes[i] == of && of.key == note,
+        forall|j: int|
+            0 <= j < m.rooms.len() && (#[trigger] m.rooms[j]).note == note && m.rooms[j].room
+                == room ==> spec_stage(m.rooms, note, room) == Some(m.rooms[j].stage),
+        spec_stage(m.rooms, note, room) matches Some(stage) ==> exists|j: int|
+            0 <= j < m.rooms.len() && #[trigger] m.rooms[j] == (RoomNote { note, room, stage }),
+{
+    lemma_note(m.notes, note);
+    lemma_stage(m.rooms, note, room);
+}
+
+/// HA-1, HA-2. The rooms that fit are those of the list that do, and each is there once.
+proof fn lemma_fitting(space: u64, rooms: Seq<RoomFacts>)
+    ensures
+        ({
+            let fitting = spec_fitting(space, rooms);
+            &&& forall|room: u64| #[trigger]
+                fitting.contains(room) ==> exists|i: int|
+                    0 <= i < rooms.len() && (#[trigger] rooms[i]).room == room && spec_fits(
+                        space,
+                        rooms[i],
+                    )
+            &&& forall|i: int|
+                0 <= i < rooms.len() && spec_fits(space, #[trigger] rooms[i]) ==> fitting.contains(
+                    rooms[i].room,
+                )
+            &&& forall|a: int, b: int|
+                0 <= a < b < fitting.len() ==> #[trigger] fitting[a] != #[trigger] fitting[b]
+        }),
+    decreases rooms.len(),
+{
+    if rooms.len() > 0 {
+        let before = rooms.drop_last();
+        let fitting = spec_fitting(space, rooms);
+        let fewer = spec_fitting(space, before);
+        lemma_fitting(space, before);
+        broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        assert forall|i: int|
+            0 <= i < rooms.len() && spec_fits(space, #[trigger] rooms[i]) implies fitting.contains(
+            rooms[i].room,
+        ) by {
+            if i < before.len() {
+                assert(before[i] == rooms[i]);
+            }
+        }
+    }
+}
+
+/// What is left of nothing is nothing.
+proof fn lemma_filter_none<A>(items: Seq<A>, keep: spec_fn(A) -> bool)
+    ensures
+        items.take(0).filter(keep) == Seq::<A>::empty(),
+{
+}
+
+/// What one more item adds to what a condition leaves of a list.
+proof fn lemma_filter_step<A>(items: Seq<A>, i: int, keep: spec_fn(A) -> bool)
+    requires
+        0 <= i < items.len(),
+    ensures
+        items.take(i + 1).filter(keep) == if keep(items[i]) {
+            items.take(i).filter(keep).push(items[i])
+        } else {
+            items.take(i).filter(keep)
+        },
+{
+    reveal(Seq::filter);
+    assert(items.take(i + 1).drop_last() =~= items.take(i));
+}
+
+/// Where a condition leaves as many as there are, it leaves the list.
+proof fn lemma_filter_whole<A>(items: Seq<A>, keep: spec_fn(A) -> bool)
+    ensures
+        items.filter(keep).len() == items.len() <==> forall|i: int|
+            0 <= i < items.len() ==> keep(#[trigger] items[i]),
+        items.filter(keep).len() == items.len() ==> items.filter(keep) == items,
+    decreases items.len(),
+{
+    reveal(Seq::filter);
+    if items.len() > 0 {
+        let fewer = items.drop_last();
+        lemma_filter_whole(fewer, keep);
+        if forall|i: int| 0 <= i < items.len() ==> keep(#[trigger] items[i]) {
+        }
+        if items.filter(keep).len() == items.len() {
+            assert forall|i: int| 0 <= i < items.len() implies keep(#[trigger] items[i]) by {
+                if i < fewer.len() {
+                    assert(fewer[i] == items[i]);
+                }
+            }
+        }
+    }
+}
+
+/// Where the items stood that a condition leaves: they keep their order.
+proof fn lemma_filter_places<A>(items: Seq<A>, keep: spec_fn(A) -> bool) -> (places: Seq<int>)
+    ensures
+        places.len() == items.filter(keep).len(),
+        forall|i: int|
+            0 <= i < places.len() ==> 0 <= #[trigger] places[i] < items.len() && items[places[i]]
+                == items.filter(keep)[i],
+        forall|i: int, j: int|
+            0 <= i < j < places.len() ==> #[trigger] places[i] < #[trigger] places[j],
+        forall|i: int, j: int|
+            0 <= i < j < places.len() ==> #[trigger] places[j] - #[trigger] places[i] >= j - i,
+    decreases items.len(),
+{
+    reveal(Seq::filter);
+    if items.len() == 0 {
+        Seq::empty()
+    } else {
+        let fewer = items.drop_last();
+        let before = lemma_filter_places(fewer, keep);
+        if keep(items.last()) {
+            let last = before.len() - 1;
+            assert forall|i: int| 0 <= i < before.len() implies items.len() - 1
+                - #[trigger] before[i] >= before.len() - i by {
+                if i < last {
+                    assert(before[last] - before[i] >= last - i);
+                }
+            }
+            before.push(items.len() - 1)
+        } else {
+            before
+        }
+    }
+}
+
+/// Two conditions that say the same of each item leave the same.
+proof fn lemma_filter_same<A>(items: Seq<A>, one: spec_fn(A) -> bool, other: spec_fn(A) -> bool)
+    requires
+        forall|i: int| 0 <= i < items.len() ==> one(#[trigger] items[i]) == other(items[i]),
+    ensures
+        items.filter(one) == items.filter(other),
+    decreases items.len(),
+{
+    reveal(Seq::filter);
+    if items.len() > 0 {
+        let fewer = items.drop_last();
+        lemma_filter_same(fewer, one, other);
+    }
+}
+
+/// HA-8. Whether a note holds on: its person has not joined the space, one of the first
+/// `sent` rooms is still to go, or one of the first `looked` is not settled.
+spec fn spec_holds(m: NotesModel, i: int, sent: int, looked: int) -> bool {
+    let note = m.notes[i];
+    ||| !note.joined
+    ||| exists|k: int|
+        0 <= k < sent && (#[trigger] m.rooms[k]).note == note.key && m.rooms[k].stage is ToSend
+    ||| exists|k: int|
+        0 <= k < looked && (#[trigger] m.rooms[k]).note == note.key && !m.settled.contains(
+            Settled { person: note.person, room: m.rooms[k].room },
+        )
+}
+
+/// What one more room does to whether a note holds on.
+proof fn lemma_holds_more(m: NotesModel, i: int, sent: int, looked: int)
+    requires
+        0 <= i < m.notes.len(),
+        0 <= sent <= m.rooms.len(),
+        0 <= looked <= m.rooms.len(),
+    ensures
+        ({
+            let note = m.notes[i];
+            let room = m.rooms[sent];
+            sent < m.rooms.len() ==> spec_holds(m, i, sent + 1, looked) == (spec_holds(
+                m,
+                i,
+                sent,
+                looked,
+            ) || room.note == note.key && room.stage is ToSend)
+        }),
+        ({
+            let note = m.notes[i];
+            let room = m.rooms[looked];
+            looked < m.rooms.len() ==> spec_holds(m, i, sent, looked + 1) == (spec_holds(
+                m,
+                i,
+                sent,
+                looked,
+            ) || room.note == note.key && !m.settled.contains(
+                Settled { person: note.person, room: room.room },
+            ))
+        }),
+{
+}
+
+/// A note is finished where nothing holds it.
+proof fn lemma_finished(m: NotesModel, i: int, looked: int)
+    requires
+        0 <= i < m.notes.len(),
+        0 <= looked <= m.rooms.len(),
+        looked < m.rooms.len() ==> spec_holds(m, i, m.rooms.len() as int, looked),
+    ensures
+        spec_finished(m, m.notes[i]) == !spec_holds(m, i, m.rooms.len() as int, looked),
+{
+    let note = m.notes[i];
+    if spec_finished(m, note) {
+    }
+}
+
+/// Two notes with one key stand at one place.
+proof fn lemma_one_place(notes: Seq<Note>, i: int, j: int)
+    requires
+        spec_ascend(notes),
+        0 <= i < notes.len(),
+        0 <= j < notes.len(),
+    ensures
+        notes[i].key == notes[j].key <==> i == j,
+{
+    if i < j {
+    } else if j < i {
+    }
+}
+
+/// HA-6, HA-7. What stands in the lists stands in order, whatever a note may miss:
+/// [`spec_sound`] but for that everything belongs to a note.
+spec fn spec_ordered(m: NotesModel) -> bool {
+    &&& m.notes.len() <= 1024
+    &&& m.settled.len() <= 65_536
+    &&& m.went.len() <= 1_000_000
+    &&& spec_ascend(m.notes)
+    &&& forall|i: int| 0 <= i < m.notes.len() ==> (#[trigger] m.notes[i]).key < m.next
+    &&& forall|i: int, j: int|
+        0 <= i < j < m.notes.len() ==> !((#[trigger] m.notes[i]).person == (
+        #[trigger] m.notes[j]).person && m.notes[i].space == m.notes[j].space)
+    &&& spec_in_order(m.rooms)
+    &&& forall|i: int, j: int|
+        0 <= i && j == i + 200 && j < m.rooms.len() ==> (#[trigger] m.rooms[i]).note != (
+        #[trigger] m.rooms[j]).note
+    &&& forall|i: int|
+        0 <= i < m.rooms.len() ==> ((#[trigger] m.rooms[i]).stage matches RoomStage::Sent {
+            upload: Some(upload),
+            ..
+        } ==> upload < m.next)
+}
+
+/// HA-6. Everything in the lists belongs to a note.
+spec fn spec_whole(m: NotesModel) -> bool {
+    &&& forall|i: int| 0 <= i < m.rooms.len() ==> spec_noted(m.notes, (#[trigger] m.rooms[i]).note)
+    &&& forall|i: int|
+        0 <= i < m.settled.len() ==> spec_known(m.notes, (#[trigger] m.settled[i]).person)
+    &&& forall|i: int| 0 <= i < m.went.len() ==> spec_used(m.rooms, (#[trigger] m.went[i]).upload)
+}
+
+/// The two halves of a sound list.
+proof fn lemma_sound(m: NotesModel)
+    ensures
+        spec_sound(m) <==> spec_ordered(m) && spec_whole(m),
+{
+}
+
+/// HA-8. Tidying changes nothing where everything belongs to a note and none is finished.
+proof fn lemma_nothing_to_tidy(m: NotesModel)
+    requires
+        spec_whole(m),
+        forall|i: int| 0 <= i < m.notes.len() ==> !spec_finished(m, #[trigger] m.notes[i]),
+    ensures
+        spec_tidied(m) == m,
+{
+    lemma_filter_whole(m.notes, |note: Note| !spec_finished(m, note));
+    lemma_filter_whole(m.rooms, |room: RoomNote| spec_noted(m.notes, room.note));
+    lemma_filter_whole(m.settled, |pair: Settled| spec_known(m.notes, pair.person));
+    lemma_filter_whole(m.went, |went: Went| spec_used(m.rooms, went.upload));
+}
+
+/// HA-6 to HA-8. What tidying leaves of lists that stand in order is sound.
+proof fn lemma_tidied_sound(m: NotesModel)
+    requires
+        spec_ordered(m),
+    ensures
+        spec_sound(spec_tidied(m)),
+{
+    let t = spec_tidied(m);
+    let notes = lemma_filter_places(m.notes, |note: Note| !spec_finished(m, note));
+    let rooms = lemma_filter_places(m.rooms, |room: RoomNote| spec_noted(t.notes, room.note));
+    assert(spec_ordered(t)) by {
+        assert forall|i: int, j: int| 0 <= i < j < t.notes.len() implies {
+            &&& (#[trigger] t.notes[i]).key < (#[trigger] t.notes[j]).key
+            &&& !(t.notes[i].person == t.notes[j].person && t.notes[i].space == t.notes[j].space)
+        } by {
+            assert(m.notes[notes[i]].key < m.notes[notes[j]].key);
+        }
+        assert forall|i: int| 0 <= i < t.notes.len() implies (#[trigger] t.notes[i]).key
+            < t.next by {
+            assert(m.notes[notes[i]].key < m.next);
+        }
+        assert forall|i: int, j: int| 0 <= i < j < t.rooms.len() implies (
+        #[trigger] t.rooms[i]).note <= (#[trigger] t.rooms[j]).note && !(t.rooms[i].note
+            == t.rooms[j].note && t.rooms[i].room == t.rooms[j].room) by {
+            assert(m.rooms[rooms[i]].note <= m.rooms[rooms[j]].note);
+        }
+        assert forall|i: int, j: int| 0 <= i && j == i + 200 && j < t.rooms.len() implies (
+        #[trigger] t.rooms[i]).note != (#[trigger] t.rooms[j]).note by {
+            let (a, b) = (rooms[i], rooms[j]);
+            assert(a + 200 < b ==> m.rooms[a + 200].note <= m.rooms[b].note);
+        }
+        assert forall|i: int| 0 <= i < t.rooms.len() implies ((
+        #[trigger] t.rooms[i]).stage matches RoomStage::Sent { upload: Some(upload), .. } ==> upload
+            < t.next) by {
+            assert(m.rooms[rooms[i]] == t.rooms[i]);
+        }
+    }
+}
+
+/// HA-6, HA-8. Fewer notes stand in order too.
+proof fn lemma_fewer_ordered(m: NotesModel, keep: spec_fn(Note) -> bool)
+    requires
+        spec_ordered(m),
+    ensures
+        spec_ordered(NotesModel { notes: m.notes.filter(keep), ..m }),
+{
+    let t = NotesModel { notes: m.notes.filter(keep), ..m };
+    let notes = lemma_filter_places(m.notes, keep);
+    assert forall|i: int, j: int| 0 <= i < j < t.notes.len() implies {
+        &&& (#[trigger] t.notes[i]).key < (#[trigger] t.notes[j]).key
+        &&& !(t.notes[i].person == t.notes[j].person && t.notes[i].space == t.notes[j].space)
+    } by {
+        assert(m.notes[notes[i]].key < m.notes[notes[j]].key);
+    }
+    assert forall|i: int| 0 <= i < t.notes.len() implies (#[trigger] t.notes[i]).key < t.next by {
+        assert(m.notes[notes[i]].key < m.next);
+    }
+}
+
+/// HA-6. Rooms that change how far they are, but to nothing that went, leave sound lists
+/// sound.
+proof fn lemma_restaged(m: NotesModel, rooms: Seq<RoomNote>)
+    requires
+        spec_sound(m),
+        rooms.len() == m.rooms.len(),
+        forall|i: int|
+            0 <= i < rooms.len() ==> (#[trigger] rooms[i]).note == m.rooms[i].note && rooms[i].room
+                == m.rooms[i].room && (rooms[i] == m.rooms[i] || !(rooms[i].stage is Sent) && !(
+            m.rooms[i].stage is Sent)),
+    ensures
+        spec_sound(NotesModel { rooms, ..m }),
+{
+    let t = NotesModel { rooms, ..m };
+    assert forall|i: int| 0 <= i < t.went.len() implies spec_used(
+        rooms,
+        (#[trigger] t.went[i]).upload,
+    ) by {
+        let k = choose|k: int|
+            0 <= k < m.rooms.len() && ((#[trigger] m.rooms[k]).stage matches RoomStage::Sent {
+                upload: Some(is),
+                ..
+            } && is == m.went[i].upload);
+        assert(rooms[k] == m.rooms[k]);
+    }
+}
+
+/// HA-6. Everything still belongs to a note where the notes keep their keys and people.
+proof fn lemma_still_whole(m: NotesModel, t: NotesModel)
+    requires
+        spec_whole(m),
+        t.notes.len() == m.notes.len(),
+        forall|i: int|
+            0 <= i < t.notes.len() ==> (#[trigger] t.notes[i]).key == m.notes[i].key
+                && t.notes[i].person == m.notes[i].person,
+        t.settled == m.settled,
+        t.went == m.went,
+        t.rooms.len() == m.rooms.len(),
+        forall|i: int|
+            0 <= i < t.rooms.len() ==> (#[trigger] t.rooms[i]).note == m.rooms[i].note && (
+            t.rooms[i] == m.rooms[i] || !(m.rooms[i].stage is Sent)),
+    ensures
+        spec_whole(t),
+{
+    assert forall|key: u64| spec_noted(m.notes, key) implies #[trigger] spec_noted(
+        t.notes,
+        key,
+    ) by {
+        let i = choose|i: int| 0 <= i < m.notes.len() && (#[trigger] m.notes[i]).key == key;
+        assert(t.notes[i].key == key);
+    }
+    assert forall|person: u64| spec_known(m.notes, person) implies #[trigger] spec_known(
+        t.notes,
+        person,
+    ) by {
+        let i = choose|i: int| 0 <= i < m.notes.len() && (#[trigger] m.notes[i]).person == person;
+        assert(t.notes[i].person == person);
+    }
+    assert forall|upload: u64| spec_used(m.rooms, upload) implies #[trigger] spec_used(
+        t.rooms,
+        upload,
+    ) by {
+        let k = choose|k: int|
+            0 <= k < m.rooms.len() && ((#[trigger] m.rooms[k]).stage matches RoomStage::Sent {
+                upload: Some(is),
+                ..
+            } && is == upload);
+        assert(t.rooms[k] == m.rooms[k]);
+    }
+}
+
+/// Whether the sessions of a run stand where it says, and are all of its upload.
+spec fn spec_run_of(run: Run, went: Seq<Went>) -> bool {
+    &&& run.from <= run.to <= went.len()
+    &&& forall|k: int| run.from <= k < run.to ==> (#[trigger] went[k]).upload == run.upload
+}
+
+/// Whether a place lies in one of the runs.
+spec fn spec_in_a_run(runs: Seq<Run>, k: int) -> bool {
+    exists|r: int| 0 <= r < runs.len() && (#[trigger] runs[r]).from <= k < runs[r].to
+}
+
+/// Whether the runs hold every session of the uploads that a condition keeps.
+spec fn spec_runs(runs: Seq<Run>, went: Seq<Went>, kept: spec_fn(u64) -> bool) -> bool {
+    &&& forall|r: int| 0 <= r < runs.len() ==> spec_run_of(#[trigger] runs[r], went)
+    &&& forall|k: int|
+        0 <= k < went.len() && kept((#[trigger] went[k]).upload) ==> spec_in_a_run(runs, k)
+}
+
+/// HA-10. [`spec_had`] of lists that stand alone.
+spec fn spec_had_by(
+    notes: Seq<Note>,
+    rooms: Seq<RoomNote>,
+    person: u64,
+    room: u64,
+    upload: Option<u64>,
+) -> bool {
+    exists|i: int|
+        {
+            &&& 0 <= i < rooms.len()
+            &&& (#[trigger] rooms[i]).room == room
+            &&& rooms[i].stage matches RoomStage::Sent { upload: is, .. } && is == upload
+            &&& spec_note_of(notes, rooms[i].note, person)
+        }
+}
+
+/// The two are the same.
+proof fn lemma_had_by(m: NotesModel, person: u64, room: u64)
+    ensures
+        forall|upload: Option<u64>| #[trigger]
+            spec_had(m, person, room, upload) <==> spec_had_by(
+                m.notes,
+                m.rooms,
+                person,
+                room,
+                upload,
+            ),
+{
+}
+
+/// HA-10. Whether these are the sessions of a room that went to a person, `None` where one
+/// upload went whose sessions are not noted.
+spec fn spec_gone(m: NotesModel, person: u64, room: u64, gone: Option<BTreeSet<u64>>) -> bool {
+    match gone {
+        None => spec_had(m, person, room, None),
+        Some(gone) => {
+            &&& btree_set_wf(&gone)
+            &&& !spec_had(m, person, room, None)
+            &&& forall|session: u64| #[trigger]
+                gone@.contains(session) <==> exists|k: int|
+                    0 <= k < m.went.len() && (#[trigger] m.went[k]).session == session && spec_had(
+                        m,
+                        person,
+                        room,
+                        Some(m.went[k].upload),
+                    )
+        },
+    }
+}
+
+/// HA-10. What one more room does to what went to a person.
+proof fn lemma_had_step(notes: Seq<Note>, rooms: Seq<RoomNote>, i: int, person: u64, room: u64)
+    requires
+        0 <= i < rooms.len(),
+    ensures
+        forall|upload: Option<u64>| #[trigger]
+            spec_had_by(notes, rooms.take(i + 1), person, room, upload) <==> spec_had_by(
+                notes,
+                rooms.take(i),
+                person,
+                room,
+                upload,
+            ) || rooms[i].room == room && (rooms[i].stage matches RoomStage::Sent { upload: is, .. }
+                && is == upload) && spec_note_of(notes, rooms[i].note, person),
+        rooms[i].room == room && (rooms[i].stage matches RoomStage::Sent { upload: None, .. })
+            && spec_note_of(notes, rooms[i].note, person) ==> spec_had_by(
+            notes,
+            rooms,
+            person,
+            room,
+            None,
+        ),
+{
+    let (more, before) = (rooms.take(i + 1), rooms.take(i));
+    assert(more[i] == rooms[i]);
+}
+
+/// HA-10. What went of a room is said by the entries of this room alone.
+proof fn lemma_had_here(
+    notes: Seq<Note>,
+    rooms: Seq<RoomNote>,
+    here: Seq<RoomNote>,
+    person: u64,
+    room: u64,
+)
+    requires
+        here == rooms.filter(|of: RoomNote| of.room == room),
+    ensures
+        forall|upload: Option<u64>| #[trigger]
+            spec_had_by(notes, here, person, room, upload) <==> spec_had_by(
+                notes,
+                rooms,
+                person,
+                room,
+                upload,
+            ),
+{
+    lemma_filter(rooms, |of: RoomNote| of.room == room);
+    assert forall|upload: Option<u64>| #[trigger]
+        spec_had_by(notes, here, person, room, upload) <==> spec_had_by(
+            notes,
+            rooms,
+            person,
+            room,
+            upload,
+        ) by {
+        if spec_had_by(notes, here, person, room, upload) {
+            let k = choose|k: int|
+                {
+                    &&& 0 <= k < here.len()
+                    &&& (#[trigger] here[k]).room == room
+                    &&& here[k].stage matches RoomStage::Sent { upload: is, .. } && is == upload
+                    &&& spec_note_of(notes, here[k].note, person)
+                };
+            assert(here.contains(here[k]));
+            let j = choose|j: int| 0 <= j < rooms.len() && rooms[j] == here[k];
+        }
+        if spec_had_by(notes, rooms, person, room, upload) {
+            let k = choose|k: int|
+                {
+                    &&& 0 <= k < rooms.len()
+                    &&& (#[trigger] rooms[k]).room == room
+                    &&& rooms[k].stage matches RoomStage::Sent { upload: is, .. } && is == upload
+                    &&& spec_note_of(notes, rooms[k].note, person)
+                };
+            assert(here.contains(rooms[k]));
+            let j = choose|j: int| 0 <= j < here.len() && here[j] == rooms[k];
+        }
+    }
+}
+
+/// HA-10. Nothing is missing where an upload went whose sessions are not noted.
+proof fn lemma_nothing_missing(m: NotesModel, person: u64, room: u64, held: Seq<Held>)
+    requires
+        spec_had(m, person, room, None),
+    ensures
+        spec_missing(m, person, room, held) == Seq::<int>::empty(),
+    decreases held.len(),
+{
+    if held.len() > 0 {
+        lemma_nothing_missing(m, person, room, held.drop_last());
+    }
+}
+
+/// HA-10. The places that are missing ascend, and are those of the sessions that are.
+proof fn lemma_missing(m: NotesModel, person: u64, room: u64, held: Seq<Held>)
+    ensures
+        ({
+            let places = spec_missing(m, person, room, held);
+            &&& places.len() <= held.len()
+            &&& forall|a: int, b: int|
+                0 <= a < b < places.len() ==> #[trigger] places[a] < #[trigger] places[b]
+            &&& forall|i: int| #[trigger]
+                places.contains(i) <==> 0 <= i < held.len() && spec_is_missing(
+                    m,
+                    person,
+                    room,
+                    held[i],
+                )
+        }),
+    decreases held.len(),
+{
+    if held.len() > 0 {
+        let fewer = held.drop_last();
+        let before = spec_missing(m, person, room, fewer);
+        let places = spec_missing(m, person, room, held);
+        lemma_missing(m, person, room, fewer);
+        broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        assert forall|a: int, b: int| 0 <= a < b < places.len() implies #[trigger] places[a]
+            < #[trigger] places[b] by {
+            assert(before.contains(before[a]));
+        }
+    }
+}
+
+/// HA-13. When keys of a room last went to a person is said by the entries of this room.
+proof fn lemma_last_here(notes: Seq<Note>, rooms: Seq<RoomNote>, person: u64, room: u64)
+    ensures
+        spec_last(notes, rooms.filter(|of: RoomNote| of.room == room), person, room) == spec_last(
+            notes,
+            rooms,
+            person,
+            room,
+        ),
+    decreases rooms.len(),
+{
+    let keep = |of: RoomNote| of.room == room;
+    reveal(Seq::filter);
+    if rooms.len() > 0 {
+        let fewer = rooms.drop_last();
+        lemma_last_here(notes, fewer, person, room);
+        if keep(rooms.last()) {
+            assert(rooms.filter(keep).drop_last() =~= fewer.filter(keep));
+        }
+    }
+}
+
+/// HA-13. There is a time where anything went.
+proof fn lemma_last(notes: Seq<Note>, rooms: Seq<RoomNote>, person: u64, room: u64)
+    ensures
+        spec_last(notes, rooms, person, room) is None <==> forall|j: int|
+            0 <= j < rooms.len() && (#[trigger] rooms[j]).room == room && spec_note_of(
+                notes,
+                rooms[j].note,
+                person,
+            ) ==> !(rooms[j].stage is Sent),
+    decreases rooms.len(),
+{
+    if rooms.len() > 0 {
+        let fewer = rooms.drop_last();
+        lemma_last(notes, fewer, person, room);
+        if spec_last(notes, rooms, person, room) is None {
+            assert forall|j: int|
+                0 <= j < rooms.len() && (#[trigger] rooms[j]).room == room && spec_note_of(
+                    notes,
+                    rooms[j].note,
+                    person,
+                ) implies !(rooms[j].stage is Sent) by {
+                if j < fewer.len() {
+                    assert(fewer[j].room == room);
+                }
+            }
+        }
+    }
+}
+
+/// HA-13. The same of everybody.
+proof fn lemma_last_for_all(notes: Seq<Note>, rooms: Seq<RoomNote>, room: u64)
+    ensures
+        forall|person: u64|
+            (#[trigger] spec_last(notes, rooms, person, room)) is None <==> forall|j: int|
+                0 <= j < rooms.len() && (#[trigger] rooms[j]).room == room && spec_note_of(
+                    notes,
+                    rooms[j].note,
+                    person,
+                ) ==> !(rooms[j].stage is Sent),
+{
+    assert forall|person: u64|
+        (#[trigger] spec_last(notes, rooms, person, room)) is None <==> forall|j: int|
+            0 <= j < rooms.len() && (#[trigger] rooms[j]).room == room && spec_note_of(
+                notes,
+                rooms[j].note,
+                person,
+            ) ==> !(rooms[j].stage is Sent) by {
+        lemma_last(notes, rooms, person, room);
+    }
+}
+
+/// The facts of a note are some of the list, of this note.
+proof fn lemma_now(people: Seq<PersonNow>, note: u64)
+    ensures
+        spec_now(people, note) matches Some(now) ==> exists|p: int|
+            0 <= p < people.len() && #[trigger] people[p] == now && now.note == note,
+    decreases people.len(),
+{
+    if people.len() > 0 {
+        let fewer = people.drop_last();
+        lemma_now(fewer, note);
+        if let Some(now) = spec_now(fewer, note) {
+            let p = choose|p: int|
+                0 <= p < fewer.len() && #[trigger] fewer[p] == now && now.note == note;
+        } else if people.last().note == note {
+        }
+    }
+}
+
+/// HA-13. What the notice says of one person rests on this note of the first `n` and these
+/// facts.
+spec fn spec_named_for(
+    m: NotesModel,
+    now_ms: u64,
+    now: RoomNow,
+    people: Seq<PersonNow>,
+    held: Seq<Held>,
+    n: int,
+    one: Lacking,
+    i: int,
+    p: int,
+) -> bool {
+    let of = m.notes[i];
+    &&& 0 <= i < n
+    &&& 0 <= p < people.len()
+    &&& people[p].note == of.key
+    &&& spec_lacks(m, now_ms, now, of, people[p], held)
+    &&& one == Lacking {
+        note: of.key,
+        person: of.person,
+        space: of.space,
+        sessions: spec_missing(m, of.person, now.room, held).len() as usize,
+        last_ms: spec_last(m.notes, m.rooms, of.person, now.room),
+    }
+}
+
+/// HA-13. There are such a note and such facts for one that the notice names.
+spec fn spec_rests(
+    m: NotesModel,
+    now_ms: u64,
+    now: RoomNow,
+    people: Seq<PersonNow>,
+    held: Seq<Held>,
+    n: int,
+    one: Lacking,
+) -> bool {
+    exists|i: int, p: int| #[trigger] spec_named_for(m, now_ms, now, people, held, n, one, i, p)
+}
+
+/// HA-13. Everybody the notice names has such a note and such facts, and is named once.
+proof fn lemma_shown(
+    m: NotesModel,
+    now_ms: u64,
+    now: RoomNow,
+    people: Seq<PersonNow>,
+    held: Seq<Held>,
+    n: int,
+)
+    requires
+        n <= m.notes.len(),
+    ensures
+        ({
+            let shown = spec_shown(m, now_ms, now, people, held, n);
+            &&& shown.len() > 0 ==> spec_open_room(now)
+            &&& forall|a: int|
+                0 <= a < shown.len() ==> spec_rests(
+                    m,
+                    now_ms,
+                    now,
+                    people,
+                    held,
+                    n,
+                    #[trigger] shown[a],
+                )
+            &&& forall|a: int, b: int|
+                0 <= a < b < shown.len() ==> (#[trigger] shown[a]).person != (
+                #[trigger] shown[b]).person
+        }),
+    decreases n,
+{
+    if n > 0 {
+        let before = spec_shown(m, now_ms, now, people, held, n - 1);
+        let shown = spec_shown(m, now_ms, now, people, held, n);
+        let note = m.notes[n - 1];
+        lemma_shown(m, now_ms, now, people, held, n - 1);
+        lemma_now(people, note.key);
+        assert forall|a: int| 0 <= a < shown.len() implies spec_rests(
+            m,
+            now_ms,
+            now,
+            people,
+            held,
+            n,
+            #[trigger] shown[a],
+        ) by {
+            if a < before.len() {
+                let (i, p) = choose|i: int, p: int| #[trigger]
+                    spec_named_for(m, now_ms, now, people, held, n - 1, before[a], i, p);
+                assert(spec_named_for(m, now_ms, now, people, held, n, shown[a], i, p));
+            } else {
+                let person = spec_now(people, note.key)->0;
+                let p = choose|p: int|
+                    0 <= p < people.len() && #[trigger] people[p] == person && person.note
+                        == note.key;
+                assert(spec_named_for(m, now_ms, now, people, held, n, shown[a], n - 1, p));
+            }
+        }
+    }
+}
+
+/// HA-9. The rooms once an upload went.
+spec fn spec_marked(
+    rooms: Seq<RoomNote>,
+    now_ms: u64,
+    room: u64,
+    to: Seq<u64>,
+    upload: Option<u64>,
+) -> Seq<RoomNote> {
+    rooms.map_values(
+        |of: RoomNote|
+            if spec_goes_to(room, to, of) {
+                RoomNote { stage: RoomStage::Sent { upload, at_ms: now_ms }, ..of }
+            } else {
+                of
+            },
+    )
+}
+
+/// HA-3, HA-8. The notes that are not a year old, with what did not go in its seven days as
+/// missed, stand in order.
+proof fn lemma_late(m: NotesModel, now_ms: u64)
+    requires
+        spec_sound(m),
+    ensures
+        ({
+            let young = |note: Note| now_ms < note.invited_ms + NOTE_LASTS_MS;
+            let late = NotesModel { rooms: spec_missed(m, now_ms), ..m };
+            let t = NotesModel { notes: m.notes.filter(young), ..late };
+            &&& spec_sound(late)
+            &&& spec_ordered(t)
+            &&& t.notes == m.notes ==> spec_whole(t)
+        }),
+{
+    let young = |note: Note| now_ms < note.invited_ms + NOTE_LASTS_MS;
+    let late = NotesModel { rooms: spec_missed(m, now_ms), ..m };
+    lemma_restaged(m, late.rooms);
+    lemma_fewer_ordered(late, young);
+}
+
+/// HA-6 to HA-8. What time leaves is sound, and no note of it is finished, so tidying it
+/// again changes nothing.
+proof fn lemma_aged_sound(m: NotesModel, now_ms: u64)
+    requires
+        spec_sound(m),
+    ensures
+        spec_sound(spec_aged(m, now_ms)),
+        spec_tidied(spec_aged(m, now_ms)) == spec_aged(m, now_ms),
+{
+    let young = |note: Note| now_ms < note.invited_ms + NOTE_LASTS_MS;
+    let aged = spec_aged(m, now_ms);
+    lemma_late(m, now_ms);
+    lemma_tidied_sound(
+        NotesModel { notes: m.notes.filter(young), rooms: spec_missed(m, now_ms), ..m },
+    );
+    assert forall|i: int| 0 <= i < aged.notes.len() implies !spec_finished(
+        aged,
+        #[trigger] aged.notes[i],
+    ) by {
+        lemma_aged_finished(m, now_ms, aged.notes[i]);
+    }
+    lemma_nothing_to_tidy(aged);
+}
+
+/// HA-3, HA-8, HA-9, HA-12. What an input does to notes that time has left, before they
+/// are tidied.
+spec fn spec_after(aged: NotesModel, input: NotesInput) -> NotesModel {
+    match input {
+        NotesInput::Passed => aged,
+        NotesInput::SpaceChanged { person, space, membership, ours } => spec_space_changed(
+            aged,
+            person,
+            space,
+            membership,
+            ours,
+        ),
+        NotesInput::NotNow { person, room } | NotesInput::Shared { person, room } => spec_settle(
+            aged,
+            person,
+            room,
+            true,
+        ),
+        NotesInput::Stopped { note } => spec_stopped(aged, note),
+        NotesInput::CannotGo { note, room } => spec_given_up(aged, note, room),
+    }
+}
+
+/// HA-6. Notes that keep their keys, people and spaces leave sound lists sound.
+proof fn lemma_renoted(m: NotesModel, notes: Seq<Note>)
+    requires
+        spec_sound(m),
+        notes.len() == m.notes.len(),
+        forall|i: int|
+            0 <= i < notes.len() ==> (#[trigger] notes[i]).key == m.notes[i].key && notes[i].person
+                == m.notes[i].person && notes[i].space == m.notes[i].space,
+    ensures
+        spec_sound(NotesModel { notes, ..m }),
+{
+    let t = NotesModel { notes, ..m };
+    lemma_still_whole(m, t);
+}
+
+/// HA-12. What settling leaves stands in order, and is sound where every note is there.
+proof fn lemma_settle_ordered(m: NotesModel, person: u64, room: u64, back: bool)
+    requires
+        spec_sound(m),
+    ensures
+        ({
+            let t = spec_settle(m, person, room, back);
+            &&& spec_ordered(t)
+            &&& t.notes == m.notes ==> spec_whole(t)
+        }),
+{
+    if spec_known(m.notes, person) {
+        let rooms = if back {
+            spec_taken_back(m, person, room)
+        } else {
+            m.rooms
+        };
+        let less = NotesModel { rooms, ..m };
+        lemma_restaged(m, rooms);
+        if !m.settled.contains(Settled { person, room }) && m.settled.len() >= MOST_SETTLED {
+            lemma_fewer_ordered(less, |note: Note| note.person != person);
+            if spec_settle(m, person, room, back).notes == m.notes {
+                let i = choose|i: int|
+                    0 <= i < m.notes.len() && (#[trigger] m.notes[i]).person == person;
+            }
+        }
+    }
+}
+
+/// HA-6. What an input leaves stands in order, and is whole where every note is there.
+proof fn lemma_after_ordered(m: NotesModel, input: NotesInput)
+    requires
+        spec_sound(m),
+    ensures
+        spec_ordered(spec_after(m, input)),
+        spec_after(m, input).notes.len() == m.notes.len() ==> spec_whole(spec_after(m, input)),
+{
+    let t = spec_after(m, input);
+    match input {
+        NotesInput::Passed => {},
+        NotesInput::SpaceChanged { person, space, membership, ours } => {
+            let joined = |note: Note|
+                !(note.person == person && note.space == space && note.joined);
+            let any = |note: Note| !(note.person == person && note.space == space);
+            if membership is Joined && ours {
+                lemma_renoted(m, t.notes);
+            } else if membership is Invited && ours {
+                lemma_fewer_ordered(m, joined);
+                lemma_filter_whole(m.notes, joined);
+            } else {
+                lemma_fewer_ordered(m, any);
+                lemma_filter_whole(m.notes, any);
+            }
+        },
+        NotesInput::NotNow { person, room } | NotesInput::Shared { person, room } => {
+            lemma_settle_ordered(m, person, room, true);
+            lemma_filter_whole(m.notes, |note: Note| note.person != person);
+        },
+        NotesInput::Stopped { note } => {
+            lemma_restaged(m, t.rooms);
+            lemma_renoted(NotesModel { rooms: t.rooms, ..m }, t.notes);
+        },
+        NotesInput::CannotGo { note, room } => {
+            lemma_restaged(m, t.rooms);
+        },
+    }
+}
+
+/// Whether rooms are the same ones, and only what was ticked and had not gone may be
+/// further.
+spec fn spec_moved_on(before: Seq<RoomNote>, after: Seq<RoomNote>) -> bool {
+    &&& after.len() == before.len()
+    &&& forall|i: int|
+        0 <= i < after.len() ==> (#[trigger] after[i]).note == before[i].note && after[i].room
+            == before[i].room && (after[i] == before[i] || before[i].stage is ToSend
+            || before[i].stage is Missed)
+}
+
+/// HA-3, HA-8. No room is lost while its note lasts.
+proof fn lemma_rooms_last(m: NotesModel, now_ms: u64, rooms: Seq<RoomNote>, after: NotesModel)
+    requires
+        spec_moved_on(spec_aged(m, now_ms).rooms, rooms),
+        forall|r: RoomNote| #[trigger]
+            after.rooms.contains(r) <==> rooms.contains(r) && spec_noted(after.notes, r.note),
+        forall|n: Note| #[trigger]
+            after.notes.contains(n) ==> spec_noted(spec_aged(m, now_ms).notes, n.key),
+    ensures
+        spec_rooms_last(m, after),
+{
+    let aged = spec_aged(m, now_ms);
+    let late = spec_missed(m, now_ms);
+    assert forall|n: Note, r: RoomNote| #[trigger]
+        after.notes.contains(n) && #[trigger] m.rooms.contains(r) && r.note
+            == n.key implies after.rooms.contains(r) || (r.stage is ToSend || r.stage is Missed)
+        && exists|stage: RoomStage| #[trigger] after.rooms.contains(RoomNote { stage, ..r }) by {
+        let i = choose|i: int| 0 <= i < m.rooms.len() && m.rooms[i] == r;
+        let q = late[i];
+        assert(aged.rooms.contains(q));
+        let j = choose|j: int| 0 <= j < aged.rooms.len() && aged.rooms[j] == q;
+        let is = rooms[j];
+        assert(after.rooms.contains(is));
+    }
+}
+
+/// HA-8. [`lemma_has_all`] for a note whose person joined since.
+proof fn lemma_has_all_of(m: NotesModel, now_ms: u64, was: Note, n: Note)
+    requires
+        spec_sound(m),
+        m.notes.contains(was),
+        was.key == n.key,
+        was.invited_ms == n.invited_ms,
+    ensures
+        spec_has_all(m, now_ms, n) <==> spec_finished(
+            NotesModel { rooms: spec_missed(m, now_ms), ..m },
+            n,
+        ),
+{
+    let late = NotesModel { rooms: spec_missed(m, now_ms), ..m };
+    if spec_has_all(m, now_ms, n) {
+        assert forall|i: int|
+            0 <= i < late.rooms.len() && (#[trigger] late.rooms[i]).note == n.key implies !(
+        late.rooms[i].stage is ToSend) && m.settled.contains(
+            Settled { person: n.person, room: late.rooms[i].room },
+        ) by {
+            assert(m.rooms.contains(m.rooms[i]));
+        }
+    }
+    if spec_finished(late, n) {
+        assert forall|r: RoomNote| #[trigger]
+            m.rooms.contains(r) && r.note == n.key implies m.settled.contains(
+            Settled { person: n.person, room: r.room },
+        ) && (r.stage == RoomStage::ToSend ==> now_ms >= n.invited_ms + 604_800_000) by {
+            let i = choose|i: int| 0 <= i < m.rooms.len() && m.rooms[i] == r;
+            assert(late.rooms[i].note == n.key);
+        }
+    }
+}
+
+/// HA-8. A note that is young and not finished before is there once time has passed.
+proof fn lemma_aged_stays(m: NotesModel, now_ms: u64, n: Note)
+    requires
+        spec_sound(m),
+    ensures
+        spec_stays(m, now_ms, spec_aged(m, now_ms), n),
+{
+    lemma_aged(m, now_ms);
+    if m.notes.contains(n) {
+        lemma_has_all(m, now_ms, n);
+    }
+}
+
+/// HA-8. It is there too after an input that leaves it and its rooms as they are.
+proof fn lemma_after_stays(m: NotesModel, now_ms: u64, input: NotesInput, n: Note)
+    requires
+        spec_sound(m),
+        ({
+            let aged = spec_aged(m, now_ms);
+            let t = spec_after(aged, input);
+            &&& aged.notes.contains(n) ==> t.notes.contains(n)
+            &&& t.settled == aged.settled
+            &&& t.rooms.len() == aged.rooms.len()
+            &&& forall|i: int|
+                0 <= i < aged.rooms.len() && (#[trigger] aged.rooms[i]).note == n.key ==> t.rooms[i]
+                    == aged.rooms[i]
+        }),
+    ensures
+        spec_stays(m, now_ms, spec_step(m, now_ms, input), n),
+{
+    let aged = spec_aged(m, now_ms);
+    let t = spec_after(aged, input);
+    lemma_aged_stays(m, now_ms, n);
+    if aged.notes.contains(n) {
+        lemma_aged_finished(m, now_ms, n);
+        if spec_finished(t, n) {
+        }
+    }
+}
+
+/// HA-3, HA-6, HA-8. What an input leaves of the rooms: each was there, and is as time
+/// leaves it, or was ticked and had not gone and does not go any more.
+proof fn lemma_step_rooms(m: NotesModel, now_ms: u64, input: NotesInput)
+    requires
+        spec_sound(m),
+    ensures
+        ({
+            let aged = spec_aged(m, now_ms);
+            let t = spec_after(aged, input);
+            let after = spec_step(m, now_ms, input);
+            &&& spec_moved_on(aged.rooms, t.rooms)
+            &&& spec_rooms_last(m, after)
+            &&& forall|r: RoomNote| #[trigger]
+                after.rooms.contains(r) ==> exists|i: int|
+                    0 <= i < t.rooms.len() && #[trigger] t.rooms[i] == r && spec_as_was(
+                        m,
+                        now_ms,
+                        aged.rooms[i],
+                    )
+            &&& forall|r: RoomNote| #[trigger]
+                after.rooms.contains(r) ==> spec_as_was(m, now_ms, r) || (r.stage is NotTicked
+                    || r.stage is Missed) && spec_was_to_go(m, r)
+        }),
+{
+    let aged = spec_aged(m, now_ms);
+    let t = spec_after(aged, input);
+    let after = spec_step(m, now_ms, input);
+    lemma_aged(m, now_ms);
+    lemma_tidied(t);
+    assert forall|n: Note| #[trigger] after.notes.contains(n) implies spec_noted(
+        aged.notes,
+        n.key,
+    ) by {
+        lemma_after_notes(aged, input, n);
+        let was = choose|was: Note| #[trigger] aged.notes.contains(was) && was.key == n.key;
+    }
+    lemma_rooms_last(m, now_ms, t.rooms, after);
+    assert forall|r: RoomNote| #[trigger] after.rooms.contains(r) implies exists|i: int|
+        0 <= i < t.rooms.len() && #[trigger] t.rooms[i] == r && spec_as_was(
+            m,
+            now_ms,
+            aged.rooms[i],
+        ) by {
+        let i = choose|i: int| 0 <= i < t.rooms.len() && t.rooms[i] == r;
+        assert(aged.rooms.contains(aged.rooms[i]));
+    }
+}
+
+/// HA-8, HA-9. Which note it was before an input.
+proof fn lemma_after_notes(aged: NotesModel, input: NotesInput, n: Note)
+    requires
+        spec_tidied(spec_after(aged, input)).notes.contains(n),
+    ensures
+        exists|was: Note| #[trigger]
+            aged.notes.contains(was) && was.key == n.key && was.person == n.person && (was == n
+                || input is SpaceChanged || input == (NotesInput::Stopped { note: n.key })
+                && n.after_join is Ask && (was.after_join is WhenTheyJoin
+                || was.after_join is WithMyNextMessage) && was == (Note {
+                after_join: was.after_join,
+                ..n
+            })),
+{
+    let t = spec_after(aged, input);
+    lemma_tidied(t);
+    match input {
+        NotesInput::Passed => {},
+        NotesInput::SpaceChanged { person, space, membership, ours } => {
+            lemma_space_changed(aged, person, space, membership, ours);
+            if membership is Joined && ours {
+                let i = choose|i: int| 0 <= i < t.notes.len() && t.notes[i] == n;
+                assert(aged.notes.contains(aged.notes[i]));
+            } else {
+            }
+        },
+        NotesInput::NotNow { person, room } | NotesInput::Shared { person, room } => {
+            lemma_settle(aged, person, room, true);
+        },
+        NotesInput::Stopped { note } => {
+            let i = choose|i: int| 0 <= i < t.notes.len() && t.notes[i] == n;
+            assert(aged.notes.contains(aged.notes[i]));
+        },
+        NotesInput::CannotGo { note, room } => {},
+    }
+}
+
+/// HA-3, HA-8, HA-9, HA-12. What a step does, by who is in the lists before and after.
+proof fn lemma_step_words(m: NotesModel, now_ms: u64, input: NotesInput)
+    requires
+        spec_sound(m),
+    ensures
+        spec_step_in_words(m, now_ms, input, spec_step(m, now_ms, input)),
+        spec_rooms_last(m, spec_step(m, now_ms, input)),
+{
+    let after = spec_step(m, now_ms, input);
+    let aged = spec_aged(m, now_ms);
+    let t = spec_after(aged, input);
+    lemma_aged(m, now_ms);
+    lemma_tidied(t);
+    lemma_step_rooms(m, now_ms, input);
+    assert(spec_nothing_new(m, now_ms, after)) by {
+        assert forall|n: Note| #[trigger] after.notes.contains(n) implies {
+            &&& now_ms < n.invited_ms + 31_536_000_000
+            &&& spec_note_as_was(m, n) || spec_was_automatic(m, n)
+        } by {
+            lemma_step_notes(m, now_ms, input, n);
+        }
+        if let NotesInput::NotNow { person, room }
+        | NotesInput::Shared { person, room } = input {
+        }
+    }
+    match input {
+        NotesInput::Passed => {
+            assert forall|n: Note| #[trigger] spec_stays(m, now_ms, after, n) by {
+                lemma_after_stays(m, now_ms, input, n);
+            }
+        },
+        NotesInput::SpaceChanged { .. } => {
+            lemma_step_space_words(m, now_ms, input);
+        },
+        NotesInput::NotNow { person, room } | NotesInput::Shared { person, room } => {
+            lemma_step_settle_words(m, now_ms, input, person, room);
+        },
+        NotesInput::Stopped { note } => {
+            lemma_step_stop_words(m, now_ms, note);
+        },
+        NotesInput::CannotGo { note, room } => {},
+    }
+}
+
+/// HA-8. The same of a change of the person's membership of the space.
+proof fn lemma_step_space_words(m: NotesModel, now_ms: u64, input: NotesInput)
+    requires
+        spec_sound(m),
+        input is SpaceChanged,
+        spec_nothing_new(m, now_ms, spec_step(m, now_ms, input)),
+    ensures
+        spec_step_in_words(m, now_ms, input, spec_step(m, now_ms, input)),
+{
+    if let NotesInput::SpaceChanged { person, space, membership, ours } = input {
+        let after = spec_step(m, now_ms, input);
+        let aged = spec_aged(m, now_ms);
+        let t = spec_after(aged, input);
+        lemma_aged(m, now_ms);
+        lemma_step_rooms(m, now_ms, input);
+        assert forall|n: Note| #[trigger] after.notes.contains(n) implies {
+            &&& spec_note_as_was(m, n)
+            &&& n.person != person || n.space != space ==> m.notes.contains(n)
+            &&& n.person == person && n.space == space ==> {
+                &&& ours && (membership is Joined || membership is Invited)
+                &&& n.joined <==> membership is Joined
+            }
+        } by {
+            lemma_step_notes(m, now_ms, input, n);
+        }
+        assert forall|n: Note|
+            n.person != person || n.space != space || (membership is Invited && ours
+                && !n.joined) implies #[trigger] spec_stays(m, now_ms, after, n) by {
+            if aged.notes.contains(n) {
+                let i = choose|i: int| 0 <= i < aged.notes.len() && aged.notes[i] == n;
+                if membership is Joined && ours {
+                    assert(t.notes[i] == n);
+                }
+            }
+            lemma_after_stays(m, now_ms, input, n);
+        }
+        assert forall|n: Note|
+            {
+                &&& membership == Membership::Joined && ours
+                &&& n.person == person && n.space == space
+                &&& #[trigger] m.notes.contains(n)
+                &&& now_ms < n.invited_ms + 31_536_000_000
+                &&& !spec_has_all(m, now_ms, Note { joined: true, ..n })
+            } implies after.notes.contains(Note { joined: true, ..n }) by {
+            let late = NotesModel { rooms: spec_missed(m, now_ms), ..m };
+            let is = Note { joined: true, ..n };
+            lemma_has_all_of(m, now_ms, n, is);
+            assert(aged.notes.contains(n));
+            let i = choose|i: int| 0 <= i < aged.notes.len() && aged.notes[i] == n;
+            assert(t.notes[i] == is);
+            lemma_missed(m, now_ms);
+            assert forall|key: u64|
+                spec_noted(t.notes, key) <==> #[trigger] spec_noted(aged.notes, key) by {
+                if spec_noted(t.notes, key) {
+                    let k = choose|k: int|
+                        0 <= k < t.notes.len() && (#[trigger] t.notes[k]).key == key;
+                }
+                if spec_noted(aged.notes, key) {
+                    let k = choose|k: int|
+                        0 <= k < aged.notes.len() && (#[trigger] aged.notes[k]).key == key;
+                    assert(t.notes[k].key == key);
+                }
+            }
+            lemma_tidied_finished(late, t, is);
+        }
+    }
+}
+
+/// HA-12. The same of what settles a person and a room.
+proof fn lemma_step_settle_words(
+    m: NotesModel,
+    now_ms: u64,
+    input: NotesInput,
+    person: u64,
+    room: u64,
+)
+    requires
+        spec_sound(m),
+        input == (NotesInput::NotNow { person, room }) || input == (NotesInput::Shared {
+            person,
+            room,
+        }),
+        spec_nothing_new(m, now_ms, spec_step(m, now_ms, input)),
+    ensures
+        spec_step_in_words(m, now_ms, input, spec_step(m, now_ms, input)),
+{
+    let after = spec_step(m, now_ms, input);
+    let aged = spec_aged(m, now_ms);
+    let t = spec_after(aged, input);
+    lemma_aged(m, now_ms);
+    lemma_tidied(t);
+    lemma_step_rooms(m, now_ms, input);
+    lemma_settle(aged, person, room, true);
+    assert forall|n: Note, r: RoomNote| #[trigger]
+        after.notes.contains(n) && #[trigger] after.rooms.contains(r) && r.note == n.key && (
+        n.person != person || r.room != room) implies spec_as_was(m, now_ms, r) by {
+        let i = choose|i: int|
+            0 <= i < t.rooms.len() && #[trigger] t.rooms[i] == r && spec_as_was(
+                m,
+                now_ms,
+                aged.rooms[i],
+            );
+        if r != aged.rooms[i] {
+            let k = choose|k: int|
+                0 <= k < aged.notes.len() && (#[trigger] aged.notes[k]).key == r.note
+                    && aged.notes[k].person == person;
+            assert(aged.notes.contains(aged.notes[k]));
+        }
+    }
+}
+
+/// HA-9. The same of a stop.
+proof fn lemma_step_stop_words(m: NotesModel, now_ms: u64, note: u64)
+    requires
+        spec_sound(m),
+        spec_nothing_new(m, now_ms, spec_step(m, now_ms, NotesInput::Stopped { note })),
+    ensures
+        spec_step_in_words(
+            m,
+            now_ms,
+            NotesInput::Stopped { note },
+            spec_step(m, now_ms, NotesInput::Stopped { note }),
+        ),
+{
+    let input = NotesInput::Stopped { note };
+    let after = spec_step(m, now_ms, input);
+    let aged = spec_aged(m, now_ms);
+    let t = spec_after(aged, input);
+    lemma_aged(m, now_ms);
+    lemma_step_rooms(m, now_ms, input);
+    lemma_stopped_notes(m, now_ms, note);
+    assert forall|n: Note| #[trigger] after.notes.contains(n) implies if n.key == note {
+        &&& n.after_join == AfterJoin::Ask || n.after_join == AfterJoin::Never
+        &&& m.notes.contains(n) || spec_was_automatic(m, n)
+    } else {
+        m.notes.contains(n)
+    } by {
+        lemma_after_notes(aged, input, n);
+        let was = choose|was: Note| #[trigger]
+            aged.notes.contains(was) && was.key == n.key && was.person == n.person && (was == n
+                || note == n.key && n.after_join is Ask && (was.after_join is WhenTheyJoin
+                || was.after_join is WithMyNextMessage) && was == (Note {
+                after_join: was.after_join,
+                ..n
+            }));
+    }
+    assert forall|n: Note| n.key != note implies #[trigger] spec_stays(m, now_ms, after, n) by {
+        if aged.notes.contains(n) {
+            let i = choose|i: int| 0 <= i < aged.notes.len() && aged.notes[i] == n;
+            assert(t.notes[i] == n);
+        }
+        lemma_after_stays(m, now_ms, input, n);
+    }
+}
+
+/// HA-11. What a joining does, by who and what is in the lists before and after.
+proof fn lemma_joined_words(
+    m: NotesModel,
+    now_ms: u64,
+    person: u64,
+    room: u64,
+    held: Option<Seq<Held>>,
+)
+    requires
+        spec_sound(m),
+    ensures
+        ({
+            let after = spec_joined_room(m, now_ms, person, room, held);
+            let pair = Settled { person, room };
+            &&& spec_ordered(spec_settle(spec_aged(m, now_ms), person, room, false))
+            &&& spec_settle(spec_aged(m, now_ms), person, room, false).notes == spec_aged(
+                m,
+                now_ms,
+            ).notes ==> spec_whole(spec_settle(spec_aged(m, now_ms), person, room, false))
+            &&& spec_nothing_new(m, now_ms, after)
+            &&& forall|n: Note| #[trigger] after.notes.contains(n) ==> m.notes.contains(n)
+            &&& forall|n: Note| n.person != person ==> #[trigger] spec_stays(m, now_ms, after, n)
+            &&& forall|r: RoomNote| #[trigger] after.rooms.contains(r) ==> spec_as_was(m, now_ms, r)
+            &&& spec_rooms_last(m, after)
+            &&& forall|n: Note| #[trigger]
+                after.notes.contains(n) && n.person == person && !after.settled.contains(pair) ==> (
+                held matches Some(held) ==> exists|i: int|
+                    0 <= i < held.len() && spec_is_missing(after, person, room, #[trigger] held[i]))
+            &&& forall|p: Settled| #[trigger]
+                after.settled.contains(p) ==> m.settled.contains(p) || p == pair && (
+                held matches Some(held) && forall|i: int|
+                    0 <= i < held.len() ==> !spec_is_missing(m, person, room, #[trigger] held[i]))
+        }),
+{
+    let after = spec_joined_room(m, now_ms, person, room, held);
+    let aged = spec_aged(m, now_ms);
+    let pair = Settled { person, room };
+    let settled = spec_settle(aged, person, room, false);
+    let settles = held matches Some(held) && spec_missing(aged, person, room, held).len() == 0;
+    let t = if settles {
+        settled
+    } else {
+        aged
+    };
+    lemma_aged(m, now_ms);
+    lemma_aged_sound(m, now_ms);
+    lemma_settle(aged, person, room, false);
+    lemma_settle_ordered(aged, person, room, false);
+    lemma_tidied(t);
+    lemma_rooms_last(m, now_ms, t.rooms, after);
+    assert forall|n: Note| n.person != person implies #[trigger] spec_stays(
+        m,
+        now_ms,
+        after,
+        n,
+    ) by {
+        lemma_aged_stays(m, now_ms, n);
+        if aged.notes.contains(n) {
+            if n.joined {
+                let i = choose|i: int|
+                    0 <= i < aged.rooms.len() && (#[trigger] aged.rooms[i]).note == n.key && !(!(
+                    aged.rooms[i].stage is ToSend) && aged.settled.contains(
+                        Settled { person: n.person, room: aged.rooms[i].room },
+                    ));
+            }
+        }
+    }
+    if let Some(held) = held {
+        lemma_missing(aged, person, room, held);
+        let places = spec_missing(aged, person, room, held);
+        if settles {
+            assert forall|i: int| 0 <= i < held.len() implies !spec_is_missing(
+                m,
+                person,
+                room,
+                #[trigger] held[i],
+            ) by {
+                assert(!places.contains(i));
+                if spec_is_missing(m, person, room, held[i]) {
+                    lemma_aged_missing(m, now_ms, person, room, held[i]);
+                }
+            }
+        } else {
+            assert(places.contains(places[0]));
+        }
+    }
+}
+
+/// HA-9. What the end of an upload does, by what is in the lists before and after.
+proof fn lemma_sent_words(m: NotesModel, now_ms: u64, room: u64, to: Seq<u64>, sessions: Seq<u64>)
+    requires
+        spec_sound(m),
+    ensures
+        ({
+            let after = spec_sent_ahead(m, now_ms, room, to, sessions);
+            &&& spec_sound(after)
+            &&& spec_sent_in_words(m, now_ms, room, to, sessions, after)
+            &&& spec_rooms_last(m, after)
+        }),
+{
+    let after = spec_sent_ahead(m, now_ms, room, to, sessions);
+    let aged = spec_aged(m, now_ms);
+    let place = aged.went.len() + sessions.len() <= MOST_WENT && m.next < u64::MAX;
+    let upload = if place {
+        Some(m.next)
+    } else {
+        None
+    };
+    lemma_aged(m, now_ms);
+    lemma_aged_sound(m, now_ms);
+    assert forall|n: Note| #[trigger] spec_stays(m, now_ms, after, n) by {
+        lemma_aged_stays(m, now_ms, n);
+    }
+    if exists|i: int|
+        0 <= i < aged.rooms.len() && spec_goes_to(room, to, #[trigger] aged.rooms[i]) {
+        lemma_sent_sound(aged, now_ms, room, to, sessions, after);
+    }
+    lemma_rooms_last(m, now_ms, after.rooms, after);
+    assert forall|r: RoomNote| #[trigger] after.rooms.contains(r) implies {
+        ||| spec_as_was(m, now_ms, r) && !((r.stage is ToSend || r.stage is Missed) && r.room
+            == room && to.contains(r.note))
+        ||| {
+            &&& r.room == room
+            &&& to.contains(r.note)
+            &&& spec_was_to_go(m, r)
+            &&& r.stage == (RoomStage::Sent { upload, at_ms: now_ms })
+        }
+    } by {
+        let i = choose|i: int| 0 <= i < after.rooms.len() && after.rooms[i] == r;
+        let q = aged.rooms[i];
+        assert(aged.rooms.contains(q));
+        if q != r {
+        }
+    }
+    if place && exists|i: int|
+        0 <= i < aged.rooms.len() && spec_goes_to(room, to, #[trigger] aged.rooms[i]) {
+        let more = sessions.map_values(|session: u64| Went { upload: m.next, session });
+        assert forall|session: u64|
+            sessions.contains(session) <==> #[trigger] after.went.contains(
+                Went { upload: m.next, session },
+            ) by {
+            let is = Went { upload: m.next, session };
+            if sessions.contains(session) {
+                let k = choose|k: int| 0 <= k < sessions.len() && sessions[k] == session;
+                assert(after.went[aged.went.len() + k] == is);
+            }
+            if after.went.contains(is) {
+                let k = choose|k: int| 0 <= k < after.went.len() && after.went[k] == is;
+                if k < aged.went.len() {
+                } else {
+                }
+            }
+        }
+    }
+}
+
+/// HA-6, HA-7. Noting an upload leaves sound lists sound.
+proof fn lemma_sent_sound(
+    aged: NotesModel,
+    now_ms: u64,
+    room: u64,
+    to: Seq<u64>,
+    sessions: Seq<u64>,
+    after: NotesModel,
+)
+    requires
+        spec_sound(aged),
+        exists|i: int|
+            0 <= i < aged.rooms.len() && spec_goes_to(room, to, #[trigger] aged.rooms[i]),
+        ({
+            let place = aged.went.len() + sessions.len() <= MOST_WENT && aged.next < u64::MAX;
+            let upload = if place {
+                Some(aged.next)
+            } else {
+                None
+            };
+            after == NotesModel {
+                next: if place {
+                    (aged.next + 1) as u64
+                } else {
+                    aged.next
+                },
+                rooms: spec_marked(aged.rooms, now_ms, room, to, upload),
+                went: if place {
+                    aged.went + sessions.map_values(
+                        |session: u64| Went { upload: aged.next, session },
+                    )
+                } else {
+                    aged.went
+                },
+                ..aged
+            }
+        }),
+    ensures
+        spec_sound(after),
+{
+    let first = choose|i: int|
+        0 <= i < aged.rooms.len() && spec_goes_to(room, to, #[trigger] aged.rooms[i]);
+    assert forall|i: int| 0 <= i < after.went.len() implies spec_used(
+        after.rooms,
+        (#[trigger] after.went[i]).upload,
+    ) by {
+        if i < aged.went.len() {
+            let k = choose|k: int|
+                0 <= k < aged.rooms.len() && ((
+                #[trigger] aged.rooms[k]).stage matches RoomStage::Sent { upload: Some(is), .. }
+                    && is == aged.went[i].upload);
+            assert(after.rooms[k] == aged.rooms[k]);
+        } else {
+            assert(after.rooms[first].stage is Sent);
+        }
+    }
+}
+
+/// HA-7. The lists with one note less stand in order.
+proof fn lemma_one_less(m: NotesModel, i: int)
+    requires
+        spec_ordered(m),
+        0 <= i < m.notes.len(),
+    ensures
+        spec_ordered(NotesModel { notes: m.notes.remove(i), ..m }),
+        forall|n: Note| #[trigger]
+            m.notes.contains(n) ==> n == m.notes[i] || m.notes.remove(i).contains(n),
+{
+    let notes = m.notes.remove(i);
+    assert forall|n: Note| #[trigger] m.notes.contains(n) implies n == m.notes[i] || notes.contains(
+        n,
+    ) by {
+        let j = choose|j: int| 0 <= j < m.notes.len() && m.notes[j] == n;
+        if j != i {
+            assert(notes[if j < i {
+                j
+            } else {
+                j - 1
+            }] == n);
+        }
+    }
+}
+
+/// HA-7. What making a place leaves: sound lists, and who loses theirs had nothing left to
+/// send.
+proof fn lemma_place(m: NotesModel)
+    requires
+        spec_sound(m),
+        forall|n: Note| #[trigger] m.notes.contains(n) ==> !spec_finished(m, n),
+    ensures
+        spec_with_place(m) matches Some(t) ==> {
+            &&& spec_sound(t)
+            &&& t.next == m.next
+            &&& t.notes.len() < 1024
+            &&& t.settled.len() <= m.settled.len()
+            &&& forall|n: Note| #[trigger] t.notes.contains(n) ==> m.notes.contains(n)
+            &&& forall|n: Note| #[trigger]
+                m.notes.contains(n) ==> t.notes.contains(n) || m.notes.len() == 1024
+                    && !spec_sending(m.rooms, n.key)
+            &&& forall|r: RoomNote| #[trigger] t.rooms.contains(r) ==> m.rooms.contains(r)
+            &&& forall|r: RoomNote| #[trigger]
+                m.rooms.contains(r) && spec_noted(t.notes, r.note) ==> t.rooms.contains(r)
+        },
+{
+    if m.notes.len() >= MOST_NOTES {
+        lemma_gives_way(m, m.notes.len() as int);
+        if let Some(i) = spec_gives_way(m, m.notes.len() as int) {
+            let cut = NotesModel { notes: m.notes.remove(i), ..m };
+            lemma_one_less(m, i);
+            lemma_tidied(cut);
+            lemma_tidied_sound(cut);
+        }
+    }
+}
+
+/// HA-6, HA-7. What an invitation does, by who and what is in the lists before and after.
+proof fn lemma_invited_words(
+    m: NotesModel,
+    now_ms: u64,
+    new: Invitation,
+    rooms: Seq<ListedRoom>,
+    already_in: Seq<u64>,
+)
+    requires
+        spec_sound(m),
+    ensures
+        ({
+            let (after, noted) = spec_invited(m, now_ms, new, rooms, already_in);
+            &&& spec_sound(after)
+            &&& spec_invited_in_words(m, now_ms, new, rooms, already_in, after, noted)
+        }),
+{
+    let (after, noted) = spec_invited(m, now_ms, new, rooms, already_in);
+    let aged = spec_aged(m, now_ms);
+    let other = |note: Note| !(note.person == new.person && note.space == new.space);
+    let less = NotesModel { notes: aged.notes.filter(other), ..aged };
+    let before = spec_tidied(less);
+    lemma_aged(m, now_ms);
+    lemma_aged_sound(m, now_ms);
+    lemma_aged_len(m, now_ms);
+    lemma_filter(aged.notes, other);
+    lemma_fewer_ordered(aged, other);
+    lemma_tidied(less);
+    lemma_tidied_sound(less);
+    lemma_tidied_len(less);
+    assert forall|n: Note| #[trigger] before.notes.contains(n) implies !spec_finished(
+        before,
+        n,
+    ) by {
+        lemma_tidied_finished(less, before, n);
+    }
+    lemma_place(before);
+    assert forall|n: Note|
+        n.person != new.person || n.space != new.space implies #[trigger] spec_stays(
+        m,
+        now_ms,
+        after,
+        n,
+    ) || (m.notes.len() == 1024 && noted is Ok && !(spec_sending(m.rooms, n.key) && now_ms
+        < n.invited_ms + 604_800_000)) by {
+        lemma_aged_stays(m, now_ms, n);
+        if aged.notes.contains(n) {
+            lemma_aged_finished(m, now_ms, n);
+            assert(less.notes.contains(n));
+            assert(spec_finished(less, n) == spec_finished(aged, n));
+            assert(before.notes.contains(n));
+            if noted is Ok {
+                let place = spec_with_place(before)->0;
+                if place.notes.contains(n) {
+                    let i = choose|i: int| 0 <= i < place.notes.len() && place.notes[i] == n;
+                    assert(after.notes[i] == n);
+                } else if spec_sending(m.rooms, n.key) && now_ms < n.invited_ms + 604_800_000 {
+                    lemma_still_sending(m, now_ms, n);
+                    let i = choose|i: int|
+                        0 <= i < aged.rooms.len() && (#[trigger] aged.rooms[i]).note == n.key
+                            && aged.rooms[i].stage is ToSend;
+                    let r = aged.rooms[i];
+                    assert(aged.rooms.contains(r));
+                    lemma_has(before.notes, n);
+                    assert(before.rooms.contains(r));
+                    let k = choose|k: int| 0 <= k < before.rooms.len() && before.rooms[k] == r;
+                    assert(before.rooms[k].note == n.key);
+                    assert(spec_sending(before.rooms, n.key));
+                }
+            }
+        }
+    }
+    if noted is Ok {
+        let place = spec_with_place(before)->0;
+        lemma_filter(already_in, |room: u64| !rooms.contains(ListedRoom { room, ticked: true }));
+        lemma_with_settled(place.settled, new.person, spec_settled_at_once(rooms, already_in));
+        lemma_noted_sound(place, new, now_ms, rooms, already_in, after);
+        lemma_noted_rooms(place, rooms, after.rooms);
+        lemma_with_place(before);
+        broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+        assert forall|i: int|
+            0 <= i < already_in.len() && !rooms.contains(
+                ListedRoom { room: already_in[i], ticked: true },
+            ) implies after.settled.contains(
+            Settled { person: new.person, room: #[trigger] already_in[i] },
+        ) by {
+            assert(already_in.contains(already_in[i]));
+            assert(spec_settled_at_once(rooms, already_in).contains(already_in[i]));
+        }
+        assert forall|r: RoomNote| #[trigger] after.rooms.contains(r) implies if r.note == m.next {
+            rooms.contains(ListedRoom { room: r.room, ticked: r.stage is ToSend })
+        } else {
+            spec_as_was(m, now_ms, r)
+        } by {
+            if r.note != m.next {
+                assert(place.rooms.contains(r));
+                assert(before.rooms.contains(r));
+                assert(aged.rooms.contains(r));
+            }
+        }
+        assert forall|p: Settled| #[trigger] after.settled.contains(p) implies m.settled.contains(p)
+            || p.person == new.person && already_in.contains(p.room) && !rooms.contains(
+            ListedRoom { room: p.room, ticked: true },
+        ) by {
+            if place.settled.contains(p) {
+                assert(before.settled.contains(p));
+                assert(aged.settled.contains(p));
+            }
+        }
+    }
+}
+
+/// HA-3. A room of a lasting note that is to go within its seven days still is.
+proof fn lemma_still_sending(m: NotesModel, now_ms: u64, n: Note)
+    requires
+        spec_sound(m),
+        spec_aged(m, now_ms).notes.contains(n),
+        spec_sending(m.rooms, n.key),
+        now_ms < n.invited_ms + 604_800_000,
+    ensures
+        spec_sending(spec_aged(m, now_ms).rooms, n.key),
+{
+    let aged = spec_aged(m, now_ms);
+    let late = spec_missed(m, now_ms);
+    lemma_aged(m, now_ms);
+    let i = choose|i: int|
+        0 <= i < m.rooms.len() && (#[trigger] m.rooms[i]).note == n.key
+            && m.rooms[i].stage is ToSend;
+    assert(aged.rooms.contains(late[i]));
+    let k = choose|k: int| 0 <= k < aged.rooms.len() && aged.rooms[k] == late[i];
+}
+
+/// HA-6. Which rooms the lists have with those of an invitation.
+proof fn lemma_noted_rooms(place: NotesModel, rooms: Seq<ListedRoom>, after: Seq<RoomNote>)
+    requires
+        spec_sound(place),
+        after == place.rooms + rooms.map_values(
+            |room: ListedRoom|
+                RoomNote {
+                    note: place.next,
+                    room: room.room,
+                    stage: if room.ticked {
+                        RoomStage::ToSend
+                    } else {
+                        RoomStage::NotTicked
+                    },
+                },
+        ),
+    ensures
+        forall|i: int|
+            0 <= i < rooms.len() ==> after.contains(
+                RoomNote {
+                    note: place.next,
+                    room: (#[trigger] rooms[i]).room,
+                    stage: if rooms[i].ticked {
+                        RoomStage::ToSend
+                    } else {
+                        RoomStage::NotTicked
+                    },
+                },
+            ),
+        forall|r: RoomNote| #[trigger]
+            after.contains(r) ==> if r.note == place.next {
+                rooms.contains(ListedRoom { room: r.room, ticked: r.stage is ToSend })
+            } else {
+                place.rooms.contains(r)
+            },
+{
+    let n = place.rooms.len();
+    assert forall|i: int| 0 <= i < rooms.len() implies after.contains(
+        RoomNote {
+            note: place.next,
+            room: (#[trigger] rooms[i]).room,
+            stage: if rooms[i].ticked {
+                RoomStage::ToSend
+            } else {
+                RoomStage::NotTicked
+            },
+        },
+    ) by {
+        assert(after.contains(after[n + i]));
+    }
+}
+
+/// HA-6, HA-7. A new note leaves sound lists sound.
+proof fn lemma_noted_sound(
+    place: NotesModel,
+    new: Invitation,
+    now_ms: u64,
+    rooms: Seq<ListedRoom>,
+    already_in: Seq<u64>,
+    after: NotesModel,
+)
+    requires
+        spec_sound(place),
+        place.next < u64::MAX,
+        place.notes.len() < 1024,
+        rooms.len() <= 200,
+        !spec_twice(rooms),
+        place.settled.len() + already_in.len() <= 65_536,
+        forall|n: Note| #[trigger]
+            place.notes.contains(n) ==> !(n.person == new.person && n.space == new.space),
+        after == (NotesModel {
+            next: (place.next + 1) as u64,
+            notes: place.notes.push(
+                Note {
+                    key: place.next,
+                    person: new.person,
+                    space: new.space,
+                    identity: new.identity,
+                    after_join: new.after_join,
+                    invited_ms: now_ms,
+                    joined: false,
+                },
+            ),
+            rooms: place.rooms + rooms.map_values(
+                |room: ListedRoom|
+                    RoomNote {
+                        note: place.next,
+                        room: room.room,
+                        stage: if room.ticked {
+                            RoomStage::ToSend
+                        } else {
+                            RoomStage::NotTicked
+                        },
+                    },
+            ),
+            settled: spec_with_settled(
+                place.settled,
+                new.person,
+                spec_settled_at_once(rooms, already_in),
+            ),
+            went: place.went,
+        }),
+    ensures
+        spec_sound(after),
+{
+    let n = place.rooms.len();
+    lemma_with_settled(place.settled, new.person, spec_settled_at_once(rooms, already_in));
+    assert forall|i: int| 0 <= i < place.notes.len() implies #[trigger] after.notes[i]
+        == place.notes[i] && !(place.notes[i].person == new.person && place.notes[i].space
+        == new.space) by {
+        assert(place.notes.contains(place.notes[i]));
+    }
+    assert forall|i: int| 0 <= i < after.rooms.len() implies spec_noted(
+        after.notes,
+        (#[trigger] after.rooms[i]).note,
+    ) by {
+        if i < n {
+            let k = choose|k: int|
+                0 <= k < place.notes.len() && (#[trigger] place.notes[k]).key
+                    == place.rooms[i].note;
+            assert(after.notes[k].key == after.rooms[i].note);
+        } else {
+        }
+    }
+    assert forall|i: int| 0 <= i < after.settled.len() implies spec_known(
+        after.notes,
+        (#[trigger] after.settled[i]).person,
+    ) by {
+        let p = after.settled[i];
+        assert(after.settled.contains(p));
+        if place.settled.contains(p) {
+            let k = choose|k: int| 0 <= k < place.settled.len() && place.settled[k] == p;
+            let j = choose|j: int|
+                0 <= j < place.notes.len() && (#[trigger] place.notes[j]).person == p.person;
+            assert(after.notes[j].person == p.person);
+        } else {
+            assert(after.notes[place.notes.len() as int].person == p.person);
+        }
+    }
+    assert forall|i: int| 0 <= i < after.went.len() implies spec_used(
+        after.rooms,
+        (#[trigger] after.went[i]).upload,
+    ) by {
+        let k = choose|k: int|
+            0 <= k < place.rooms.len() && ((
+            #[trigger] place.rooms[k]).stage matches RoomStage::Sent { upload: Some(is), .. } && is
+                == place.went[i].upload);
+        assert(after.rooms[k] == place.rooms[k]);
+    }
+}
+
+/// HA-10. Whether exactly these of the runs of a room went to a person, and no upload
+/// whose sessions are not noted did.
+spec fn spec_got(m: NotesModel, person: u64, room: u64, runs: Seq<Run>, which: Seq<bool>) -> bool {
+    &&& !spec_had(m, person, room, None)
+    &&& which.len() == runs.len()
+    &&& forall|r: int|
+        0 <= r < runs.len() ==> which[r] == spec_had(
+            m,
+            person,
+            room,
+            Some((#[trigger] runs[r]).upload),
+        )
+}
+
+/// HA-13. Whether what is kept is the answer for everybody who got the same.
+spec fn spec_counted(
+    m: NotesModel,
+    room: u64,
+    held: Seq<Held>,
+    runs: Seq<Run>,
+    last: Option<Counted>,
+) -> bool {
+    last matches Some(counted) ==> forall|person: u64| #[trigger]
+        spec_got(m, person, room, runs, counted.which@) ==> spec_missing(
+            m,
+            person,
+            room,
+            held,
+        ).len() == counted.sessions
+}
+
+/// HA-10. For everybody who got the same, the same is missing.
+proof fn lemma_got_the_same(
+    m: NotesModel,
+    room: u64,
+    held: Seq<Held>,
+    runs: Seq<Run>,
+    here: Seq<RoomNote>,
+    which: Seq<bool>,
+)
+    requires
+        here == m.rooms.filter(|of: RoomNote| of.room == room),
+        spec_runs(runs, m.went, |upload: u64| spec_used(here, upload)),
+    ensures
+        forall|one: u64, other: u64| #[trigger]
+            spec_got(m, one, room, runs, which) && #[trigger] spec_got(m, other, room, runs, which)
+                ==> spec_missing(m, one, room, held) == spec_missing(m, other, room, held),
+{
+    assert forall|one: u64, other: u64| #[trigger]
+        spec_got(m, one, room, runs, which) && #[trigger] spec_got(
+            m,
+            other,
+            room,
+            runs,
+            which,
+        ) implies spec_missing(m, one, room, held) == spec_missing(m, other, room, held) by {
+        lemma_got_as_much(m, one, other, room, held, runs, here, which);
+        lemma_got_as_much(m, other, one, room, held, runs, here, which);
+        lemma_same_missing(m, one, other, room, held);
+    }
+}
+
+/// HA-10. What is missing for one is missing for another who got the same.
+proof fn lemma_got_as_much(
+    m: NotesModel,
+    one: u64,
+    other: u64,
+    room: u64,
+    held: Seq<Held>,
+    runs: Seq<Run>,
+    here: Seq<RoomNote>,
+    which: Seq<bool>,
+)
+    requires
+        here == m.rooms.filter(|of: RoomNote| of.room == room),
+        spec_runs(runs, m.went, |upload: u64| spec_used(here, upload)),
+        spec_got(m, one, room, runs, which),
+        spec_got(m, other, room, runs, which),
+    ensures
+        forall|i: int|
+            0 <= i < held.len() && spec_is_missing(m, one, room, #[trigger] held[i])
+                ==> spec_is_missing(m, other, room, held[i]),
+{
+    lemma_filter(m.rooms, |of: RoomNote| of.room == room);
+    assert forall|i: int|
+        0 <= i < held.len() && spec_is_missing(
+            m,
+            one,
+            room,
+            #[trigger] held[i],
+        ) implies spec_is_missing(m, other, room, held[i]) by {
+        assert forall|k: int|
+            0 <= k < m.went.len() && (#[trigger] m.went[k]).session
+                == held[i].session implies !spec_had(m, other, room, Some(m.went[k].upload)) by {
+            let upload = m.went[k].upload;
+            if spec_had(m, other, room, Some(upload)) {
+                let j = choose|j: int|
+                    {
+                        &&& 0 <= j < m.rooms.len()
+                        &&& (#[trigger] m.rooms[j]).room == room
+                        &&& m.rooms[j].stage matches RoomStage::Sent { upload: is, .. } && is
+                            == Some(upload)
+                        &&& spec_note_of(m.notes, m.rooms[j].note, other)
+                    };
+                assert(m.rooms.contains(m.rooms[j]));
+                assert(here.contains(m.rooms[j]));
+                let h = choose|h: int| 0 <= h < here.len() && here[h] == m.rooms[j];
+                assert(here[h].stage is Sent);
+                assert(spec_used(here, upload));
+                assert(spec_in_a_run(runs, k));
+                let r = choose|r: int|
+                    0 <= r < runs.len() && (#[trigger] runs[r]).from <= k < runs[r].to;
+                assert(spec_run_of(runs[r], m.went));
+                assert(runs[r].upload == upload);
+                assert(which[r]);
+            }
+        }
+    }
+}
+
+/// HA-10. Where the same sessions are missing, their places are the same.
+proof fn lemma_same_missing(m: NotesModel, one: u64, other: u64, room: u64, held: Seq<Held>)
+    requires
+        forall|i: int|
+            0 <= i < held.len() ==> spec_is_missing(m, one, room, #[trigger] held[i])
+                == spec_is_missing(m, other, room, held[i]),
+    ensures
+        spec_missing(m, one, room, held) == spec_missing(m, other, room, held),
+    decreases held.len(),
+{
+    if held.len() > 0 {
+        let fewer = held.drop_last();
+        assert forall|i: int| 0 <= i < fewer.len() implies spec_is_missing(
+            m,
+            one,
+            room,
+            #[trigger] fewer[i],
+        ) == spec_is_missing(m, other, room, fewer[i]) by {
+            assert(fewer[i] == held[i]);
+        }
+        lemma_same_missing(m, one, other, room, fewer);
+        assert(held.last() == held[held.len() - 1]);
+    }
 }
 
 } // verus!

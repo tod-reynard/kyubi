@@ -8,7 +8,9 @@
 //! `invite::Open` (`space i u` in a timeline, the button of a member list
 //! and a room's menu) opens the dialog in the timeline of the room in focus,
 //! through its account (D11), with a field for a name or a user ID and
-//! focus in it. Under the field stand the people the account chats with
+//! focus in it. For a space, selected in the navigator or shown there
+//! (`invite::OpenSpace`), it opens in the focused panel. Under the field
+//! stand the people the account chats with
 //! (`invite_people.rs`, D498): `enter` on one of them puts their user ID in
 //! the field. Otherwise `enter` (`invite_dialog::Send`) has the core's parser read the text
 //! (`kyubi_core::ids::UserId::parse`, through `Invitee::parse`); text it
@@ -20,6 +22,9 @@
 //! (D463); `tab` (`invite_dialog::NextField`) goes from one to the other.
 //! `escape`
 //! (`invite_dialog::Cancel`) closes the dialog.
+//!
+//! An invitation to a space goes the way of `/invite` (`acting.rs`), whose
+//! question says which of the space's rooms can be shared ahead (D1104).
 //!
 //! An invite that failed waits, in the actor, for the user's choice: the
 //! history share or the invite request failed, and matrix-sdk 0.20 reports
@@ -52,17 +57,21 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::composer::EnterStep;
 use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::actor::Command;
+use kyubi_core::moderation::Act;
+use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::crypto::{CryptoError, CryptoOutcome, InviteKey, Invitee, reply};
+use kyubi_matrix::account::moderation::ModerationCommand;
 use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::acting::{Target, Wanted};
 use super::invite_people::{NOBODY, Suggestions};
 use super::questions::Answer;
 use super::reason_field::{LABEL, chars, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
+use crate::views::ViewKind;
 
 /// The invite actions (D25).
 pub mod actions {
@@ -78,9 +87,11 @@ pub mod actions {
     gpui::actions!(
         invite,
         [
-            /// Open the invite dialog for the focused timeline's room,
-            /// through the panel's account.
+            /// Open the invite dialog for the focused timeline's room, or
+            /// the room or space selected in the navigator.
             Open,
+            /// Open the invite dialog for the space the navigator shows.
+            OpenSpace,
         ]
     );
 
@@ -146,6 +157,8 @@ const WITHOUT_REASON: &str = "Invited, but the reason could not be sent";
 struct InviteDialog {
     account: usize,
     room: RoomKey,
+    /// Whether the room is a space.
+    space: bool,
     input: Entity<InputState>,
     /// Whom it suggests.
     people: Suggestions,
@@ -289,32 +302,73 @@ pub struct FailedInviteSnap {
 
 impl Workspace {
     /// `invite::Open`: opens the invite dialog in the timeline of the room
-    /// in focus and focuses its field.
+    /// in focus, or for the space selected in the navigator, and focuses its
+    /// field.
     pub(super) fn open_invite(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         use kyubi_matrix::account::rows::Membership;
 
-        let Some((account, room)) = self.room_in_focus() else {
-            self.refuse("Refused: go to a room first", cx);
+        let Some((account, room)) = self.room_acted_on() else {
+            self.refuse("Refused: choose a room or a space first", cx);
             return;
         };
         if self.membership_of(account, room) != Some(Membership::Joined) {
             self.refuse("Refused: only a member of a room can invite to it", cx);
             return;
         }
+        let focused = self.panel_kind(self.layout.focused_panel());
+        // A space's dialog needs no timeline beside the navigator.
+        if focused == PanelKind::View(ViewKind::Navigator) && self.is_space(account, room) {
+            self.open_invite_to((account, room), window, cx);
+            return;
+        }
         let timeline = PanelKind::Timeline(account, room);
-        if self.panel_kind(self.layout.focused_panel()) != timeline {
+        if focused != timeline {
             self.open_room(account, room, OpenKind::Target, window, cx);
         }
         let panel = self.layout.focused_panel();
         if self.panel_kind(panel) != timeline {
             return;
         }
+        self.open_invite_to((account, room), window, cx);
+    }
+
+    /// `invite::OpenSpace`: as [`Self::open_invite`], for the space the
+    /// navigator shows.
+    pub(super) fn open_space_invite(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Tab::Space(space) = self.nav.tab {
+            self.open_invite_to((self.nav.account, space), window, cx);
+        } else {
+            self.refuse("Refused: choose a space in the navigator", cx);
+        }
+    }
+
+    /// Opens the dialog in the focused panel.
+    fn open_invite_to(
+        &mut self,
+        (account, room): (usize, RoomKey),
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = self.layout.focused_panel();
+        // Only these draw the dialog.
+        let view = match self.panel_kind(panel) {
+            PanelKind::Timeline(..) => "timeline",
+            PanelKind::View(ViewKind::Navigator) => "navigator",
+            _ => {
+                self.refuse(
+                    "Refused: invite from a room's timeline or the navigator",
+                    cx,
+                );
+                return;
+            }
+        };
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
         let p = panel.raw();
-        let room_name = self
-            .accounts
-            .get(account)
-            .map_or_else(String::new, |m| m.room_name(room));
-        let id = format!("kyubi.panel.timeline.{p}.invite.user");
+        let room_name = model.room_name(room);
+        let space = self.is_space(account, room);
+        let id = format!("kyubi.panel.{view}.{p}.invite.user");
         let input = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder("Name or @name:server");
             state.set_accessibility(
@@ -327,7 +381,7 @@ impl Workspace {
             );
             state
         });
-        let reason = reason_field(&format!("kyubi.panel.timeline.{p}.invite"), "", window, cx);
+        let reason = reason_field(&format!("kyubi.panel.{view}.{p}.invite"), "", window, cx);
         let handle = input.read(cx).focus_handle(cx);
         let changes = cx.subscribe(&input, move |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -339,6 +393,7 @@ impl Workspace {
             InviteDialog {
                 account,
                 room,
+                space,
                 people: Suggestions::default(),
                 _changes: changes,
                 input,
@@ -378,6 +433,10 @@ impl Workspace {
             return;
         };
         let (account, room) = (dialog.account, dialog.room);
+        if dialog.space {
+            let reason = dialog.reason.read(cx).value().to_string();
+            return self.invite_to_space(p, (account, room), &text, reason, window, cx);
+        }
         let reason = typed(&dialog.reason, cx);
         let own = dialog.own(cx).map(|(_, asked)| asked);
         let (done, answer) = reply();
@@ -458,6 +517,77 @@ impl Workspace {
         .detach();
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Hands an invitation of `id` to a space to the acts on people, whose
+    /// question names what can be shared with it.
+    fn invite_to_space(
+        &mut self,
+        p: u64,
+        (account, space): (usize, RoomKey),
+        id: &str,
+        reason: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (done, answer) = tokio::sync::oneshot::channel();
+        let id = id.trim().to_owned();
+        let command = Command::Moderation(ModerationCommand::Person {
+            id: id.clone(),
+            done,
+        });
+        let model = self.accounts.get(account).filter(|model| !model.removed);
+        if model.is_none_or(|model| model.handle.command(command).is_err()) {
+            return self.refuse("Refused: the account is not connected", cx);
+        }
+        self.invites.pending += 1;
+        if let Some(dialog) = self.invites.dialogs.get_mut(&p) {
+            dialog.sending = true;
+        }
+        self.data_revision += 1;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let user = answer.await.ok().flatten();
+            let _updated = this.in_place(cx, |this, window, cx| {
+                this.invites.pending = this.invites.pending.saturating_sub(1);
+                this.data_revision += 1;
+                cx.notify();
+                // The user may have closed it, or gone to another panel, where
+                // the question would open.
+                let asked =
+                    |d: &&mut InviteDialog| d.sending && (d.account, d.room) == (account, space);
+                let Some(dialog) = this.invites.dialogs.get_mut(&p).filter(asked) else {
+                    return;
+                };
+                dialog.sending = false;
+                let Some(user) = user else {
+                    return this.refuse("Refused: that is not a user ID", cx);
+                };
+                if this.layout.focused_panel().raw() != p {
+                    return;
+                }
+                this.close_invite(p, window, cx);
+                let wanted = Wanted {
+                    account,
+                    act: Act::Invite,
+                    targets: vec![Target {
+                        room: space,
+                        user,
+                        name: None,
+                        id: Some(id),
+                    }],
+                    reason: reason.trim().to_owned(),
+                    pattern: false,
+                    yes: false,
+                    choose: false,
+                    answers: false,
+                    dry: false,
+                    typed: None,
+                };
+                this.act_on_people(wanted, window, cx);
+            });
+        })
+        .detach();
     }
 
     /// `invite_dialog::NextField`: puts the keys in the other field of the
@@ -638,15 +768,15 @@ impl Workspace {
     }
 
     /// Panel `p`'s invite dialog, while it is open.
-    pub(super) fn render_invite(
-        &self,
-        p: u64,
-        room_name: &str,
-        cx: &gpui::App,
-    ) -> Option<AnyElement> {
+    pub(super) fn render_invite(&self, p: u64, view: &str, cx: &gpui::App) -> Option<AnyElement> {
         let dialog = self.invites.dialogs.get(&p)?;
-        let text = format!("Invite someone to {room_name}, sharing the room's history");
-        let id = format!("kyubi.panel.timeline.{p}.invite");
+        let room_name = self.accounts.get(dialog.account)?.room_name(dialog.room);
+        let text = if dialog.space {
+            format!("Invite someone to {room_name}")
+        } else {
+            format!("Invite someone to {room_name}, sharing the room's history")
+        };
+        let id = format!("kyubi.panel.{view}.{p}.invite");
         // With a person selected the press only puts them in the field.
         let picks = matches!(dialog.people.enter(), EnterStep::Accept { .. });
         let (own, label) = dialog
@@ -685,7 +815,7 @@ impl Workspace {
                     (!dialog.sending)
                         .then(|| {
                             self.render_suggestions(
-                                p,
+                                (p, view),
                                 (dialog.account, dialog.room),
                                 &dialog.people,
                             )

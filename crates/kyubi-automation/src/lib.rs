@@ -35,18 +35,20 @@ use kyubi_automation_proto::{
     EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, IdentitySnapshot,
     InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot,
-    LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot, LinkQuestionSnapshot, LogOutline,
-    LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
-    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
-    PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot, PrivacyFindingSnapshot,
-    ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
-    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, RequestsSnapshot,
-    ResetSnapshot, Response, RichSnapshot, RoomPreviewSnapshot, RoomsSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SelectedNetworkNodeSnapshot, SendAsSnapshot,
-    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, TaskSnapshot, TextEditSnapshot,
-    ThemeRowSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
+    LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot,
+    LinkQuestionSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot,
+    MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
+    OfferedHistorySnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
+    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
+    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
+    ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
+    RoomPreviewSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SelectedNetworkNodeSnapshot, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, SharingAheadRoomSnapshot, SharingAheadSnapshot, SharingHistorySnapshot,
+    Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, TaskSnapshot,
+    TextEditSnapshot, ThemeRowSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
+    VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1402,6 +1404,16 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             sending: q.sending,
             reason_chars: q.reason_chars,
         }),
+        sharing_history: snap.sharing.as_ref().map(|q| SharingHistorySnapshot {
+            panel: q.panel,
+            room: format!("room:{}", q.room),
+            user: format!("user:{}", q.user),
+            sending: q.sending,
+            not_signed: q.not_signed,
+            blocked: q.blocked,
+            same_name: q.same_name.to_owned(),
+            known_as: q.known_as.to_owned(),
+        }),
         requests: snap
             .requests
             .iter()
@@ -1430,9 +1442,29 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             dry_run: q.dry_run,
             space_rooms: q.space_rooms,
             reason_chars: q.reason_chars,
+            ahead: q.ahead.as_ref().map(convert_ahead),
         }),
         deleting: snap.deleting.as_ref().map(convert_deleting),
         broadcast: snap.broadcast.as_ref().map(convert_broadcast),
+    }
+}
+
+/// What goes along with an invitation to a space.
+fn convert_ahead(ahead: &kyubi_ui::workspace::AheadSnap) -> SharingAheadSnapshot {
+    SharingAheadSnapshot {
+        rooms: ahead
+            .rooms
+            .iter()
+            .map(|&(room, ticked)| SharingAheadRoomSnapshot {
+                room: format!("room:{room}"),
+                ticked,
+            })
+            .collect(),
+        listed: ahead.listed,
+        selected: ahead.selected,
+        after: ahead.after.to_owned(),
+        left_out: ahead.left_out,
+        without_identity: ahead.without_identity,
     }
 }
 
@@ -1656,6 +1688,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             attachment,
             invite,
             failed_invites,
+            lacking_keys,
+            offered_history,
             invitation,
             leaving,
             members,
@@ -1812,6 +1846,19 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     sending: f.sending,
                 })
                 .collect(),
+            offered_history: offered_history
+                .iter()
+                .map(|offer| OfferedHistorySnapshot {
+                    reference: format!("offer:{}", offer.offer),
+                    user: format!("user:{}", offer.user),
+                    known_as: offer.known_as.map(str::to_owned),
+                    phase: offer.phase.to_owned(),
+                })
+                .collect(),
+            lacking_keys: lacking_keys.as_ref().map(|lacking| LackingKeysSnapshot {
+                people: lacking.people.iter().map(|k| format!("user:{k}")).collect(),
+                sharing: lacking.sharing,
+            }),
             members: members.as_ref().map(|m| Box::new(convert_model(m, clear))),
             threads: threads.as_ref().map(|t| Box::new(convert_model(t, clear))),
         },

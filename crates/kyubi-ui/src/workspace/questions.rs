@@ -65,6 +65,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::reporting::actions as report;
     use super::room_commands::actions as rooms;
     use super::search::actions as search;
+    use super::share_ahead::actions as ahead;
+    use super::share_history::actions as share;
     use accounts::{long_message, paste, pooled_row, send_as};
     vec![
         Box::new(pooled_row::Continue),
@@ -158,9 +160,14 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(rename::Cancel),
         Box::new(acting::Confirm),
         Box::new(acting::WithoutHistory),
+        Box::new(ahead::ShowRooms),
         Box::new(acting::Cancel),
         Box::new(knock::Confirm),
         Box::new(knock::Cancel),
+        Box::new(share::Confirm),
+        Box::new(share::ShareMissing),
+        Box::new(share::KeepMissing),
+        Box::new(share::Cancel),
         Box::new(manage::Save),
         Box::new(manage::Discard),
         Box::new(manage::Confirm),

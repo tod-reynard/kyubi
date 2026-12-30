@@ -2921,10 +2921,14 @@ but without the file's address or key, which stay in the SDK's store.
 
 #### Sharing ahead with a space invitation
 
-**Status: decided ([D1104][dr] to [D1107][dr], the owner's asks of
-2026-12-26), not built.** The rules are component 189 of
+**Status: built on 2026-12-27 ([D1104][dr] to [D1107][dr], the owner's
+asks of 2026-12-26)**, except the entry in the inbox. The rules are
+component 189 of
 [verification.md](verification.md#189-sharing-a-spaces-history-ahead),
-`kyubi_core::history_ahead`, specified and not proved yet.
+`kyubi_core::history_ahead`. The account's half is
+`account/history_share/ahead.rs`, with `own_joins.rs` for what the
+account joined itself. How it looks and its keys are in
+[ui-and-keyboard.md](ui-and-keyboard.md#sharing-older-messages).
 
 Somebody invited to a space can join its restricted rooms by themselves
 and then finds them unreadable. The person who invited them can share
@@ -2962,12 +2966,21 @@ not gone by then, or that was refused for a reason that waiting does not
 cure, counts as one whose messages all came later, and what the
 invitation says about those holds. That the invitation still stands is
 asked of the notes once more for each device that gets the key. The
-status says how many rooms are done; it can be stopped. After that
-nothing of this invitation goes by itself any more, not when the person
-joins either: with an automatic choice the notice asks instead. Several
-people invited at once get the same upload of a room, each with the key
-in a message of their own. The homeserver then sees that these people
-fetch one file, and it saw them invited together before.
+status says how many rooms are done; it can be stopped, also before a
+room that is tried again. Where only the message with the file's key did
+not arrive, the next try sends that alone. After a stop nothing of this
+invitation goes by itself any more, not when the person joins either:
+with an automatic choice the notice asks instead. Several people invited
+at once get the same upload of a room, each with the key in a message of
+their own. The homeserver then sees that these people fetch one file,
+and it saw them invited together before.
+
+**Size and time.** A file with 5,000 sessions, a tenth of the most a
+recipient takes, has 2.5 MB; making it took 4.3 s and taking its keys
+3.3 s, in a development build on a shared cloud machine
+(`the_size_and_time_of_five_thousand_sessions`, 2026-12-27). A session
+lasts for a hundred messages or a week, so that is a room of up to half
+a million messages.
 
 **What cannot be taken back.** Keys that went are gone, also if the
 person never joins. The dialog says it once, in the line with the count.
@@ -2997,9 +3010,12 @@ Share them?", with *Share* and *Not now*, each with a key. It says what
 Kyubi knows, that it did not send these keys, and not what the person
 can read, since somebody else may have shared them. With nothing sent it
 speaks of all older messages. Several people are one notice. *Not now*
-holds for this person and room. A joining is judged only with the keys
-read and the joining of the space known; what is not known yet settles
-nothing. The inbox has an entry that leads there. A warning that the
+holds for this person and room. Whoever joined while Kyubi was closed,
+or in a stretch that a sync left out, is asked for at the homeserver, so
+that the notice does not wait for the room to be opened. A joining is
+judged only with the keys read and the joining of the space known; what
+is not known yet settles nothing. The inbox is to have an entry that
+leads there (not built, [TODO.md](../TODO.md)). A warning that the
 person's identity changed comes first and holds the notice back until it
 is settled. With another identity than the one invited it does not come
 back ([Q1341](open-questions.md#for-the-user)). *Share* is a share by

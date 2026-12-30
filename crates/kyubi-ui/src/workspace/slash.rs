@@ -134,6 +134,7 @@ fn message_of(draft: &DraftText) -> Option<DraftText> {
         | Does::People(_)
         | Does::Delete
         | Does::Whois
+        | Does::ShareHistory
         | Does::OwnName
         | Does::OwnPicture => None,
     }
@@ -314,6 +315,11 @@ impl Workspace {
                 }
                 Does::Whois => {
                     self.whois(name, account, &given, body, window, cx);
+                    Composed::Command(false)
+                }
+                // It goes once the question opens or the keys went.
+                Does::ShareHistory => {
+                    self.share_history_command(name, (account, room), &given, body, window, cx);
                     Composed::Command(false)
                 }
                 // These go once the room has the new one.

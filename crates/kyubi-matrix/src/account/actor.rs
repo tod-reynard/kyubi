@@ -99,6 +99,11 @@ use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::heard::Heard;
 use super::held::{self, Held, HeldSends};
 use super::history::{self, History, HistoryCommand, HistoryNow, Loads, ProfileIndexes};
+use super::history_share::ahead::{AheadNote, AheadRun, LackingKeys};
+use super::history_share::offers::OfferedHistory;
+use super::history_share::{
+    self, History as Sharing, HistoryCommand as ShareCommand, HistoryParts,
+};
 use super::identities::{Identities, IdentityCommand, IdentityNotice};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
@@ -993,6 +998,9 @@ pub enum Command {
     /// Read how the account gets into a room, or ask to join one
     /// (`super::knocking`, D740).
     Knock(KnockCommand),
+    /// Give a room's older messages to somebody in it, or take those that
+    /// somebody offers (D1100, D1101).
+    ShareHistory(ShareCommand),
     /// Mark rooms read without opening them (D431).
     MarkRead(MarkRead),
     /// Look further back for unread messages of a room, for the inbox
@@ -1142,6 +1150,9 @@ pub struct Options {
     /// search says that it could not look. The account manager gives every
     /// account one.
     pub index: Option<MessageIndex>,
+    /// What sharing history needs (D1103); none, and the account shares and
+    /// takes none. The account manager gives every account one.
+    pub sharing: Option<HistoryParts>,
     /// The index files of the profile's accounts, whose space one setting
     /// limits (D893); none, and they count as empty. The account manager
     /// gives every account those of its profile.
@@ -1258,6 +1269,32 @@ pub enum AccountEvent {
     /// first, each with its plain key (D516): at the start where there are
     /// any, and whenever the counts changed.
     ReactionUses(Vec<Arc<str>>),
+    /// The older messages people offer in a room whose timeline is open
+    /// changed (D1101): all that the room shows now.
+    OfferedHistory {
+        /// The room.
+        room: RoomKey,
+        /// The offers.
+        offers: Vec<OfferedHistory>,
+    },
+    /// People who joined a room of a space the account invited them to, and
+    /// lack keys of it that Kyubi did not give them (D1105): all that the
+    /// room's notice says now, whether or not its timeline is open.
+    LackingKeys {
+        /// The room.
+        room: RoomKey,
+        /// The people; none, and there is no notice.
+        people: Vec<LackingKeys>,
+    },
+    /// The history of a space's rooms goes out along with invitations to the
+    /// space (D1104).
+    SharingAhead(AheadRun),
+    /// An invitation to a space went out, but there was no place to note what
+    /// is shared with it, so nothing is.
+    AheadNotNoted {
+        /// The space.
+        space: RoomKey,
+    },
     /// The account's top-level joined spaces changed: the navigator's
     /// space tabs, the pinned subspaces among them, in the user's order
     /// (D940).
@@ -2406,6 +2443,7 @@ pub async fn start_prepared(
     tasks.push(tokio::spawn(
         own_keys::watch(client.clone(), incoming.clone()).instrument(span.clone()),
     ));
+    let imported = options.sharing.as_ref().map(HistoryParts::imported);
     let requests = Arc::new(late::Requests::default());
     tasks.push(tokio::spawn(
         late::watch(client.clone(), Arc::clone(&sync), Arc::clone(&requests))
@@ -2661,7 +2699,7 @@ pub async fn start_prepared(
     // subscribes the account's room-key stream first.
     let seat = match &options.pool {
         Some(pool) if !halts.given() => {
-            key_pool::take_seat(pool, acct, options.receive_from, &client).await
+            key_pool::take_seat(pool, acct, options.receive_from, &client, imported.as_ref()).await
         }
         _ => None,
     };
@@ -2683,6 +2721,7 @@ pub async fn start_prepared(
         state.clone(),
         seat.clone(),
         events.clone(),
+        imported.clone(),
     );
     if let Some(quotes) = quotes {
         tasks.push(tokio::spawn(quotes.run().instrument(span.clone())));
@@ -2732,6 +2771,26 @@ pub async fn start_prepared(
         busy.clone(),
         options.send_to,
     );
+    let reader = options.sharing.clone().map(|parts| history_share::Reader {
+        read_only: Some(read_only.clone()),
+        client: client.clone(),
+        keys: keys.clone(),
+        parts,
+        send_to: options.send_to,
+    });
+    let (sharing, sharing_tasks) = Sharing::new(
+        reader,
+        events.clone(),
+        Arc::clone(&thread_key),
+        busy.clone(),
+        read_only.clone(),
+        turns.clone(),
+    );
+    links.tell(sharing.own_joins());
+    if let Some(sharing) = sharing_tasks {
+        tasks.push(tokio::spawn(sharing.offers.run().instrument(span.clone())));
+        tasks.push(tokio::spawn(sharing.ahead.run().instrument(span.clone())));
+    }
     index.attend(client.clone());
     let searches = Searches::new(
         client.clone(),
@@ -2787,7 +2846,8 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         turns.clone(),
-    );
+    )
+    .with_ahead(sharing.ahead());
     // Somebody the user has invited may get the room's state with the next
     // message there (D1094).
     let messages = client.send_queue().subscribe();
@@ -2954,6 +3014,7 @@ pub async fn start_prepared(
             finds: super::saved::Finds::default(),
             drafts,
             reaction_uses,
+            sharing,
             list_loaded,
             put_off: PutOff::new(),
             bridge: bridge::Bridge::new(options.tor),
@@ -3160,6 +3221,8 @@ struct Actor {
     drafts: DraftStore,
     /// How often the account sent each reaction from here (D516).
     reaction_uses: ReactionUses,
+    /// What it shares of rooms' older messages, and is offered.
+    sharing: Sharing,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
     put_off: PutOff,
@@ -3899,10 +3962,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = actor
+                let join = actor
                     .hierarchies
-                    .join(&actor.client, &actor.keys, browser, room)
-                    .await;
+                    .join(&actor.client, &actor.keys, browser, room);
+                let result = actor.joining(room, join).await;
                 hierarchy_logged("join_child", &result);
                 let _answered = done.send(result);
             }
@@ -4339,6 +4402,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::CreateRoom(command) => actor.create_room(command),
             Command::ChangeMembership(command) => actor.change_membership(command),
             Command::Knock(command) => actor.knock(command).await,
+            Command::ShareHistory(command) => actor.share_history(command),
             Command::MarkRead(command) => actor.mark_read(command),
             Command::ReadInvitation { room, done } => actor.read_invitation(room, done),
             Command::ReadKeyLoss { done } => {
@@ -4513,6 +4577,9 @@ async fn serve(mut actor: Actor) {
     // (`super::removal`).
     let commands = std::mem::replace(&mut actor.commands, Commands::none());
     let following = actor.following.take();
+    // The links outlive this run in the account's handle, and hold the client
+    // for telling of rooms joined by one (B1422).
+    actor.links.tell(None);
     drop(actor);
     // Once the last clone of the client is gone, no sync is still being
     // handled (D893). The index's own connection closes here.
@@ -4968,9 +5035,15 @@ impl Actor {
         Ok(self.hold(request).await)
     }
 
+    /// Runs `join`, a join of `room` by the SDK, and tells the account's
+    /// history that this device joined, if it did.
+    fn joining<T>(&self, room: RoomKey, join: impl Future<Output = T>) -> impl Future<Output = T> {
+        history_share::joining(self.sharing.own_joins(), self.keys.room_id(room), join)
+    }
+
     async fn join(&self, room: RoomKey) -> CryptoOutcome {
         let room_id = self.keys.room_id(room).ok_or(CryptoError::UnknownRoom)?;
-        room_membership::join(&self.client, &room_id)
+        self.joining(room, room_membership::join(&self.client, &room_id))
             .await
             .map(|_room| ())
             .map_err(CryptoError::at("join"))
@@ -4985,11 +5058,16 @@ impl Actor {
         let client = self.client.clone();
         let keys = self.keys.clone();
         let own = self.join_requests.own();
+        let accepts = command.ask == room_membership::MembershipAsk::Accept;
+        let joins = self.sharing.own_joins().filter(|_| accepts);
+        let room = self.keys.room_id(command.room);
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                room_membership::run(&client, &keys, command, |room| own.withdrew(room)).await;
+                let change =
+                    room_membership::run(&client, &keys, command, |room| own.withdrew(room));
+                Box::pin(history_share::joining(joins, room, change)).await;
                 drop(busy);
             }
             .in_current_span(),
@@ -5057,12 +5135,14 @@ impl Actor {
         let keys = self.keys.clone();
         let read_only = self.read_only.clone();
         let stop = stop.at(&self.turns);
+        let joins = self.sharing.own_joins();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
                 let why = reason.as_ref();
-                let joined = links::join_listed(&client, &keys, &read_only, &href, why, &stop);
+                let of = (&client, &keys, &read_only);
+                let joined = links::join_told(of, &href, why, &stop, joins.as_ref());
                 let _gone = done.send(joined.await);
                 drop(busy);
             }
@@ -5070,15 +5150,26 @@ impl Actor {
         ));
     }
 
+    /// [`Command::ShareHistory`], a share on a task of its own: it asks the
+    /// homeserver several times and uploads a file.
+    fn share_history(&mut self, command: ShareCommand) {
+        if let Some(share) = self.sharing.command(command) {
+            self.start(share);
+        }
+    }
+
     /// [`Command::Rejoin`], on a task of its own as the asks above are.
     fn rejoin(&mut self, room: RoomKey, done: oneshot::Sender<room_membership::MembershipOutcome>) {
         let client = self.client.clone();
         let keys = self.keys.clone();
+        let joins = self.sharing.own_joins();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                room_membership::rejoin(&client, &keys, room, done).await;
+                let id = keys.room_id(room);
+                let join = room_membership::rejoin(&client, &keys, room, done);
+                Box::pin(history_share::joining(joins, id, join)).await;
                 drop(busy);
             }
             .in_current_span(),
@@ -5385,6 +5476,7 @@ impl Actor {
         share: bool,
         reason: Option<&Reason>,
     ) -> InviteSent {
+        let key = room;
         let target = (self.known_room(room), self.keys.user_id(user));
         let alone = async |room: &Room, user: &UserId, config| {
             let sent =
@@ -5415,6 +5507,12 @@ impl Actor {
             (Some(room), Some(user)) if alone(&room, &user, None).await => InviteSent::Yes,
             _ => InviteSent::No,
         };
+        if share && sent != InviteSent::No {
+            let person = user;
+            self.sharing
+                .ahead()
+                .tell(AheadNote::RoomInvited { room: key, person });
+        }
         log_events::ended!(
             sent != InviteSent::No, info | warn,
             name: log_events::ACCOUNT_INVITE_SENT,
@@ -5803,6 +5901,7 @@ impl Actor {
                 typists,
             },
         );
+        self.sharing.opened(room);
         // A rebuilt timeline's room is subscribed already.
         if !rebuilt {
             self.subscribe_rooms().await;
@@ -5837,6 +5936,7 @@ impl Actor {
         };
         open.forward.abort();
         open.typists.end();
+        self.sharing.closed(room);
         let generation = open.generation + 1;
         self.closed.insert(room, generation);
         tracing::debug!(

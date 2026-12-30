@@ -165,11 +165,12 @@ impl Workspace {
                 (text, ids)
             });
         let label = format!(
-            "{title} As {}. {} {} {}",
+            "{title} As {}. {} {} {} {}",
             model.label,
             lines.join(" "),
             warnings.join(" "),
             own.as_ref().map_or("", |(text, _)| text.label.as_str()),
+            Self::ahead_label(question),
         );
         // One person's user ID stands under the title, and one room's people
         // in the list, so that nobody is taken for a namesake.
@@ -250,6 +251,7 @@ impl Workspace {
                         .child(id_wrap(&text.drawn, &ids, &format!("{base}-own")))
                 }))
                 .children(self.render_space_rooms(p, &base, question))
+                .children(self.render_ahead(p, &base, question, cx))
                 .children(
                     (!question.dry
                         && !matches!(question.act, Act::SetLevel(_))

@@ -60,7 +60,7 @@ use super::history::ProfileIndexes;
 use super::layouts::{Op, WindowsWriter};
 use super::linked::{Linked, Links, Of, Place, number};
 use super::notify::ProfileInterners;
-use super::own_users::OwnUsers;
+use super::own_users::{EveryAccount, OwnUsers};
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::restart::Restarts;
 use super::room_settings::RoomSettingsLookups;
@@ -1274,9 +1274,21 @@ fn passed_over(step: &'static str) {
 /// Reads `acct`'s store key and session; `None` when either is missing or
 /// cannot be read, which makes the account locked (AS-9).
 pub(super) async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSession)> {
+    match open_keys(shared, acct).await {
+        Ok(read) => Some(read),
+        Err(fault) => {
+            account_span(acct).in_scope(|| not_restored("keys", fault));
+            None
+        }
+    }
+}
+
+/// [`read_keys`], for whoever says themself what it means that they can't be
+/// read.
+async fn open_keys(shared: &Shared, acct: AcctId) -> Result<(StoreKey, StoredSession), Fault> {
     let store = Arc::clone(&shared.store);
     let data = shared.data.clone();
-    let read = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let key = StoreKey::read(store.as_ref(), acct)
             .map_err(|e| Fault::of(&e))?
             .ok_or(Fault::plain("no_key"))?;
@@ -1286,14 +1298,33 @@ pub(super) async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey
         Ok((key, session))
     })
     .await
-    .unwrap_or(Err(Fault::plain("panicked")));
-    match read {
-        Ok(read) => Some(read),
-        Err(fault) => {
-            account_span(acct).in_scope(|| not_restored("keys", fault));
-            None
+    .unwrap_or(Err(Fault::plain("panicked")))
+}
+
+/// Reads who every account of the registry is, also those whose profile was
+/// not opened in this run: their sessions are read, and nothing of them
+/// starts (D134).
+fn every_account(shared: &Shared) -> EveryAccount {
+    let shared = shared.clone();
+    EveryAccount::new(move || {
+        let shared = shared.clone();
+        async move {
+            let registry = shared.book.registry().ok()?;
+            let accounts: Vec<(AcctId, String)> = registry
+                .accounts
+                .into_iter()
+                .map(|entry| (entry.acct, entry.profile))
+                .collect();
+            let user = |acct| {
+                let shared = &shared;
+                async move {
+                    let (_key, session) = open_keys(shared, acct).await.ok()?;
+                    Some(session_user(&session).to_owned())
+                }
+            };
+            shared.own_users.all(&accounts, user).await
         }
-    }
+    })
 }
 
 /// Records the user of each of `accounts` that the list of the user's own
@@ -1689,7 +1720,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         };
         tor = Some(lease);
     }
-    let (client, index) = loop {
+    let (client, beside) = loop {
         if let Some(tor) = &tor
             && tor.lease().access().is_none()
         {
@@ -1746,13 +1777,14 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         threading: settings.threading,
         halt,
         tor,
-        index: Some(index),
+        index: Some(beside.index),
         indexes: Some(ProfileIndexes::new(
             Arc::clone(&shared.book),
             shared.cache.clone(),
             profile.clone(),
             shared.boards.profile(&profile),
         )),
+        sharing: Some(beside.history.with_accounts(every_account(&shared))),
         decoder: shared.decoder.clone(),
     };
     if let Err(error) = actor::start_prepared(pending, state.clone(), client, writer, options).await
@@ -1795,3 +1827,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
 fn built_receive_from(client: &matrix_sdk::Client) -> ReceiveFrom {
     ReceiveFrom::of_requirement(client.decryption_settings().sender_device_trust_requirement)
 }
+
+#[cfg(test)]
+#[path = "manager_tests.rs"]
+mod tests;

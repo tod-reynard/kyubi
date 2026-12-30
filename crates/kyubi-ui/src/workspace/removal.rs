@@ -697,6 +697,7 @@ impl Workspace {
         self.acting.forget_account(index);
         self.deleting.forget_account(index);
         self.knocking.forget_account(index);
+        self.share_history.forget_account(index);
         self.requests.forget_account(index);
         self.put_out.forget_account(index);
         self.own_deleted.forget_account(index);

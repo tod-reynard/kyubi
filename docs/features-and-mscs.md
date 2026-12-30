@@ -685,7 +685,7 @@ Rules. Status: **proposed**.
 The composer has commands of its own, and a feature module adds more
 ([D460 to D469](architecture.md#decision-records); built 2026-12-23,
 `/calculate` and `/convert` 2026-12-25, `/delete`, `/whois`,
-`/myroomnick` and `/myroomavatar` 2026-12-26):
+`/sharehistory`, `/myroomnick` and `/myroomavatar` 2026-12-26):
 
 | Command | What it does | Flags |
 |---|---|---|
@@ -699,6 +699,7 @@ The composer has commands of its own, and a feature module adds more
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
 | `/whois` | open somebody's profile, met or not | |
+| `/sharehistory` | let somebody in this room read its older encrypted messages ([D1100](architecture.md#decision-records)) | `-y`, `--yes` |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |

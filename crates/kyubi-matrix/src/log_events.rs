@@ -666,6 +666,24 @@ pub const ACCOUNT_WAY_IN_READ: &str = "account.way_in_read";
 /// The account asked to join a room (D740); `outcome` is `asked`, or why
 /// nothing was asked.
 pub const ACCOUNT_KNOCKED: &str = "account.knocked";
+/// A room's older messages were to be given to somebody in it (D1100);
+/// `outcome` is `sent`, `asks` (a question first) or why nothing went.
+pub const ACCOUNT_HISTORY_SHARED: &str = "account.history_shared";
+/// Somebody's bundle of room keys was found (D1101): whether the account has
+/// reason to hear from them, and how many offers it remembered before and
+/// after.
+pub const ACCOUNT_HISTORY_OFFERED: &str = "account.history_offered";
+/// The user took an offer (D1101), or it was taken without being `asked`
+/// for (D1107); `outcome` is `taken`, `show_again` or why
+/// it was not taken.
+pub const ACCOUNT_HISTORY_TAKEN: &str = "account.history_taken";
+/// An invitation to a space was noted with the rooms to share ahead (D1105):
+/// how many, and whether there was a place for it.
+pub const ACCOUNT_HISTORY_NOTED: &str = "account.history_noted";
+/// One room's keys were to go to people who are invited to its space, or who
+/// joined it (`after`; D1104, D1106); `outcome` is `sent`, `never`, `stopped`
+/// or why nothing went now.
+pub const ACCOUNT_HISTORY_AHEAD: &str = "account.history_ahead";
 /// The people who ask to join a room were read (D742); `total` counts those
 /// the account may answer and `listed` those the window gets. Where that
 /// failed, `why`, `status` and `code` are as in [`ACCOUNT_COMMAND_FAILED`].
@@ -1879,6 +1897,35 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_KNOCKED,
         level: "info|warn",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_HISTORY_SHARED,
+        level: "info|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_HISTORY_OFFERED,
+        level: "debug",
+        fields: &[
+            ("known", "boolean"),
+            ("before", "number"),
+            ("after", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_HISTORY_TAKEN,
+        level: "info|warn",
+        fields: &[("asked", "boolean"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_HISTORY_NOTED,
+        level: "info|warn",
+        fields: &[("rooms", "number"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_HISTORY_AHEAD,
+        level: "info|warn",
+        fields: &[("after", "boolean"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_REQUESTS_READ,

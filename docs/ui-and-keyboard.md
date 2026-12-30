@@ -3310,6 +3310,75 @@ snapshot is the event panel's, `opened_from` `preview`, with `preview`:
 what the panel says, the request under way, the one that failed, and
 what *Join* would do.
 
+#### Sharing older messages
+
+**Built on 2026-12-26**
+([D1100, D1101](architecture.md#decision-records); what goes and to whom
+is in
+[accounts-and-crypto.md](accounts-and-crypto.md#sharing-history-with-somebody-already-in-the-room)).
+
+Somebody who joins an encrypted room without an invitation can't read
+what was said before. A member shares it with them by
+`/sharehistory <person>`, "Share older messages…" in the person's menu
+in the member list, the button of that name in their profile, or the
+palette. The menu and the profile have it only in encrypted rooms, for
+people who are in them.
+
+**The question** opens in the panel the user is in, over the composer of
+a timeline. It names the room, the person and, below, their user ID, and
+says what they will be able to read and that this can't be taken back.
+What is unusual has a line of its own: another member with the same
+name, an identity that is not the first one Kyubi saw, devices that get
+nothing. While it is open the panel's key context is `SharingHistory`.
+If something changed by the time of the yes, nothing goes, and the
+question shows what holds now. A command whose question is ready only
+after the user typed or opened something else opens nothing and says so.
+
+**What somebody offers** stands over the composer of the room, a card
+for each person, until the user takes it or not. Until then the messages
+say that a member can share their keys. A snapshot gives the question as
+`sharing_history` and the cards as `offered_history`, with nobody's
+name.
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `space i h` | a timeline with a message selected, the members, a profile | ask about that person (`share_history::Open`) | yes |
+| `y`, `secondary-enter` | the question | share (`sharing_history::Confirm`) | yes |
+| `n`, `escape` | the question | share nothing (`sharing_history::Cancel`) | yes |
+| `space i g` / `space i n` | a timeline where one person offers messages | get them / not now (`share_history::GetMessages` / `NotNow`) | yes |
+
+The `space` keys are Vim's; without them the palette and the card's
+buttons reach the same.
+
+**Along with an invitation to a space**
+([D1104 to D1107](architecture.md#decision-records), built on
+2026-12-27). Inviting somebody to a space shows the question before an
+act on people, which opens for several people anyway, for one person too
+where rooms of the space can go along. Where they could, but the person
+has no encryption identity yet, the invitation goes out alone and the
+status bar says so. Under what it asks stands a ticked box, "Also share
+the older messages of 6 rooms", the button "Choose rooms", which lists
+them with a box each, and below it what happens to messages written
+until the person joins, one of four: ask me, with my next message there,
+as soon as they join, never. It starts at `encryption.share_after_join`.
+The sending is a [background task](#tasks) with a step for each room.
+`/invite --yes` ticks all rooms and takes the setting's choice. The
+snapshot has it as `ahead` in `acting`.
+
+**Who lacks keys** is a card over the composer: "Carol, whom you invited
+to Garden, has no keys from you to messages since 3 May", with *Share*
+and *Not now*. Several people are one card. The snapshot has it as
+`lacking_keys`.
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `a`, `alt-a` | the question | share the ticked rooms, or none (`share_ahead::ToggleAll`) | `a` |
+| `o`, `alt-o` | the question | list the rooms or hide them (`share_ahead::ShowRooms`) | `o` |
+| `l` / `h`, `right` / `left` | the question | the next or previous choice for later messages (`share_ahead::NextChoice` / `PrevChoice`) | yes |
+| `j` / `k`, `down` / `up` | the listed rooms | move (`share_ahead::NextRoom` / `PrevRoom`) | yes |
+| `x`, `alt-x` | the listed rooms | tick the room or leave it out (`share_ahead::ToggleRoom`) | `x` |
+| `space i k` / `space i shift-k` | a timeline whose card names people | share with them / not now (`share_history::ShareMissing` / `KeepMissing`) | yes |
+
 #### SpaceBrowser
 
 Context `SpaceBrowser`, inside `Navigation`, with
@@ -3754,7 +3823,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
-| `space i u` | invite someone to the room through the panel's account, sharing the room's history (`invite::Open`; in the dialog `up` and `down` select a suggested person, `enter` puts them in the field and then invites, `tab` goes to the field for a reason and back, `escape` cancels; D498) | yes |
+| `space i u` | invite someone to the room through the panel's account, sharing the room's history (`invite::Open`; in the dialog `up` and `down` select a suggested person, `enter` puts them in the field and then invites, `tab` goes to the field for a reason and back, `escape` cancels; D498). In the navigator, to the selected room or space; "Invite someone…" in their menus does the same (2026-12-27) | yes |
+| `space i shift-u` | invite a user to the space the navigator shows (`invite::OpenSpace`) | yes |
 | `space i r` / `space i w` | for the room's failed invite: retry, sharing the history again / invite without history (`invite::RetryWithHistory` / `SendWithoutHistory`; [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)) | yes |
 | `v 1` … `v 9` / `v e` (`kyubi`); `space v` (Vim keys) in place of `v`; none in `standard`, where the buttons and the palette do it | toggle the nth answer of the selected poll / end it (`polls::Vote` with `number`, `polls::End`; polls module, also in a thread panel) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |

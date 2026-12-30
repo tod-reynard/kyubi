@@ -2996,6 +2996,27 @@ pub enum SendTo {
     AllDevices,
 }
 
+/// What happens when somebody whose space invitation shared older messages
+/// ahead joins one of those rooms, and lacks the keys to messages written
+/// since. Variants are listed from the one that shares the least to the one
+/// that shares the most by itself.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShareAfterJoin {
+    /// Nothing is shared, and nothing is said.
+    Never,
+    /// A notice in the room asks you.
+    #[default]
+    Ask,
+    /// The keys go when you next write in the room.
+    WithMyNextMessage,
+    /// The keys go as soon as they join. That tells them, and the
+    /// homeserver, that you are online.
+    WhenTheyJoin,
+}
+
 /// # Encryption
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "encryption", order = 690)]
@@ -3026,6 +3047,14 @@ pub struct Encryption {
     /// change applies to accounts added or started after it.
     #[setting(max_scope = "account", merge = "tighten-only", safe = "variants", tags = ["security"], keywords = ["trust", "cross-signing", "devices", "encrypt", "send"])]
     pub send_to: SendTo,
+
+    /// # Messages written after a space invitation
+    /// An invitation to a space can share the older messages of its rooms
+    /// ahead. If more is written there before the person joins, they lack
+    /// the keys to it. This is what the invitation starts with; you can
+    /// choose something else on each one.
+    #[setting(max_scope = "account", safe = "variants", tags = ["security", "privacy"], keywords = ["invite", "space", "history", "share", "older messages", "keys", "join"])]
+    pub share_after_join: ShareAfterJoin,
 }
 
 /// # Labs

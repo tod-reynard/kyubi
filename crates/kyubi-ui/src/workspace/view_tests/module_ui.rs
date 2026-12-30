@@ -36,6 +36,7 @@ fn long_message(key: u64) -> kyubi_matrix::account::rows::TimelineRow {
         latest_edit: None,
         encrypted: false,
         shield: kyubi_matrix::account::rows::Shield::None,
+        shared: None,
         html: None,
         caption_html: None,
         addressed: None,

@@ -41,6 +41,8 @@ pub(super) enum Does {
     Delete,
     /// Opens a person's profile.
     Whois,
+    /// Gives a person in the room its older messages.
+    ShareHistory,
     /// Changes the name the user has in this room.
     OwnName,
     /// Changes the picture the user has in this room.
@@ -298,7 +300,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 27] = [
+pub(super) static COMMANDS: [OwnCommand; 28] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -493,6 +495,19 @@ pub(super) static COMMANDS: [OwnCommand; 27] = [
             ..CommandSpec::PLAIN
         },
         does: Does::Whois,
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            name: "sharehistory",
+            summary: "Let somebody in this room read its older encrypted messages",
+            flags: &[YES_FLAG],
+            arguments: Arguments::People {
+                least: 1,
+                most: Some(1),
+            },
+            ..CommandSpec::PLAIN
+        },
+        does: Does::ShareHistory,
     },
     OwnCommand {
         spec: with_reason("invite", &[], "Invite people to this room"),

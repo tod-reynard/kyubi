@@ -1053,6 +1053,13 @@ impl AccountModel {
             | AccountEvent::OwnIdentity { .. }
             | AccountEvent::NewRecoveryKey(_)
             | AccountEvent::InviteFailed { .. }
+            // And the older messages others offer (`workspace/share_history.rs`).
+            | AccountEvent::OfferedHistory { .. }
+            // And what is shared ahead with invitations to a space
+            // (`workspace/share_history/lacking.rs`, `workspace/share_ahead.rs`).
+            | AccountEvent::LackingKeys { .. }
+            | AccountEvent::SharingAhead(_)
+            | AccountEvent::AheadNotNoted { .. }
             // The feature-module gate takes these before the model applies
             // the event (`crate::features`); a service's status is not drawn
             // yet.

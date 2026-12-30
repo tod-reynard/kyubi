@@ -58,6 +58,7 @@ pub(in crate::workspace) fn shielded(shield: Shield) -> Arc<RowSource> {
         latest_edit: None,
         encrypted: true,
         shield,
+        shared: None,
         html: None,
         caption_html: None,
         addressed: None,

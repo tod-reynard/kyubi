@@ -1059,6 +1059,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
             latest_edit: None,
             encrypted: false,
             shield: Shield::None,
+            shared: None,
             html: None,
             caption_html: None,
             addressed: None,

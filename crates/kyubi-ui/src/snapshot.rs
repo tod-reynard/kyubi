@@ -49,6 +49,9 @@ pub struct WorkspaceSnap {
     pub deleting: Option<crate::workspace::DeletingSnap>,
     /// The question before a request to join, while it is open (D740).
     pub knock: Option<crate::workspace::KnockSnap>,
+    /// The question before older messages are shared, while it is open
+    /// (D1100).
+    pub sharing: Option<crate::workspace::SharingSnap>,
     /// The requests to join that the accounts may answer (D742).
     pub requests: Vec<crate::workspace::RequestsSnap>,
     /// The question whether a theme's fonts may be used, while it is there
@@ -326,10 +329,15 @@ pub enum ModelSnap {
         /// The attachment review dialog, while it is open.
         attachment: Option<Box<crate::workspace::ReviewSnap>>,
         /// The invite dialog, while it is open.
-        invite: Option<crate::workspace::InviteSnap>,
+        invite: Option<Box<crate::workspace::InviteSnap>>,
         /// The room's failed invites through the panel's account, oldest
         /// first, each waiting for the user's choice (Q70).
         failed_invites: Vec<crate::workspace::FailedInviteSnap>,
+        /// The older messages that others offer in the room (D1101).
+        offered_history: Vec<crate::workspace::OfferedHistorySnap>,
+        /// The people the account invited to the room's space who lack keys
+        /// that Kyubi did not send them (D1105).
+        lacking_keys: Option<crate::workspace::LackingKeysSnap>,
         /// The invitation the panel shows in the place of its rows, or the
         /// account's request to join (D280).
         invitation: Option<Box<crate::workspace::InvitationSnap>>,

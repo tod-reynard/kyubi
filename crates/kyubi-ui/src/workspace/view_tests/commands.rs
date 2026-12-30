@@ -18,6 +18,7 @@ use kyubi_core::moderation::{self, Act, ActQuestion, EditRefusal, Needs, Own};
 use kyubi_feature_api::host::Broadcast;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::history_share::HistoryCommand;
 use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkOutcome, LinkTarget};
 use kyubi_matrix::account::members::{self, Candidate, Member, MembersCommand, Mentionable};
 use kyubi_matrix::account::membership::{
@@ -43,6 +44,8 @@ use crate::workspace::{room_commands_actions as rooms, tasks_actions};
 
 mod deleting;
 mod own_member;
+mod share_ahead;
+mod share_history;
 mod silly;
 mod whois;
 
@@ -78,6 +81,11 @@ struct Asked {
     /// is answered.
     own: Vec<(RoomKey, OwnChange)>,
     own_refused: bool,
+    /// The shares, takes and refusals of older messages, which a test
+    /// answers.
+    history: Vec<HistoryCommand>,
+    /// The rooms it was told the user went to.
+    visits: Vec<RoomKey>,
     /// What waits for its answer; `None` where everything is answered at
     /// once.
     late: Option<Vec<Command>>,
@@ -310,6 +318,8 @@ impl Asked {
                 let _answered = done.send(Some(everybody()));
             }
             Command::Moderation(command) => asked.moderate(command),
+            Command::ShareHistory(HistoryCommand::Visited { room }) => asked.visits.push(room),
+            Command::ShareHistory(command) => asked.history.push(command),
             Command::SendText { body, done, .. } => {
                 asked.sent.push(body);
                 let _answered = done.send(Ok(()));

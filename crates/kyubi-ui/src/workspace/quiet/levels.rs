@@ -314,7 +314,7 @@ impl Workspace {
     }
 
     /// Whether `room` of account `account` is a space.
-    fn is_space(&self, account: usize, room: RoomKey) -> bool {
+    pub(in crate::workspace) fn is_space(&self, account: usize, room: RoomKey) -> bool {
         self.accounts.get(account).is_some_and(|model| {
             model.strip.iter().any(|s| s.space == room)
                 || model.rooms.iter().any(|e| e.room == room && e.space)

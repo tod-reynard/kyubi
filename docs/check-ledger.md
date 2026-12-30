@@ -149,6 +149,63 @@ this ledger existed.
 - **Follow-up**: the commit after 805096c7b on that branch.
 - **Model**: Claude Opus 5.5, in Claude Code.
 
+### 2026-12-27, `a_member_shares_history_with_somebody_who_joined_through_the_space`, wrong check
+
+- **Check**: the end-to-end test on the local homeserver.
+- **Change under test**: that sharing reads who every account of Kyubi
+  is, those of closed profiles too, and shares nothing where one can't
+  be read (B1242).
+- **What failed**: the question never came; the answer was that the
+  accounts could not be read.
+- **Cause**: the test starts an account without the account manager and
+  did not say who Kyubi's accounts are. The tests with a mocked
+  homeserver say it.
+- **Bug**: none in what ships, which refused as it must.
+- **Follow-up**: the test says it. The end-to-end tests are run again
+  after the answers to a review, not only before it.
+- **Model**: Claude Opus 5.6.
+
+### 2026-12-26, `check.yml` clippy on the sharing of older messages, slip
+
+- **Check**: clippy; run 52015846892 on b60d8bd87, a branch.
+- **Change under test**: sharing an encrypted room's older messages with
+  somebody already in it (D1100 to D1103).
+- **What failed**: `ok_expect` and `assert_is_empty` in a test,
+  `obfuscated_if_else` in the question's label.
+- **Cause**: clippy last ran before the answers to the review were
+  written.
+- **Bug**: none; how code is written.
+- **Follow-up**: none.
+- **Model**: Claude Opus 5.6.
+
+### 2026-12-26, `no_key_moves_between_own_accounts`, wrong check
+
+- **Check**: unit test of `kyubi-matrix` against its mock server, in a
+  run of the whole workspace; alone it passed.
+- **Change under test**: sharing an encrypted room's older messages
+  (D1100 to D1103), with the answer to B1248.
+- **What failed**: taking an offer of the user's own other account ended
+  with "gone", where the test expected "own account".
+- **Cause**: the account looks at its offers again once the sharer's
+  devices are read. Where that comes before the user's yes, it has
+  already put the offer away. Both are right, and no key moves.
+- **Bug**: none.
+- **Follow-up**: the test takes either answer, in this entry's commit.
+- **Model**: Claude Opus 5.6.
+
+### 2026-12-27, `context_menu_tests::a_member_has_a_menu`, slip
+
+- **Check**: view test of `kyubi-ui`, in a run of all of them.
+- **Change under test**: sharing an encrypted room's older messages
+  (D1100 to D1103).
+- **What failed**: the member's menu has one entry more than the test
+  lists.
+- **Cause**: the entry is new, and only the tests that name the change
+  were run after it was added.
+- **Bug**: none.
+- **Follow-up**: the test names the entry, in this entry's commit.
+- **Model**: Claude Opus 5.6.
+
 ### 2026-12-18, clippy `map_unwrap_or` in `chrome.rs`, slip
 
 - **Check**: clippy (pedantic), `check.yml` run 50392306136, Linux.
@@ -9805,6 +9862,80 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: in the change alone, before it landed.
 - **Follow-up**: a bar inside a drawn outline has the corners of the
   outline's inner side.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, the build of `kyubi-ctl` with who lacks keys, slip
+
+- **Check**: `automation-build.sh` in a cloud container.
+- **Change under test**: the card that names who lacks keys (D1107).
+- **What failed**: the match over a timeline's snapshot in `kyubi-ctl`
+  did not name the new field `lacking_keys`; then, in clippy, a snapshot
+  that a test of it builds.
+- **Cause**: clippy had run on `kyubi-matrix`, `kyubi-ui` and
+  `kyubi-e2e`, not on every crate that reads the automation protocol.
+- **Bug**: none in kyubi.
+- **Follow-up**: the text view shows the card, and what goes along with
+  an invitation. A change of the protocol is checked with
+  `cargo clippy --workspace`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, four view tests of shared history on another feature, conflict of two features
+
+- **Check**: every view test of `kyubi-ui`, on the merge with the
+  features ahead in the queue.
+- **Change under test**: the notices of offered and of lacking messages
+  (D1101, D1107), merged with Vim as a preset of its own (D567).
+- **What failed**: `an_offer_is_got_or_not`,
+  `several_offers_are_told_apart`, `a_room_says_who_lacks_keys` and
+  `the_notice_can_be_put_off`: their `space` keys did nothing.
+- **Cause**: the tests went from the composer to the messages with
+  `escape` twice, which stays in the composer since D567; `k` leads out
+  of it.
+- **Bug**: none in kyubi.
+- **Follow-up**: the tests press `escape k`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, three tests of `kyubi-ui` with sharing ahead, slip
+
+- **Check**: every unit test of `kyubi-ui`, on the same merge.
+- **Change under test**: the choice on an invitation to a space (D1105)
+  and the notice of who lacks keys (D1107).
+- **What failed**: `a_timeline_panel_is_pinned` had no `lacking_keys`,
+  and `an_action_not_offered_is_reached_otherwise` and
+  `every_kyubi_action_is_documented_buildable_and_reachable` found no
+  key and no palette entry for `share_ahead::Choose`.
+- **Cause**: only the new tests had run on the last version.
+- **Bug**: none in kyubi. The keys go through the choices with
+  `NextChoice` and `PrevChoice`.
+- **Follow-up**: the pinned view has the field, and the action stands
+  among the absolute selects, with what the keys have instead.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, `every_entry_does_something_without_an_account`, bug
+
+- **Check**: every unit test of `kyubi-ui`, on the same merge.
+- **Change under test**: inviting people to a space from the navigator.
+- **What failed**: the palette offered the invitation where no room is
+  chosen, and it was refused.
+- **Cause**: the entry's context became wider than what it needs.
+- **Bug**: B1345.
+- **Follow-up**: the entry is offered where a room or a space is chosen.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, clippy on the features that land together, clash
+
+- **Check**: clippy of the whole workspace on shared history merged with
+  the eleven waiting features that are likely to land beside it.
+- **Change under test**: the read-only check of sharing older messages.
+- **What failed**: `kyubi-matrix` did not compile, though the texts
+  merged.
+- **Cause**: the warnings about changed identities (D871) give the
+  read-only check's `Asks::Room` a fourth field, which this branch's new
+  use of it cannot have on its own.
+- **Bug**: none on either branch.
+- **Follow-up**: sharing asks through a case of its own, `Asks::Share`.
+  It needs nothing from D871's check of a room, which lets invitations
+  pass: the share itself refuses a person whose identity changed (HX-1).
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, a test of a blocked device that never ends, upstream

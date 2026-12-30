@@ -53,6 +53,15 @@ pub enum Purpose {
     /// The rooms the account was put out of (D438), another such custom
     /// value.
     PutOut,
+    /// The offers of older messages an account remembers (D1101), in its
+    /// SDK state store.
+    HistoryOffers,
+    /// What an account noted of the history it shared ahead (D1105), and the
+    /// sessions of each upload, other such custom values.
+    HistoryAhead,
+    /// Which rooms this device joined itself and whose invitations to spaces
+    /// it accepted (D1107), another such custom value.
+    OwnJoins,
     /// When a room's messages came in (D709), such a custom value for each
     /// room: the room's name, hashed under the account's store key, is in
     /// the label, so that one room's does not open in another's place.
@@ -84,6 +93,9 @@ impl Purpose {
             Self::EncryptedState => b"kyubi encrypted state v1",
             Self::OwedVerifications => b"kyubi owed verifications v1",
             Self::PutOut => b"kyubi put out v1",
+            Self::HistoryOffers => b"kyubi history offers v1",
+            Self::HistoryAhead => b"kyubi history ahead v1",
+            Self::OwnJoins => b"kyubi own joins v1",
             Self::OtherBans => b"kyubi other bans v1",
             Self::OwnDeleted => b"kyubi own deleted v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",

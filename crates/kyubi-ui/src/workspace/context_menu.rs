@@ -908,6 +908,11 @@ impl Workspace {
                     );
                     items.on_chosen("manage", "Manage space", super::manage::actions::OpenSpace);
                     items.on_chosen(
+                        "invite",
+                        "Invite someone…",
+                        super::invites::actions::OpenSpace,
+                    );
+                    items.on_chosen(
                         "levels",
                         "Notifications…",
                         quiet_actions::Levels { space: true },
@@ -970,6 +975,13 @@ impl Workspace {
                     items.line();
                     items.on_chosen("chat", "Open direct chat", members::OpenChat);
                     items.on_chosen("verify", "Verify", verification::RequestVerification);
+                    if self.may_share_with_member(*panel) {
+                        items.on_chosen(
+                            "share_history",
+                            "Share older messages…",
+                            super::share_history::actions::Open,
+                        );
+                    }
                     items.line();
                 }
                 let acts = self.member_acts(*panel);
@@ -1428,6 +1440,7 @@ impl Workspace {
             let messages = navigator::OpenMessages::default();
             items.on_chosen("messages", "Open its messages", messages);
             items.on_chosen("manage", "Manage space", super::manage::actions::Open);
+            items.on_chosen("invite", "Invite someone…", super::invites::actions::Open);
             items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
             Self::settings_items(items, false);
             items.line();

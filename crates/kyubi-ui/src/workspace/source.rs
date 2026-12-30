@@ -61,6 +61,7 @@ use kyubi_matrix::account::actor::{Command, SentEvent};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRow};
 use tokio::sync::oneshot;
 
+use super::knocking_view::plain_name;
 use super::source_redacted::{Choices, Known, others_named, redacted};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, trust_mark};
@@ -383,18 +384,26 @@ fn redacted_view(
 
 /// How a row was encrypted, as the panel says it: with the words of its
 /// shield (D135) and the code the SDK gives, since this is the panel for
-/// looking closely.
+/// looking closely; and who shared its key, by name alone (D1102).
 fn encryption_text(source: &RowSource) -> String {
     let sent = if source.encrypted {
         "Encrypted"
     } else {
         "Not encrypted"
     };
-    match source.shield {
+    let shared = source.shared.as_deref().map(|shared| {
+        let name = shared.by.display_name().and_then(plain_name);
+        name.unwrap_or_else(|| "somebody without a name".to_owned())
+    });
+    let said = match source.shield {
         Shield::None => sent.to_owned(),
         Shield::Grey(code) | Shield::Red(code) => {
             format!("{sent}, {} ({code})", trust_mark::words(code))
         }
+    };
+    match shared {
+        Some(name) => format!("{said}; key shared by {name}"),
+        None => said,
     }
 }
 

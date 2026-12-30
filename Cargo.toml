@@ -101,7 +101,7 @@ unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
 # `experimental-encrypted-state-events` is for sending alone (D1095).
-matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "experimental-encrypted-state-events", "qrcode", "sso-login"] }
+matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "experimental-encrypted-state-events", "experimental-send-custom-to-device", "qrcode", "sso-login"] }
 # matrix-sdk-base writes its store traits with it, and the message index
 # (D890) stands in for one of them.
 async-trait = "0.1.92"

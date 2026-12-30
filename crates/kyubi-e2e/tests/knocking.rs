@@ -325,6 +325,7 @@ async fn kyubi_lets_in_who_asks() {
                 pattern: false,
                 yes: true,
                 unshared: false,
+                ahead: Vec::new(),
             },
             stop,
             answers,

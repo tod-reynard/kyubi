@@ -410,6 +410,10 @@ impl Kyubi {
                 | AccountEvent::Person(_)
                 | AccountEvent::Typing { .. }
                 | AccountEvent::RedactRights { .. }
+                | AccountEvent::OfferedHistory { .. }
+                | AccountEvent::LackingKeys { .. }
+                | AccountEvent::SharingAhead(_)
+                | AccountEvent::AheadNotNoted { .. }
                 | AccountEvent::Held { .. }
                 | AccountEvent::IdentityNotice { .. }
                 | AccountEvent::OwnIdentity { .. }

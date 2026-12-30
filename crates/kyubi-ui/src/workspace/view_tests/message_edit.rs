@@ -155,6 +155,7 @@ pub(super) fn own(key: u64) -> TimelineRow {
         latest_edit: None,
         encrypted: true,
         shield: Shield::None,
+        shared: None,
         html: None,
         addressed: None,
         caption_html: None,

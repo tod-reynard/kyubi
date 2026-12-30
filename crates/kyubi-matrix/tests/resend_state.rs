@@ -396,6 +396,7 @@ async fn invite(account: &mut Account, by_batch: bool) {
             pattern: false,
             yes: true,
             unshared: false,
+            ahead: Vec::new(),
             reason: None,
         },
         stop,

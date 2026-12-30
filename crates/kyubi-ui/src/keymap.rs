@@ -1484,6 +1484,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const DIALOG: &str = "InviteDialog > Input";
         rows.extend([
             vim("space i u", invite::Open, TL),
+            vim("space i u", invite::Open, NAV),
+            vim("space i shift-u", invite::OpenSpace, NAV),
             vim("space i r", invite::RetryWithHistory::default(), TL),
             vim("space i w", invite::SendWithoutHistory::default(), TL),
             all("enter", invite::Send, DIALOG),
@@ -1610,11 +1612,15 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     {
         use crate::workspace::acting_actions as moderate;
         use crate::workspace::members_actions as members;
+        use crate::workspace::share_ahead_actions as ahead;
         use crate::workspace::tasks_actions as tasks;
         const MEMBERS: &str = "Members && !Input && !chat_asking";
         const TICKED: &str = "Members && ticked && !Input && !chat_asking";
         // Elsewhere among the members `u` and `shift-u` open a profile.
         const BANNED: &str = "Members && members_banned && !Input && !chat_asking";
+        const ROLES: &str = "Acting && !ahead && !Input";
+        const AHEAD: &str = "Acting && ahead && !Input";
+        const ROOMS: &str = "Acting && ahead_rooms && !Input";
         const ASKING: &str = "Acting && !Input";
         const FIELD: &str = "ActingField > Input";
         rows.extend([
@@ -1650,15 +1656,32 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", moderate::LeaveField, FIELD),
             all("escape", moderate::LeaveField, FIELD),
             all("tab", moderate::LeaveField, FIELD),
-            bare("l", moderate::NextRole, ASKING),
-            all("right", moderate::NextRole, ASKING),
-            bare("h", moderate::PrevRole, ASKING),
-            all("left", moderate::PrevRole, ASKING),
+            bare("l", moderate::NextRole, ROLES),
+            all("right", moderate::NextRole, ROLES),
+            bare("h", moderate::PrevRole, ROLES),
+            all("left", moderate::PrevRole, ROLES),
             bare("w", moderate::WithoutHistory, ASKING),
             all("alt-w", moderate::WithoutHistory, ASKING),
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+        // What goes with an invitation to a space (`share_ahead.rs`, D1104).
+        rows.extend([
+            bare("a", ahead::ToggleAll, AHEAD),
+            all("alt-a", ahead::ToggleAll, AHEAD),
+            bare("o", ahead::ShowRooms, AHEAD),
+            all("alt-o", ahead::ShowRooms, AHEAD),
+            bare("l", ahead::NextChoice, AHEAD),
+            all("right", ahead::NextChoice, AHEAD),
+            bare("h", ahead::PrevChoice, AHEAD),
+            all("left", ahead::PrevChoice, AHEAD),
+            bare("j", ahead::NextRoom, ROOMS),
+            all("down", ahead::NextRoom, ROOMS),
+            bare("k", ahead::PrevRoom, ROOMS),
+            all("up", ahead::PrevRoom, ROOMS),
+            bare("x", ahead::ToggleRoom::default(), ROOMS),
+            all("alt-x", ahead::ToggleRoom::default(), ROOMS),
         ]);
     }
     // The question before several messages are deleted (D467). `enter` alone
@@ -1698,6 +1721,25 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("enter", knock::LeaveReason, FIELD),
             all("escape", knock::LeaveReason, FIELD),
             all("tab", knock::LeaveReason, FIELD),
+        ]);
+    }
+    // A room's older messages, for somebody in it (`share_history.rs`,
+    // D1100 and D1101). `enter` alone never shares.
+    {
+        use crate::workspace::share_history_actions as share;
+        const FROM: &str = "(Timeline || Members && !chat_asking \
+             || Person && !chat_asking && !block_asking) && !Input";
+        const ASKING: &str = "SharingHistory && !Input";
+        rows.extend([
+            vim("space i h", share::Open, FROM),
+            vim("space i g", share::GetMessages::default(), TL),
+            vim("space i n", share::NotNow::default(), TL),
+            vim("space i k", share::ShareMissing, TL),
+            vim("space i shift-k", share::KeepMissing, TL),
+            bare("y", share::Confirm, ASKING),
+            all("secondary-enter", share::Confirm, ASKING),
+            bare("n", share::Cancel, ASKING),
+            all("escape", share::Cancel, ASKING),
         ]);
     }
     // What a room or a space is set to (`manage.rs`, D471). In a field

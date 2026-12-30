@@ -109,6 +109,8 @@ PanelSnap {
             attachment: None,
             invite: None,
             failed_invites: [],
+            offered_history: [],
+            lacking_keys: None,
             invitation: None,
             put_out: None,
             leaving: None,

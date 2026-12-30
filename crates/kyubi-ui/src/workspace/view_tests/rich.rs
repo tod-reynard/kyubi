@@ -68,6 +68,7 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
             latest_edit: None,
             encrypted: false,
             shield: Shield::None,
+            shared: None,
             html: Some(Arc::from(html)),
             caption_html: None,
             addressed: None,

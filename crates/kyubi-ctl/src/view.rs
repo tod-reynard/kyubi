@@ -140,6 +140,19 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
                 .attr("reason", format!("{} chars", question.reason_chars)),
         );
     }
+    if let Some(question) = &snapshot.sharing_history {
+        window = window.child(
+            Node::new("dialog", "share older messages")
+                .attr("panel", question.panel.to_string())
+                .attr("room", question.room.clone())
+                .attr("user", question.user.clone())
+                .attr("known_as", question.known_as.clone())
+                .attr("same_name", question.same_name.clone())
+                .attr("not_signed", question.not_signed.to_string())
+                .attr("blocked", question.blocked.to_string())
+                .flag("sending", question.sending),
+        );
+    }
     for list in &snapshot.requests {
         let mut node = Node::new("list", "asking to join")
             .attr("account", list.account.clone())
@@ -164,6 +177,19 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
                     .attr("room", person.room.clone())
                     .attr_opt("answer", person.answer.clone()),
             );
+        }
+        if let Some(ahead) = &question.ahead {
+            let mut sharing = Node::new("group", "older messages")
+                .attr("after", ahead.after.clone())
+                .attr("left-out", ahead.left_out.to_string())
+                .attr("without-identity", ahead.without_identity.to_string())
+                .attr_opt("selected", ahead.selected.map(|at| at.to_string()))
+                .flag("listed", ahead.listed);
+            for room in &ahead.rooms {
+                sharing = sharing
+                    .child(Node::new("checkbox", room.room.clone()).flag("checked", room.ticked));
+            }
+            node = node.child(sharing);
         }
         window = window.child(node);
     }
@@ -422,10 +448,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             attachment,
             invite,
             failed_invites,
+            offered_history,
             invitation,
             leaving,
             members,
             threads,
+            lacking_keys,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -573,6 +601,22 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("alert", "invite failed")
                         .with_ref(failed.reference.clone())
                         .flag("sending", failed.sending),
+                );
+            }
+            for offer in offered_history {
+                panel = panel.child(
+                    Node::new("alert", "older messages offered")
+                        .with_ref(offer.reference.clone())
+                        .attr("from", offer.user.clone())
+                        .attr_opt("known_as", offer.known_as.clone())
+                        .attr("phase", offer.phase.clone()),
+                );
+            }
+            if let Some(lacking) = lacking_keys {
+                panel = panel.child(
+                    Node::new("alert", "people lack older messages")
+                        .attr("people", lacking.people.join(" "))
+                        .flag("sharing", lacking.sharing),
                 );
             }
             if let Some(page) = invitation {

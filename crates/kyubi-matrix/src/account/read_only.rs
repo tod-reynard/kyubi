@@ -39,6 +39,7 @@ use super::crypto::CryptoError;
 use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
 use super::history::HistoryCommand;
+use super::history_share::{HistoryCommand as ShareCommand, ShareError};
 use super::identities::Identities;
 use super::keep_out::{Keeping, Unheard, unsure};
 use super::knocking::{KnockCommand, KnockError};
@@ -153,6 +154,8 @@ enum Asks<'c> {
     Account(Act),
     /// A choice about a failed invitation, whose room the core keeps.
     Invite(u64),
+    /// Older messages for somebody in a room, asked for as an invitation is.
+    Share(RoomKey),
 }
 
 /// What `command` asks. Every command is named: one that is missing here
@@ -206,6 +209,10 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::Invite { room, .. } => Asks::Room(Act::Invite, Outgoing::Invite, *room, LookupFor::Room),
         Command::RetryInvite { invite, .. } | Command::InviteWithoutHistory { invite, .. } => {
             Asks::Invite(invite.0)
+        }
+        // It gives a person of the room something, as an invitation does.
+        Command::ShareHistory(ShareCommand::Share { room, .. }) => {
+            Asks::Share(*room)
         }
         Command::EditSpaceChild { space, child, .. } => Asks::Both(Act::SpaceEdit, space, child),
         Command::CreateRoom(_) | Command::Members(MembersCommand::StartChat { .. }) => {
@@ -320,6 +327,14 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::SpaceParentEditor { .. }
         | Command::ReadInvitation { .. }
         | Command::Knock(KnockCommand::Look { .. })
+        // Taking an offer brings keys and sends nothing to the room.
+        | Command::ShareHistory(
+            ShareCommand::Take { .. }
+            | ShareCommand::NotNow { .. }
+            | ShareCommand::Visited { .. }
+            | ShareCommand::AheadRooms { .. }
+            | ShareCommand::KeepMissing { .. },
+        )
         | Command::Polls(PollCommand::Room { .. })
         | Command::Threads(
             ThreadCommand::Find { .. }
@@ -625,6 +640,13 @@ impl ReadOnly {
                 sends = Some((what, room));
                 (act, self.in_rooms(act, [self.known(room)], target).await)
             }
+            Asks::Share(room) => {
+                let rooms = [self.known(room)];
+                (
+                    Act::Invite,
+                    self.in_rooms(Act::Invite, rooms, LookupFor::Room).await,
+                )
+            }
             Asks::Invite(key) => {
                 let room = room_of_invite(key).and_then(|room| self.known(room));
                 (
@@ -775,6 +797,9 @@ fn refuse(command: Command, why: HeldBack) {
             done.send(Err(SpaceEditError::HeldBack(why))).is_ok()
         }
         Command::CreateRoom(command) => command.done.send(Err(CreateError::HeldBack(why))).is_ok(),
+        Command::ShareHistory(ShareCommand::Share { done, .. }) => {
+            done.send(Err(ShareError::HeldBack(why))).is_ok()
+        }
         Command::Knock(KnockCommand::Ask { done, .. }) => {
             done.send(Err(KnockError::HeldBack(why))).is_ok()
         }

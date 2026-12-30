@@ -352,7 +352,7 @@ attempt, successful or not, is recorded in
 | 186 | Sharing history with somebody already in the room | `kyubi-core::history_share` | HX-1 to HX-20 | Keys of a room's older messages go only after a yes that covers what the question has to say, from a member of an encrypted room whose history is open to new members, to a member who is no account Kyubi holds, and to those of their devices that they signed and the user did not block; a bundle that no invitation announced is remembered, at most 512 and 128 of one person, with those the user is done with and then strangers' making place first; a room shows at most 4 at a time, a hidden one takes nobody's place, one that failed for now keeps its own, and one the user is done with is not offered again; one is fetched and imported only while the user's approval of that very bundle stands; no more than 32 MiB and 50,000 keys, only of the offer's room, and none said to come from the account itself; a row read with a shared key says who shared it and never looks surer ([D1100 to D1103](architecture.md#decision-records)); specified 2026-12-26, revised the same day after its audit, proved the same day; revised once more after a second audit, and proved again the same day |
 | 187 | Fetching old messages | `kyubi-core::history` | HF-1 to HF-18 | After any run of syncs, crashes and pages, no message up to the latest sync is missing from a room's lines without an open gap on record above it, and what the search claims about since when nothing is missing is true if the messages' times and the clock are; a page closes exactly the gaps that it shows whole, and an answer that merely ends closes none; one honest time among a page's last five is enough that forged ones do not count as far back; every page with an event leaves less to fetch; each room has its last month before any gets the month before, and none keeps the others from their turn; and the pause between two requests is at least 3 seconds and at most a minute, and at least 5 seconds after the user loaded something ([D893](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-26 |
 | 188 | Redacted source | `kyubi-core::source_copy` | RC-1 to RC-12 | In a redacted copy of an event nothing comes back out of a field that is removed, not even that it is an object, and in a field that nobody knows only the kinds of values are shown, at any depth; a text is cut whole, and without the real text every byte of a word that is copied lies in an entry of the public texts or, in HTML, of the names of tags and attributes; wherever a name to hide stands, it is hidden, or one public text holds all of it, or a name that starts before takes its first byte, and a name never stays, also not with the real text, which keeps words only in what people write and none in a tag, and stays only if the user asked for it and every name to hide was listed; no piece cuts a character; and a time is told by the whole seconds between it and the event's own, or, more than 366 days away, only as long before or long after ([D1120](architecture.md#decision-records)); RC-1 to RC-10 specified and proved 2026-12-26, RC-11 and RC-12 specified that day and proved 2026-12-27 |
-| 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, not proved yet |
+| 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
 
@@ -53688,8 +53688,9 @@ what goes by itself, and which bundle is taken without a question are
 choices over plain data, so under D15 the core makes them:
 `kyubi-core::history_ahead`, specified on 2026-12-26 with stub bodies,
 audited, and revised twice on 2026-12-27, each time for what an audit
-found ([the ledger](verification-ledger.md)). It is not proved, and the
-second revision has not been audited.
+found ([the ledger](verification-ledger.md)). It was proved on
+2026-12-27, all of HA-1 to HA-17, with nothing assumed. The second
+revision has not been audited.
 
 It builds on component 186 and changes nothing of it. `may_go` asks
 `share_history` itself, and what `taken_unasked` lets through goes to
@@ -53730,8 +53731,9 @@ impl AheadPermit {
 pub fn taken_unasked(offer: &Offer, facts: &UnaskedFacts, door: &Door, accepted: &[AcceptedSpace]) -> (unasked: Unasked);
 ```
 
-**The callers** are to be written in the same feature, in
-`kyubi-matrix`; none exists yet.
+**The callers** are in `kyubi-matrix`, since 2026-12-27:
+`account/history_share/ahead.rs`, and `offers.rs` with `own_joins.rs`
+for `taken_unasked`.
 
 - **`invite_rooms`** is asked when the invitation's dialog opens, with
   the rooms in the order the space gives them.
@@ -53769,31 +53771,39 @@ pub fn taken_unasked(offer: &Offer, facts: &UnaskedFacts, door: &Door, accepted:
   state changed; and otherwise once a day, after `Passed`. The notes end
   the asking after seven days. A `ClockBehind` is asked again like any
   other refusal.
-- **`CannotGo`** is given where the homeserver refuses the file or the
-  message for good, for example as too large, or the file can't be made.
-  A refusal by `may_go` never gives it: each of those can pass, and the
-  seven days are their end ([Q1343](open-questions.md#for-the-user)).
+- **`CannotGo`** is given where the homeserver refuses the file for
+  good, for example as too large, or the file can't be made. For the
+  message matrix-sdk says only that it did not arrive, not why, so that
+  is tried again, ever more rarely, until the seven days are over. The
+  file is kept for that, and not uploaded twice. A refusal by `may_go`
+  never gives it: each of those can pass, and the seven days are their
+  end ([Q1343](open-questions.md#for-the-user)).
 - **The call that sends** takes the `AheadPermit` by value, asks the
   homeserver for the person's devices, reads their identity again, and
   asks the permit's `device_gets` of each device, with the notes and the
-  time as they are then. Between the last of these answers and the
-  request that carries the key nothing is awaited.
+  time as they are then. matrix-sdk first asks the homeserver for a key
+  of each device that the account has no Olm session with, and only then
+  sends. In that time every change of the notes, of the person's devices
+  or identity, and a stop, has `device_gets` asked again, and the
+  request is dropped as soon as one device would not get the key any
+  more.
 - **`sent_ahead`** follows in the same turn of the actor as the last
   message with the file's key, and names the notes of those to whom one
   went. A crash between the two sends the room again, which does no
   harm. Where no device got it, the person's note is not named.
 - **`joined_room`** is given when the account sees a person of a note
-  join a room; when it sees them join the space, for each room it finds
-  them in; at a start, for each such person and room; and
-  **again after `sent_ahead`**, for each of those people who is in the
-  room by then. Without this last one, messages that reach them as a
-  member would look like a gap later. `held` is `None` where the
-  sessions could not all be read, and the actor gives it again once they
-  can. As long as the room's keys in the account's backup have not been
-  fetched, `held` is `None` too: what the store lacks then would look
-  like nothing missing. After it the actor asks `may_go` with
-  `TheyJoined`; when the user sends a message, with `UserWrites` for
-  each person of a note who is in the room.
+  join a room, or learns by asking the homeserver, at a start or after a
+  sync that left something out, that they did; when it sees them join
+  the space, for each room it finds them in; at a start, for each such
+  person and room; and **again after `sent_ahead`**, for each of those
+  people who is in the room by then. Without this last one, messages
+  that reach them as a member would look like a gap later. `held` is
+  `None` where the sessions could not all be read, and the actor gives
+  it again once they can. As long as the room's keys in the account's
+  backup have not been fetched, `held` is `None` too: what the store
+  lacks then would look like nothing missing. After it the actor asks
+  `may_go` with `TheyJoined`; when the user sends a message, with
+  `UserWrites` for each person of a note who is in the room.
 - **`TheyJoined` is asked too for a room that became missed**: after
   `Passed` and `CannotGo`, for each person of its note who is in the
   room by then. Their joining was seen while the room could still go
@@ -53804,14 +53814,20 @@ pub fn taken_unasked(offer: &Offer, facts: &UnaskedFacts, door: &Door, accepted:
   the account held then, so what came between it and the joining is
   still a gap ([Q1345](open-questions.md#for-the-user)). `sent_ahead`
   notes it only where a note of the person has the room ticked and not
-  sent. Where none has, because the room was not ticked or went before,
-  the notes can't take in those sessions, and the actor gives `Shared`
-  once the person is in the room, so that the notice says nothing
-  untrue.
+  sent. That the SDK shared anything is not in its answer: the actor
+  looks whether the room's history is open, whether the account holds a
+  key of it that may be shared, and whether a device of the person may
+  have it. Where no note has it so, because the room was not ticked or
+  went before, the notes can't take in those sessions, and the actor
+  gives `Shared` once the person is in the room, so that the notice says
+  nothing untrue.
 - **After a joining** the file holds what `missing` names, and
   `ShareFacts::sessions` is how many that are. Once the keys are out,
-  the actor gives `Shared`. *Share* in the notice is a share by hand
-  through `share_history`, and gives `Shared` too.
+  the actor gives `Shared`. A person gets a room once also where they
+  were invited to two spaces with it: `sent_ahead` names every note of
+  theirs, and never two sendings of one room to one person run at a
+  time. *Share* in the notice is a share by hand through
+  `share_history`, and gives `Shared` too.
 - **`Passed`** is given at each start before anything is asked, and once
   a day.
 - **After each call that changed them** the actor writes down what
@@ -54201,7 +54217,33 @@ an invitation to the room itself counts as
   accepted invitations, one for each space, and the core has only its
   word.
 
-**Effort.** The ledger entry gives it. The proof is not written.
+**What a call costs.** With *n* notes (at most 1,024), *r* of their
+rooms (204,800), *s* settled pairs (65,536), *w* sessions noted
+(1,000,000) and *h* sessions held; the times are one run of a release
+build on 2026-12-27, with each list full or nearly so.
+
+- `may_go` and `device_gets` look a note and a room up by halves. After
+  a joining they also go over the settled pairs once.
+- `missing` goes over the rooms, and where something went to the person
+  over the sessions noted: *r* + *w* + *h* log *w*. 14 ms with 100,000
+  held.
+- `shown` goes over the rooms and the settled pairs. Only where somebody
+  is left to ask about does it go over the sessions noted, once for all
+  of them, and then once over what went and what is held for each person
+  who did not get the same uploads as the one before. 67 ms where it
+  names 1,024 people, all given the same ten uploads; 1.3 ms where it
+  names 200 who were invited together, with 5,000 sessions of a room.
+  The dear case is many people who each differ from the one before, in a
+  room of very many sessions: 9 s with 1,024 people and 99,000 sessions
+  sent to each.
+- `step`, `joined_room`, `sent_ahead` and `invited` first go over the
+  rooms, *r* log *n* at worst. The settled pairs and the sessions noted
+  are gone over only where the call is about them, where a note ends,
+  or, for the settled pairs, where somebody who joined has nothing left
+  that is to go along. 1 to 46 ms.
+- `restored` checks all of the lists: 29 ms.
+
+**Effort.** The ledger entry gives it.
 
 ### 191. Letting go of old messages
 
@@ -54889,10 +54931,10 @@ island lands.
 | Tabs that don't fit, and pinned tabs | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Tabs that don't fit and pinned tabs, component 169"), by neither Verus role ([D77](architecture.md#decision-records)), from D962, D963 and the prose of the section. `workspace/tab_row_tests.rs` and `workspace/pinned_tabs_tests.rs` test the callers |
 | Changed identities | `kyubi-matrix` for the decisions and the store, `kyubi-ui` for the notice | Not built: `kyubi-core::identity_change` is proved (2026-12-25). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from accounts-and-crypto.md's "When somebody's identity changes" and D870 to D873 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `standing` over all 32 facts and the three states of what is owed against the design's table; `notice` over every room of up to four members and every state of its encryption; `held` over the same rooms, every kind of thing that goes out and every value of `encryption.send_to`; `settle` over the three answers, two keys and every pair of standings; `remembers` over what was read before, two keys and the same 96 facts; `still_owed` over them too; `own_alert` over its four inputs. And in the shell: against matrix-sdk's own store, that a person who was verified and has a new key, one never verified, and one whose verification went with the account's own identity read as broken, reset and lapsed, that dismissing and going on without leave them with nothing to say, that asking for a new verification leaves them standing as they did, over a restart too, while matrix-sdk then sends its steps, and that matrix-sdk refuses to encrypt where `held` says so and nothing is owed; and that each command of the window counts as what D871 names |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
-| Ticks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of ticks"), by neither Verus role ([D77](architecture.md#decision-records)): from D1010 and D1011 without reading the specification functions, random runs of clicks, keys, filters and listings, over lists in which a thing may have two rows, against a model of sets kept with the standard library; and `react_all` over every choice of up to four messages |
-| The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified and proved (2026-12-26). An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
 | Sharing history with somebody already in the room | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of shared history"), by neither Verus role ([D77](architecture.md#decision-records)), from D1100 to D1102, the design and the prose of HX-1 to HX-20 and not from the specification functions: every combination of the facts of a share but the numbers, each list built through a `match` with no wildcard, with up to three devices, and every yes, the one to another question among them; `device_gets` of a permit for each way the user can know a person, under every identity and setting; random runs of every input against a model that keeps a map from room and person to an offer, the whole history of approvals and everything that was dismissed, with few people and with many, so that both limits are met, and with the offer that makes place found by sorting a list; what is shown, for random facts, against a filter and a sort of the test's own; lists to read back that hold anything; the limits one below, at and one above; what *Not now* leaves on a person's next bundles; random keys of a few sessions against a model with the standard library's sets; and every shield with and without a sharer |
 | Sharing a space's history ahead | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of sharing ahead"), by neither Verus role ([D77](architecture.md#decision-records)), from D1104 to D1107, the design and the prose of HA-1 to HA-17 and not from the specification functions: random spaces against a filter of the test's own, with 199, 200, 201 and more rooms that fit; every combination of the facts of a share ahead but the numbers, on each occasion, after each choice and with up to three devices, against the design's list; `device_gets` under every identity, key and setting, with notes that changed since the permit in every way; random runs of every call against a model that keeps the whole history of invitations, whose they are, uploads, rooms given up, joinings with the keys read or not, and answers, with few people and with so many that each limit is met, and with a clock that also goes back; what the notice says and what goes by itself, worked out from that history, and with *Ask me* that nobody is left with neither; one millisecond around the seven days and the year; lists to read back that hold anything; and every combination of the facts of a bundle, with several records of one space, one millisecond around the hour and the day |
+| Ticks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of ticks"), by neither Verus role ([D77](architecture.md#decision-records)): from D1010 and D1011 without reading the specification functions, random runs of clicks, keys, filters and listings, over lists in which a thing may have two rows, against a model of sets kept with the standard library; and `react_all` over every choice of up to four messages |
+| The poll form | `kyubi-ui` | Not built: `kyubi-core::poll::form` is specified and proved (2026-12-26). An open item of [TODO.md](../TODO.md) ("The property test of the poll form"), by neither Verus role ([D77](architecture.md#decision-records)), from D1050 and the prose of PO-1 to PO-9 without reading the module's specification functions: random runs of all the calls against a plain list of texts, up to and past 20 rows |
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for quadtree termination, finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 
 Each trusted library specification of a verified island is exercised the

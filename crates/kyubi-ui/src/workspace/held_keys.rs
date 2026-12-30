@@ -264,6 +264,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             moderate::Confirm::name_for_type(),
             super::deleting::actions::Confirm::name_for_type(),
             super::knocking_actions::question::Confirm::name_for_type(),
+            super::share_history::actions::Confirm::name_for_type(),
             leave::Confirm::name_for_type(),
             rooms::Confirm::name_for_type(),
             manage::Save::name_for_type(),
