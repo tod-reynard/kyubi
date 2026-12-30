@@ -259,7 +259,12 @@ pub async fn collect_at(
         );
 
         let mut child_ids = Vec::new();
-        for raw_child in children(room).await {
+        // A child without a `via` is a removed edge, and a parent without one
+        // makes none.
+        for (raw_child, has_via) in children(room).await.unwrap_or_default() {
+            if !has_via {
+                continue;
+            }
             if let Ok(parsed) = RoomId::parse(&raw_child) {
                 child_ids.push(ids.room(&parsed));
             }
@@ -268,7 +273,10 @@ pub async fn collect_at(
         child_ids.dedup();
 
         let mut parents = Vec::new();
-        for (raw_parent, canonical, sender) in parent_events(room).await {
+        for (raw_parent, canonical, sender) in parent_events(room).await.unwrap_or_default() {
+            let Some(sender) = sender else {
+                continue;
+            };
             let Ok(parsed_parent) = RoomId::parse(&raw_parent) else {
                 continue;
             };

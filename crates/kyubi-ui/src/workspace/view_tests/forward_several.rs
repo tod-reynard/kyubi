@@ -13,7 +13,7 @@ use kyubi_core::account_state::AccountState;
 use kyubi_matrix::account::mentions::ReadAs;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 
-use super::broadcast::Home;
+use super::broadcast::{Home, keep_out};
 use super::forward::{file, text};
 use super::rich::{draw, html_row};
 use crate::palette::Listing;
@@ -165,6 +165,30 @@ fn one_room_is_as_quick_as_before(cx: &mut TestAppContext) {
     });
     assert_eq!(shown, Some((0, garden)));
     assert!(home.one.out().is_empty() && home.two.out().is_empty());
+}
+
+/// A room its settings keep out (D237) cannot be ticked for a forward, and
+/// says why. Forwarding to it alone, with nothing ticked, works.
+#[gpui::test]
+fn a_room_kept_out_takes_a_forward_of_its_own(cx: &mut TestAppContext) {
+    let mut home = home(cx, vec![text(5, "see you at six")]);
+    home.one.change("garden", keep_out);
+    home.keys("g f");
+    tick(&mut home, "garden");
+    assert_eq!(ticks(&mut home), Some(0));
+    let garden = home.one.room("garden");
+    let barred = home.workspace.read_with(home.cx, |ws, _| {
+        let tick = ws.forward_tick(Destination::Room(0, garden));
+        tick.and_then(|tick| tick.barred)
+    });
+    assert_eq!(barred, Some("kept out by its settings"));
+    home.keys("enter");
+    assert_eq!(list(&mut home), None);
+    let shown = home.workspace.read_with(home.cx, |ws, _| {
+        ws.message_panel(ws.layout.focused_panel())
+            .map(|at| (at.account, at.room))
+    });
+    assert_eq!(shown, Some((0, garden)));
 }
 
 /// By mouse alone: a press on a box ticks its room and opens nothing, a

@@ -44,6 +44,7 @@ pub mod held;
 pub mod identities;
 pub mod identity_reset;
 pub mod image_packs;
+mod keep_out;
 pub mod knocking;
 mod late;
 mod late_keys;

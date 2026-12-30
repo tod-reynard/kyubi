@@ -867,6 +867,10 @@ candidates, because A cannot check their state.
    settings", which writes `settings_parent`
    ([Q31](open-questions.md#for-the-user), answered 2026-12-01).
 
+One setting goes further: `broadcast.keep_out` of a space holds for
+every room the space lists ([D237](architecture.md#decision-records)),
+since it can only keep more out.
+
 The walk repeats the rule from each space upward. It keeps a visited
 set, stops at a space already visited, and stops after 8 spaces. The
 chain is ordered outermost first for layering, so a nearer space
@@ -1390,7 +1394,7 @@ security-ordered, with the safe end first.
 | `composer.long_messages.characters`, `composer.long_messages.lines` | integers, default 4000 and 100; 0 for no limit | room | replace | a message with more is long ([D670](architecture.md#decision-records)) |
 | `composer.long_messages.file_type` | **`markdown`**, `text` | room | replace | `message.md`, unless the text was not read as Markdown, or always `message.txt` ([D670](architecture.md#decision-records)) |
 | `broadcast.confirm_accounts` | **`ask`**, `allow` | profile | replace | ordered `ask` ⊑ `allow`; whether a broadcast through more than one account, or by a flag through another than the composer's, asks first ([D132, D230](architecture.md#decision-records)); built 2026-12-22 |
-| `broadcast.keep_out` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; the room gets no message, file or forward that goes to several rooms, through any account of the profile; for a space, the rooms in it. The account reads it again before each such send, for the room also where a thread is meant ([D237](architecture.md#decision-records)); built 2026-12-26 |
+| `broadcast.keep_out` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; the room gets no message, file or forward that goes to several rooms, through any account of the profile; for a space, every room it lists and those of the spaces it lists, also where it is not their primary parent, unless a room sets it itself. The account reads it again before each such send, for the room also where a thread is meant ([D237](architecture.md#decision-records)); built 2026-12-26 |
 | `broadcast.preselect` | **`room`**, `group`, `shown`, `open` | profile | replace | what the broadcast picker starts with checked ([D132](architecture.md#decision-records)); built 2026-12-22 |
 | `links.open_with` | **`ask`**, `last`, `system`, or a browser as `links.browsers` names it | room | replace | restricted, since it can name a program to start; tag `privacy`; which browser a link in a message opens in ([D900](architecture.md#decision-records)). "Don't ask again" beside a link writes it |
 | `links.leave_unasked` | **`never`**, `proxy`, `tor` | room | replace | ordered `never` ⊑ `proxy` ⊑ `tor`; restricted; tag `privacy`; what a link may leave behind without a question. A value that cannot be read counts as `never` ([D902](architecture.md#decision-records)) |

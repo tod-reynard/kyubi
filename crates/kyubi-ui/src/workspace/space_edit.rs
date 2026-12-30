@@ -211,6 +211,11 @@ impl JoinedSets {
         self.by_account.remove(&index);
     }
 
+    /// The rooms the account at `index` was last known to have joined.
+    pub(super) fn of(&self, index: usize) -> &[u64] {
+        self.by_account.get(&index).map_or(&[], Vec::as_slice)
+    }
+
     /// The accounts, by their indices, that have joined `room`: the core's
     /// `joined_by` over the sets known, in account order.
     pub(super) fn joined(&self, room: &SpaceRef) -> Vec<usize> {

@@ -7280,6 +7280,12 @@ expression: schema
             "format": "uint",
             "minimum": 0
           },
+          "passed_over": {
+            "description": "How many rooms a tick on several, a flag or a retry passed over\nbecause they are kept out of messages to several rooms.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
           "left_first": {
             "description": "How many rooms the last tick left with the account they had.",
             "type": "integer",
@@ -7294,6 +7300,7 @@ expression: schema
           "selected",
           "accounts",
           "left_out",
+          "passed_over",
           "left_first"
         ]
       },
@@ -7316,7 +7323,7 @@ expression: schema
             "type": "string"
           },
           "barred": {
-            "description": "`not_joined`, `space`, `upgraded`, `cannot_send`, `no_threads` or\n`offline`; none for a row that can be ticked.",
+            "description": "`not_joined`, `space`, `upgraded`, `cannot_send`, `no_threads`,\n`kept_out`, `keep_out_unread` or `offline`; none for a row that can be\nticked.",
             "type": [
               "string",
               "null"

@@ -172,6 +172,7 @@ fn report_of(
             let found = SpaceSetting {
                 own: own.map(|own| json!(own)),
                 applies: Some(json!(applies)),
+                beside: Vec::new(),
             };
             (*space, found)
         })
