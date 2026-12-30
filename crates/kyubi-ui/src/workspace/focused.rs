@@ -9,9 +9,8 @@
 //! `timeline::GoToPinned` on a pinned-events entry, and the "in thread"
 //! link (`timeline::SelectThreadRoot`), select the event among the
 //! timeline's rows when it is loaded; when it is not they open an event
-//! panel from the timeline panel with the layout core's
-//! `open(from, facts, OpenKind::Target)` (D8, D17), which places it. The
-//! panel's context is its own, interned like a thread's, and its key is
+//! panel from the timeline panel, which the layout core places as it does a
+//! room that something leads to (`one_place.rs`, D8, D960). The panel's context is its own, interned like a thread's, and its key is
 //! also the number the account's actor knows the focused timeline by
 //! (`kyubi_matrix::account::focused`). The panel names its event by what
 //! the timeline held, a pinned entry or a thread, never by an event ID.
@@ -72,9 +71,7 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::key_pool::RowKind;
-use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
-};
+use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::timeline::refills_first_screen;
 use kyubi_core::timeline_list::{
     ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call,
@@ -580,7 +577,8 @@ impl Workspace {
     }
 
     /// Opens the panel of context `key`, or goes to it, from `from`, where
-    /// the layout core's open rules place it. Whether it is there.
+    /// the layout core's open rules place it, or in the one place where only
+    /// asking makes a tab (D960). Whether it is there.
     pub(super) fn open_focused_panel(
         &mut self,
         from: PanelId,
@@ -598,8 +596,7 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edited(window, cx, |l| l.open(from, facts, OpenKind::Target))
-            .is_some()
+        self.open_like_a_room(from, facts, window, cx)
     }
 
     /// Makes closed event panel `context` again, if it was one, and asks

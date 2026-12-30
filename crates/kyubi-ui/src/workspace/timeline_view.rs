@@ -661,7 +661,7 @@ impl Workspace {
             return bar;
         }
         let alone = self.alone(panel);
-        let preview = self.layout.is_preview(panel);
+        let preview = self.gives_way(panel);
         // Of a room the account is not in, its members and threads are not
         // to be had, and the invitation says nothing of its encryption.
         let joined = !self.not_joined_yet(account, room);
@@ -1007,13 +1007,15 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Whether `panel` is its group's only one, so that no tab is drawn.
+    /// Whether `panel` is its group's only one, so that no tab is drawn. A
+    /// pinned one has its tab, which says that it is.
     pub(super) fn alone(&self, panel: PanelId) -> bool {
         let group = self.layout.group_of(panel);
-        matches!(
-            group.and_then(|g| self.layout.node(g)),
-            Some(NodeView::TabGroup { panels, .. }) if panels.len() == 1
-        )
+        !self.is_pinned(panel)
+            && matches!(
+                group.and_then(|g| self.layout.node(g)),
+                Some(NodeView::TabGroup { panels, .. }) if panels.len() == 1
+            )
     }
 
     /// The button that shows the room's threads at the timeline's side,

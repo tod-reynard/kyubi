@@ -12,7 +12,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, Corners, Entity, FontWeight, InteractiveElement as _,
     IntoElement as _, MouseButton, ParentElement as _, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, transparent_black,
+    StatefulInteractiveElement as _, Styled as _, Window, div, relative, transparent_black,
 };
 use gpui_base::input::InputState;
 use gpui_component::TitleBar;
@@ -20,6 +20,7 @@ use kyubi_core::identity::{FocusMark, Frame, focus_frame};
 use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, NodeView, PanelId, Region};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::groups::TabOverflow;
 
 use super::badges::Badged as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
@@ -29,6 +30,7 @@ use super::key_tip::{Words, key_cap};
 use super::navigator_view::id_text;
 use super::pointing::Shows as _;
 use super::status_bar::at_click;
+use super::tab_row::{SHRUNK, TabRow};
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
@@ -36,7 +38,6 @@ use crate::accounts::{self, Reader};
 use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, icon};
-use crate::scroll::strip;
 use crate::theme::{
     BarGround as _, InCorner as _, OUTLINE, Place, RADIUS_CONTROL, RADIUS_SMALL, scaled, shape,
     spaced,
@@ -705,7 +706,7 @@ impl Workspace {
         {
             title = format!("{title}: {start}");
         }
-        if self.layout.is_preview(panel) {
+        if self.gives_way(panel) {
             format!("{title}, preview")
         } else {
             title
@@ -768,7 +769,12 @@ impl Workspace {
     /// The tab of a view of an account leads with the account's, and that of
     /// any other panel that is no room's has none, but the settings' has
     /// their icon.
-    fn tab_avatars(&self, panel: PanelId, mixed: bool, back: gpui::Hsla) -> Option<gpui::Div> {
+    pub(super) fn tab_avatars(
+        &self,
+        panel: PanelId,
+        mixed: bool,
+        back: gpui::Hsla,
+    ) -> Option<gpui::Div> {
         let p = panel.raw();
         // Larger under a badge, which covers a corner of it.
         let size = if mixed { 18. } else { 16. };
@@ -832,7 +838,7 @@ impl Workspace {
     /// The number or the dot of `marks` on a tab (D505), as on a room's row
     /// in the room list (D501), named after `of` for the tests. The dot takes
     /// the colour of `room`, whose tab it is, where the row's does.
-    fn tab_mark_of(
+    pub(super) fn tab_mark_of(
         &self,
         of: &str,
         marks: RoomBadge,
@@ -881,7 +887,7 @@ impl Workspace {
     fn render_view_header(&self, panel: PanelId, cx: &App) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
-        let preview = self.layout.is_preview(panel);
+        let preview = self.gives_way(panel);
         let (what, acts) = self
             .thread_head(panel, cx)
             .map_or_else(Default::default, |head| (Some(head.what), head.buttons));
@@ -966,12 +972,29 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Whether the rooms of `panels`, a group's, are seen through more than
+    /// one account, so that each tab names its account too.
+    pub(super) fn of_several_accounts(&self, panels: &[PanelId]) -> bool {
+        let mut accounts = panels
+            .iter()
+            .filter_map(|panel| match self.panel_kind(*panel) {
+                PanelKind::SpaceBrowser(context) => self.browsers.get(&context).map(|b| b.account),
+                _ => self.panel_room(*panel).map(|(account, _)| account),
+            });
+        let first = accounts.next();
+        accounts.any(|account| Some(account) != first)
+    }
+
     /// Whether group `id` of `panels` has a tab bar drawn.
     fn has_tab_bar(&self, id: NodeId, panels: &[PanelId]) -> bool {
         // A zoomed group says so in its bar, so it always has one.
         let zoomed = self.layout.zoomed() == Some(id);
         match panels {
-            [only] => zoomed || self.dock_of(id).is_some() && !self.names_itself(*only),
+            [only] => {
+                zoomed
+                    || self.is_pinned(*only)
+                    || self.dock_of(id).is_some() && !self.names_itself(*only)
+            }
             _ => zoomed || panels.len() > 1,
         }
     }
@@ -1032,24 +1055,27 @@ impl Workspace {
         };
         let zoomed = self.layout.zoomed() == Some(id);
         let drawn = self.has_tab_bar(id, panels);
-        // Whether the group's rooms are seen through more than one account,
-        // so that each tab names its account too.
-        let mut tab_accounts = panels
-            .iter()
-            .filter_map(|panel| match self.panel_kind(*panel) {
-                PanelKind::SpaceBrowser(context) => self.browsers.get(&context).map(|b| b.account),
-                _ => self.panel_room(*panel).map(|(account, _)| account),
-            });
         // Whether the digits choose among these tabs (D860).
         let numbered = self.group_of_tabs() == id;
-        let first = tab_accounts.next();
-        let mixed = tab_accounts.any(|account| Some(account) != first);
+        let mixed = self.of_several_accounts(panels);
+        let overflow = self.tabs.overflow;
+        let shrinks = overflow == TabOverflow::Shrink;
+        let named_pins = self.tabs.pinned_names;
+        let pinned = panels.iter().filter(|p| self.is_pinned(**p)).count();
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
             let p = panel.raw();
+            let pin = self.is_pinned(*panel);
+            // A pinned tab shows its icon only, unless its name is asked for.
+            let bare = pin && !named_pins;
             let shown = i == active;
-            let preview = self.layout.is_preview(*panel);
+            let preview = self.gives_way(*panel);
             let marks = self.panel_marks(*panel);
             let title = Self::with_marks(self.marked_title(*panel), marks);
+            let title = if pin {
+                format!("{title}, pinned")
+            } else {
+                title
+            };
             let tab = div()
                 .id(SharedString::from(format!("tab-{p}")))
                 .role(Role::Tab)
@@ -1090,26 +1116,57 @@ impl Workspace {
             let whose = room
                 .filter(|_| mixed)
                 .and_then(|(a, _)| self.account_identity(Element::TabAccountIndicator, a));
+            // A tab that gets narrower has its X only under the pointer, over
+            // the end of its name, unless it is the one shown.
+            let narrow = SharedString::from(format!("tab-{p}-over"));
+            let over = shrinks && !shown && !pin;
+            // A dock's tabs carry no X: the dock is hidden, and a panel of it
+            // is closed by name, from its menu (D160). Nor does a pinned one.
+            let closes = dock.is_none() && !pin;
+            let crossed = closes && !over;
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
-            tab.menu_of(Subject::Panel { panel: p })
+            let tab = tab
+                .menu_of(Subject::Panel { panel: p })
                 .when(numbered, |d| {
                     d.key_badge(self.focused_place(), move |_| {
                         vec![Box::new(actions::ActivateTab { tab: i + 1 })]
                     })
                 })
-                .on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
+                .map(|d| {
+                    if pin {
+                        d.on_mouse_up(
+                            MouseButton::Middle,
+                            cx.listener(|this, _, _, cx| this.say_pinned(cx)),
+                        )
+                    } else {
+                        d.on_mouse_up(MouseButton::Middle, move |_, window, cx| {
+                            close(window, cx);
+                        })
+                    }
+                })
                 .tooltip(self.id_tip(
                     self.title_for(Reader::Eye, *panel),
                     self.panel_account_id(*panel).as_slice(),
                 ))
                 .cursor_pointer()
                 .relative()
-                .flex_none()
-                .h_full()
+                .flex_auto()
+                .min_w_0()
+                .map(|d| {
+                    if overflow == TabOverflow::Wrap {
+                        d.h(scaled(TAB_BAR))
+                    } else {
+                        d.h_full()
+                    }
+                })
                 .max_w(scaled(220.))
+                .group(narrow.clone())
+                .debug_selector(|| format!("tab-{p}"))
                 .pl(scaled(10.))
-                .pr(scaled(6.))
+                // As much room at both ends (B993): the X has some around
+                // its sign, and only a tab that ends in one counts on that.
+                .pr(scaled(if crossed { 6. } else { 10. }))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -1155,23 +1212,28 @@ impl Workspace {
                             .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
                     }
                 })
-                .children(avatar)
-                .child(
+                .child(avatar.unwrap_or_else(|| self.tab_icon(&format!("tab-{p}"), *panel)))
+                .children((!bare).then(|| {
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .debug_selector(|| format!("tab-{p}-name"))
                         .when(preview, gpui::Styled::italic)
                         .when_some(named, gpui::Styled::text_color)
                         .child(id_text(
                             self.tab_title(*panel),
                             self.panel_account_id(*panel).as_slice(),
-                        )),
-                )
+                        ))
+                }))
                 .children(self.tab_mark_of(&format!("tab-{p}"), marks, room))
-                // A dock's tabs carry no X: the dock is hidden, and a panel of
-                // it is closed by name, from its menu (D160).
-                .children(dock.is_none().then(|| {
+                // Where another has its X.
+                .children((pin && !bare).then(|| {
+                    icon(Icon::Pin, 11.)
+                        .text_color(t.text_muted)
+                        .debug_selector(|| format!("tab-{p}-pin"))
+                }))
+                .children(closes.then(|| {
                     div()
                         .id(SharedString::from(format!("tab-close-{p}")))
                         .role(Role::Button)
@@ -1196,9 +1258,33 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .rounded(RADIUS_SMALL)
+                        .when(over, |d| {
+                            d.absolute()
+                                .right(scaled(6.))
+                                .top(scaled((TAB_BAR - 17.) / 2.))
+                                .bg(t.bar_hover())
+                                .invisible()
+                                .group_hover(narrow.clone(), gpui::Styled::visible)
+                        })
                         .hover(|d| d.bg(t.surface_raised))
                         .child(icon(Icon::Close, 10.).text_color(t.text_muted))
-                }))
+                }));
+            // No tab is wider than what shows it, however narrow that is.
+            div()
+                .flex()
+                .flex_row()
+                .max_w(relative(1.))
+                // The shown tab keeps its name whole while the others give
+                // up theirs.
+                .map(|d| {
+                    if shrinks && !shown && !bare {
+                        d.flex_shrink_1().min_w(scaled(SHRUNK))
+                    } else {
+                        d.flex_none()
+                    }
+                })
+                .when(overflow != TabOverflow::Wrap, gpui::Styled::h_full)
+                .child(tab)
                 .into_any_element()
         });
         let bar = div().id(SharedString::from(format!("tabs-{}", node_name(id))));
@@ -1209,12 +1295,11 @@ impl Workspace {
             .aria_label("Tabs")
             .aria_expanded(true)
             .flex()
-            .flex_row()
-            .children(tabs);
+            .flex_row();
         if !drawn {
             return div()
                 .flex_none()
-                .child(bar.flex_none())
+                .child(bar.flex_none().children(tabs))
                 .children(headed.map(|panel| self.render_view_header(panel, cx)))
                 .into_any_element();
         }
@@ -1222,18 +1307,27 @@ impl Workspace {
             .flex_none()
             .flex()
             .flex_row()
-            .h(scaled(TAB_BAR))
+            .map(|d| {
+                if overflow == TabOverflow::Wrap {
+                    d.min_h(scaled(TAB_BAR))
+                } else {
+                    d.h(scaled(TAB_BAR))
+                }
+            })
             .bar_ground(
                 self.ground_in(id, panels.get(active).copied(), t.background),
                 Self::upper_corners(),
             )
             .border_b(OUTLINE)
             .border_color(t.divider)
-            .child(strip(
-                format!("tabs-{}-strip", node_name(id)),
-                bar.h_full().min_w_0(),
-                panels.get(active).map_or(0, PanelId::raw),
-                (active, count),
+            .child(TabRow::new(
+                cx.weak_entity(),
+                id,
+                bar,
+                tabs.collect(),
+                (panels, active),
+                pinned,
+                overflow,
             ))
             .map(|d| {
                 let rest = self.drop_rest(id, panels, active, cx);

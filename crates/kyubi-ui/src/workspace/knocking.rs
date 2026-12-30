@@ -29,7 +29,6 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_core::knocking::{Outcome, WayIn};
-use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::knocking::{
     KnockCommand, KnockError, KnockOutcome, LookOutcome, Looked, Place, knock_reply, look_reply,
@@ -353,7 +352,7 @@ impl Workspace {
         // The room's own panel has the invitation, the request or the room.
         self.knock_over(wish.from, window, cx);
         if let Some(room) = looked.room {
-            self.open_room(wish.account, room, OpenKind::Target, window, cx);
+            self.show_room(wish.account, room, window, cx);
         }
     }
 
@@ -596,7 +595,7 @@ impl Workspace {
         // Focus moves only on what the user does (D11): not once they have
         // gone on to something else.
         if stays {
-            self.open_room(account, room, OpenKind::Target, window, cx);
+            self.show_room(account, room, window, cx);
         }
         // Said last: a room that opens takes the line of the one before it.
         self.notice = Some("Asked to join the room".into());

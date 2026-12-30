@@ -155,7 +155,7 @@ impl Workspace {
             return self.refuse("Refused: the account is not connected", cx);
         }
         // Sending from a preview keeps it (D99).
-        self.keep_preview(at.panel.raw(), cx);
+        self.keep_used(at.panel.raw(), cx);
         self.drafts
             .begin_send(at.account, at.place(), sticker.reply);
         self.watch_send(at.account, at.place(), cx);

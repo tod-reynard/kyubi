@@ -30,7 +30,7 @@ use gpui::{
 };
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::knocking;
-use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_core::layout::PanelId;
 use kyubi_core::room_preview::{Act, Request, Says};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::knocking::Place;
@@ -530,8 +530,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if !space {
-            let how = OpenKind::Target;
-            return self.open_room(account, room, how, window, cx);
+            return self.show_room(account, room, window, cx);
         }
         if self.nav.account != account {
             self.browse_account(account, cx);
@@ -780,7 +779,7 @@ impl Workspace {
                 let stand = self.stand(panel, window, cx);
                 self.ask_from_preview(account, focus, (stand, false), window, cx);
             }
-            WayIn::Waiting => self.open_room(account, room, OpenKind::Target, window, cx),
+            WayIn::Waiting => self.show_room(account, room, window, cx),
         }
     }
 
@@ -891,7 +890,9 @@ impl Workspace {
         self.go_to_joined(account, room, space, window, cx);
         if space {
             self.edit(window, cx, |l| l.close(preview));
-        } else if self.layout.focused_panel() != preview {
+        } else if self.layout.focused_panel() != preview && self.layout.group_of(preview).is_some()
+        {
+            // Where only asking makes a tab, the room is in its place already.
             self.edit(window, cx, |l| l.close(preview));
         }
     }

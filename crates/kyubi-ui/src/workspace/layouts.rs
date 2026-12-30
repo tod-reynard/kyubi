@@ -218,7 +218,13 @@ impl Workspace {
         // once the shell interns profiles; the plain loader is the one
         // every other edit here still uses.
         match self.layout.apply_layout(&preset.desc()) {
-            Ok(layout) => self.swap_layout(layout, TimelineState::default(), None, window, cx),
+            Ok(layout) => self.swap_layout(
+                layout,
+                TimelineState::default(),
+                Err(Vec::new()),
+                window,
+                cx,
+            ),
             Err(err) => {
                 self.status = Some(format!("Refused: {err:?}").into());
                 cx.notify();

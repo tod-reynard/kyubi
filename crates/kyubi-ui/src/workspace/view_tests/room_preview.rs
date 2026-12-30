@@ -33,6 +33,7 @@ use tokio::sync::oneshot;
 
 use super::super::create_join::actions as create;
 use super::super::link_opener::LinkAsk;
+use super::super::one_place_tests::only_when_asked;
 use super::super::room_preview::actions as preview;
 use super::super::{PanelKind, Workspace};
 use super::{click, links, message_row, spaces as browser, workspace_in};
@@ -776,6 +777,32 @@ fn a_room_joined_meanwhile_is_gone_to(cx: &mut TestAppContext) {
         let at = ws.panel_kind(ws.layout.focused_panel());
         assert!(matches!(at, PanelKind::Timeline(0, INVITED)));
     });
+}
+
+/// Where only asking makes a tab (D960), reading a room ahead and going to
+/// it makes none: each takes the place of the one before.
+#[gpui::test]
+fn a_previewed_room_makes_no_tab(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    only_when_asked(cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.tabs_changed(cx);
+        ws.show_room(0, INVITED, window, cx);
+    });
+    let tabs = kinds(&workspace, cx).len();
+    press(cx, "p");
+    found(&workspace, cx, opening(&inbox), INVITED);
+    assert_eq!(kinds(&workspace, cx).len(), tabs);
+    list(&workspace, cx, vec![entry(INVITED, Membership::Joined)]);
+    press(cx, "a");
+    let open = kinds(&workspace, cx);
+    assert_eq!(open.len(), tabs);
+    assert!(
+        open.iter()
+            .any(|k| matches!(k, PanelKind::Timeline(0, INVITED)))
+    );
+    assert!(!open.iter().any(|k| matches!(k, PanelKind::Event(..))));
+    assert_eq!(status(&workspace, cx), None, "nothing was refused");
 }
 
 /// The account's connection was replaced: what was read stays, nothing is

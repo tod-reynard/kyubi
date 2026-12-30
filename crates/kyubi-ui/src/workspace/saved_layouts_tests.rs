@@ -685,7 +685,7 @@ fn another_profiles_account_stays_out(cx: &mut TestAppContext) {
 }
 
 /// The file of `workspace` as a save writes it.
-fn written(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Value {
+pub(super) fn written(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Value {
     let bytes = cx.update(|_, cx| workspace.read(cx).session_bytes());
     serde_json::from_slice(&bytes.expect("a save")).expect("JSON")
 }

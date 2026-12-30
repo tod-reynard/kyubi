@@ -250,7 +250,7 @@ impl Workspace {
             return;
         }
         // Sending from a preview keeps it (D99).
-        self.keep_preview(panel, cx);
+        self.keep_used(panel, cx);
         if let PendingSend::React {
             several: Some(ReactAll { rows, adds }),
             key,

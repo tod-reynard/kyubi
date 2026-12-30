@@ -610,6 +610,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
     assert_eq!(
         entries(&workspace, cx),
         [
+            "pin_tab",
             "unread",
             "mark_read",
             "search",

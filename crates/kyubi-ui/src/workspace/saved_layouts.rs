@@ -32,9 +32,10 @@ use kyubi_matrix::log_events;
 
 use super::layout_list::{Asking, Kept, LayoutRow, RowKind};
 use super::layouts::{Preset, TimelineState};
+use super::pinned_tabs::SavedPin;
 use super::session::{SidebarLists, in_window, names_of};
 use super::session_file::{
-    self, Contexts, LayoutFile, Loaded, PanelFile, RoleFile, unavailable_facts,
+    self, Contexts, LayoutFile, Loaded, PanelFile, PanelPath, RoleFile, unavailable_facts,
 };
 use super::session_plan::{Saving, view_role};
 use super::status::StatusLine;
@@ -64,6 +65,8 @@ pub(super) struct Load {
     /// The contexts of the panels it was loaded with, which its undo and
     /// reopen may bring back.
     pub(super) contexts: HashSet<u64>,
+    /// Its pinned panels (D963).
+    pub(super) pins: Vec<PanelId>,
 }
 
 /// A panel of the workspace of one load. Panel numbers begin again with every
@@ -92,6 +95,8 @@ struct Snapshot {
     desc: LayoutDesc,
     /// The list each timeline had at its side, by path.
     sidebars: SidebarLists,
+    /// Its pinned tabs, by path.
+    pinned: HashSet<PanelPath>,
 }
 
 /// `name` without white space at its ends, and one space for each run of it.
@@ -411,7 +416,7 @@ impl Workspace {
         &mut self,
         layout: Layout,
         timelines: TimelineState,
-        back: Option<Load>,
+        back: Result<Load, Vec<SavedPin>>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -427,7 +432,7 @@ impl Workspace {
                 _ => None,
             })
             .collect();
-        let loaded = back.unwrap_or_else(|| self.newly_loaded(&layout));
+        let loaded = back.unwrap_or_else(|pins| self.newly_loaded(&layout, &pins));
         let loaded = std::mem::replace(&mut self.session.loaded, loaded);
         let (layout, timelines) = self.replace_layout(layout, timelines, window, cx);
         self.session.previous = Some(Previous {
@@ -440,11 +445,12 @@ impl Workspace {
     }
 
     /// What `layout`, which was just loaded, has until it is gone.
-    pub(super) fn newly_loaded(&mut self, layout: &Layout) -> Load {
+    pub(super) fn newly_loaded(&mut self, layout: &Layout, pins: &[SavedPin]) -> Load {
         self.session.loads += 1;
         Load {
             number: self.session.loads,
             contexts: Self::contexts(layout).collect(),
+            pins: Self::pins_of(layout, pins),
         }
     }
 
@@ -498,7 +504,7 @@ impl Workspace {
         let Some(previous) = self.session.previous.take() else {
             return self.refuse_layout("No layout has been replaced yet", cx);
         };
-        let back = Some(previous.loaded);
+        let back = Ok(previous.loaded);
         self.swap_layout(previous.layout, previous.timelines, back, window, cx);
         for (panel, list, account, room) in previous.sidebars {
             if self.panel_numbered(panel).map(|p| self.panel_kind(p))
@@ -523,7 +529,7 @@ impl Workspace {
         };
         let rooms = file.rooms;
         let (profile, homes) = self.homes();
-        let (desc, unavailable) = self.load_desc(&file.window());
+        let (desc, unavailable, pins) = self.load_desc(&file.window());
         let loaded = if rooms {
             let (layout, report) = Layout::restore_session_within(
                 &desc,
@@ -546,7 +552,7 @@ impl Workspace {
             self.forget_kept();
             return self.refuse_layout("That layout is damaged and cannot be opened", cx);
         };
-        self.swap_layout(layout, TimelineState::default(), None, window, cx);
+        self.swap_layout(layout, TimelineState::default(), Err(pins), window, cx);
         let panels = self.layout.panels().len();
         tracing::info!(name: log_events::LAYOUT_OPENED, rooms, panels, dropped);
         self.ask_finds(None, cx);
@@ -581,12 +587,16 @@ impl Workspace {
         let Ok(desc) = now else {
             return self.refuse_layout("The layout could not be saved", cx);
         };
-        let sidebars = if rooms {
-            self.sidebar_lists()
+        let (sidebars, pinned) = if rooms {
+            (self.sidebar_lists(), self.pinned_paths())
         } else {
-            HashMap::new()
+            (HashMap::new(), HashSet::new())
         };
-        let now = Snapshot { desc, sidebars };
+        let now = Snapshot {
+            desc,
+            sidebars,
+            pinned,
+        };
         let pending = if rooms { self.ask_names() } else { Vec::new() };
         if pending.is_empty() {
             if self.keep_layout(name, rooms, step, &now, cx) {
@@ -706,6 +716,7 @@ impl Workspace {
             return false;
         }
         Self::mark_sidebars(&mut file, &now.sidebars);
+        Self::mark_pinned(&mut file, &now.pinned);
         let file = LayoutFile::of(file, name, rooms);
         let kept = match step {
             SaveStep::Replace(at) => self.session.layouts.replace(at, &file),
