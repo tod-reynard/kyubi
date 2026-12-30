@@ -1010,6 +1010,16 @@ impl KeyPool {
         });
     }
 
+    /// Gives a registered account its new `order`, which the user changed
+    /// (D941); nothing for one that is not registered.
+    pub fn reorder(&self, acct: AcctId, order: u32) {
+        self.change_facts(|inner| {
+            if let Some(m) = inner.member_mut(acct) {
+                m.order = order;
+            }
+        });
+    }
+
     /// Forgets an account whose registry entry was deleted: it is no longer
     /// one of the facts the core reads, and the rows it asked about are
     /// dropped. An account whose actor still holds its seat is kept, since
@@ -2588,6 +2598,28 @@ mod tests {
         assert!(matches!(state(&pool, a), policy::ActorState::Running));
         let facts = pool.lock().facts(b).unwrap();
         assert_eq!(policy::candidates(&facts).len(), 1);
+    }
+
+    /// The accounts are asked in the order the user gives them (D941).
+    #[test]
+    fn a_moved_account_is_asked_at_its_new_place() {
+        let pool = KeyPool::new();
+        let (a, b, c) = (acct(1), acct(2), acct(3));
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        let mut seats = Vec::new();
+        for (one, order) in [(a, 0), (b, 1), (c, 2)] {
+            pool.register(one, "p", order);
+            let seat = pool.attach(one, ReceiveFrom::CrossSignedOrLegacy, false);
+            seats.push(seat.unwrap());
+        }
+        let asked = || policy::candidates(&pool.lock().facts(a).unwrap());
+        let before = asked();
+        pool.reorder(b, 2);
+        pool.reorder(c, 1);
+        let mut after = asked();
+        assert_eq!(after.len(), 2);
+        after.reverse();
+        assert_eq!(after, before);
     }
 
     #[test]

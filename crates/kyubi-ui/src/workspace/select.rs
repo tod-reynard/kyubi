@@ -44,8 +44,8 @@ use crate::views::ViewKind;
 pub(super) struct FrameKeys {
     /// What was used last in the window.
     pub(super) last_input: Option<LastInput>,
-    /// A navigator panel's rail marker `n` (from 1):
-    /// `navigator::BrowseAccount { account: n }`'s binding.
+    /// The place `n` (from 1) of a navigator panel's account rail:
+    /// `navigator::BrowseNthAccount { place: n }`'s binding.
     rail: HashMap<(u64, usize), SharedString>,
     /// Whether the element where the open palette's entries will run is
     /// drawn: the palette reads the keys it names there itself.
@@ -171,7 +171,7 @@ impl Workspace {
             match self.panel_kind(panel) {
                 PanelKind::View(ViewKind::Navigator) => {
                     for n in 1..=self.accounts.len() {
-                        let action = nav_actions::BrowseAccount { account: n };
+                        let action = nav_actions::BrowseNthAccount { place: n };
                         if let Some(text) = shortcut(&action, handle, window, cx) {
                             keys.rail.insert((p, n), text);
                         }

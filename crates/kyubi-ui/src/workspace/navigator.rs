@@ -238,8 +238,8 @@ fn named_room(entry: &RoomEntry, by_name: bool) -> NamedRoom {
 impl Workspace {
     /// The navigator's space tabs for the browsed account, as the core's
     /// `nav_tabs` lists them (RL-10): the pinned tabs of rooms outside any
-    /// space and of direct chats (D176), then each top-level joined space the strip shows, in the
-    /// SDK's order (D38). The strip holds while the spaces are being
+    /// space and of direct chats (D176), then each space of the rail, in the
+    /// user's order (D940). The strip holds while the spaces are being
     /// replaced (RL-20).
     pub(super) fn nav_tabs(&self) -> Vec<Tab> {
         let spaces: Vec<u64> = self
@@ -289,8 +289,17 @@ impl Workspace {
         let named = |entries: &eyeball_im::Vector<RoomEntry>| -> Vec<NamedRoom> {
             entries.iter().map(|e| named_room(e, by_name)).collect()
         };
-        let top = named(&model.tab_rooms);
+        let mut top = named(&model.tab_rooms);
         let rooms = named(&model.rooms);
+        // A space the user took off the rail is an entry of the tab of rooms
+        // outside spaces (D940), where the account's list has it.
+        if self.nav.tab == Tab::Outside && !model.outside_spaces.is_empty() {
+            let places: HashMap<u64, usize> = rooms.iter().map(|r| r.room).zip(0..).collect();
+            let listed = model.rooms.iter();
+            let outside = listed.filter(|e| model.outside_spaces.contains(&e.room));
+            top.extend(outside.map(|e| named_room(e, by_name)));
+            top.sort_by_key(|r| places.get(&r.room).copied().unwrap_or(usize::MAX));
+        }
         // The tab's own entries last, so their names are the ones kept.
         let names: HashMap<u64, &str> = model
             .rooms
@@ -1064,14 +1073,24 @@ impl Workspace {
             })
             .collect();
         let tab = tab.into();
-        let listed: Vec<(u64, RoomBadge)> = model
+        let mut listed: HashMap<u64, RoomBadge> = model
             .rooms
             .iter()
             .filter_map(|e| Some((e, *marked.badges.get(&e.room.0)?)))
             .filter(|(e, _)| room_list::tab_lists(tab, listed_facts(e), &lists))
             .map(|(e, badge)| (e.room.0, badge))
             .collect();
-        total_marks(&listed)
+        if tab == room_list::Tab::Outside {
+            // And those of the spaces it lists, each as its folded row has
+            // them: what is written in the space itself, and what is under it
+            // (D940, D454).
+            for space in &model.outside_spaces {
+                let own = marked.badges.get(&space.0);
+                listed.extend(own.map(|badge| (space.0, *badge)));
+                listed.extend(self.marks_under(account, marked, *space));
+            }
+        }
+        total_marks(&listed.into_iter().collect::<Vec<_>>())
     }
 
     /// What the row of `space` shows, `open` or folded, or its tab, which is

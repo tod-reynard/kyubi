@@ -162,6 +162,9 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         identities: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
+        space_moves: 0,
+        outside_spaces: Vec::new(),
+        order,
         tab_rooms: eyeball_im::Vector::new(),
         out: Vec::new(),
         deleted: Vec::new(),
@@ -2014,6 +2017,8 @@ mod settings;
 /// The status bar (`view_tests/status_bar.rs`, D420).
 mod status_bar;
 
+/// The rails being arranged (`view_tests/rails.rs`, D940, D941).
+mod rails;
 /// What notifies of messages on screen (`view_tests/sight.rs`, D508).
 mod sight;
 

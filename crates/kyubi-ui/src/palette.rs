@@ -281,6 +281,14 @@ pub struct Offer {
     pub everyone_counts: bool,
     /// Whether the navigator shows a space's tab.
     pub on_space: bool,
+    /// Whether a space that is not on the space rail is selected in the
+    /// navigator's list.
+    pub pinnable: bool,
+    /// Whether the shown space can move up, and down, on the space rail.
+    pub space_steps: [bool; 2],
+    /// Whether the browsed account can move left, and right, on the account
+    /// rail.
+    pub account_steps: [bool; 2],
     /// Whether the focused navigator has a space selected.
     pub space_selected: bool,
     /// Whether that room is muted for a while.
@@ -338,6 +346,9 @@ impl Offer {
             mutable: true,
             everyone_counts: true,
             on_space: true,
+            pinnable: true,
+            space_steps: [true; 2],
+            account_steps: [true; 2],
             space_selected: true,
             muted: true,
             muted_accounts: Vec::new(),

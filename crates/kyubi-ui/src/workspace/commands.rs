@@ -23,6 +23,7 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use super::changes::actions::ToggleFold;
 use super::completion;
 use super::drawings::actions::ToggleDrawing;
+use super::rails::OnRail;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::several_messages::MessageAct;
 use super::status::StatusLine;
@@ -61,10 +62,9 @@ impl Workspace {
     /// already typed, if one is given.
     pub(super) fn palette_offer(&self, query: Option<&str>, listing: Listing, cx: &App) -> Offer {
         let accounts = self
-            .accounts
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| !a.removed)
+            .live_accounts()
+            .into_iter()
+            .filter_map(|i| Some((i, self.accounts.get(i)?)))
             .map(|(i, a)| (i + 1, Text::new(|reader| a.name(reader).to_owned())))
             .collect();
         let profiles = self.listed_profiles(cx);
@@ -156,6 +156,12 @@ impl Workspace {
             mutable,
             everyone_counts: self.everyone_counts(),
             on_space: browsing && matches!(self.nav.tab, Tab::Space(_)),
+            pinnable: self.pinnable().is_some(),
+            space_steps: match self.nav.tab {
+                Tab::Space(space) => self.steps(OnRail::Space(space)),
+                Tab::Outside | Tab::Direct => [false; 2],
+            },
+            account_steps: self.steps(OnRail::Account(self.nav.account)),
             space_selected: self.panel_kind(self.layout.focused_panel())
                 == PanelKind::View(ViewKind::Navigator)
                 && self.nav_selected().is_some_and(|row| row.space),

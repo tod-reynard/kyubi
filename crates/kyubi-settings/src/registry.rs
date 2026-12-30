@@ -237,6 +237,10 @@ pub struct SettingMeta {
     /// Sealed settings keep such a value beside their text, where it wins.
     /// A setting that stops identifying anyone needs a move of what is kept.
     pub identifies: Option<bool>,
+    /// Whether the interface keeps the value by itself, such as a place
+    /// something was dragged to, so that the settings editor has no row for
+    /// it. A file may still hold it.
+    pub unlisted: bool,
     /// The scopes at which a non-empty value counts; `None` is every scope.
     pub nonempty_scopes: Option<&'static [Scope]>,
     /// Settings sync.

@@ -3836,6 +3836,19 @@ What M6 built is under Done. What is left of the rules in
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
 
+- [ ] The property test of the rails (RA-1 to RA-16, component 162;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      [D940, D941](docs/architecture.md#decision-records)), by neither
+      Verus role and by an agent that has not read the specification
+      functions of `kyubi-core::rail_order` (D77). What it covers is in
+      that table's row, "How the rails are arranged". With it the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)), over the mutants
+      that the ledger entry "How the rails are arranged, verified"
+      plans. Done when the tests stand in `kyubi-matrix` and `kyubi-ui`,
+      fail on the frozen stubs and pass on the proved bodies, and each
+      surviving mutant is fixed or explained.
+
 - [ ] The property test of which browser a link opens in
       ([verification.md §158](docs/verification.md#158-which-browser-a-link-opens-in),
       LB-1 to LB-14,
@@ -3937,19 +3950,6 @@ What M6 built is under Done. What is left of the rules in
       the test fails on the stub of the frozen specification and passes
       on the proved body, and each surviving mutant is fixed or
       explained.
-
-- [ ] The property test of the rails (RA-1 to RA-13, component 162;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
-      [D940, D941](docs/architecture.md#decision-records)), by neither
-      Verus role and by an agent that has not read the specification
-      functions of `kyubi-core::rail_order` (D77). What it covers is in
-      that table's row, "How the rails are arranged". With it the
-      independent mutation pass
-      ([D84](docs/architecture.md#decision-records)), over the mutants
-      that the ledger entry "How the rails are arranged, not verified"
-      plans. Done when the tests stand in `kyubi-matrix` and `kyubi-ui`,
-      fail on the frozen stubs and pass on the proved bodies, and each
-      surviving mutant is fixed or explained.
 
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves

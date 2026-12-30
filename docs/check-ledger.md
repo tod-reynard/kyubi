@@ -7420,6 +7420,27 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, `merged` of the room order runs out of its rlimit, wrong check
+
+- **Check**: Verus, the gate of `kyubi-core` with `--no-cheating`, in a
+  cloud container.
+- **Change under test**: how the rails are arranged (component 162), a
+  new module that `room_order` neither calls nor is called by.
+- **What failed**: "while loop: resource limit (rlimit) exceeded" for
+  the loop of `merged` in `room_order::sorting`, in every run with the
+  new module, its frozen spec with stub bodies included, and not in the
+  one run without it.
+- **Cause**: a proof near its limit. The loop proved a step of the merge
+  with four equalities of sequences and the loop's own facts in one
+  query, and another module in the crate changes the solver's context.
+- **Bug**: none.
+- **Follow-up**: none of its own. The repair of the entry of 2026-12-23
+  about the same loop, `lemma_merge_from_behind`, came to master first
+  and stands. What would find the next one: a run of the gate on a
+  frozen spec's commit, which the specifier did for the new module
+  alone.
+- **Model**: not recorded for `merged`.
+
 ### 2026-12-25, `a_verified_persons_change_holds_the_room_back` and others, wrong check
 
 - **Check**: `kyubi-matrix`'s unit tests with matrix-sdk's mock
@@ -8019,6 +8040,89 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: none; run these tests one to a process.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, nobody types in a room the account left, flake
+
+- **Check**: the tests of four crates on a trial merge of the rails with
+  the commit on `ci/landing`, in the cloud container, four at a time.
+- **Change under test**: the rails (D940, D941), which the test does not
+  touch.
+- **What failed**: `readers::nobody_types_in_a_room_the_account_left`,
+  once: "waited for Bob typing" for 30 seconds and got no typing event.
+  Eight runs of eight passed right after.
+- **Cause**: not found. The test queues the typing notice as soon as the
+  timeline is there; a sync that brings it before the actor listens for
+  typing notices would lose it.
+- **Bug**: not known. If that is the cause, the app loses a notice in
+  the same way, until the next one.
+- **Follow-up**: open, for whoever sees it again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, two features take `space n p`, slip
+
+- **Check**: the tests of `kyubi-ui`, `kyubi-matrix`, `kyubi-settings`
+  and `kyubi-e2e` on a trial merge of the rails with the commit on
+  `ci/landing`, in the cloud container.
+- **Change under test**: the rails (D940, D941).
+- **What failed**: `no_keys_mean_two_things_on_a_message` and
+  `each_presets_defaults_pass_the_startup_check`: the check of older
+  photos (D584), which was landing, binds `space n p` and
+  `space n shift-p` too. Git merged the two without a conflict.
+- **Cause**: features that wait for a landing do not see each other's
+  keys.
+- **Bug**: none, neither had landed.
+- **Follow-up**: the rails take `space n k` and `space n shift-k`, which
+  no waiting feature binds.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, six tests of the settings beside themselves, slip
+
+- **Check**: the whole workspace's tests, started twice by mistake with
+  one target directory, in the cloud container.
+- **Change under test**: the rails (D940, D941) merged with the commit
+  on `ci/landing`.
+- **What failed**: six tests of `kyubi-settings`, among them
+  `reformat::no_comment_changes_a_value` with "the old directory goes:
+  Directory not empty".
+- **Cause**: these tests keep their files under fixed names in
+  `CARGO_TARGET_TMPDIR`, so two runs with one target directory take each
+  other's files away. With one run all six pass.
+- **Bug**: none.
+- **Follow-up**: none; one test run to a target directory.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a test of the rails beside a new field, slip
+
+- **Check**: a build of the whole workspace's tests on a trial merge of
+  the rails with the commit on `ci/landing`, in the cloud container.
+- **Change under test**: the rails (D940, D941).
+- **What failed**: E0063 in `crates/kyubi-matrix/tests/rail.rs`: the
+  test's store named every field of `SpaceSetting`, and the rooms kept
+  out of messages to several rooms (D237), which were landing, add one.
+  Git merged the two without a conflict.
+- **Cause**: features that wait for a landing do not see each other's
+  fields.
+- **Bug**: none, neither had landed.
+- **Follow-up**: the test names the one field it sets and takes the rest
+  from `Default`, which compiles with and without the new field.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the rails miss an event, four lints and an inventory name, slip
+
+- **Check**: `check.yml` (clippy with pedantic lints, and the lint job
+  with the egress inventory's tests) and the first run of the whole
+  workspace's tests.
+- **Change under test**: the rails (D940, D941).
+- **What failed**: two test files of `kyubi-e2e` match every
+  `AccountEvent` and lacked the two new ones; four clippy hints; and row
+  62 of the inventory named a module where a function belongs. The
+  repair of the row was not run, and the next run of all tests failed on
+  the same test: the row also named a command with its type, which the
+  test takes for a function's path.
+- **Cause**: until then the branch had only been checked crate by crate,
+  without `kyubi-e2e`, and without clippy.
+- **Bug**: none.
+- **Follow-up**: none; the checks did what they are for.
 
 ### 2026-12-26, the panel at a link against the rules for every action, real
 

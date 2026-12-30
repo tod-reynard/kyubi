@@ -259,7 +259,8 @@ impl<E: Styled> InCorner for E {}
 /// A bar at the edge of a panel: a header, tabs, a rail.
 pub trait BarGround: Styled + ParentElement + Sized {
     /// The ground of a bar that lies `at` one or two corners of its panel,
-    /// and has a line on the side away from them. It is as round there as the
+    /// and has a line on the side away from them: below or above it with two
+    /// corners, and at its right with one. It is as round there as the
     /// panel, also where the bar is less than two corners wide, to which GPUI
     /// would hold an element's own. Called before the bar gets its children.
     #[must_use]
@@ -287,15 +288,14 @@ pub trait BarGround: Styled + ParentElement + Sized {
                 });
             },
         );
-        let line = outline();
-        self.child(
-            ground
-                .absolute()
-                .top_0()
-                .left_0()
-                .right(if above { px(0.) } else { -line })
-                .bottom(if above { -line } else { px(0.) }),
-        )
+        let two = (at.top_left && at.top_right) || (at.bottom_left && at.bottom_right);
+        let ground = ground.absolute().inset_0();
+        let line = -outline();
+        self.child(match (two, above) {
+            (false, _) => ground.right(line),
+            (true, true) => ground.bottom(line),
+            (true, false) => ground.top(line),
+        })
     }
 }
 

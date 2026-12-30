@@ -101,8 +101,8 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
                 .expect("the store takes them");
             let _gone = given.taken.send(None);
         }
-        // This test asks for no report, and clears no room.
-        RoomRequest::Report(_) => {}
+        // This test asks for no report, clears no room and moves no space.
+        RoomRequest::Report(_) | RoomRequest::EditSpaces(_) => {}
         RoomRequest::Edit(edit) => {
             let RoomEditKind::Change(changes) = &edit.kind else {
                 return;

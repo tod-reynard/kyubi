@@ -380,6 +380,8 @@ impl Kyubi {
                 }
                 AccountEvent::State(_)
                 | AccountEvent::Spaces(_)
+                | AccountEvent::OutsideSpaces(_)
+                | AccountEvent::SpaceOrderNotShared
                 | AccountEvent::TabRooms { .. }
                 | AccountEvent::Verification { .. }
                 | AccountEvent::Recovery(_)

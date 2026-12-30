@@ -187,6 +187,9 @@ pub const ACCOUNT_REMOVAL_BEGAN: &str = "account.removal_began";
 /// An account was put in another profile (D242), or its move failed and it
 /// stays where it was.
 pub const ACCOUNT_MOVED: &str = "account.moved";
+/// The accounts of a profile got a new order (D941), or it could not be
+/// written and they stay in the old one.
+pub const ACCOUNT_ARRANGED: &str = "account.arranged";
 /// The accounts of a profile that is renamed or deleted were put in another
 /// (D243, D244); `accounts` counts them and `written` is `yes`, `no` or
 /// `unknown`.
@@ -242,6 +245,9 @@ pub const ACCOUNT_SERVER_FACTS: &str = "account.server_facts";
 pub const ACCOUNT_SERVICES_STARTED: &str = "account.services_started";
 /// A feature module's services were stopped; `module` is its ID.
 pub const ACCOUNT_SERVICES_STOPPED: &str = "account.services_stopped";
+/// The homeserver answered the request that shares a space's place on the
+/// rail (D940), or no answer came.
+pub const ACCOUNT_SPACE_ORDER_SENT: &str = "account.space_order_sent";
 /// A page of a space's hierarchy was asked for under a permit; `ok` says
 /// whether the request succeeded and `end` whether the last page is loaded.
 pub const ACCOUNT_HIERARCHY_PAGED: &str = "account.hierarchy_paged";
@@ -1023,6 +1029,11 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ok", "boolean")],
     },
     EventDecl {
+        name: ACCOUNT_ARRANGED,
+        level: "info|warn",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_REMOVAL_BEGAN,
         level: "info",
         fields: &[("kind", "string"), ("keep_settings", "boolean")],
@@ -1128,6 +1139,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_SERVICES_STOPPED,
         level: "debug",
         fields: &[("module", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_SPACE_ORDER_SENT,
+        level: "debug|warn",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_HIERARCHY_PAGED,

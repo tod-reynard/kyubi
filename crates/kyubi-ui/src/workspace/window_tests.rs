@@ -13,9 +13,13 @@ use kyubi_core::rich_text::Rgb;
 use kyubi_core::see_through::{Can, Transparency};
 use kyubi_core::theme::{Need, meets};
 use kyubi_core::theme_lookup::{Contrast, readable};
+use kyubi_matrix::storage::AcctId;
+use kyubi_settings::groups::AccountRail;
 
 use super::Workspace;
+use super::session_tests::quiet;
 use super::stage_tests::{Config, show, staged};
+use super::view_tests::model;
 use crate::os_window::{SystemWindow, report};
 use crate::settings::SettingsGlobal;
 use crate::theme::{Mark, Place, Tokens, tinted, to_rgb};
@@ -309,6 +313,85 @@ fn the_shape_changes_no_opacity(cx: &mut TestAppContext) {
                 looked += 1;
             }
             assert!(looked > 1, "the navigator and the centre are drawn");
+        }
+    }
+}
+
+/// Where the account rail, the space rail and the rooms meet, each pixel has
+/// one ground and at most a line on it, with the account rail at the top or
+/// at the bottom (D941), and so has each round corner, with nothing outside
+/// of its arc.
+#[gpui::test]
+fn the_navigators_parts_meet_without_a_gap(cx: &mut TestAppContext) {
+    for (side, gaps) in [
+        (AccountRail::Top, 0),
+        (AccountRail::Top, 10),
+        (AccountRail::Bottom, 0),
+        (AccountRail::Bottom, 10),
+    ] {
+        let profile = format!(
+            r#"{{ "appearance.window.effect": "blur", "appearance.window.keep_readable": false,
+                "appearance.window.opacity": 80, "appearance.window.navigator_opacity": 50,
+                "appearance.shape.gaps": {gaps}, "appearance.shape.panel_corners": 24 }}"#
+        );
+        let (ws, cx) = window(&profile, system(), cx);
+        let p = ws.update(cx, |ws, cx| {
+            let mut account = model(quiet(AcctId::new_random()), 0);
+            account.navigator.account_rail = side;
+            ws.accounts.push(account);
+            cx.notify();
+            ws.layout.find(ViewKind::Navigator.key())
+        });
+        cx.run_until_parked();
+        let p = p.expect("a navigator").raw();
+        let t = tokens(&ws, cx);
+        let strip = cx.debug_bounds(format!("rail-{p}-strip").leak());
+        let strip = strip.expect("the account rail is drawn");
+        let card = cx.debug_bounds("region-left").expect("it is drawn");
+        let at_top = side == AccountRail::Top;
+        assert_eq!(strip.center().y < card.center().y, at_top);
+        let covered = covers(cx);
+        let lined = 1. - 0.5 * (1. - t.divider.a);
+        let look = |x: f32, y: f32| {
+            let there = covered(x, y);
+            let one = there > 0.49 && there < lined + 0.01;
+            assert!(one, "{side:?} {gaps} at {x}, {y}: {there}");
+        };
+        let seam = f32::from(if at_top { strip.bottom() } else { strip.top() });
+        let (left, right) = (f32::from(strip.left()), f32::from(strip.right()));
+        for step in 0_u8..12 {
+            let away = f32::from(step) / 2. - 2.75;
+            look(right - 4., seam + away);
+            // Across the line between the space rail and the rooms, next to
+            // the account rail and as far from it as it goes.
+            let (near, far) = if at_top {
+                (seam + 1.5, f32::from(card.bottom()) - 1.5)
+            } else {
+                (seam - 1.5, f32::from(card.top()) + 1.5)
+            };
+            look(left + 48. + away, near);
+            look(left + 48. + away, far);
+        }
+        if gaps > 0 {
+            let gap = t.in_gaps().map_or(0., |colour| colour.a);
+            for (corner, across, down) in [
+                (card.origin, 1., 1.),
+                (card.top_right(), -1., 1.),
+                (card.bottom_left(), 1., -1.),
+                (card.bottom_right(), -1., -1.),
+            ] {
+                let at = |inwards: f32| {
+                    let (x, y) = (f32::from(corner.x), f32::from(corner.y));
+                    covered(x + across * inwards, y + down * inwards)
+                };
+                for outside in [2., 5.] {
+                    let there = at(outside);
+                    let bare = (there - gap).abs() < 0.01;
+                    assert!(bare, "{side:?} {outside} {corner:?}: {there}");
+                }
+                // An avatar may be there already.
+                assert!(at(10.) > 0.49, "{side:?} {corner:?}");
+            }
         }
     }
 }

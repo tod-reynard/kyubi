@@ -173,6 +173,8 @@ mod put_out;
 mod quiet;
 #[path = "../quotes.rs"]
 mod quotes;
+#[path = "../rail.rs"]
+mod rail;
 #[path = "../read_only.rs"]
 mod read_only;
 #[path = "../readers.rs"]

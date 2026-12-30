@@ -715,6 +715,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("shift-a", navigator::PrevAccount, NAV),
         bare("]", navigator::NextTab, NAV),
         bare("[", navigator::PrevTab, NAV),
+        // As the brackets step along the rails, shifted they move what is
+        // shown there (D940, D941); a line moves with `alt` elsewhere.
+        bare("}", navigator::MoveSpaceDown, NAV),
+        bare("{", navigator::MoveSpaceUp, NAV),
+        all("alt-down", navigator::MoveSpaceDown, NAV),
+        all("alt-up", navigator::MoveSpaceUp, NAV),
+        bare(">", navigator::MoveAccountRight, NAV),
+        bare("<", navigator::MoveAccountLeft, NAV),
         all("enter", navigator::Open, NAV),
         all("shift-enter", navigator::OpenTab, NAV),
         bare("o", navigator::Open, NAV),
@@ -737,6 +745,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n v", navigator::ToggleRows, WS),
         vim("space n a", navigator::ToggleFollow, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
+        vim("space n k", navigator::PinSpace::default(), WS),
+        vim("space n shift-k", navigator::UnpinSpace::default(), WS),
+        vim("space n b", navigator::ToggleAccountRail, WS),
         bare("m", navigator::OpenMessages::default(), NAV),
         bare("shift-m", navigator::OpenMessages { space: true }, NAV),
         bare("v", navigator::OpenRight, NAV),
@@ -2319,12 +2330,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     rows.extend(text_rows());
     // The space browser's bindings are the spaces module's
     // (`kyubi-feature-spaces`), loaded after these.
-    // `1` to `9` browse that account of the rail.
+    // `1` to `9` browse the account at that place of the rail.
     rows.extend(
         DIGITS
             .into_iter()
             .zip(1..)
-            .map(|(digit, account)| yields(digit, navigator::BrowseAccount { account }, NAV)),
+            .map(|(digit, place)| yields(digit, navigator::BrowseNthAccount { place }, NAV)),
     );
     // On a message the digits are counts with Vim's keys (D561).
     for row in &mut rows {

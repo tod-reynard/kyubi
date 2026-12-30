@@ -301,6 +301,42 @@ fn the_account_book_labels_orders_and_seals_new_accounts() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// An account moved among those of its profile takes its place there and in
+/// the sealed file, and no account of another profile changes (RA-10).
+#[test]
+fn an_account_is_moved_among_those_of_its_profile() {
+    let dir = scratch("book-arrange");
+    let store = FileStore::new(&dir.join("credentials")).unwrap();
+    let book = AccountBook::open(&store, &dir).unwrap();
+    let ids: Vec<AcctId> = (0..4).map(|_| AcctId::new_random()).collect();
+    for (id, profile) in ids.iter().zip(["default", "work", "default", "default"]) {
+        book.add(*id, "http://127.0.0.1:1", NetworkPolicy::Direct, profile)
+            .unwrap();
+    }
+    let [a, other, b, c] = ids[..] else {
+        unreachable!("four were added")
+    };
+
+    let placed = book.arrange(c, a).unwrap();
+    assert_eq!(placed, Some(vec![(c, 0), (a, 2), (b, 3)]));
+    let order_of = |book: &AccountBook, acct| {
+        let accounts = book.registry().unwrap().accounts;
+        accounts.iter().find(|e| e.acct == acct).unwrap().order
+    };
+    let reopened = AccountBook::open(&store, &dir).unwrap();
+    assert_eq!(
+        [c, a, b, other].map(|id| order_of(&reopened, id)),
+        [0, 2, 3, 1]
+    );
+
+    // Another profile's account is no place to move to, nor is one that is
+    // not there.
+    assert_eq!(book.arrange(a, other).unwrap(), None);
+    assert_eq!(book.arrange(a, AcctId::new_random()).unwrap(), None);
+    assert_eq!(order_of(&book, a), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Without its state key, an existing registry is set aside untouched and
 /// a fresh one started, never silently dropped (ST-8). A registry that is
 /// there with its key but does not open is an error, never replaced.

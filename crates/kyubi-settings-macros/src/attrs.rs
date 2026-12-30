@@ -65,6 +65,9 @@ pub(crate) struct FieldAttrs {
     /// `identifies = true` or `false`: whether a value can say who the user
     /// is, or name a room or a person.
     pub(crate) identifies: Option<bool>,
+    /// `unlisted`: the interface keeps the value, and the settings editor
+    /// has no row for it.
+    pub(crate) unlisted: bool,
     pub(crate) nonempty_scopes: Option<Vec<String>>,
     pub(crate) sync: String,
     pub(crate) storage: String,
@@ -166,6 +169,7 @@ pub(crate) fn field_attrs(attrs: &[Attribute], span: Span) -> syn::Result<FieldA
         session: false,
         restricted: false,
         identifies: None,
+        unlisted: false,
         nonempty_scopes: None,
         sync: "never".to_owned(),
         storage: "files".to_owned(),
@@ -216,6 +220,8 @@ pub(crate) fn field_attrs(attrs: &[Attribute], span: Span) -> syn::Result<FieldA
                 out.restricted = true;
             } else if path.is_ident("identifies") {
                 out.identifies = Some(meta.value()?.parse::<syn::LitBool>()?.value);
+            } else if path.is_ident("unlisted") {
+                out.unlisted = true;
             } else if path.is_ident("nonempty_scopes") {
                 let list = lit_str_list(meta.value()?)?;
                 let mut scopes = Vec::new();
@@ -243,7 +249,8 @@ pub(crate) fn field_attrs(attrs: &[Attribute], span: Span) -> syn::Result<FieldA
             } else {
                 return Err(meta.error(
                     "unknown key: expected max_scope, merge, safe, effect, session, restricted, \
-                     identifies, nonempty_scopes, sync, storage, tags, keywords, order or renamed_to",
+                     identifies, unlisted, nonempty_scopes, sync, storage, tags, keywords, order or \
+                     renamed_to",
                 ));
             }
             Ok(())

@@ -1900,6 +1900,26 @@ Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
 to one `-L dependency=`.
 ```
 
+### Findings of 2026-12-25, the rails
+
+Found while how the rails are arranged (component 162) was proved, at
+the pinned release.
+
+- **A new module can break another module's proof.** The frozen spec of
+  `rail_order` made a loop of `room_order::sorting` run out of its
+  rlimit, though neither uses the other. A focused run of the new module
+  does not show it; the gate over the whole crate does. A step of its
+  own as a lemma cured it (`lemma_merge_step`).
+- **Hints trimmed in a run outside the crate can be missing in it.** Of
+  160 hints that `verus` on the module's own files did not need, the
+  gate needed two again. Trim there, since a run takes 10 s, and then
+  run the gate.
+- **A module with submodules runs outside cargo through symlinks**: a
+  root file with `pub mod rail_order;` beside links to `rail_order.rs`
+  and to the directory `rail_order`, and a stub for each import.
+- **`<[T]>::to_vec` has no specification.** `settings::bytes_copy`
+  copies a byte string, and the crate may use it.
+
 ### Findings of 2026-12-25, quick reactions
 
 Found by the verus-prover's run on QR-1 to QR-10, at the pinned release;

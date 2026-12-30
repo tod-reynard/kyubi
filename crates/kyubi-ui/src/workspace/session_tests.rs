@@ -757,7 +757,7 @@ impl AccountHandle for Quiet {
     }
 }
 
-fn quiet(acct: AcctId) -> Arc<dyn AccountHandle> {
+pub(super) fn quiet(acct: AcctId) -> Arc<dyn AccountHandle> {
     Arc::new(Quiet(acct))
 }
 

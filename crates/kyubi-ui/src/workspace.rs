@@ -296,6 +296,7 @@ pub use theme_editor::{ThemeEditorSnap, ThemeRowSnap};
 pub use theme_fonts::ThemeFontsSnap;
 mod questions;
 mod quotes;
+mod rails;
 pub use poll_dialog::PollDraftSnap;
 mod own_deleted;
 mod put_out;
@@ -813,6 +814,8 @@ pub struct Workspace {
     closed_browsers: HashMap<u64, space_browser::ClosedBrowser>,
     /// The drag that is on (`drag.rs`).
     drag: drag::DragUi,
+    /// The rails being arranged (D940, D941).
+    rails: rails::RailsUi,
     /// The key that is down (`held_keys.rs`).
     held_keys: std::rc::Rc<std::cell::RefCell<held_keys::HeldKeys>>,
     /// The messages' text the window's selection takes in
@@ -1191,6 +1194,7 @@ impl Workspace {
             browsers: HashMap::new(),
             closed_browsers: HashMap::new(),
             drag: drag::DragUi::default(),
+            rails: rails::RailsUi::default(),
             held_keys,
             picked: text_select::Picked::default(),
             text_end: row_notes::TextEnd::default(),
@@ -1830,6 +1834,7 @@ impl Workspace {
             policy,
             acct: start.acct,
             handle: start.handle,
+            order: start.added.order,
             label: start.added.label,
             user_id: start.user_id,
             profile: start.profile,
@@ -1855,6 +1860,8 @@ impl Workspace {
             own_profile: None,
             gone: Vec::new(),
             strip: eyeball_im::Vector::new(),
+            space_moves: 0,
+            outside_spaces: Vec::new(),
             tab_rooms: eyeball_im::Vector::new(),
             out: Vec::new(),
             deleted: Vec::new(),
@@ -3232,10 +3239,9 @@ impl Workspace {
                 Some(ModelSnap::Navigator {
                     account: browsed.map(|_| self.nav.account + 1),
                     rail: self
-                        .accounts
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, a)| !a.removed)
+                        .live_accounts()
+                        .into_iter()
+                        .filter_map(|i| Some((i, self.accounts.get(i)?)))
                         .map(|(i, a)| RailSnap {
                             account: i + 1,
                             label: a.label.clone(),
@@ -4597,6 +4603,7 @@ impl Render for Workspace {
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(self.rem));
         self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(self.rem).into());
         self.settle_drag(cx);
+        self.settle_rail_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_link_panel();
         self.reconcile_navigator(window, cx);
@@ -5371,6 +5378,50 @@ impl Render for Workspace {
                 let index = a.account.checked_sub(1).unwrap_or(usize::MAX);
                 this.browse_account(index, cx);
                 this.turned_to(index, Cause::Chosen, cx);
+            }))
+            .on_action(
+                cx.listener(|this, a: &nav_actions::BrowseNthAccount, w, cx| {
+                    this.show_navigator(w, cx);
+                    this.browse_nth_account(a.place, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &nav_actions::MoveAccount, _, cx| {
+                this.move_account(a, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &nav_actions::MoveAccountLeft, w, cx| {
+                    this.show_navigator(w, cx);
+                    this.step_browsed_account(Step::Prev, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &nav_actions::MoveAccountRight, w, cx| {
+                    this.show_navigator(w, cx);
+                    this.step_browsed_account(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &nav_actions::ToggleAccountRail, w, cx| {
+                    this.show_navigator(w, cx);
+                    this.toggle_account_rail(cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &nav_actions::MoveSpace, _, cx| {
+                this.move_space(a, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::MoveSpaceUp, w, cx| {
+                this.show_navigator(w, cx);
+                this.step_space(Step::Prev, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::MoveSpaceDown, w, cx| {
+                this.show_navigator(w, cx);
+                this.step_space(Step::Next, cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::PinSpace, _, cx| {
+                this.pin_space(a, cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::UnpinSpace, _, cx| {
+                this.unpin_space(a, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::NextTab, w, cx| {
                 this.show_navigator(w, cx);
@@ -7100,6 +7151,13 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::TorRequired => {
                 this.status = Some(TOR_REQUIRED.into());
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::SpaceOrderNotShared => {
+                this.status = Some(StatusLine::failed(
+                    "The homeserver did not take the order of the spaces: it stays on this \
+                     computer",
+                ));
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::DatabaseShut => {

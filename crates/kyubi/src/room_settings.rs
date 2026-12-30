@@ -22,8 +22,8 @@
 
 use gpui::{App, AsyncApp, BorrowAppContext as _};
 use kyubi_matrix::account::room_settings::{
-    RoomEdit, RoomEditKind, RoomLookup, RoomRefusal, RoomReportRequest, RoomRequest, RoomsGiven,
-    RoomsLookup, RoomsOwn, SpaceSetting, SpacesLookup,
+    RoomChange, RoomEdit, RoomEditKind, RoomLookup, RoomRefusal, RoomReportRequest, RoomRequest,
+    RoomsGiven, RoomsLookup, RoomsOwn, SpaceSetting, SpacesEdit, SpacesLookup,
 };
 use kyubi_matrix::storage::rooms::RoomsRead;
 use kyubi_settings::edit::EditOp;
@@ -59,6 +59,12 @@ pub(crate) fn serve(mut requests: mpsc::UnboundedReceiver<RoomRequest>, cx: &mut
                 RoomRequest::Edit(edit) => {
                     if let Some(settings) = cx.try_global::<SettingsGlobal>() {
                         let text = edited(&settings.0, &edit);
+                        let _gone = edit.reply.send(text);
+                    }
+                }
+                RoomRequest::EditSpaces(edit) => {
+                    if let Some(settings) = cx.try_global::<SettingsGlobal>() {
+                        let text = edited_spaces(&settings.0, &edit);
                         let _gone = edit.reply.send(text);
                     }
                 }
@@ -178,25 +184,49 @@ fn edited(settings: &Settings, edit: &RoomEdit) -> Result<Zeroizing<String>, Roo
             settings.accept_room_text(&edit.account, &target, &typed.typed, base)
         }
         RoomEditKind::Change(changes) => {
-            let edits: Vec<Edit> = changes
-                .iter()
-                .map(|change| Edit {
-                    target: target.clone(),
-                    condition: None,
-                    key: change.key.clone(),
-                    op: match &change.value {
-                        Some(value) => EditOp::Set(value.clone()),
-                        None => EditOp::Remove,
-                    },
-                })
-                .collect();
+            let edits: Vec<Edit> = changes.iter().map(|c| of(&target, c)).collect();
             settings.edit_rooms(&edit.account, &edits)
         }
     };
-    text.map(Zeroizing::new).map_err(|refused| match refused {
+    text.map(Zeroizing::new).map_err(refusal)
+}
+
+/// The account's room settings with changes made in several spaces, or why
+/// they are refused.
+fn edited_spaces(settings: &Settings, edit: &SpacesEdit) -> Result<Zeroizing<String>, RoomRefusal> {
+    let mut edits = Vec::new();
+    for (space, changes) in &edit.changes {
+        let target = Target::Space {
+            account: edit.account.clone(),
+            space: space.to_string(),
+        };
+        edits.extend(changes.iter().map(|change| of(&target, change)));
+    }
+    settings
+        .edit_rooms(&edit.account, &edits)
+        .map(Zeroizing::new)
+        .map_err(refusal)
+}
+
+/// Why the store refused a change, as the actor is told.
+fn refusal(refused: WriteError) -> RoomRefusal {
+    match refused {
         WriteError::Conflict => RoomRefusal::Changed,
         refused => RoomRefusal::Because(refused.to_string()),
-    })
+    }
+}
+
+/// A change of one setting of a room or a space, as the store takes it.
+fn of(target: &Target, change: &RoomChange) -> Edit {
+    Edit {
+        target: target.clone(),
+        condition: None,
+        key: change.key.clone(),
+        op: match &change.value {
+            Some(value) => EditOp::Set(value.clone()),
+            None => EditOp::Remove,
+        },
+    }
 }
 
 /// Gives the settings editor the report of a room's settings, which names no
@@ -221,7 +251,7 @@ mod tests {
     use kyubi_core::egress::NetworkPolicy;
     use kyubi_core::network::EnvFindings;
     use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph, System};
-    use kyubi_matrix::account::room_settings::{RoomChange, TypedText};
+    use kyubi_matrix::account::room_settings::TypedText;
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_settings::schema::FileFormat;
     use kyubi_settings::store::{AccountInfo, Options};
