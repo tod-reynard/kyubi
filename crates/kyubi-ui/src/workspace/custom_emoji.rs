@@ -35,7 +35,6 @@ use tokio::sync::mpsc;
 use super::Workspace;
 use super::previews::Shown;
 use super::rich_rows::pill_pieces;
-use crate::palette::fold;
 use crate::picture::{Cut, Picture, paint_whole, pictured};
 use crate::theme::scaled;
 
@@ -137,54 +136,6 @@ pub(super) fn from_pack(pack: &ImagePack) -> String {
         None if pack.own => "From your pack".to_owned(),
         None => "From an unnamed pack".to_owned(),
     }
-}
-
-/// The pictures of `packs` that `takes` whose name `query` stands in, or with
-/// `words` whose description, the best first (D551). Each picture is there once, by its pack and its place in it.
-pub(super) fn found(
-    packs: &[ImagePack],
-    takes: fn(&PackImage) -> bool,
-    query: &str,
-    words: bool,
-) -> Vec<(usize, usize)> {
-    // A name has `_` where a person types a space.
-    let plain = |text: &str| fold(&text.replace('_', " "));
-    let query = plain(query);
-    let holds = |text: &[u32]| query.is_empty() || text.windows(query.len()).any(|w| w == query);
-    let (texts, held): (Vec<_>, Vec<_>) = packs
-        .iter()
-        .enumerate()
-        .flat_map(|(n, pack)| {
-            let images = pack.images.iter().enumerate();
-            images.map(move |(at, image)| (n, at, image))
-        })
-        .filter(|(.., image)| takes(image))
-        .map(|one| {
-            let more = if words { &*one.2.description } else { "" };
-            ((plain(&one.2.shortcode), plain(more)), one)
-        })
-        .filter(|((name, more), _)| holds(name) || holds(more))
-        .unzip();
-    let best = crate::matching::best_named(&query, texts).into_iter();
-    let mut found: Vec<_> = best.filter_map(|at| held.get(at).copied()).collect();
-    let mut seen = HashSet::new();
-    found.retain(|(.., image)| seen.insert(image.picture));
-    found.into_iter().map(|(n, at, _)| (n, at)).collect()
-}
-
-/// How many of the pictures `found` for `query` go before Unicode's emoji:
-/// those called exactly that, unless an emoji of Unicode's has the very
-/// short code. The others stand behind Unicode's.
-pub(super) fn before_unicode(packs: &[ImagePack], found: &[(usize, usize)], query: &str) -> usize {
-    if crate::emoji_table::with_code(query).is_some() {
-        return 0;
-    }
-    let query = fold(query);
-    let named = |(n, at): &&(usize, usize)| {
-        let image = packs.get(*n).and_then(|pack| pack.images.get(*at));
-        image.is_some_and(|image| fold(&image.shortcode) == query)
-    };
-    found.iter().take_while(named).count()
 }
 
 /// A picture that is there or on its way, in its place; none for one that
@@ -459,60 +410,25 @@ mod tests {
     use std::sync::Arc;
 
     use gpui::{Bounds, point, px, size};
-    use kyubi_matrix::account::image_packs::{ImagePack, PackImage, Stated};
-    use kyubi_matrix::account::previews::PreviewKey;
+    use kyubi_matrix::account::image_packs::ImagePack;
 
-    use super::{before_unicode, found, pack_name, within};
+    use super::{pack_name, within};
 
-    fn pack(name: Option<&str>, own: bool, images: &[(u64, &str, &str, bool)]) -> ImagePack {
-        let images = images
-            .iter()
-            .map(|(key, name, description, emoji)| PackImage {
-                uri: format!("mxc://example.org/{key}").into(),
-                picture: PreviewKey(*key),
-                shortcode: (*name).into(),
-                description: (*description).into(),
-                emoji: *emoji,
-                sticker: !emoji,
-                stated: Stated::default(),
-            });
+    fn pack(name: Option<&str>, own: bool) -> ImagePack {
         ImagePack {
             name: name.map(Arc::from),
             own,
-            images: images.collect(),
+            images: Vec::new().into(),
         }
     }
 
-    /// A picture is found by its name before one by its description, once
-    /// however many packs have it, and only where it is of use.
     #[test]
-    fn a_picture_is_found_by_its_name_and_its_description() {
+    fn a_pack_is_called_by_its_name() {
         let packs = [
-            pack(
-                Some("Foxes"),
-                false,
-                &[
-                    (1, "sleepy", "a fox that sleeps", true),
-                    (2, "fox_sticker", "", false),
-                ],
-            ),
-            pack(
-                None,
-                true,
-                &[(3, "fox", "", true), (4, "red_fox", "", true)],
-            ),
-            pack(None, false, &[(3, "fox", "", true)]),
+            pack(Some("Foxes"), false),
+            pack(None, true),
+            pack(None, false),
         ];
-        let emoji = |query, words| found(&packs, |image| image.emoji, query, words);
-        assert_eq!(emoji("fox", false), [(1, 0), (1, 1)]);
-        assert_eq!(emoji("FOX", true), [(1, 0), (1, 1), (0, 0)]);
-        assert_eq!(emoji("", false), [(0, 0), (1, 0), (1, 1)]);
-        assert_eq!(emoji("fx", true), []);
-        let first = |query| before_unicode(&packs, &emoji(query, false), query);
-        assert_eq!((first("fox"), first("Fox"), first("fo")), (1, 1, 0));
-        let known = [pack(None, false, &[(5, "tada", "", true)])];
-        assert_eq!(before_unicode(&known, &[(0, 0)], "tada"), 0);
-        assert_eq!(found(&packs, |image| image.sticker, "fox", false), [(0, 1)]);
         let names: Vec<_> = packs.iter().map(pack_name).collect();
         assert_eq!(names, ["Foxes", "Your pack", "Unnamed pack"]);
     }

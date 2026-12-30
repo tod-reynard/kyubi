@@ -3,12 +3,14 @@
 
 //! What the lists that search names hand the core (D551): how well a name
 //! fits what is typed, and the order that gives, is
-//! `kyubi_core::keys::rank`'s and `rank_named`'s (KT-23 to KT-27). Here the
+//! `kyubi_core::keys::rank`'s and `rank_named`'s (KT-23 to KT-27), and for
+//! the emoji `kyubi_core::emoji_search`'s (D517, ES-1 to ES-8). Here the
 //! spaces at the ends of what is typed go, and the signs a name begins with
 //! where what is typed begins with a letter or a digit, so that `gen` finds
 //! "#general" and an emoji before a name by their start (EX-3: which
 //! characters are letters is Unicode's).
 
+use kyubi_core::emoji_search::{Match, emoji_found};
 use kyubi_core::keys::{Named, rank, rank_named};
 
 /// Whether a code point is a letter or a digit of any script.
@@ -48,14 +50,28 @@ pub(crate) fn best_named(
     entries: impl IntoIterator<Item = (Vec<u32>, Vec<u32>)>,
 ) -> Vec<usize> {
     let query = trimmed(query);
-    let entries: Vec<Named> = entries
+    rank_named(query, &named(query, entries))
+}
+
+/// The emoji among `entries` that fit `query`, which may miss letters or have
+/// a slip, the best first and equals as they stand; all of them case-folded.
+pub(crate) fn best_emoji(
+    query: &[u32],
+    entries: impl IntoIterator<Item = (Vec<u32>, Vec<u32>)>,
+) -> Vec<Match> {
+    let query = trimmed(query);
+    emoji_found(query, &named(query, entries))
+}
+
+/// Entries of a name and another text, as the core takes them for `query`.
+fn named(query: &[u32], entries: impl IntoIterator<Item = (Vec<u32>, Vec<u32>)>) -> Vec<Named> {
+    entries
         .into_iter()
         .map(|(name, other)| Named {
             name: unmarked(query, &name),
             other,
         })
-        .collect();
-    rank_named(query, &entries)
+        .collect()
 }
 
 #[cfg(test)]

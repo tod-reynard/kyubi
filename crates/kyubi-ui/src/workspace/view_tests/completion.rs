@@ -614,6 +614,39 @@ fn a_messages_sender_is_mentioned(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "@Dave 🎉");
 }
 
+/// A short code with letters left out is taken like a right one. After a
+/// slip the menu shows what was probably meant and selects nothing: `enter`
+/// sends the text as it is, `tab` takes the first, and the arrows select.
+#[gpui::test]
+fn a_mistyped_short_code_is_offered(cx: &mut TestAppContext) {
+    let mut w = Window::whole(cx, false);
+    w.write();
+    w.typed(":thmbup");
+    let menu = w.menu().expect("a menu");
+    assert_eq!((menu.0[0].as_str(), menu.1), ("👍, +1", 1));
+    w.keys("enter");
+    assert_eq!(w.text(), "👍 ");
+    w.typed(":thumsbup");
+    let menu = w.menu().expect("a menu");
+    assert_eq!((menu.0[0].as_str(), menu.1), ("👍, +1", 0));
+    w.keys("tab");
+    assert_eq!(w.text(), "👍 👍 ");
+    w.typed(":haert");
+    w.keys("down");
+    assert_eq!(w.menu().expect("a menu").1, 1);
+    w.keys("up");
+    let menu = w.menu().expect("a menu");
+    assert_eq!(menu.1, menu.0.len(), "from the first to the last");
+    w.keys("down enter");
+    assert_eq!(w.text(), "👍 👍 ❤\u{FE0F} ");
+    w.typed(":haert");
+    w.keys("enter");
+    assert_eq!(w.asked().sent[0].text, "👍 👍 ❤\u{FE0F} :haert");
+    // Its colon closes no code that has a slip.
+    w.each(":thumsbup:");
+    assert_eq!(w.text(), ":thumsbup:");
+}
+
 /// The picker of a composer: the common emoji and then every other by
 /// category, the filter, the arrows, `shift-enter` for more, what was
 /// picked first the next time, and `escape`.

@@ -138,6 +138,7 @@ mod edge_tests;
 mod edges;
 mod emoji_large;
 mod emoji_picker;
+mod emoji_search;
 mod escape;
 #[cfg(test)]
 mod extents_tests;
