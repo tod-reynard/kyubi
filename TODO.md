@@ -3952,13 +3952,15 @@ What M6 built is under Done. What is left of the rules in
       mutant is fixed or explained.
 
 - [ ] The property test of see-through surfaces, component 171 (TW-1 to
-      TW-15;
+      TW-16;
       [verification.md §171](docs/verification.md#171-see-through-surfaces),
-      [D883, D884, D1000, D1002, D1004, D1008](docs/architecture.md#decision-records)),
+      [D883, D884, D1000, D1002, D1004, D1008, D1133](docs/architecture.md#decision-records)),
       and its independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). TW-1 to TW-15 are
-      verified since 2026-12-26, with what D1008 changed. Left: the test
-      that the row "See-through surfaces" of
+      ([D84](docs/architecture.md#decision-records)). TW-1 to TW-14 are
+      verified since 2026-12-26, with what D1008 changed; TW-15 as D1133
+      changed it and TW-16 are specified since 2026-12-27 and not
+      proved. Left: the audit of those two (D89), the test that the row
+      "See-through surfaces" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, by neither Verus role and by somebody who has not read
       the specification functions (D77), and the mutants its ledger

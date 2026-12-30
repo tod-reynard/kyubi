@@ -340,7 +340,7 @@ attempt, successful or not, is recorded in
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 193 | Emoji that are found | `kyubi-core::emoji_search` | ES-1 to ES-8 | An emoji whose short code or name holds what is typed in one piece is found as every list finds it (KT-23, KT-27), and before all others; behind these stand those that have its letters in their order from the start of a word, and those one slip away (a wrong letter, a letter too many, two switched), in the order of eight more steps; no letter is left out of fewer than three letters or of one repeated letter, and no slip is forgiven in fewer than four; letters further apart than twice their number are listed only where there is nothing else; each match says whether it is near, so that `enter` takes no far one ([D517](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
-| 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-15 | A window is see-through only where that is asked for and the system can draw it, no picture is drawn behind everything in it, high contrast is off or the effect is wanted there too, and the system's transparency is not off or the effect is the user's own; each part of it is wanted as opaque as is said for it, and else as `auto` has it, which no gap between panels changes; a panel that lies over the centre is solid; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do; and a grain on such a ground is as strong as is wanted, or the strongest with which every ink still has its contrast; and the shades that are answered for a ground with a grain, for what lies on it, are exactly what can be seen there ([D883, D884, D885, D1002, D1004, D1008](architecture.md#decision-records)); specified and proved 2026-12-26 |
+| 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-16 | A window is see-through only where that is asked for and the system can draw it, no picture is drawn behind everything in it, high contrast is off or the effect is wanted there too, and the system's transparency is not off or the effect is the user's own; each part of it is wanted as opaque as is said for it, and else as `auto` has it, which no gap between panels changes; menus, dialogs, tooltips and a panel that lies over the centre are solid, unless less is asked for and neither high contrast nor the system's setting forbids it, as they do an effect; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do; and a grain on such a ground is as strong as is wanted, or the strongest with which every ink still has its contrast; and the shades that are answered for a ground with a grain, for what lies on it, are exactly what can be seen there ([D883, D884, D885, D1002, D1004, D1008, D1133](architecture.md#decision-records)); specified and proved 2026-12-26, but for TW-15 as D1133 changed it and TW-16, specified 2026-12-27 and not proved |
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 174 | Ticks | `kyubi-core::ticks` | TC-1 to TC-15 | Several things of a list are ticked beside the selection, which the keys and a plain click move without touching a tick; a tick turns one thing over, in every row it has; a range ticks its rows, or takes their ticks off, beside what was ticked when it was started, gives back what it no longer covers and leaves what has no row; a menu opened with the pointer is about the ticked ones or its row alone, and changes no tick; *all* leaves what a filter hides; only what is gone from the list loses its tick; an act takes what is ticked, in the order of the list and each once, else the selected row, and nobody once everything ticked has left the list; one reaction to several messages is added to those that lack it, or taken back where none does ([D1010, D1011](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
@@ -50318,15 +50318,16 @@ took.
 
 ### 171. See-through surfaces
 
-([D884, D1000, D1002, D1004, D1008](architecture.md#decision-records),
+([D884, D1000, D1002, D1004, D1008, D1133](architecture.md#decision-records),
 [the plan](plans/runtime-theming.md#see-through-windows-and-the-accent-colour)).
 A theme can ask for a window that lets the desktop shine through, and a
 background picture and a grain put something under the text that Kyubi
 did not choose. This component answers what a window is drawn with, how
-opaque each part of it is wanted, how opaque a surface has to be so that
-what is written on it can be read whatever is behind, how strong a grain
-may be on it, what can be seen there then, and which colour near a given
-one can be read there. It is `kyubi-core::see_through`.
+opaque each part of it and what opens over it are wanted, how opaque a
+surface has to be so that what is written on it can be read whatever is
+behind, how strong a grain may be on it, what can be seen there then,
+and which colour near a given one can be read there. It is
+`kyubi-core::see_through`.
 
 **Status.** Specified, audited, frozen and proved 2026-12-26 for a
 ground over anything. Widened the same day to what lies behind it being
@@ -50339,8 +50340,13 @@ audit by the gaps in TW-12, by TW-14 and by TW-15. They were proved on
 2026-12-26 as well. TW-12 was respecified on 2026-12-26 after a user's
 report that gaps between panels break the navigator's opacity: nothing
 in it depends on gaps any more, and it says nothing of corners, which
-are the caller's and always round. All of TW-1 to TW-15 is proved in
-this form since 2026-12-26.
+are the caller's and always round. All of TW-1 to TW-15 was proved in
+that form on 2026-12-26. D1133 then let menus and a dock over the centre
+be see-through: TW-15 was respecified and TW-16 added on 2026-12-27.
+Both are specified and frozen, and not proved yet: `panel_opacity` and
+`overlays` are stubs. TW-1 to TW-14 are unchanged and proved. The shell
+does not call `overlays` yet; it is to do so in the same change as
+D1133's settings.
 
 *Sketch:*
 
@@ -50356,6 +50362,7 @@ pub struct Opacities {
 pub struct Parts {
     pub bars: u8, pub navigator: u8, pub messages: u8, pub cards: u8, pub gap: u8,
 }
+pub struct Overlays { pub opacity: Option<u8>, pub own: bool, pub in_high_contrast: bool }
 pub struct Behind { pub darkest: Rgb, pub lightest: Rgb }
 pub const ANYTHING: Behind; // from black to white in every channel
 pub struct Ground { pub colour: Rgb, pub cover: u8, pub behind: Behind }
@@ -50364,7 +50371,8 @@ pub fn window_effect(
     wanted: Wanted, high_contrast: bool, picture: bool, transparency: Transparency, can: Can,
 ) -> (r: Drawn);
 pub fn parts(wanted: Opacities, picture: bool, through: bool) -> (r: Parts);
-pub fn panel_opacity(parts: Parts, navigator: bool, over_centre: bool) -> (r: u8);
+pub fn panel_opacity(parts: Parts, navigator: bool, over_centre: bool, overlays: u8) -> (r: u8);
+pub fn overlays(wanted: Overlays, high_contrast: bool, transparency: Transparency) -> (r: u8);
 pub fn cover(ground: Rgb, inks: &[Rgb], need: Contrast, wanted: u8, behind: Behind) -> (r: u8);
 pub fn grain(ground: Ground, inks: &[Rgb], need: Contrast, wanted: u8) -> (r: u8);
 pub fn seen(ground: Ground, grain: u8) -> (r: Behind);
@@ -50393,11 +50401,23 @@ does:
   a picture is drawn. It paints each part at the answer of `cover`, with
   that of `parts` as `wanted`, or without `keep_readable` at the answer
   of `parts` itself.
-- For a panel it asks `panel_opacity`, which has a dock that lies over
-  the centre solid whatever is wanted, as menus and dialogs are (D1008).
-  `navigator` is the navigator in a dock; in the centre it is a panel
-  like the others. `parts` is asked in one way wherever the navigator is
-  and whether it is seen or not, since its opacity moves no other part.
+- It asks `overlays` when it asks `window_effect`, and also in a window
+  through which nothing shows. `opacity` is
+  `appearance.window.overlays_opacity`, and `own` is whether the user, a
+  session or a policy set **that** value; whose the effect is says
+  nothing of it. What a menu, a dialog or a tooltip lies on is Kyubi
+  itself, a received picture among it, so with `keep_readable` it asks
+  `cover` for each with `ANYTHING` behind and the answer as `wanted`,
+  and without `keep_readable` it paints them at the answer (D1133). In
+  high contrast the inks are asked for at 7:1, as everywhere.
+- For a panel it asks `panel_opacity`, with the answer of `overlays`,
+  which a dock that lies over the centre has, as menus and dialogs have
+  it (D1133). What is behind such a dock is `ANYTHING` too, since it
+  lies on the messages, and it lies there also where the window is
+  solid. `navigator` is the navigator in a dock; in the centre it is a
+  panel like the others. `parts` is asked in one way wherever the
+  navigator is and whether it is seen or not, since its opacity moves no
+  other part.
 - Whether there are gaps between panels is not asked of the core, and
   the corners are not its answer. With gaps, panels always have round
   corners, and the caller draws the grounds of a panel round themselves,
@@ -50617,13 +50637,33 @@ does:
   anything, none on a panel at 85 percent, 69 on one at 60, and 74 where
   that panel has a grain of 10 percent.
 - TW-15. How opaque one panel is wanted. A panel in a dock that lies
-  over the centre is at 100 percent, whatever is wanted (D1008). Any
-  other has what `parts` answered for it: the navigator in a dock that
-  of the navigator, and every other that of the messages. Second
-  statements: the clauses of `panel_opacity` after the first, case by
-  case, and `lemma_tw15_a_dock_over_the_centre_is_solid`.
+  over the centre is as opaque as `overlays` answered (TW-16), and more
+  than 100 percent counts as 100, whatever is wanted of the parts, the
+  navigator among them (D1133). So it is solid unless somebody asked for
+  less. Any other has what `parts` answered for it: the navigator in a
+  dock that of the navigator, and every other that of the messages.
+  Second statements: the clauses of `panel_opacity` after the first,
+  case by case, and
+  `lemma_tw15_a_dock_over_the_centre_is_solid_by_default`, which has the
+  values and says of every wish, window and system that `auto` for what
+  opens over the window leaves such a dock solid.
+- TW-16. How opaque menus, dialogs, tooltips and a dock over the centre
+  are wanted (D1133). At 100 percent without a value, which is `auto`;
+  in high contrast, unless the opacity is wanted there too; and with the
+  system's transparency off, unless the opacity is the user's own. Each
+  of the last two holds by itself, as in TW-2, and `Unknown` forbids
+  nothing. Otherwise the value that is given is taken as it is, and more
+  than 100 as 100. It depends neither on whether anything shows through
+  the window nor on a picture, which the function is not asked about.
+  Second statements: the clauses of `overlays` after the first, case by
+  case; `lemma_tw16_overlays_in_values`; and
+  `lemma_tw16_menus_give_way_as_an_effect_does`, a relation to TW-1:
+  where an effect that the system can draw and that is wanted as firmly
+  gives way, without a picture, menus are solid, and anywhere else they
+  are as they would be with nothing to forbid it.
 
-**Readings chosen**, where D884, D1004, D1008 and the plan are silent:
+**Readings chosen**, where D884, D1004, D1008, D1133 and the plan are
+silent:
 
 1. The least cover is meant over the strong rule of TW-4, for every
    colour behind, and not over the two ends.
@@ -50675,11 +50715,24 @@ does:
     raises the bars for their text the gap stays as it was wanted, since
     nothing is written in it. The two can then differ to the eye.
 19. A card lies on the grain of its panel and has none of its own.
-20. `panel_opacity` passes on what it is given. What `parts` answers is
-    never more than 100.
+20. `panel_opacity` passes on what `parts` answered, which is never more
+    than 100. It cuts what it is given for what opens over the window,
+    which `overlays` never answers above 100 either, so that a value
+    that did not come from there does no harm.
 21. The gap has no setting of its own: bare over a picture, and like the
     bars over the desktop, between solid panels too. The desktop then
     shows between panels that are solid themselves.
+22. An opacity for menus that is the user's own still gives way to high
+    contrast where it isn't wanted there, and a theme's that is wanted
+    there still to the system's setting. It is reading 12 for menus:
+    D1133 calls the rule D1008's.
+23. A navigator in a dock over the centre is as opaque as menus, and its
+    own opacity says nothing there. D1133 speaks of the dock and makes
+    no exception.
+24. A field, a card or a marked row on a menu or on a dock over the
+    centre is wanted as `cards` of `parts` has it, so in a window
+    through which nothing shows it is solid, on a see-through menu too.
+    D1008 says that of every card, and D1133 of none.
 
 **How the caller asks.** One card can lie on another, such as a chosen
 row on a message card, and the same colour lies on panels and on the
@@ -50721,6 +50774,8 @@ That is no proof either.
 - That the compositor mixes sRGB values. One that mixes in linear light
   shows a dark ground over white much lighter than TW-3 says, and the
   answer is then too low. Which do is not checked.
+- That what lies behind a menu looks calm. Nothing is blurred there
+  (D1133), and TW-16 only says what is wanted.
 - That the surface is painted in one layer and at the answer, that every
   ink on it was given, and that `can` and the system's setting are read
   rightly.
@@ -55237,7 +55292,7 @@ island lands.
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | The keys when another tab is shown | `kyubi-ui` | Built 2026-12-26, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `workspace/tab_focus_tests.rs`, `the_rule_over_every_case`, every input of `keys_given` (80) and of `keys_left` (200) against D964's sentences written out as code of another form |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TV-1 to TV-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
-| See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, D1002, D1004, D1008, the plan's table and the prose of TW-1 to TW-15: `window_effect` over all 1,920 inputs, built through a `match` with no wildcard, against the plan's table and, with a picture, for `Clear`, in high contrast and with the system's setting off, D1004 and D1008; `parts` over every combination of its two switches and of nothing, 0, 60, 100, 101 and 255 in each opacity, against D1008, the gap with it, and `panel_opacity` over what it answers in all four places; `grain` over random grounds, covers, shades and up to three inks, against WCAG's formula in floating point over specks of black, white and random colours at random strengths: at the answer every ink can be read, one percent above it, up to the one wanted, some ink cannot, and an ink that is hidden without a grain gives 0; `seen` over the same grounds and any grain: every colour mixed twice at random lies between its two ends in each channel, both ends come up in a walk over each channel by itself, and `cover` for a card over them against the same formula over three mixes; `cover` with `ANYTHING` behind over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100. Both also over shades drawn at random, crossed ones among them, with the colours behind drawn from between the two ends, the ends themselves, and the inks where they lie between: at the answer every ink can be read, at each lower percentage from the one wanted some ink cannot, a set of shades inside another never gives more, and `ANYTHING` gives the most |
+| See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, D1002, D1004, D1008, D1133, the plan's table and the prose of TW-1 to TW-16: `window_effect` over all 1,920 inputs, built through a `match` with no wildcard, against the plan's table and, with a picture, for `Clear`, in high contrast and with the system's setting off, D1004 and D1008; `parts` over every combination of its two switches and of nothing, 0, 60, 100, 101 and 255 in each opacity, against D1008, the gap with it, and `panel_opacity` over what it answers in all four places, with 0, 60, 100, 101 and 255 for what opens over the window, against D1133; `overlays` over every combination of its three switches, the three answers of the system and nothing, 0, 60, 100, 101 and 255 as the opacity, against D1133; `grain` over random grounds, covers, shades and up to three inks, against WCAG's formula in floating point over specks of black, white and random colours at random strengths: at the answer every ink can be read, one percent above it, up to the one wanted, some ink cannot, and an ink that is hidden without a grain gives 0; `seen` over the same grounds and any grain: every colour mixed twice at random lies between its two ends in each channel, both ends come up in a walk over each channel by itself, and `cover` for a card over them against the same formula over three mixes; `cover` with `ANYTHING` behind over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100. Both also over shades drawn at random, crossed ones among them, with the colours behind drawn from between the two ends, the ends themselves, and the inks where they lie between: at the answer every ink can be read, at each lower percentage from the one wanted some ink cannot, a set of shades inside another never gives more, and `ANYTHING` gives the most |
 | Strengthened colour schemes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of strengthened colour schemes"). By neither Verus role and by somebody who has not read `strong_scheme`'s specification functions ([D77](architecture.md#decision-records)), from D1003, D883 and the prose of HC-1 to HC-7: `strengthen` over random schemes, light and dark, of one to twelve grounds, up to eight texts and lines and up to three fills of one to three colours, with black, white, middle greys and equal colours frequent among them. Held against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open: 7:1 of each text and fill on each ground and of each ink on each colour of its fill, and 4.5:1 of each line; each ground against two thirds of the way in floating point; each moved colour against a walk over all 511 mixes; lengths and places; and no ground at all. That a whole look of every bundled theme, made by the loader in high contrast, holds 7:1 and 4.5:1 is a test of the loader |
 | Fonts a theme brings | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the fonts a theme brings"), by neither Verus role and by somebody who has not read `theme_fonts`'s specification functions ([D77](architecture.md#decision-records)), from D1006, D1005 and the prose of FT-1 to FT-6: `font_step` over its twelve inputs and `which_font` over its eight, the lists built through a `match` with no wildcard arm, against tables written from D1006's sentences; `one_font` over random lists of up to twenty sizes at and around 0, 4 MiB, 32 MiB, 64 MiB and the greatest number, in several orders, against counts and sums in 128-bit numbers; and random runs of a user who says yes, says no and takes either back while a font is read, cleaned and refused, in which no file goes to the cleaner and nothing is drawn at a moment without a yes |
 | How a sum is spelled | `kyubi-ui` | Built 2026-12-26 in `tests/core/sums.rs`, by the session that built the two commands and neither Verus role ([D77](architecture.md#decision-records)), from D464, D465 and the prose of section 164: a reader over a list of tokens, not of bytes, against `spelled` and `asked` for every text of three pieces out of 41 (numbers, units, brackets, operators, `%`, quotation marks, spaces, letters outside ASCII, `in`, `to`, `as`, `per`, `fl` and `oz`), with and without spaces between, and for random texts of up to thirteen; every prefix of each text for `asked`; numbers of three groups by the length of each; every offset at the start of a character; and any bytes at all. Sums of section 164 go through `fend-core` itself, with the edits written in, in the tests of `workspace/sums.rs` |

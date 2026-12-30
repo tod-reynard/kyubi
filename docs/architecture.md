@@ -19956,7 +19956,7 @@ Reason: settings are shared as text to paste and themes as folders, so
 either can be a stranger's, and a picture must not tell a stranger where
 a user of Tor is each time Kyubi starts.
 
-### D1008. What shows through, and when, is the theme's and the user's choice (accepted; the choices listed as proposed are proposed)
+### D1008. What shows through, and when, is the theme's and the user's choice (accepted; the choices listed as proposed are proposed; menus, docks over the centre and lines of nothing superseded by D1133)
 
 Supersedes what D884, D1000, D1001, D1002 and D1004 fix without need.
 What those say about how text is kept readable stays.
@@ -20036,6 +20036,46 @@ What those say about how text is kept readable stays.
 Reason: which look somebody can read and likes is theirs to say. A
 default that is safe serves whoever doesn't care, and a limit only takes
 something from whoever does.
+
+### D1133. Menus can be see-through and outlines can go, where a theme or the user says so (accepted; the choices listed as proposed are proposed)
+
+Supersedes two points of "What stays fixed" in D1008: that menus,
+dialogs and a dock over the centre are solid, and that a line is at
+least one pixel thick.
+
+- **`appearance.window.overlays_opacity`** says how opaque menus,
+  dialogs, tooltips and a dock that lies over the centre are, from 0 to
+  100 percent. `auto`, which is the default, is solid. It needs no
+  see-through window, since what lies behind a menu is Kyubi itself.
+- **What is behind a menu can be anything**, a picture somebody sent
+  among it, so with `keep_readable` a menu covers as much as its text
+  needs over any colour (D883).
+- **What makes a window solid makes menus solid**: high contrast, unless
+  `in_high_contrast` is on, and the system's setting for transparency,
+  unless the opacity is the user's own. That is D1008's rule for the
+  effect.
+- **Nothing is blurred behind a menu.** GPUI 0.3.0 blurs only what is
+  behind the window, never what it drew itself. So the text under a
+  see-through menu stays sharp, which is why solid is the default. This
+  is the one technical limit here.
+- **`appearance.shape.lines` starts at 0**, which draws no outlines and
+  no lines between panels.
+- **`appearance.shape.focus_line`** says how thick the outline is that
+  marks the field, or in high contrast the row, that has the keys, from
+  0 to 6. `auto`, the default, is as thick as the other lines and at
+  least 1, so a theme that only takes the lines away keeps this mark
+  (**proposed**). At 0 the caret alone tells which field has the keys.
+- **A line that is the thing itself stays** (**proposed**): the square
+  of a tick box, the ring of a choice, and what tells the chosen one of
+  several. Those are at least 1 thick, since without the line an empty
+  box is nothing at all.
+- **Still fixed**: security marks (D885), which settings a theme gives
+  (D886), and what D1008 says of a picture behind the window and of
+  ClearType, which are limits of the system and of GPUI.
+
+Reason: both were limits of taste. A theme may mark its focus by colour,
+and may want menus like glass, and whoever wants neither gets what there
+was.
 
 ### D1009. Matrix IDs follow the code font (accepted)
 

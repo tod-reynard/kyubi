@@ -76168,6 +76168,84 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   gap beside them alone, which `the_shape_changes_no_opacity` tests; and
   what section 171 lists under "Not proved".
 
+### 2026-12-27, See-through menus and docks over the centre, not verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, for
+  [D1133](architecture.md#decision-records). Attempted: TW-15 (how
+  opaque one panel is wanted), whose dock over the centre now has the
+  opacity of menus where it was always solid, and TW-16 (how opaque
+  menus, dialogs, tooltips and such a dock are wanted), which is new.
+  Specified and frozen; not proved. No statement of TW-1 to TW-14 and no
+  proof of them changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-specifier, a subagent
+  (Claude Code harness, in a cloud container).
+- **Size**: `see_through.rs` gained a type (`Overlays`), a public
+  function with a stub body (`overlays`), a specification function and
+  two lemmas; `panel_opacity` gained an argument and lost its proved
+  body to a stub; and the lemma of TW-15 was restated under another
+  name.
+- **Effort**: one session and one run of the module, in the container (3
+  min 16 s): 138 verified and 2 with open obligations, which are
+  `overlays` and `panel_opacity`, whose stubs answer 100. The three
+  lemmas pass with empty bodies.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: TW-15 the clauses of `panel_opacity` after the
+  first and `lemma_tw15_a_dock_over_the_centre_is_solid_by_default`;
+  TW-16 the clauses of `overlays` after the first,
+  `lemma_tw16_overlays_in_values`, and
+  `lemma_tw16_menus_give_way_as_an_effect_does`, a relation to TW-1.
+- **Mutants**: planned for the independent mutation pass (D84). Those of
+  TW-15 take the place of the ones planned before. The specifier ran
+  each on a scratch copy of the types, the functions of TW-1, TW-12,
+  TW-15 and TW-16 and their lemmas, with plain bodies, and Verus
+  rejected all 14. Misreadings (M), applied to the specification
+  function and the body together, and slips in the body (S):
+  - TW-15. M: a dock over the centre is always solid, as it was: the
+    first case, and 60 in the values. M: the navigator over the centre
+    keeps its own opacity: the first two cases, and the values. M: such
+    a dock is the less opaque of the menus and the messages: the same,
+    and that it is solid by default. S: more than 100 is not cut. S:
+    `navigator` and `messages` change places.
+  - TW-16. M: high contrast is solid also where the opacity is wanted
+    there: the last case, the values and the relation. M: the user's own
+    opacity is there in high contrast as well: the case of high
+    contrast, the values and the relation. M: an opacity that is wanted
+    in high contrast is there against the system's setting too: the case
+    of the setting, the values and the relation. M: the setting wins
+    over the user's own: the last case, the values and the relation. M:
+    `Unknown` counts as `Off`: the same. M: the setting is not asked:
+    its case, the values and the relation. M: `auto` is 80 percent: the
+    case of no value, the values, and the lemma of TW-15. S: more than
+    100 is not cut. S: only high contrast and the setting together make
+    them solid.
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* describes it for both functions, and is
+  an open item of `TODO.md`.
+- **Human help**: none. The agent that ordered the specification
+  proposed both contracts.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D1133, D1008 and D883,
+  and against `theme/window.rs` as it is before it, which has a caller
+  for both functions. The proposal had four loose arguments, three of
+  them switches; `overlays` takes the struct `Overlays` in the way of
+  `Wanted`, so that two switches cannot change places unseen, nor the
+  effect's `own` slip in for the opacity's. Not audited: the
+  verus-auditor's audit (D89) is due. Not reviewed by a person. The
+  component is not on the high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the two bodies; that the shell passes the
+  opacity's own `own`, and paints menus at the answer; and what section
+  171 lists under "Not proved".
+- **Notes**: until the shell passes the fourth argument of
+  `panel_opacity`, `kyubi-ui` does not compile against this.
+
 ### 2026-12-26, Strengthened colour schemes, not verified
 
 - **Component and properties**:

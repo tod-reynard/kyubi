@@ -7,10 +7,12 @@
 //! can be read there.
 //!
 //! Component 171 of [verification.md](../../../docs/verification.md),
-//! properties TW-1 to TW-15, from D883 to D885, D1002, D1004 and D1008 and
-//! the plan ([runtime-theming.md](../../../docs/plans/runtime-theming.md)).
+//! properties TW-1 to TW-16, from D883 to D885, D1002, D1004, D1008 and D1133
+//! and the plan
+//! ([runtime-theming.md](../../../docs/plans/runtime-theming.md)).
 //! The shell asks [`window_effect`] what to draw a window with, [`parts`] and
-//! [`panel_opacity`] how opaque each part is wanted, [`cover`] how opaque a
+//! [`panel_opacity`] how opaque each part is wanted, [`overlays`] how opaque
+//! what opens over the parts is wanted, [`cover`] how opaque a
 //! see-through surface has to be, [`grain`] how strong a grain may be on it,
 //! and [`readable_through`] for a colour that is not among the ones `cover`
 //! was asked for, such as the system's accent colour. What lies on a surface
@@ -141,6 +143,21 @@ pub struct Parts {
     pub gap: u8,
 }
 
+/// How opaque menus, dialogs, tooltips and a dock that lies over the centre
+/// are to be, and how firmly that is wanted (D1133).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Overlays {
+    /// How opaque, in percent: `appearance.window.overlays_opacity`. `None` is
+    /// `auto`. More than 100 counts as 100.
+    pub opacity: Option<u8>,
+    /// Whether the user, a session or a policy set this opacity, and not the
+    /// theme or a default. Whose the effect is ([`Wanted`]) says nothing here.
+    pub own: bool,
+    /// Whether it is wanted in high contrast too, as
+    /// `appearance.window.in_high_contrast` says.
+    pub in_high_contrast: bool,
+}
+
 /// The shades that can lie behind a ground: in each channel every value
 /// between that of `darkest` and that of `lightest`, both of them too. For a
 /// picture they are the least and the greatest value that any of its pixels
@@ -259,15 +276,49 @@ pub closed spec fn spec_parts(wanted: Opacities, picture: bool, through: bool) -
     }
 }
 
-/// TW-15. How opaque one panel is wanted: solid over the centre, and else as
-/// the part it is, the navigator in a dock or any other panel.
-pub closed spec fn spec_panel_opacity(parts: Parts, navigator: bool, over_centre: bool) -> u8 {
+/// TW-15. How opaque one panel is wanted: over the centre as what opens over
+/// the window is (TW-16), and else as the part it is, the navigator in a dock
+/// or any other panel.
+pub closed spec fn spec_panel_opacity(
+    parts: Parts,
+    navigator: bool,
+    over_centre: bool,
+    overlays: u8,
+) -> u8 {
     if over_centre {
-        100
+        if overlays > 100 {
+            100
+        } else {
+            overlays
+        }
     } else if navigator {
         parts.navigator
     } else {
         parts.messages
+    }
+}
+
+/// TW-16. How opaque menus, dialogs, tooltips and a dock over the centre are
+/// wanted: solid without a value, and where high contrast or the system's
+/// setting forbids another, as they forbid an effect (TW-1). High contrast
+/// does unless the opacity is wanted there too, and the setting unless the
+/// opacity is the user's own. Otherwise as is said, up to 100.
+pub closed spec fn spec_overlays(
+    wanted: Overlays,
+    high_contrast: bool,
+    transparency: Transparency,
+) -> u8 {
+    if (high_contrast && !wanted.in_high_contrast) || (transparency is Off && !wanted.own) {
+        100
+    } else {
+        match wanted.opacity {
+            Some(value) => if value > 100 {
+                100
+            } else {
+                value
+            },
+            None => 100,
+        }
     }
 }
 
@@ -1018,29 +1069,56 @@ fn given_or(given: Option<u8>, auto: u8) -> (percent: u8)
 
 /// Says how opaque one panel is wanted, in percent. `parts` is what the
 /// function [`parts`] answered, `navigator` whether the panel is the navigator
-/// in a dock, and `over_centre` whether it is in a dock that lies over the
-/// centre. The navigator in the centre is a panel like the others.
+/// in a dock, `over_centre` whether it is in a dock that lies over the
+/// centre, and `overlays` what the function [`overlays`] answered. The
+/// navigator in the centre is a panel like the others.
 ///
-/// - TW-15: a panel over the centre is solid, whatever is wanted, or the
-///   messages under it would show through. Beside the centre, and in it, the
+/// - TW-15: a panel over the centre is as opaque as menus and dialogs are,
+///   whatever is wanted of the parts, and so solid unless somebody asked for
+///   less. More than 100 counts as 100. Beside the centre, and in it, the
 ///   navigator in a dock is as the navigator is wanted and any other panel as
 ///   the messages are.
 /// - TW-8: the function has no precondition and never panics.
-pub fn panel_opacity(parts: Parts, navigator: bool, over_centre: bool) -> (r: u8)
+pub fn panel_opacity(parts: Parts, navigator: bool, over_centre: bool, overlays: u8) -> (r: u8)
     ensures
-        r == spec_panel_opacity(parts, navigator, over_centre),
+        r == spec_panel_opacity(parts, navigator, over_centre, overlays),
         // TW-15, a second time, case by case.
-        over_centre ==> r == 100,
+        over_centre && overlays <= 100 ==> r == overlays,
+        over_centre && overlays > 100 ==> r == 100,
         !over_centre && navigator ==> r == parts.navigator,
         !over_centre && !navigator ==> r == parts.messages,
 {
-    if over_centre {
-        100
-    } else if navigator {
-        parts.navigator
-    } else {
-        parts.messages
-    }
+    100
+}
+
+/// Settles how opaque menus, dialogs, tooltips and a dock that lies over the
+/// centre are wanted, in percent. `wanted` is what the settings say of them,
+/// `high_contrast` whether the colour scheme in use is one of high contrast,
+/// and `transparency` what the operating system says of its own setting.
+///
+/// What lies behind them is Kyubi itself, so neither what the window is drawn
+/// with nor a picture behind it is asked about. This is the opacity that is
+/// wanted. [`cover`] raises it where what is written there could not be read.
+///
+/// - TW-16: solid without a value, in high contrast unless the opacity is
+///   wanted there too, and where the system's transparency is off unless the
+///   opacity is the user's own. A setting that is unknown forbids nothing.
+///   Otherwise the value that is given, and more than 100 as 100.
+/// - TW-8: the function has no precondition and never panics.
+pub fn overlays(wanted: Overlays, high_contrast: bool, transparency: Transparency) -> (r: u8)
+    ensures
+        r == spec_overlays(wanted, high_contrast, transparency),
+        // TW-16, a second time, case by case. What makes them solid.
+        r <= 100,
+        wanted.opacity is None ==> r == 100,
+        high_contrast && !wanted.in_high_contrast ==> r == 100,
+        transparency is Off && !wanted.own ==> r == 100,
+        // Where nothing does, what is given is taken, up to 100.
+        (!high_contrast || wanted.in_high_contrast) && (transparency is On
+            || transparency is Unknown || wanted.own) ==> (wanted.opacity matches Some(given) ==> r
+            == given || (given > 100 && r == 100)),
+{
+    100
 }
 
 /// Finds how opaque a colour has to be, in percent, where it is laid over
@@ -4321,10 +4399,19 @@ pub proof fn lemma_tw12_what_moves_the_gap(wanted: Opacities, other: Opacities, 
 {
 }
 
-/// TW-15 with TW-12, in values, over the desktop. What the settings give the
-/// navigator and the messages is that of the panels beside the centre and in
-/// it, and no value makes a dock over the centre see-through.
-pub proof fn lemma_tw15_a_dock_over_the_centre_is_solid(wanted: Opacities, navigator: bool)
+/// TW-15 with TW-12 and TW-16. In values, over the desktop: what the settings
+/// give the navigator and the messages is that of the panels beside the centre
+/// and in it, and a dock over the centre has neither, but what menus have. And
+/// by default such a dock is solid, whatever else is wanted and wherever.
+pub proof fn lemma_tw15_a_dock_over_the_centre_is_solid_by_default(
+    wanted: Opacities,
+    menus: Overlays,
+    navigator: bool,
+    picture: bool,
+    through: bool,
+    high_contrast: bool,
+    transparency: Transparency,
+)
     ensures
         ({
             let given = Opacities {
@@ -4334,14 +4421,86 @@ pub proof fn lemma_tw15_a_dock_over_the_centre_is_solid(wanted: Opacities, navig
                 cards: Some(40),
             };
             let made = spec_parts(given, false, true);
-            &&& spec_panel_opacity(made, true, false) == 0
-            &&& spec_panel_opacity(made, false, false) == 90
-            &&& spec_panel_opacity(made, true, true) == 100
-            &&& spec_panel_opacity(made, false, true) == 100
+            &&& spec_panel_opacity(made, true, false, 60) == 0
+            &&& spec_panel_opacity(made, false, false, 60) == 90
+            &&& spec_panel_opacity(made, true, true, 60) == 60
+            &&& spec_panel_opacity(made, false, true, 60) == 60
+            &&& spec_panel_opacity(made, true, true, 100) == 100
+            &&& spec_panel_opacity(made, false, true, 0) == 0
+            &&& spec_panel_opacity(made, false, true, 101) == 100
         }),
-        forall|picture: bool, through: bool|
-            spec_panel_opacity(#[trigger] spec_parts(wanted, picture, through), navigator, true)
-                == 100,
+        menus.opacity is None ==> spec_panel_opacity(
+            spec_parts(wanted, picture, through),
+            navigator,
+            true,
+            spec_overlays(menus, high_contrast, transparency),
+        ) == 100,
+{
+}
+
+/// TW-16, in values: what D1133 says of menus at 60 percent. A theme's opacity
+/// gives way to the system's setting and to high contrast; the user's own does
+/// not give way to the setting, and one that is wanted in high contrast is
+/// there; and each of the two says nothing of the other.
+pub proof fn lemma_tw16_overlays_in_values()
+    ensures
+        ({
+            let on = Transparency::On;
+            let off = Transparency::Off;
+            let unknown = Transparency::Unknown;
+            let menus = |opacity: Option<u8>, own: bool, in_high_contrast: bool|
+                Overlays { opacity, own, in_high_contrast };
+            let themes = menus(Some(60), false, false);
+            let own = menus(Some(60), true, false);
+            let themes_there = menus(Some(60), false, true);
+            let own_there = menus(Some(60), true, true);
+            // The system's setting.
+            &&& spec_overlays(themes, false, on) == 60
+            &&& spec_overlays(themes, false, unknown) == 60
+            &&& spec_overlays(themes, false, off) == 100
+            &&& spec_overlays(themes_there, false, off) == 100
+            &&& spec_overlays(own, false, off) == 60
+            // High contrast.
+            &&& spec_overlays(themes, true, on) == 100
+            &&& spec_overlays(own, true, on) == 100
+            &&& spec_overlays(own, true, off) == 100
+            &&& spec_overlays(themes_there, true, on) == 60
+            &&& spec_overlays(themes_there, true, unknown) == 60
+            &&& spec_overlays(themes_there, true, off) == 100
+            &&& spec_overlays(own_there, true, off)
+                == 60
+            // The ends, and `auto`, which is solid whoever asks.
+            &&& spec_overlays(menus(Some(0), false, false), false, on) == 0
+            &&& spec_overlays(menus(Some(100), true, true), true, off) == 100
+            &&& spec_overlays(menus(Some(101), false, false), false, on) == 100
+            &&& spec_overlays(menus(Some(255), true, true), false, on) == 100
+            &&& spec_overlays(menus(None, false, false), false, on) == 100
+            &&& spec_overlays(menus(None, true, true), true, off) == 100
+        }),
+{
+}
+
+/// TW-16 with TW-1. Menus give way where an effect does that is wanted as
+/// firmly, on a system that can draw it and without a picture: there they are
+/// solid, and anywhere else they are as `auto` or a value has it.
+pub proof fn lemma_tw16_menus_give_way_as_an_effect_does(
+    wanted: Overlays,
+    high_contrast: bool,
+    transparency: Transparency,
+)
+    ensures
+        ({
+            let effect = Wanted {
+                effect: Effect::Clear,
+                own: wanted.own,
+                in_high_contrast: wanted.in_high_contrast,
+            };
+            let can = Can { wallpaper: false, blur: false, clear: true };
+            let drawn = spec_drawn(effect, high_contrast, false, transparency, can);
+            let answer = spec_overlays(wanted, high_contrast, transparency);
+            &&& drawn is Solid ==> answer == 100
+            &&& drawn is Clear ==> answer == spec_overlays(wanted, false, Transparency::On)
+        }),
 {
 }
 
