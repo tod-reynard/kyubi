@@ -13180,6 +13180,79 @@ debug_variants!(crate::room_preview::Says {
     Shown
 });
 
+// Animated pictures (AM-1 to AM-11): a setting, facts of yes and no, a
+// declared type and a size, which name nothing.
+debug_variants!(crate::animation::AnimatedImages {
+    Always,
+    Hover,
+    Never
+});
+debug_variants!(crate::animation::Motion {
+    Plays,
+    Holds,
+    Still
+});
+debug_variants!(crate::animation::PicturePart {
+    Image,
+    Sticker,
+    Emoji
+});
+debug_variants!(crate::animation::FileStep {
+    Nothing,
+    Fetch,
+    WaitsForPress,
+    TooLarge
+});
+debug_variants!(crate::animation::ImageKind {
+    Gif,
+    Apng,
+    Png,
+    WebP,
+    Jpeg,
+    Other
+});
+
+impl fmt::Debug for crate::animation::PlayFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlayFacts")
+            .field("viewer", &self.viewer)
+            .field("setting", &self.setting)
+            .field("pressed", &self.pressed)
+            .field("pointed", &self.pointed)
+            .field("selected", &self.selected)
+            .field("active", &self.active)
+            .field("covered", &self.covered)
+            .field("on_screen", &self.on_screen)
+            .field("reduced_motion", &self.reduced_motion)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::animation::FileFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileFacts")
+            .field("motion", &self.motion)
+            .field("tried", &self.tried)
+            .field("pressed", &self.pressed)
+            .field("rested", &self.rested)
+            .field("size", &self.size)
+            .field("loads", &self.loads)
+            .field("local", &self.local)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::animation::MoveFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MoveFacts")
+            .field("stated", &self.stated)
+            .field("learned", &self.learned)
+            .field("part", &self.part)
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
 // Profile network map (NM-1 to NM-13): interned IDs and counters only.
 debug_variants!(crate::network_map::NodeKind {
     Account,

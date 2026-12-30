@@ -252,6 +252,11 @@
 //! For the move of the data folder out of the one that roams on Windows: what
 //! a start does next, and when it may open the new folder ([`data_move`]).
 //!
+//! For animated pictures: whether one plays, holds its frame or stands still,
+//! what a press of its badge does, which are tried and which carry a badge or
+//! a button that pauses them, when a picture's file is fetched, how long a
+//! frame lasts, and how many play at once ([`animation`]).
+//!
 //! For sharing a room's older messages with somebody already in it: whether
 //! their keys may go and what is asked first, which offers of others wait for
 //! the user, what of an approved one is imported, and what a message read with
@@ -306,6 +311,8 @@ pub mod action_answer;
 pub mod add_account;
 
 pub mod address_facts;
+
+pub mod animation;
 
 pub mod announce;
 

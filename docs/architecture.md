@@ -16280,6 +16280,104 @@ Reason: a request nobody sees is not answered. The person who knocks
 chooses their name and what they write, so neither may reach the desktop
 unasked, nor may their number.
 
+### D750. Animated pictures play while the pointer is on them, and always in the media viewer (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 whether kyubi could play animated GIF,
+WebP and APNG, and chose: on hover by default, always in the media
+viewer, and a badge on a picture that stands still and can move. Until
+then each showed its first frame.
+
+- **The setting.** `timeline.animated_images` (`always`, `hover`,
+  `never`; **`hover`**), for a room, a space, an account or a profile.
+  It holds for images, stickers and custom emoji, reactions included, in
+  messages, in the emoji picker and in the attachment review. Avatars
+  stand still. While a room's settings have not been read, nothing moves
+  there that was not pressed (**proposed**): the room may say `never`.
+- **Hover has an equal by key** (D200). The selected message plays while
+  its list has the keys, as the picture under the pointer does. A custom
+  emoji is too small to aim at, so those in a text play while the
+  pointer is on that text (**proposed**).
+- **Play and pause.** The badge is a button, and `timeline::PlayImage`
+  (`g m`) does the same to the selected message's image. What was
+  pressed counts over the setting for as long as the picture is on
+  screen. With `never` this is the only way to play one in the timeline.
+  In the viewer it is `space` and a button. A picture that plays and
+  would go on without the pointer has a button that pauses it, while the
+  pointer is on it. The message's menu holds the same action for a
+  picture that may move and has no badge (**proposed**).
+- **The badge** says `GIF` whatever the format is, since that is what
+  people call a moving picture (**proposed**). It is on an image or a
+  sticker whose file proved to move, or was not read yet and is said to
+  move by its event or is a GIF or an APNG by its type. It is gone while
+  the picture plays. A custom emoji has no room for one, and plays large
+  in its tooltip.
+- **Reduced motion** (`App::reduce_motion`, from the system): nothing
+  moves until it is pressed, in the viewer either (**proposed**).
+- **What does not play.** A picture that is not on screen, and in the
+  timeline one in a window that is not active or under the media viewer:
+  such a picture stops at the frame it shows. One the pointer leaves
+  goes back to its still picture and starts anew the next time.
+- **Files that end** after a number of rounds end here too, at their
+  last frame. A GIF that names no number goes round for ever, as image's
+  decoder cannot tell it from one that asks for that.
+- **Frame times are the browsers'.** A frame stated to last 10
+  milliseconds or less lasts 100, and none is shorter than 20.
+
+Whether a picture plays, holds its frame or stands still is the core's
+to say (D15), in `kyubi_core::animation`
+([verification.md §145](verification.md#145-animated-pictures)).
+
+Reason: the owner's choice. Motion that nobody asked for draws the eye
+from the text, costs power, and can harm people whom flashing pictures
+make ill; a badge says that there is something to see.
+
+### D751. An animation is fetched whole, by the rules of its picture, and decoded a frame at a time (accepted; the choices listed as proposed are proposed)
+
+A homeserver's thumbnail stands still, so playing needs the file itself.
+
+- **When it is fetched.** Only when the picture is to play, never ahead.
+  The core's `media_loads` is asked for the file as for its preview, and
+  hovering is no click: what `privacy.media.autoload` holds back stays
+  still until it is pressed. A file declared or found to be over 8 MiB
+  waits for a press, and one declared to be over 64 MiB is never
+  fetched, as for the preview of an encrypted image without a thumbnail
+  (D190). The viewer has fetched the file already.
+- **Which pictures are tried.** What the event says of it decides
+  (`info.is_animated`, Matrix 1.18). Where it says nothing, a GIF, an
+  APNG or a WebP by its declared type is tried, and any sticker or
+  custom emoji. The specification has receivers not trust the flag, so a
+  press tries any picture but a JPEG, whatever is said of it. What a
+  file proved to be is remembered while the account runs and counts over
+  all of this, and one that stands still is not fetched again
+  (**proposed**).
+- **A moment first.** The pointer or the selection must rest 150
+  milliseconds before anything is fetched, so that passing over a list
+  asks for nothing (**proposed**).
+- **What it tells the homeserver.** That this picture was looked at at
+  this time, where the thumbnail said only that it was on screen. No new
+  host and no new kind of request: inventory row 3 in
+  [privacy-and-security.md](privacy-and-security.md).
+- **One frame ahead.** Each animation that plays has a thread of its
+  own, which decodes a frame only when it is asked for one, shrinks it
+  to the size it is drawn at and hands over pixels. The next frame is
+  asked for once the last was painted, so what is not painted decodes
+  nothing. All of them take turns: together they use one processor core
+  at most.
+- **Limits** (**proposed**). A picture of more than 3840 × 2160 pixels,
+  by its file and not by its event, does not play. At most 64 are open
+  at once in a window, holding at most 256 MiB, counted as three
+  pictures of its full size for each. What is over a limit stands still.
+  A picture that leaves the screen is closed and leaves its room to
+  others. The one in the media viewer comes beside these, since it
+  always plays.
+- **On disk** there is the file, in the account's media cache as every
+  picture is, and never a decoded frame. No bytes from a server or a
+  sender reach GPUI.
+
+Reason: the file is a stranger's. It decides how many frames there are,
+how large and how fast, and none of the three may cost more than the
+limits say.
+
 ### D1080. The inbox's tab of requests: a row for each person, under the account that may do the most (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. The tab that [D437 and D742](#decision-records) announced is

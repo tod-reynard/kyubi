@@ -118,6 +118,8 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
+Animated pictures (component 145) are `animation`'s.
+
 The decoding process (component 153) is `kyubi-core`'s `decoding`.
 Previews of rooms not joined (component 143) are `room_preview`'s: their
 properties are `RV-`, and `PreviewPermit` (one request of a preview) is
@@ -276,6 +278,7 @@ From
   `knocking`), `TB-` (the taskbar's icon), `TK-` (the keys when another
   tab is shown), `GL-` (smooth scrolling). The ranges are in the
   [summary table](../verification.md#summary). `LM-` is long messages.
+  `AM-` is animated pictures.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -2102,6 +2105,9 @@ an account's settings count as unread.
 
 Component 143 (previews of rooms not joined) is on it too: RV-1 to RV-5,
 what a preview asks the homeserver.
+
+Component 145 (animated pictures) is on it with AM-10, when a file is
+fetched.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.

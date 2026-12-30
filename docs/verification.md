@@ -170,6 +170,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown)
   - [164. How a sum is spelled](#164-how-a-sum-is-spelled)
   - [167. What an address says](#167-what-an-address-says)
+  - [145. Animated pictures](#145-animated-pictures)
   - [172. Strengthened colour schemes](#172-strengthened-colour-schemes)
   - [173. Fonts a theme brings](#173-fonts-a-theme-brings)
   - [174. Ticks](#174-ticks)
@@ -338,6 +339,7 @@ attempt, successful or not, is recorded in
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 193 | Emoji that are found | `kyubi-core::emoji_search` | ES-1 to ES-8 | An emoji whose short code or name holds what is typed in one piece is found as every list finds it (KT-23, KT-27), and before all others; behind these stand those that have its letters in their order from the start of a word, and those one slip away (a wrong letter, a letter too many, two switched), in the order of eight more steps; no letter is left out of fewer than three letters or of one repeated letter, and no slip is forgiven in fewer than four; letters further apart than twice their number are listed only where there is nothing else; each match says whether it is near, so that `enter` takes no far one ([D517](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
+| 145 | Animated pictures | `kyubi-core::animation` | AM-1 to AM-11 | In the media viewer a picture plays unless it was paused or the system asks for less motion; elsewhere it plays while the setting, the pointer or the selection, or a press, asks for it and it is in sight, holds its frame out of sight or paused, and is its still picture otherwise; nothing moves unasked where the system asks for less motion, nor in a room whose setting was not read; a press of its badge plays what does not move and pauses what does; only what can move is tried, anything but a JPEG once pressed, and never what proved to stand still; the badge is on an image or sticker known or said to move, while it does not, and a button that pauses on what would go on without the pointer; a file is fetched only for a picture that is to play, never for a pointer alone where `privacy.media.autoload` holds it back or over 8 MiB, and never over 64 MiB; a frame said to last 10 ms or less lasts 100, and none is shorter than 20; at most 64 play at once, of at most 3840 × 2160 pixels each, holding at most 256 MiB; in a room its setting counts and elsewhere the account's ([D750, D751](architecture.md#decision-records)); specified and audited 2026-12-23, not proved |
 | 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-15 | A window is see-through only where that is asked for and the system can draw it, no picture is drawn behind everything in it, high contrast is off or the effect is wanted there too, and the system's transparency is not off or the effect is the user's own; each part of it is wanted as opaque as is said for it, and else as `auto` has it, which no gap between panels changes; a panel that lies over the centre is solid; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do; and a grain on such a ground is as strong as is wanted, or the strongest with which every ink still has its contrast; and the shades that are answered for a ground with a grain, for what lies on it, are exactly what can be seen there ([D883, D884, D885, D1002, D1004, D1008](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
@@ -45914,6 +45916,270 @@ that it is drawn as plain text.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 145. Animated pictures
+
+**Purpose.** Kyubi plays animated GIF, WebP and APNG
+([D750, D751](architecture.md#decision-records)). Whether a picture
+plays, holds its frame or stands still, which are tried, which carry a
+badge or a button that pauses them, when a file is fetched, how long a
+frame lasts and how many play at once are choices over plain data, so
+under D15 the core makes them: `kyubi-core::animation`, specified on
+2026-12-23 by the verus-specifier (ledger entry "Animated pictures"),
+audited the same day and frozen again with the audit's findings. Not
+proved: the bodies are stubs.
+
+*Sketch (as frozen the second time):*
+
+```rust
+pub enum AnimatedImages { Always, Hover, Never }
+pub struct PlayFacts { pub viewer: bool, pub setting: AnimatedImages, pub pressed: Option<bool>,
+    pub pointed: bool, pub selected: bool, pub active: bool, pub covered: bool,
+    pub on_screen: bool, pub reduced_motion: bool }
+pub enum Motion { Plays, Holds, Still }
+pub enum PicturePart { Image, Sticker, Emoji }
+pub enum ImageKind { Gif, Apng, Png, WebP, Jpeg, Other }
+pub struct MoveFacts { pub stated: Option<bool>, pub learned: Option<bool>, pub part: PicturePart,
+    pub kind: ImageKind }
+pub struct FileFacts { pub motion: Motion, pub tried: bool, pub pressed: bool, pub rested: bool,
+    pub size: Option<u64>, pub loads: bool, pub local: bool }
+pub enum FileStep { Nothing, Fetch, WaitsForPress, TooLarge }
+pub fn motion(facts: PlayFacts) -> (motion: Motion);
+pub fn press(now: Motion, ended: bool) -> (play: bool);
+pub fn worth_trying(facts: MoveFacts, pressed: bool) -> (tried: bool);
+pub fn shows_badge(facts: MoveFacts, now: Motion, ended: bool) -> (badge: bool);
+pub fn file_step(facts: FileFacts) -> (step: FileStep);
+pub fn shows_pause(facts: PlayFacts, now: Motion, ended: bool) -> (shown: bool);
+pub fn frame_time(stated_ms: u32) -> (time: u32);
+pub fn cost(width: u32, height: u32) -> (bytes: u64);
+pub fn admitted(playing: u32, held: u64, width: u32, height: u32) -> (may: bool);
+pub fn animated_images(in_room: bool, room: Option<AnimatedImages>,
+    account: Option<AnimatedImages>) -> (chosen: AnimatedImages);
+```
+
+**The caller** is `kyubi-ui`, in the same feature, with the decoder in
+`kyubi-media` for `frame_time` and `admitted`. What the shell is to do:
+
+- **The setting is the resolver's answer.** In a room `animated_images`
+  is given what the resolver answers for the room, which already holds
+  the space's, the account's and the profile's values, and `None` while
+  that was not read or could not be. The account's answer, which holds
+  the profile's, is for a picture that is in no room, as in the emoji
+  picker.
+- **`now` is what the picture does on the screen**, not what `motion`
+  answered. `motion` says what it is to do. While its file has not come,
+  or waits for a press, or where `admitted` refused it, a picture stands
+  still whatever `motion` says, and `press`, `shows_badge` and
+  `shows_pause` are given `Still`, or `Holds` where it kept a frame.
+  Given `motion`'s `Plays` there, the badge would be gone and a press
+  would pause what does not move. `file_step` alone is given `motion`'s
+  own answer.
+- **`now` is what was drawn when the press began.** A click on a window
+  that is not active makes it active first, so a picture that held its
+  frame may play again by the time the click acts, and the click on its
+  badge would pause it.
+- **`pressed` belongs to one place.** The viewer keeps its own, empty
+  when it opens on a picture, or one paused in the timeline would not
+  play there. It is forgotten once the picture leaves the screen.
+- **A press after the end starts anew.** `press` then answers `true`
+  while `pressed` may be `true` already, so the shell acts on the press
+  and not on a change of the value.
+- **`pressed` of `worth_trying` and `file_step` is `Some(true)` of
+  `PlayFacts`**: play was pressed last. The pointer, the selection and
+  `always` are never a press, and `media_loads` is asked with `clicked`
+  equal to it. `tried` is `worth_trying`'s answer for the same
+  `pressed`.
+- **`pointed` and `selected` are true at once.** The 150 milliseconds of
+  D751 hold back the fetch and not the answer: they are `rested`, always
+  true with `always`.
+- **`file_step` is asked while the file is not at hand**, and again when
+  one of its facts changes. Its `size` is the larger of the declared one
+  and the one the file was found to have. `matrix-sdk` downloads a body
+  whole before kyubi can measure it
+  ([Q355](open-questions.md#for-the-user)), so it is asked once more
+  when a file came, with the size it has, and the file is played only if
+  the answer is still `Fetch`.
+- **What a press cannot bring is said.** After a press that ends at
+  `TooLarge`, or at a refusal of `admitted`, the shell says why nothing
+  moves.
+- **`on_screen` is not "laid out".** A list lays out rows beyond its
+  edge. A picture is on the screen while some of it is inside what its
+  list shows.
+- **`width` and `height` are the file's own**, read from its header by
+  the decoder, for `cost` and `admitted` alike. The event's are its
+  sender's statement, and one that states 1 × 1 would pass every limit.
+- **`ended` is the decoder thread's answer** that it showed every round
+  the file asks for. The shell counts no rounds, and does not take a
+  frame that is late for the last one. That a file of N rounds ends
+  after N and not after N + 1 is `kyubi-media`'s to test.
+- **`frame_time` is given whole milliseconds, rounded up.** GIF and WebP
+  frames have whole ones; an APNG's is a fraction of a second. In
+  `image` 0.25.10, read on 2026-12-23, a frame's `Delay` is a ratio of
+  milliseconds (`numer_denom_ms`) for all three, a GIF's hundredths of a
+  second times ten. Rounded down, a frame of 10.5 milliseconds would
+  last 100.
+- **`playing` and `held` count every animation the window has open**: it
+  keeps its frames, playing, paused or held out of sight. One that is
+  not on the screen is closed at the next frame, so they count what is
+  on the screen. `held` is the sum of their `cost`, which is exact for
+  whatever was admitted. The viewer's comes beside the limits, in number
+  and in bytes: it is asked about with 0 and 0, and counted for no
+  other.
+- **`viewer` is false everywhere but in the media viewer**: in a
+  timeline, the emoji picker, a card, a tooltip, the attachment review.
+- **`shows_pause` is not asked for a custom emoji**, which has no room
+  for a button. It is not told what the picture is, unlike
+  `shows_badge`, which refuses one itself.
+
+**Properties.**
+
+- AM-1. In the media viewer. A picture plays, unless pause was pressed
+  last, which holds its frame, or nothing was pressed and the system
+  asks for less motion, which leaves it its still picture. The setting,
+  the pointer, the selection, the window, the list and what covers what
+  do not count. Second statements: the three literal clauses of
+  `motion`, one for each answer,
+  `lemma_am1_the_viewer_asks_nothing_else` and
+  `lemma_am2_nothing_moves_unasked`.
+- AM-2. Everywhere else. Pause pressed last holds its frame. A picture
+  is wanted to move if play was pressed last, or if nothing was, the
+  system does not ask for less motion and the setting is `always`, or
+  `hover` with the pointer on it or its message selected. One that is
+  wanted plays while it is on the screen, its window is active and the
+  viewer does not cover it, and holds its frame while not; one that is
+  not wanted is its still picture. Second statements: the same clauses
+  of `motion`; `lemma_am2_nothing_moves_unasked`,
+  `lemma_am2_out_of_sight_it_stops`, `lemma_am2_keys_and_pointer_alike`
+  (D200) and `lemma_am2_hover_in_values`, D750's sentences.
+- AM-3. A press. It asks for a pause exactly when the picture plays and
+  has not come to its last frame for good, and for play otherwise.
+  Second statements: the clauses of `press`, case by case, and
+  `lemma_am3_a_press_turns_it`: what the press asks for turns the
+  picture, wherever it is in sight.
+- AM-4. What is tried. What the file proved to be decides. If it was
+  never read: a JPEG never; else any picture once play was pressed on
+  it; else what the event says; else a sticker, a custom emoji, a GIF,
+  an APNG or a WebP is tried, and a PNG or another type is not. Second
+  statements: the clauses of `worth_trying`, case by case, and
+  `lemma_am4_tried_in_values`, D751's sentences.
+- AM-5. The badge. An image or a sticker has it exactly while it does
+  not move (it does not play, or came to its end) and it is taken to
+  move: its file proved to, or, if that was never read, its event says
+  so and it is no JPEG, or its event says nothing and its type is GIF or
+  APNG. A custom emoji never has it. Second statements: the clauses of
+  `shows_badge`, case by case; `lemma_am5_a_badge_can_be_pressed`, that
+  whatever has a badge is worth trying, which its size can still
+  prevent; and `lemma_am5_badges_in_values`.
+- AM-6. Frame times. A frame said to last 10 milliseconds or less lasts
+  100, one said to last 11 to 19 lasts 20, and any other what is said.
+  Second statements: the literal clauses of `frame_time`, that a frame
+  is never shorter than 20 nor than its file says among them, and
+  `lemma_am6_frame_times_in_values`.
+- AM-7. Cost and limits. An animation is counted at its width times its
+  height times 12 bytes, and at `u64::MAX` where that is more. One more
+  may play exactly when it has pixels, no more than 3840 × 2160 of them,
+  fewer than 64 are open, and all hold at most 256 MiB with it. Second
+  statements: the clauses of `cost` and `admitted` in plain numbers,
+  which say what holds of the window afterwards and what is over a limit
+  at a refusal; `lemma_am7_limits_in_values`; and
+  `lemma_am7_fewer_refuse_nothing`, that one that stops never stops
+  another.
+- AM-8. The setting. In a room the room's answer, and `never` while
+  there is none. Elsewhere the account's, and `hover` while there is
+  none. Neither place hears the other's. Second statements: the literal
+  clauses of `animated_images`, and
+  `lemma_am8_an_unread_room_moves_nothing`, D750's sentence.
+- AM-9. Totality. The ten functions have no precondition and never
+  panic, on any width, height, count, size or sum. Second statement: the
+  signatures, and the clause of `cost` for what a `u64` does not hold.
+- AM-10. The file. Nothing is done about it unless the picture is to
+  play, is worth trying, and was pressed or had the pointer or the
+  selection resting on it. Then the first of these that applies: over 64
+  MiB it is too large, pressed or not; an upload of the account's own is
+  read from its store; what `media_loads` does not let load waits for a
+  press, and is left alone if it was pressed already; what is over 8 MiB
+  waits for a press; everything else is fetched. A size nobody knows is
+  within the limits, as in PI-6. **Nothing is fetched for a pointer, a
+  selection or the setting alone where `media_loads` holds it back.**
+  Second statements: the clauses of `file_step`, that sentence and each
+  answer exactly when, in plain numbers;
+  `lemma_am10_a_pointer_alone_brings_little`,
+  `lemma_am10_a_press_answers` (what waited is fetched after it, and
+  what is too large stays so), `lemma_am10_a_smaller_file_comes_too` and
+  `lemma_am10_fetches_in_values`, D751's sentences.
+- AM-11. The button that pauses. Outside the viewer a picture has it
+  exactly while it moves, the pointer is on it, and it would still be
+  wanted to move with neither the pointer nor the selection on it: play
+  was pressed last, or nothing was and the setting is `always` without
+  the system asking for less motion. Second statements: the literal
+  clause of `shows_pause`, `lemma_am11_the_button_is_on_what_goes_on`,
+  `lemma_am11_never_beside_the_badge` and
+  `lemma_am11_buttons_in_values`.
+
+*Determinacy.* The literal clauses alone allow one answer for each
+input. Each stub (nothing moves, a press pauses, nothing is tried, no
+badge, no file ever comes, no button, the time as said, no cost, nothing
+admitted, the default) fails its contract.
+
+**Readings chosen**, where D750 and D751 are silent or say two things:
+
+- **A pause holds the frame, also once the pointer has left**, in the
+  viewer too. D750 lets a press count over the setting for as long as
+  the picture is on screen.
+- **A press counts over the wish for less motion**, as "nothing moves
+  until it is pressed" says.
+- **Out of sight stops every picture outside the viewer**, in a picker
+  or the attachment review too, where D750 speaks of the timeline. The
+  viewer goes on in a window that is not active.
+- **The viewer plays in a room whose settings were not read**, where
+  D750 has nothing move "there": it plays always, whatever the setting.
+- **A picture that ended has its badge again.** D750 takes the badge
+  away "while the picture plays", and one at its last frame does not;
+  without it no button would say that it can be played again. So
+  `shows_badge` is told `ended`, as `press` is.
+- **A JPEG is not tried even if its event says that it moves, nor as a
+  sticker, nor has it a badge then.** By D751 what the event says
+  decides; but a press tries every picture but a JPEG, and what a press
+  does not try is not tried without one. What its file proved to be
+  still counts over the type, which may be wrong.
+- **What the event says decides over the type and over being a sticker**,
+  a `false` too, as Matrix 1.18 has it: an image whose `is_animated` is
+  `false` should be assumed not to be animated
+  ([`m.image`](https://spec.matrix.org/v1.18/client-server-api/#mimage),
+  read on 2026-12-23).
+- **A declared GIF or APNG is one its sender says moves**, and has the
+  badge before its file was read. A GIF that turns out to be one picture
+  loses it then. A WebP, and a sticker of another type, of which nothing
+  is said get none until then, though they are tried.
+- **The limit is one of pixels, not of sides**: a picture of 2160 × 3840
+  plays, and so does one of 8000 × 1000.
+- **No picture without pixels is admitted**, and a frame has no longest
+  time.
+- **The limits of a file are its declared size's and its found one's
+  alike**: the larger counts, so a file found smaller than its event
+  says stays held to what is said. 8 MiB and 64 MiB themselves are
+  within.
+- **An upload is held to 64 MiB and to nothing else**: reading it asks
+  nobody for anything.
+- **A press that `media_loads` refuses does nothing.** It refuses none
+  today (EG-24: a click loads every item), and if it did, telling the
+  user to press would be wrong.
+- **Nothing is fetched for a picture that is out of sight**, pressed or
+  not: `motion` answers `Holds` there. The file is asked for once it is
+  in sight.
+- **A picture that was paused, or that stands still since the system
+  asks for less motion, has no pause button with `always` either.** Both
+  can only be for the frame in which it still moves: it would not go on.
+
+**Not proved.** What the caller is to do, as listed above. That the
+badge is only on a picture that can play here: one over the size limit,
+or whose file is over 64 MiB, has it too if it is said to move. Which
+picture's message has the action in its menu (D750: one that may move
+and has no badge), which no function here answers. How often a file goes
+round, and that no more bytes come than a file declared, since
+`matrix-sdk` measures nothing.
+
+**Effort.** Measured, not estimated: the ledger entries give it.
+
 ### 148. Where a closed panel goes
 
 **Purpose.** The owner asked on 2026-12-23 that a tab moved out of the
@@ -54931,6 +55197,7 @@ island lands.
 | Tabs that don't fit, and pinned tabs | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Tabs that don't fit and pinned tabs, component 169"), by neither Verus role ([D77](architecture.md#decision-records)), from D962, D963 and the prose of the section. `workspace/tab_row_tests.rs` and `workspace/pinned_tabs_tests.rs` test the callers |
 | Changed identities | `kyubi-matrix` for the decisions and the store, `kyubi-ui` for the notice | Not built: `kyubi-core::identity_change` is proved (2026-12-25). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from accounts-and-crypto.md's "When somebody's identity changes" and D870 to D873 without reading the module's specification functions, and exhaustive, with each list built through a `match` with no wildcard: `standing` over all 32 facts and the three states of what is owed against the design's table; `notice` over every room of up to four members and every state of its encryption; `held` over the same rooms, every kind of thing that goes out and every value of `encryption.send_to`; `settle` over the three answers, two keys and every pair of standings; `remembers` over what was read before, two keys and the same 96 facts; `still_owed` over them too; `own_alert` over its four inputs. And in the shell: against matrix-sdk's own store, that a person who was verified and has a new key, one never verified, and one whose verification went with the account's own identity read as broken, reset and lapsed, that dismissing and going on without leave them with nothing to say, that asking for a new verification leaves them standing as they did, over a restart too, while matrix-sdk then sends its steps, and that matrix-sdk refuses to encrypt where `held` says so and nothing is owed; and that each command of the window counts as what D871 names |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
+| Animated pictures | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D750 and D751 without reading `animation`'s specification functions. Exhaustive for `motion`, `press`, `worth_trying`, `shows_badge`, `shows_pause` and `animated_images`, over every setting, press, flag, part, kind and answer, and for `file_step` over every flag with no size and with sizes at, one under and one over 8 MiB and 64 MiB, the lists built through a `match` with no wildcard, against the decisions read sentence by sentence, `file_step` with `media_loads`' own answers too; `frame_time` over every time to 200 ms and the largest; and random runs of pictures of random sizes that start by `admitted` and stop, the window's own count and bytes never over D751's limits and no picture refused that is within them, with `cost` against 128-bit arithmetic at the edges of `u32` |
 | Sharing history with somebody already in the room | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of shared history"), by neither Verus role ([D77](architecture.md#decision-records)), from D1100 to D1102, the design and the prose of HX-1 to HX-20 and not from the specification functions: every combination of the facts of a share but the numbers, each list built through a `match` with no wildcard, with up to three devices, and every yes, the one to another question among them; `device_gets` of a permit for each way the user can know a person, under every identity and setting; random runs of every input against a model that keeps a map from room and person to an offer, the whole history of approvals and everything that was dismissed, with few people and with many, so that both limits are met, and with the offer that makes place found by sorting a list; what is shown, for random facts, against a filter and a sort of the test's own; lists to read back that hold anything; the limits one below, at and one above; what *Not now* leaves on a person's next bundles; random keys of a few sessions against a model with the standard library's sets; and every shield with and without a sharer |
 | Sharing a space's history ahead | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of sharing ahead"), by neither Verus role ([D77](architecture.md#decision-records)), from D1104 to D1107, the design and the prose of HA-1 to HA-17 and not from the specification functions: random spaces against a filter of the test's own, with 199, 200, 201 and more rooms that fit; every combination of the facts of a share ahead but the numbers, on each occasion, after each choice and with up to three devices, against the design's list; `device_gets` under every identity, key and setting, with notes that changed since the permit in every way; random runs of every call against a model that keeps the whole history of invitations, whose they are, uploads, rooms given up, joinings with the keys read or not, and answers, with few people and with so many that each limit is met, and with a clock that also goes back; what the notice says and what goes by itself, worked out from that history, and with *Ask me* that nobody is left with neither; one millisecond around the seven days and the year; lists to read back that hold anything; and every combination of the facts of a bundle, with several records of one space, one millisecond around the hour and the day |
 | Ticks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of ticks"), by neither Verus role ([D77](architecture.md#decision-records)): from D1010 and D1011 without reading the specification functions, random runs of clicks, keys, filters and listings, over lists in which a thing may have two rows, against a model of sets kept with the standard library; and `react_all` over every choice of up to four messages |
