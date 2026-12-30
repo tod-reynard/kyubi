@@ -143,7 +143,11 @@ as_user() {
 
     "$app/setup" --remove
     [ -f "$data/of-the-user" ] && [ -f "$HOME/.config/kyubi/settings.jsonc" ] || fail "removing took the user's data"
-    left=$(home_files | grep -E 'kyubi' | grep -vE '^\./\.(config|cache|local/share)/kyubi(/|$)' || true)
+    # The socket that a second start hands links to is of the session, not of the
+    # installation: `starts` ended kyubi by a signal, which leaves it, and only
+    # here is the session's folder in the home folder.
+    left=$(home_files | grep -E 'kyubi' | grep -vE '^\./\.(config|cache|local/share)/kyubi(/|$)' |
+        grep -vE '^\./run/kyubi-[0-9a-f]+\.sock$' || true)
     [ -z "$left" ] || { echo "$left"; fail "removing left files"; }
     ok "removed; the user's data stays"
 

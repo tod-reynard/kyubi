@@ -11386,3 +11386,19 @@ Backfilled on 2026-12-19 (issue 2).
   showed is open as B1428. The tests wait for what they look at, and up
   to 60 seconds for an event, as those of the actor do.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, a socket is taken for a file that removing left, wrong check
+
+- **Check**: `packages.yml`'s `try-linux` (`packaging/linux/try.sh`), on
+  all seven distributions, runs of `master` at `b15c0376c` and
+  `33315e643` (52739041447).
+- **Change under test**: links from outside kyubi (D711), whose second
+  start gives a link to the first over a socket.
+- **What failed**: "removing left files": `run/kyubi-*.sock`.
+- **Cause**: the script ends kyubi by a signal, which leaves the socket
+  in `XDG_RUNTIME_DIR`, and has that folder in the home folder. A
+  session has it elsewhere and clears it at its end, and the next start
+  replaces what stands there.
+- **Bug**: none.
+- **Follow-up**: the script leaves that socket out.
+- **Model**: Claude Opus 5.6 in T3 Code.
