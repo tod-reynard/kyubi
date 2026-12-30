@@ -70,7 +70,7 @@ found is answered under I or V, which would have come before it.
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 7: B11, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 6: B810, B811, B812, B813, B814, B932 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 12: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 22: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 23: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 10: B40, B41, B44, B45, B48, B142, B271, B326, B482, B1214 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
@@ -14042,3 +14042,71 @@ found is answered under I or V, which would have come before it.
   view tests.
 - **Fixed by**: this entry's commit (clearing `self.status` before the
   `random_seed()` loop).
+
+### B1219. 2026-12-29, pointer events on `NetworkMapCanvas` panic with a re-entrant entity update
+
+- **Found by**: user running the installed build (`8aeed6eb4`) on a live
+  multi-room profile.
+- **Where**: `kyubi-ui::workspace::network_map::paint`
+  (`NetworkMapCanvas::render`, `TriangleBatch`) and `network_map`
+  (`network_canvas_entity`, `notify_network_canvas`), unverified shell.
+- **What goes wrong**: `NetworkMapCanvas::render` attached its five
+  pointer and wheel handlers with `cx.listener(...)`, which holds an
+  exclusive mutable lease on `Entity<NetworkMapCanvas>` while forwarding
+  the event to `Workspace::network_mouse_*` / `network_scroll_wheel`.
+  Those methods call `notify_network_canvas(cx)`
+  (`canvas.update(cx, ...)`), immediately panicking in GPUI
+  (`Cannot update entity while it is already being updated`) and
+  aborting the release binary the first time the pointer hovers a node,
+  drags, or scrolls after the graph loads. In addition,
+  `paint_workspace_canvas` placed every member edge into one unbounded
+  `PathBuilder::fill()` path rather than chunking contours
+  (`MAX_CONTOURS = 512`).
+- **Since**: `8aeed6eb4` (Network Map isolated canvas entity & batched
+  renderer).
+- **Would have caught it first**: a workspace pointer-walk over every
+  open view's interactive canvas (hover, drag, wheel) asserting no
+  re-entrant entity update panics ([W](#checks-the-entries-call-for);
+  existing view tests exercised actions only and never dispatched
+  pointer events onto `NetworkMapCanvas`).
+- **Regression test**:
+  `canvas_pointer_move_drag_and_scroll_do_not_reenter_canvas_entity` in
+  `crates/kyubi-ui/src/workspace/view_tests/network_map.rs`.
+- **Fixed by**: this entry's commit (replacing `cx.listener(...)` with
+  plain closures on `NetworkMapCanvas`, dropping `RefCell` borrows
+  before `Entity::update`, and chunking `TriangleBatch` at 512 contours
+  per path).
+
+### B1220. 2026-12-30, a D-Bus message can use up gigabytes of memory or panic in `zbus` and `zvariant`
+
+- **Found by**: upstream (RUSTSEC-2026-0740 and RUSTSEC-2026-0741,
+  published 2026-12-29), seen in kyubi by `cargo deny` (check ledger,
+  2026-12-30, "cargo deny on zbus 5.19.1, 6.9.0 and zvariant 5.15.1",
+  `upstream`).
+- **Where**: `zbus` 5.19.1 and 6.9.0 with `zvariant` 5.15.1
+  (dependencies), reached on Linux and FreeBSD on the same three paths
+  as
+  [B1213](#b1213-2026-12-29-a-d-bus-message-with-an-unknown-header-field-or-flag-cuts-zbus-off-from-the-bus).
+- **What goes wrong**: one message from any peer permitted to send on
+  the bus can make affected `zbus` use up to 3 GiB of memory from a 1
+  MiB method call, end the program's connection when the bus passes on a
+  message it finds invalid, or panic when a `Structure` is converted to
+  a type with more fields. In `zvariant` 5.0.0 to 5.15.1 each container
+  of a deserialized `Value` keeps its own copy of the signature, so 1
+  MiB of data made of many small containers takes 1 GiB and such a
+  conversion panics.
+- **Since**: `zbus` 5.19.1 and 6.9.0 with `zvariant` 5.15.1 in
+  `Cargo.lock`.
+- **Would have caught it first**: no check kyubi runs would have come
+  before upstream's. The nearest general check is the D-Bus framing
+  fuzzer of
+  [B1213](#b1213-2026-12-29-a-d-bus-message-with-an-unknown-header-field-or-flag-cuts-zbus-off-from-the-bus)
+  ([F](#checks-the-entries-call-for)), judging that a message with many
+  small containers bounds what it allocates and returns an error rather
+  than panicking; it is upstream's work and does not exist in kyubi.
+  `cargo deny` caught it on advisory publication, as designed.
+- **Regression test**: none in kyubi; upstream fixes in `zbus` 5.19.2
+  and 6.10.0 and in `zvariant` 5.15.2 (`z-galaxy/zbus#2272`, `#2273`).
+- **Fixed by**: this entry's commit: raised the workspace `zbus`
+  requirement to `5.19.2` and updated `Cargo.lock` to `zbus` `5.19.2`
+  and `6.10.0` with `zvariant` `5.15.2`.

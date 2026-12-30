@@ -9,7 +9,10 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{
+    Entity, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    point, px,
+};
 use kyubi_core::network_map::{NodeKind, NodeRef};
 use kyubi_matrix::account::actor::{AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
@@ -1029,5 +1032,39 @@ fn controls_forces_caps_and_background_task_cancellation(cx: &mut TestAppContext
     assert!(
         *call.cancel.borrow(),
         "cancelling the Background Task must cancel the member-list fetch"
+    );
+}
+
+/// Regression test for B1219: pointer move, drag/pan, mouse-up, and scroll
+/// wheel over `NetworkMapCanvas` must not re-enter `Entity<NetworkMapCanvas>`
+/// when `Workspace` calls `notify_network_canvas(cx)`.
+#[gpui::test]
+fn canvas_pointer_move_drag_and_scroll_do_not_reenter_canvas_entity(cx: &mut TestAppContext) {
+    let (ws, _logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let vp = cx.update(|window, _| window.viewport_size());
+    let center = point(vp.width * 0.5, vp.height * 0.5);
+    let dragged = point(center.x + px(40.0), center.y + px(24.0));
+    let none = Modifiers::default();
+
+    cx.simulate_mouse_move(center, None::<MouseButton>, none);
+    cx.simulate_mouse_down(center, MouseButton::Left, none);
+    cx.simulate_mouse_move(dragged, MouseButton::Left, none);
+    cx.simulate_mouse_up(dragged, MouseButton::Left, none);
+
+    let zoom_before = map_snap(&ws, cx).zoom_pct;
+    cx.simulate_event(ScrollEvent {
+        position: center,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(48.0))),
+        ..ScrollEvent::default()
+    });
+    cx.run_until_parked();
+    assert!(
+        map_snap(&ws, cx).zoom_pct > zoom_before,
+        "scroll wheel over the canvas should zoom in without re-entering NetworkMapCanvas"
     );
 }

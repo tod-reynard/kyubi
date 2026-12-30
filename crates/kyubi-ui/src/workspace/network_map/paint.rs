@@ -62,13 +62,17 @@ impl NetworkMapCanvas {
         }
     }
 
+    pub(super) const fn panel(&self) -> u64 {
+        self.panel
+    }
+
     pub(super) fn set_panel(&mut self, panel: u64) {
         self.panel = panel;
     }
 }
 
 impl Render for NetworkMapCanvas {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
         let ws_paint = self.workspace.clone();
         let shown_labels = Rc::clone(&self.shown_labels);
         let canvas_el = canvas(
@@ -85,6 +89,10 @@ impl Render for NetworkMapCanvas {
         let ws_up_out = self.workspace.clone();
         let ws_scroll = self.workspace.clone();
 
+        // Use plain closures rather than `cx.listener(...)` so GPUI does not
+        // hold a mutable lease on `NetworkMapCanvas` while `Workspace` calls
+        // `notify_network_canvas(cx)` (`canvas.update(...)`), which otherwise
+        // panics with a re-entrant entity update (B1219).
         div()
             .id(SharedString::from(format!(
                 "network-map-{}-canvas",
@@ -96,38 +104,32 @@ impl Render for NetworkMapCanvas {
             .cursor_grab()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |_this, event: &MouseDownEvent, window, cx| {
+                move |event: &MouseDownEvent, window, cx| {
                     if let Some(ws) = ws_down.upgrade() {
                         ws.update(cx, |ws, cx| ws.network_mouse_down(event, window, cx));
                     }
-                }),
+                },
             )
-            .on_mouse_move(cx.listener(move |_this, event: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
                 if let Some(ws) = ws_move.upgrade() {
                     ws.update(cx, |ws, cx| ws.network_mouse_move(event, cx));
                 }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(move |_this, event: &MouseUpEvent, _, cx| {
-                    if let Some(ws) = ws_up.upgrade() {
-                        ws.update(cx, |ws, cx| ws.network_mouse_up(event, cx));
-                    }
-                }),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(move |_this, event: &MouseUpEvent, _, cx| {
-                    if let Some(ws) = ws_up_out.upgrade() {
-                        ws.update(cx, |ws, cx| ws.network_mouse_up_out(event, cx));
-                    }
-                }),
-            )
-            .on_scroll(cx.listener(move |_this, event: &ScrollEvent, _, cx| {
+            })
+            .on_mouse_up(MouseButton::Left, move |event: &MouseUpEvent, _, cx| {
+                if let Some(ws) = ws_up.upgrade() {
+                    ws.update(cx, |ws, cx| ws.network_mouse_up(event, cx));
+                }
+            })
+            .on_mouse_up_out(MouseButton::Left, move |event: &MouseUpEvent, _, cx| {
+                if let Some(ws) = ws_up_out.upgrade() {
+                    ws.update(cx, |ws, cx| ws.network_mouse_up_out(event, cx));
+                }
+            })
+            .on_scroll(move |event: &ScrollEvent, _, cx| {
                 if let Some(ws) = ws_scroll.upgrade() {
                     ws.update(cx, |ws, cx| ws.network_scroll_wheel(event, cx));
                 }
-            }))
+            })
             .child(canvas_el)
     }
 }
@@ -309,6 +311,11 @@ struct TriangleBatch {
 }
 
 impl TriangleBatch {
+    /// Maximum contours per `PathBuilder::fill()` chunk (`<= 2048` vertices per
+    /// path) so large graphs with tens of thousands of edges never exceed
+    /// per-path `u16` vertex/index limits in `gpui 0.3.0`.
+    const MAX_CONTOURS: usize = 512;
+
     fn new(width: f32) -> Self {
         Self {
             path: PathBuilder::fill(),
@@ -367,6 +374,23 @@ impl TriangleBatch {
         }
         for pair in pts.windows(2) {
             self.segment(pair[0].0, pair[0].1, pair[1].0, pair[1].1);
+        }
+    }
+
+    fn flush_if_full(&mut self, color: Hsla, window: &mut Window) {
+        if self.contours >= Self::MAX_CONTOURS {
+            self.flush(color, window);
+        }
+    }
+
+    fn flush(&mut self, color: Hsla, window: &mut Window) {
+        if self.contours == 0 {
+            return;
+        }
+        let path = std::mem::replace(&mut self.path, PathBuilder::fill());
+        self.contours = 0;
+        if let Ok(built) = path.build() {
+            window.paint_path(built, color);
         }
     }
 
@@ -598,9 +622,17 @@ fn paint_workspace_canvas(
             }
         }
 
-        // 2. Member edges batched into a single GPU fill path for all normal
+        // 2. Member edges batched into bounded GPU fill chunks for all normal
         //    edges, plus individual sender-coloured ribbons only for the 1-hop
         //    focused neighbourhood.
+        let normal_edge_alpha = if has_focus {
+            0.08
+        } else if t.high_contrast {
+            0.45
+        } else {
+            0.24
+        };
+        let normal_edge_color = t.divider.opacity(normal_edge_alpha);
         let mut normal_edges = TriangleBatch::new(if has_focus { 0.85 } else { 0.95 });
         let mut focused_edges: Vec<(f32, f32, f32, f32, Hsla)> = Vec::new();
         for e in &nm.graph.member_edges {
@@ -632,18 +664,10 @@ fn paint_workspace_canvas(
                 ));
             } else {
                 normal_edges.segment(ox + sx0, oy + sy0, ox + sx1, oy + sy1);
+                normal_edges.flush_if_full(normal_edge_color, window);
             }
         }
-        if let Some(path) = normal_edges.build() {
-            let alpha = if has_focus {
-                0.08
-            } else if t.high_contrast {
-                0.45
-            } else {
-                0.24
-            };
-            window.paint_path(path, t.divider.opacity(alpha));
-        }
+        normal_edges.flush(normal_edge_color, window);
         if !focused_edges.is_empty() {
             let focus_alpha = if t.high_contrast { 0.95 } else { 0.68 };
             for (ax, ay, bx, by, col) in focused_edges {

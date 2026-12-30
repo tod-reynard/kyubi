@@ -1689,21 +1689,24 @@ impl Workspace {
         panel: u64,
         cx: &mut Context<'_, Self>,
     ) -> Entity<NetworkMapCanvas> {
-        let mut slot = self.network_map.canvas_entity.borrow_mut();
-        if let Some(existing) = slot.as_ref() {
-            existing.update(cx, |c, _| c.set_panel(panel));
-            return existing.clone();
+        let existing = self.network_map.canvas_entity.borrow().clone();
+        if let Some(existing) = existing {
+            if existing.read(cx).panel() != panel {
+                existing.update(cx, |c, _| c.set_panel(panel));
+            }
+            return existing;
         }
         let weak = cx.weak_entity();
         let created = cx.new(|_| NetworkMapCanvas::new(weak, panel));
-        *slot = Some(created.clone());
+        *self.network_map.canvas_entity.borrow_mut() = Some(created.clone());
         created
     }
 
     /// Repaints ONLY the isolated network-map canvas entity without triggering
     /// a full `Workspace::render`.
     pub(super) fn notify_network_canvas(&self, cx: &mut App) {
-        if let Some(canvas) = self.network_map.canvas_entity.borrow().as_ref() {
+        let canvas = self.network_map.canvas_entity.borrow().clone();
+        if let Some(canvas) = canvas {
             canvas.update(cx, |_, cx| cx.notify());
         }
     }

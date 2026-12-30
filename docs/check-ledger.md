@@ -9714,3 +9714,42 @@ Backfilled on 2026-12-19 (issue 2).
   `Workspace::collect_network_map_now` before re-running multi-account
   `SyncMembers`.
 - **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-29, `VisualTestContext::refresh_windows` method slip in B1219 test, slip
+
+- **Check**: `just clippy` in `ci.yml` job `162887792772` on
+  `ci/landing`, at `05cd27a66`.
+- **Change under test**: B1219 `NetworkMapCanvas` re-entrancy fix
+  (`05cd27a66`).
+- **What failed**: `E0599`: `VisualTestContext` has no
+  `refresh_windows()` method in `gpui 0.3.0`; window refresh runs via
+  `cx.update(|window, _| window.refresh())`.
+- **Cause**: called `TestAppContext::refresh_windows` directly on
+  `VisualTestContext`.
+- **Bug**: none (test helper slip).
+- **Follow-up**: replaced `cx.refresh_windows()` with
+  `cx.update(|window, _| window.refresh()); cx.run_until_parked();`.
+- **Model**: Gemini 4 Neon in T3 Code.
+
+### 2026-12-30, cargo deny on zbus 5.19.1, 6.9.0 and zvariant 5.15.1, upstream
+
+- **Check**: `cargo deny` (the `deny` recipe) in the
+  `clippy (ubuntu-26.04)` job 162906354673 of landing run 52642037902 on
+  `ci/landing`, at `6fc452b01`.
+- **Change under test**: B1219's `NetworkMapCanvas` re-entrancy fix
+  merged onto `origin/master` (`ed382d0ab`); it changed no manifest.
+- **What failed**: RUSTSEC-2026-0740 (published 2026-12-29 against
+  `zbus <5.19.2` and `<6.10.0`) and RUSTSEC-2026-0741 (against
+  `zvariant` 5.0.0 to 5.15.1). `just clippy` itself passed.
+- **Cause**: the advisory database gained both advisories after master's
+  last run; the defects are upstream.
+- **Bug**:
+  [B1220](bug-ledger.md#b1220-2026-12-30-a-d-bus-message-can-use-up-gigabytes-of-memory-or-panic-in-zbus-and-zvariant).
+- **Follow-up**: raised the workspace `zbus` requirement to `5.19.2` and
+  moved, in `Cargo.lock`, `zbus` `5.19.1 -> 5.19.2` and
+  `6.9.0 -> 6.10.0`, `zbus_macros` `5.19.1/6.9.0 -> 5.19.2/6.10.0`,
+  `zvariant` `5.15.1 -> 5.15.2`, `zvariant_utils` `4.2.0 -> 4.2.1`,
+  `zbus_utils` `6.2.0 -> 6.2.1` and `zruntime` `0.2.5 -> 0.3.0`, then
+  updated [dependencies.md](dependencies.md). `just deny` passed on both
+  workspaces afterwards.
+- **Model**: DeepSeek V4.1 Flash in T3 Code.
