@@ -18265,3 +18265,43 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none yet.
 - **Fixed by**: this entry's commit: the message is read after them, and
   what waits for a press ends with the account's actor.
+
+### B1425. 2026-12-30, a room's encrypted state goes to somebody whose verified identity changed, open
+
+- **Found by**: the shell-reviewer, reviewing the joining of the
+  features that waited to land.
+- **Where**: `kyubi_matrix::account::read_only`, `room_admin` and
+  `resend_state`, unverified shell, and the core's CK-4, for which a pin
+  is never encrypted.
+- **What goes wrong**: while a member's verified identity is replaced,
+  messages are held back (D871). A pin, a new name or topic, and sending
+  the state again are not, though a room can have them encrypted since
+  D1090. With `encryption.send_to = all-devices` the replaced identity's
+  devices get their key. With the default, matrix-sdk refuses to
+  encrypt.
+- **Since**: D1090, 2026-12-30 on master.
+- **Would have caught it first**: a test that sends every kind of event
+  into a room with encrypted state while an identity is replaced, and
+  looks at who gets a key.
+- **Regression test**: none yet.
+- **Fixed by**: open: "Hold encrypted state back for a changed identity"
+  in `TODO.md`.
+
+### B1426. 2026-12-30, the settings list Labs twice, and a debug build ends there
+
+- **Found by**: `a11y-linux.yml`, run 52697977152, on the features that
+  waited to land, joined.
+- **Where**: `kyubi_ui::settings_editor`, unverified shell.
+- **What goes wrong**: encrypted room state brought the core's own group
+  under Labs, with an order before the modules' groups. The settings of
+  threads came between it and the experiments of modules, so the list of
+  sections had Labs twice, under one identifier. A release build leaves
+  the second out of the accessibility tree. A debug build panics.
+- **Since**: never on master.
+- **Would have caught it first**: the test that no section comes twice,
+  run in a binary that links the app's modules. Kyubi's own tests link
+  one module, whose group comes right after the core's.
+- **Regression test**:
+  `a11y::a_fresh_window_exposes_its_tree_and_takes_press_and_set_value`.
+- **Fixed by**: the landing of encrypted room state (D1090) itself:
+  every group of Labs comes after all others.

@@ -3653,6 +3653,17 @@ What M6 built is under Done. What is left of the rules in
       Done when a function of `kyubi-core::encrypted_state` decides it
       under ST-7, with a property of its own.
 
+- [ ] **Hold encrypted state back for a changed identity** (D871, D1090;
+      [B1425](docs/bug-ledger.md#b1425-2026-12-30-a-rooms-encrypted-state-goes-to-somebody-whose-verified-identity-changed-open)).
+      *Problem:* with `encryption.send_to = all-devices`, a pin, a
+      room's name or topic, and sending the state again go out encrypted
+      to a member whose verified identity was replaced, while messages
+      are held back. *Intended outcome:* the core is asked of each with
+      whether it goes encrypted there, which CK-4 has no word for yet.
+      *Done when* CK-4 covers state that is encrypted, room edits, pins
+      and the sending again ask it, and a test in `identities_tests.rs`
+      holds each back.
+
 - [ ] **What is left of encrypted room state for new members** (D1094,
       [plan](docs/plans/encrypted-state.md)). Not built:
       `encryption.resend_state_on_join`; the words "the name is

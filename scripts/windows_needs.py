@@ -39,7 +39,9 @@ OF_WINDOWS = {
         "rpcrt4 secur32 setupapi shcore urlmon uxtheme version windowscodecs winhttp wininet wintrust"
     ).split()
 }
-C_RUNTIME = ("api-ms-win-crt-", "vcruntime140")
+# Where a build is not `crt-static`: that of C, and that of C++, which the font
+# sanitizer is written in. A release build has both linked in.
+C_RUNTIME = ("api-ms-win-crt-", "vcruntime140", "msvcp140")
 
 
 def strange(program: Path, debug: bool = False) -> set[str]:

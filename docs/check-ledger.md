@@ -11279,3 +11279,84 @@ Backfilled on 2026-12-19 (issue 2).
   [B1400](bug-ledger.md#b1400-2026-12-30-an-app-build-fails-where-windows-defender-does-not-run).
 - **Follow-up**: the failure is a warning now.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, what a debug build needs of Windows, wrong check
+
+- **Check**: "needs only what every Windows 10 has" in
+  `ci-windows.yml`'s job `test` (`scripts/windows_needs.py`), run
+  52682458414 on `master` at `63108a194`, and the one before it.
+- **Change under test**: a theme's fonts go through the sanitizer
+  (D1005), which is C++.
+- **What failed**: `kyubi.exe` and `kyubi-decoder.exe` need
+  `msvcp140.dll`. All tests passed.
+- **Cause**: a debug build links the runtime libraries as DLLs, and the
+  script let it have that of C alone. A release build has both linked
+  in, so what is installed needs neither: `release-check.yml` passed at
+  the same commit.
+- **Bug**: none.
+- **Follow-up**: this entry's commit allows it to a debug build.
+- **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, sixteen features put on each other, slip
+
+- **Check**: `check.yml`'s `lint` and `clippy` on the branch
+  `backlog-check/v5uepd`, nine runs between 52680471623 and 52688748417.
+- **Change under test**: sixteen features that had waited to land,
+  merged by hand into one line, each on the one below it.
+- **What failed**: about 60 type errors, 70 futures over clippy's limit
+  in tests, a module declared twice, sites the inventory did not name,
+  and one link in the documentation to a private item.
+- **Cause**: a feature made a struct, a variant or a function's
+  arguments grow, and another one, written beside it, used the old form.
+  The text merged without a conflict. The futures grew with the actor's
+  options, which every start in a test held.
+- **Bug**: none; found before any was on master.
+- **Follow-up**: each is mended in the feature that lands later.
+- **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, the same sixteen features, once they compiled, slip
+
+- **Check**: the tests of the whole workspace in runs 52690664554 to
+  52693088856, on `ci/backlog`, `ci/landing` and `backlog-check/v5uepd`.
+- **Change under test**: as in the entry before.
+- **What failed**: about 25 tests in seven groups. Two features had
+  bound `secondary-shift-g` in the same place, and its first substitute
+  clashed too. The panel of threads drew who reacted twice, so an
+  accessibility node had two nodes' identifier. The tests of moving
+  pictures ran with motion off, which a newer harness sets. The
+  settings' schemas had a key out of order. Two tests asked for a
+  question, and for a part of a row, that another feature had changed.
+- **Cause**: each feature was right alone. A merge that keeps both sides
+  says nothing of two sides that mean the same key, the same element or
+  the same global.
+- **Bug**: none on master; the tests found them all.
+- **Follow-up**: each is mended in the feature that lands later. The way
+  to the link question is `secondary-shift-r`.
+- **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, the accessibility tier on the joined features, defect
+
+- **Check**: `a11y-linux.yml`, run 52697977152, on `ci/backlog`.
+- **Change under test**: the sixteen features that waited to land.
+- **What failed**: the app ended when the settings opened: "Duplicate
+  a11y node id".
+- **Cause**: two sections of the settings had one name.
+- **Bug**:
+  [B1426](bug-ledger.md#b1426-2026-12-30-the-settings-list-labs-twice-and-a-debug-build-ends-there).
+- **Follow-up**: fixed in the feature that brought it. `just land` does
+  not wait for this check, but gives up when it has failed.
+- **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, a message was sent before the test took it back, flake
+
+- **Check**:
+  `message_edits::the_account_does_not_wait_for_a_locked_queue` in
+  `ci.yml`'s `test`, run 52697977019 on `ci/backlog`. It passed on the
+  same code in run 52693074075.
+- **Change under test**: the sixteen features that waited to land.
+- **What failed**: "the message is taken back: SentMeanwhile".
+- **Cause**: the mock homeserver held the message for 2 seconds, and a
+  busy runner took longer to get to the deletion.
+- **Bug**: none.
+- **Follow-up**: it holds the message for 6 seconds now.
+- **Model**: Claude Opus 5.6 in T3 Code.

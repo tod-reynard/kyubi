@@ -1733,7 +1733,7 @@ async fn the_account_does_not_wait_for_a_locked_queue() {
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({ "event_id": "$sent:hs.test" }))
-                .set_delay(Duration::from_secs(2)),
+                .set_delay(Duration::from_secs(6)),
         )
         .up_to_n_times(1)
         .with_priority(1)
