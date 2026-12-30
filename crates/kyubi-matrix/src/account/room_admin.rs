@@ -31,8 +31,8 @@ use kyubi_core::moderation::server_acl::{
     edited, entry_fault,
 };
 use kyubi_core::moderation::{
-    Edit, EditRefusal, EditStep, History, LevelEdit, LevelRefusal, LevelsAgreed, LevelsStep, Need,
-    Own, RoomNow, Warning, edit_step, levels_step,
+    Edit, EditRefusal, EditStep, History, LevelEdit, LevelRefusal, LevelsAgreed, LevelsPermit,
+    LevelsStep, Need, Own, RoomNow, Warning, edit_step, levels_step,
 };
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::event_handler::EventHandlerHandle;
@@ -107,6 +107,18 @@ impl LevelName {
     fn id(&self) -> Vec<u8> {
         let (within, key) = self.path();
         format!("{}/{key}", within.unwrap_or_default()).into_bytes()
+    }
+
+    /// The permission whose level holds where this one has none of its own:
+    /// for an event type the default of settings or of messages, and else
+    /// itself.
+    #[must_use]
+    pub fn follows(&self) -> Self {
+        match self {
+            Self::Event(kind) if is_setting(kind) => Self::StateDefault,
+            Self::Event(_) => Self::EventsDefault,
+            fixed => fixed.clone(),
+        }
     }
 
     /// Its place in the content of `m.room.power_levels`.
@@ -247,7 +259,19 @@ fn is_setting(kind: &str) -> bool {
             "m.room.message" | "m.room.encrypted" | "m.room.redaction"
         )
         || kind.starts_with("m.space.")
-        || matches!(kind, "m.call.member" | "org.matrix.msc3401.call.member")
+        || matches!(
+            kind,
+            "m.call.member" | "org.matrix.msc3401.call.member" | "im.vector.modular.widgets"
+        )
+}
+
+/// Whether kyubi knows which default holds for an event type that a room
+/// gives no level of its own: that of settings or that of messages.
+pub(super) fn default_known(kind: &str) -> bool {
+    is_setting(kind)
+        || matches!(kind, "m.reaction" | "m.sticker")
+        || kind.starts_with("m.room.")
+        || kind.starts_with("org.matrix.msc3381.poll.")
 }
 
 /// What an edit is about.
@@ -293,7 +317,7 @@ impl EditKind {
     /// The state event it writes, whose level it needs. The public list is
     /// no event; a homeserver asks for the level of the room's main address
     /// (Synapse, `handlers/directory.py`, `edit_published_room_list`).
-    const fn event_type(self) -> StateEventType {
+    pub(super) const fn event_type(self) -> StateEventType {
         match self {
             Self::Name => StateEventType::RoomName,
             Self::Topic => StateEventType::RoomTopic,
@@ -708,7 +732,7 @@ impl EditAnswer {
 
     /// Whether it was tried and failed: a question, a refusal known before
     /// anything was sent and the user's own stop are none of that.
-    const fn broke(&self) -> bool {
+    pub(super) const fn broke(&self) -> bool {
         match self {
             Self::StateLeft(_) => true,
             Self::Failed(failure) => !matches!(failure, Failure::Stopped),
@@ -724,7 +748,7 @@ impl std::fmt::Debug for EditAnswer {
 }
 
 /// The core's join rule of ruma's.
-const fn joins(rule: Option<&JoinRule>) -> Joins {
+pub(super) const fn joins(rule: Option<&JoinRule>) -> Joins {
     match rule {
         Some(JoinRule::Public) => Joins::Public,
         Some(JoinRule::Knock) => Joins::Knock,
@@ -749,7 +773,7 @@ const fn joins_word(rule: Joins) -> Option<&'static str> {
     }
 }
 
-fn history(visibility: &HistoryVisibility) -> History {
+pub(super) fn history(visibility: &HistoryVisibility) -> History {
     match visibility {
         HistoryVisibility::WorldReadable => History::World,
         HistoryVisibility::Shared => History::Shared,
@@ -759,7 +783,7 @@ fn history(visibility: &HistoryVisibility) -> History {
     }
 }
 
-const fn history_word(history: History) -> Option<&'static str> {
+pub(super) const fn history_word(history: History) -> Option<&'static str> {
     match history {
         History::World => Some("world_readable"),
         History::Shared => Some("shared"),
@@ -828,7 +852,7 @@ fn by_server<'a>(
 }
 
 /// The joined spaces that list `room`, from the store.
-async fn spaces_of(client: &Client, room: &Room) -> Vec<Room> {
+pub(super) async fn spaces_of(client: &Client, room: &Room) -> Vec<Room> {
     let mut spaces = Vec::new();
     for space in client.joined_space_rooms() {
         let child = space
@@ -851,7 +875,7 @@ async fn spaces_of(client: &Client, room: &Room) -> Vec<Room> {
 }
 
 /// The rooms a restricted join rule names.
-fn named_rooms(rule: Option<&JoinRule>) -> Vec<&RoomId> {
+pub(super) fn named_rooms(rule: Option<&JoinRule>) -> Vec<&RoomId> {
     use matrix_sdk::ruma::room::AllowRule;
     match rule {
         Some(JoinRule::Restricted(rule) | JoinRule::KnockRestricted(rule)) => rule
@@ -867,7 +891,7 @@ fn named_rooms(rule: Option<&JoinRule>) -> Vec<&RoomId> {
 }
 
 /// The join rules a room's version has, the most open first.
-fn joins_of(room: &Room) -> Vec<Joins> {
+pub(super) fn joins_of(room: &Room) -> Vec<Joins> {
     let rules = room
         .version()
         .and_then(|version| version.rules())
@@ -886,7 +910,7 @@ fn joins_of(room: &Room) -> Vec<Joins> {
 }
 
 /// Whether the room is in the homeserver's public list, as it says.
-async fn listed(client: &Client, room: &Room, stop: &mut Stop) -> Result<bool, Failure> {
+pub(super) async fn listed(client: &Client, room: &Room, stop: &mut Stop) -> Result<bool, Failure> {
     use matrix_sdk::ruma::api::client::directory::get_room_visibility;
     use matrix_sdk::ruma::api::client::room::Visibility;
     let request = get_room_visibility::v3::Request::new(room.room_id().to_owned());
@@ -1111,7 +1135,7 @@ fn written_level(content: &Map<String, Value>, name: &LevelName) -> Option<i64> 
 }
 
 /// Writes one level into the event's content, or takes it out.
-fn write_level(content: &mut Map<String, Value>, name: &LevelName, level: Option<i64>) {
+pub(super) fn write_level(content: &mut Map<String, Value>, name: &LevelName, level: Option<i64>) {
     let (within, key) = name.path();
     let place = match within {
         None => Some(content),
@@ -1128,39 +1152,65 @@ fn write_level(content: &mut Map<String, Value>, name: &LevelName, level: Option
     }
 }
 
-/// Judges new permissions, and gives the content that sets them where they
-/// are allowed.
-fn judge_levels(
+/// A room's power levels and what they give this account, from one reading of
+/// one event.
+#[derive(Clone)]
+pub struct Permissions {
+    /// The levels that hold, the Matrix defaults filled in.
+    pub levels: Levels,
+    /// The event's content, with whatever else it holds.
+    pub content: Map<String, Value>,
+    /// This account's standing.
+    pub own: Own,
+    /// Whether the event names this account, rather than give it what
+    /// everyone has.
+    pub own_listed: bool,
+}
+
+impl From<&Standing> for Permissions {
+    fn from(standing: &Standing) -> Self {
+        Self {
+            levels: Levels::from(&standing.levels),
+            content: standing.content.clone(),
+            own: standing.own(),
+            own_listed: standing.own_listed(),
+        }
+    }
+}
+
+/// New permissions as the core judged them.
+pub(super) struct LevelsJudged<'a> {
+    pub(super) step: LevelsStep,
+    /// The changes beside that of what everyone has, in their order.
+    edits: Vec<&'a LevelChange>,
+    /// The permissions the core was told of, in its order.
+    names: Vec<LevelName>,
+}
+
+/// Judges new permissions. What everyone has is judged by itself, whatever
+/// its place: the account's own power may hang on it.
+pub(super) fn levels_judged<'a>(
     room: RoomKey,
-    standing: &Standing,
-    changes: &[LevelChange],
+    held: &Permissions,
+    changes: &'a [LevelChange],
     agreed: Option<&Question>,
-) -> Result<Map<String, Value>, EditAnswer> {
-    let changes: Vec<_> = changes
-        .iter()
-        .filter(|change| change.level.is_some() || matches!(change.name, LevelName::Event(_)))
-        .collect();
+) -> LevelsJudged<'a> {
     let edit = |name: &LevelName, new| LevelEdit {
-        old: written_level(&standing.content, name),
+        old: written_level(&held.content, name),
         new,
     };
-    // What everyone has is judged by itself: the account's own power may
-    // hang on it.
-    let (defaults, changes): (Vec<_>, Vec<_>) = changes
-        .into_iter()
+    let (defaults, edits): (Vec<_>, Vec<_>) = changes
+        .iter()
+        .filter(|change| change.level.is_some() || matches!(change.name, LevelName::Event(_)))
         .partition(|change| change.name == LevelName::UsersDefault);
-    let held = written_level(&standing.content, &LevelName::UsersDefault);
+    let now = written_level(&held.content, &LevelName::UsersDefault);
     let default = edit(
         &LevelName::UsersDefault,
-        defaults.last().map_or(held, |change| change.level),
+        defaults.last().map_or(now, |change| change.level),
     );
-    let edits: Vec<_> = changes
-        .iter()
-        .map(|change| edit(&change.name, change.level))
-        .collect();
-    let before = Levels::from(&standing.levels);
+    let before = held.levels.clone();
     let mut after = before.clone();
-    for change in defaults.iter().chain(&changes) {
+    for change in defaults.iter().chain(&edits) {
         after.set(&change.name, change.level);
     }
     // What everyone has is not a thing to be allowed; the rest is.
@@ -1197,39 +1247,63 @@ fn judge_levels(
         }),
         _ => None,
     };
-    match levels_step(
+    let core: Vec<_> = edits
+        .iter()
+        .map(|change| edit(&change.name, change.level))
+        .collect();
+    let step = levels_step(
         room.0,
-        standing.own(),
+        held.own,
         before.needed(EditKind::Levels, false),
-        standing.own_listed(),
+        held.own_listed,
         default,
-        &edits,
+        &core,
         &needs,
         agreed.as_ref(),
-    ) {
-        LevelsStep::Refuse(refusal) => Err(EditAnswer::Refused(refusal)),
-        LevelsStep::Entry(at, refusal) => Err(EditAnswer::LevelRefused(
-            at.and_then(|at| changes.get(at))
-                .map_or(LevelName::UsersDefault, |change| change.name.clone()),
-            refusal,
-        )),
-        LevelsStep::Ask(opens, own_falls) => Err(EditAnswer::Asks(Question::Levels {
-            room,
-            opens: opens
-                .into_iter()
-                .filter_map(|at| names.get(at).cloned())
-                .collect(),
-            own_falls,
-        })),
-        LevelsStep::Do(permit) => {
-            let mut content = standing.content.clone();
-            write_level(&mut content, &LevelName::UsersDefault, permit.default().new);
-            for (change, edit) in changes.iter().zip(permit.edits()) {
-                write_level(&mut content, &change.name, edit.new);
-            }
-            Ok(content)
+    );
+    LevelsJudged { step, edits, names }
+}
+
+impl LevelsJudged<'_> {
+    /// The permit, or the answer where there is none.
+    pub(super) fn permit(self, room: RoomKey) -> Result<LevelsPermit, EditAnswer> {
+        match self.step {
+            LevelsStep::Refuse(refusal) => Err(EditAnswer::Refused(refusal)),
+            LevelsStep::Entry(at, refusal) => Err(EditAnswer::LevelRefused(
+                at.and_then(|at| self.edits.get(at))
+                    .map_or(LevelName::UsersDefault, |change| change.name.clone()),
+                refusal,
+            )),
+            LevelsStep::Ask(opens, own_falls) => Err(EditAnswer::Asks(Question::Levels {
+                room,
+                opens: opens
+                    .into_iter()
+                    .filter_map(|at| self.names.get(at).cloned())
+                    .collect(),
+                own_falls,
+            })),
+            LevelsStep::Do(permit) => Ok(permit),
         }
     }
+}
+
+/// Judges new permissions, and gives the content that sets them where they
+/// are allowed.
+fn judge_levels(
+    room: RoomKey,
+    standing: &Standing,
+    changes: &[LevelChange],
+    agreed: Option<&Question>,
+) -> Result<Map<String, Value>, EditAnswer> {
+    let judged = levels_judged(room, &Permissions::from(standing), changes, agreed);
+    let edits = judged.edits.clone();
+    let permit = judged.permit(room)?;
+    let mut content = standing.content.clone();
+    write_level(&mut content, &LevelName::UsersDefault, permit.default().new);
+    for (change, edit) in edits.iter().zip(permit.edits()) {
+        write_level(&mut content, &change.name, edit.new);
+    }
+    Ok(content)
 }
 
 /// Judges a change of a server access list, and gives the content of the
@@ -1304,17 +1378,21 @@ fn judge_servers(
     }
 }
 
+/// The join rule in an event's content.
+pub(super) fn held_rule(content: Option<&Map<String, Value>>) -> Option<JoinRule> {
+    let content = Value::Object(content?.clone());
+    let read = serde_json::from_value::<RoomJoinRulesEventContent>(content).ok()?;
+    Some(read.join_rule)
+}
+
 /// The join rule in an event's content, as the core has it.
 fn held_joins(content: Option<&Map<String, Value>>) -> Joins {
-    let rule = content.and_then(|content| {
-        serde_json::from_value::<RoomJoinRulesEventContent>(Value::Object(content.clone())).ok()
-    });
-    joins(rule.map(|content| content.join_rule).as_ref())
+    joins(held_rule(content).as_ref())
 }
 
 /// The history visibility in an event's content; without an event it is
 /// `shared`, as the specification has it.
-fn held_history(content: Option<&Map<String, Value>>) -> History {
+pub(super) fn held_history(content: Option<&Map<String, Value>>) -> History {
     let word = content
         .and_then(|content| content.get("history_visibility"))
         .and_then(Value::as_str)
@@ -1325,7 +1403,7 @@ fn held_history(content: Option<&Map<String, Value>>) -> History {
 /// Writes a new join rule over `content`. The rooms a restricted rule names
 /// already stay; otherwise it names `rooms`. Rooms left behind by a rule
 /// that does not use them are not let in.
-fn write_join(
+pub(super) fn write_join(
     content: &mut Map<String, Value>,
     rule: Joins,
     rooms: &[OwnedRoomId],
@@ -1572,10 +1650,10 @@ fn made(sent: Result<Sent<()>, Failure>) -> Made {
 
 /// How long the SDK gets to turn encryption on: it sends the change again by
 /// itself, and then waits for a sync.
-const ENCRYPT_WAITS: Duration = Duration::from_secs(120);
+pub(super) const ENCRYPT_WAITS: Duration = Duration::from_secs(120);
 
 /// Puts the room in the homeserver's public list, or takes it out.
-async fn list(
+pub(super) async fn list(
     client: &Client,
     room: &Room,
     listed: bool,
@@ -1733,6 +1811,19 @@ mod tests {
 
     fn strings(entries: &[&str]) -> Vec<String> {
         entries.iter().map(|&entry| entry.to_owned()).collect()
+    }
+
+    /// A state event without a level of its own takes the one for settings,
+    /// and any other the one for messages.
+    #[test]
+    fn a_right_follows_its_default() {
+        let follows = |kind: &str| super::LevelName::Event(kind.to_owned()).follows();
+        for kind in ["m.room.topic", "m.space.child", "im.vector.modular.widgets"] {
+            assert_eq!(follows(kind), super::LevelName::StateDefault, "{kind}");
+        }
+        for kind in ["m.room.message", "m.reaction", "m.sticker"] {
+            assert_eq!(follows(kind), super::LevelName::EventsDefault, "{kind}");
+        }
     }
 
     #[test]

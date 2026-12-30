@@ -1278,6 +1278,53 @@ fn the_menu_offers_whom_a_command_is_for(cx: &mut TestAppContext) {
     assert_eq!(w.offered(), ["Carol"]);
 }
 
+/// A room that is taken off the question is left alone, whatever the command.
+/// Asked again about what a task left, the user has the last word: what they
+/// take off goes from the background tasks, too.
+#[gpui::test]
+fn a_room_left_out_is_left_alone(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let joined = |room| Ok(LinkTarget::Room { room, event: None });
+    w.asked().opens = VecDeque::from([joined(GARDEN)]);
+    w.typed("/join #a:example.org #b:example.org");
+    w.keys("enter");
+    w.keys("j x y");
+    let links: Vec<_> = w.asked().links.iter().map(|(l, _)| l.clone()).collect();
+    assert!(
+        matches!(links.as_slice(), [one] if one.contains("a:example.org")),
+        "{links:?}"
+    );
+
+    w.asked().changed.clear();
+    w.write();
+    w.run("/roomname -i #garden:example.org -i #home:example.org Plot 7");
+    w.keys("x y");
+    let made: Vec<_> = w.asked().changed.iter().filter(|c| c.2).cloned().collect();
+    assert_eq!(made, [(HOME, RoomEdit::Name("Plot 7".to_owned()), true)]);
+
+    let refused = || Err(MembershipError::NotAllowed);
+    w.asked().left = VecDeque::from([refused(), refused()]);
+    w.write();
+    w.run("/leave -r bye #garden:example.org #shed:example.org");
+    w.keys("y");
+    w.keys("escape");
+    let again = |w: &mut Window<'_>| {
+        w.workspace.read_with(w.cx, |ws, _| {
+            let tasks = ws.tasks_snap().tasks;
+            let left = tasks.iter().find(|t| t.offers.contains(&"try_again"));
+            left.map(|task| task.id)
+        })
+    };
+    let task = again(&mut w);
+    assert!(task.is_some());
+    w.asked().why.clear();
+    w.cx.dispatch_action(tasks_actions::TryAgain { task });
+    w.cx.run_until_parked();
+    w.keys("x y");
+    assert_eq!(w.asked().why.len(), 1, "one of the two");
+    assert_eq!(again(&mut w), None);
+}
+
 /// One room's topic is changed at once; several are listed first, with whom
 /// it cannot be done for, and only the others are changed.
 #[gpui::test]

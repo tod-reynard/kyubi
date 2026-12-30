@@ -197,7 +197,22 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let Some((account, room)) = self.settings_room(space) else {
+        let ticked = if space { None } else { self.ticked_to_set() };
+        let chosen = match ticked {
+            Some((account, rooms)) => match rooms.as_slice() {
+                [] => {
+                    self.refuse("Refused: you are in none of the selected rooms", cx);
+                    return false;
+                }
+                [room] => Some((account, *room)),
+                _ => {
+                    self.open_several(account, rooms, super::several::Side::Mine, window, cx);
+                    return true;
+                }
+            },
+            None => self.settings_room(space),
+        };
+        let Some((account, room)) = chosen else {
             self.refuse("Refused: select a room or a space first", cx);
             return false;
         };
@@ -252,7 +267,8 @@ impl Workspace {
         }
     }
 
-    /// Drops the reports of rooms that no editor shows.
+    /// Drops the reports of rooms that no editor and no page for several
+    /// rooms shows.
     pub(super) fn drop_reports(&self, cx: &mut Context<'_, Self>) {
         if !cx.has_global::<RoomReports>() {
             return;
@@ -269,8 +285,14 @@ impl Workspace {
                 _ => None,
             })
             .collect();
-        cx.global_mut::<RoomReports>()
-            .keep(|acct, room| shown.iter().any(|(a, r)| a == acct && *r == room));
+        let several = |acct: &str, room| {
+            let of = |m: &super::AccountModel| m.acct.to_string() == acct;
+            let account = self.accounts.iter().position(of);
+            account.is_some_and(|account| self.several.holds(account, room))
+        };
+        cx.global_mut::<RoomReports>().keep(|acct, room| {
+            shown.iter().any(|(a, r)| a == acct && *r == room) || several(acct, room)
+        });
     }
 
     /// Sends the account the command that `with` makes, whose answer comes

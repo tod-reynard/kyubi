@@ -89,6 +89,7 @@ const REACTABLE: &str = "Timeline || ThreadPanel";
 const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
 const IN_MANAGE: &str = "Manage";
+const IN_SEVERAL: &str = "SeveralRooms";
 /// Where a room the account is not in is shown or selected.
 const NOT_JOINED: &str = "Invitation || Navigator || Invites";
 /// Where a room the account may not be in is named.
@@ -105,8 +106,7 @@ const IN_INBOX: &str = "Notifications";
 const IN_REQUESTS: &str = "Requests";
 const IN_TASKS: &str = "BackgroundTasks";
 /// Where a command that goes on has its question or its row.
-const AT_TASK: &str =
-    "BackgroundTasks || Acting || RoomsQuestion || DeletingMessages || manage_saving";
+const AT_TASK: &str = "BackgroundTasks || Acting || RoomsQuestion || DeletingMessages || manage_saving || SeveralRooms";
 const IN_PRIVACY: &str = "PrivacyDashboard";
 const IN_THEME: &str = "ThemeEditor";
 const IN_NETWORK_MAP: &str = "NetworkMap";
@@ -1782,6 +1782,50 @@ pub(crate) const ROWS: &[Row] = &[
         "manage::Refresh",
         "Read the room's settings again",
     ),
+    // The page that sets several rooms together.
+    one(
+        ROOM,
+        IN_SEVERAL,
+        "several::OtherSide",
+        "Show what everyone in the rooms sees, or what is for you alone",
+    ),
+    one(
+        ROOM,
+        IN_SEVERAL,
+        "several::ShowRooms",
+        "Show which rooms have which value",
+    ),
+    one(
+        ROOM,
+        IN_SEVERAL,
+        "several::Undo",
+        "Leave the rooms as they are in the selected line",
+    ),
+    one(
+        ROOM,
+        IN_SEVERAL,
+        "several::Discard",
+        "Leave the rooms as they are in every line",
+    ),
+    one(
+        ROOM,
+        IN_SEVERAL,
+        "several::Review",
+        "Review the changes for several rooms",
+    ),
+    one(
+        ROOM,
+        IN_SEVERAL,
+        "several::GroupByRoom",
+        "List the changes by room or by setting",
+    ),
+    one(ROOM, IN_SEVERAL, "several::Make", "Make the changes listed"),
+    one(
+        ROOM,
+        IN_SEVERAL,
+        "several::Back",
+        "Go back from the list of changes, or stop making them",
+    ),
     // The person view.
     found_by(
         MEMBERS,
@@ -2004,6 +2048,66 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NAVIGATOR,
         "navigator::ToggleFold",
         "Fold or unfold the selected space",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::Mark",
+        "Select the room or space the keys are on, or unselect it",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::MarkNext",
+        "Select this room and the next one too",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::MarkPrev",
+        "Select this room and the previous one too",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::MarkAll",
+        "Select every room the navigator lists",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::ClearMarks",
+        "Clear the selection of rooms",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::MarkSpace",
+        "Select the space the navigator shows, or unselect it",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::MarkRoomsUnder",
+        "Select every room in the selected space",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::MarkSpaceRooms",
+        "Select every room in the space the navigator shows",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::OpenMarked",
+        "Open the selected rooms in tabs",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::ReadMarked",
+        "Mark the selected rooms read",
     ),
     one(
         NAVIGATOR,

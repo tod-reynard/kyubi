@@ -41,6 +41,7 @@ use super::nav_style::LatestLine;
 use super::navigator::{MarkedRooms, NavRow, OpenRoom};
 use super::pointing::Shows as _;
 use super::rails::OnRail;
+use super::tick::{RowTick, TICK_MARGIN, TickPlace, tick_box, whole};
 use super::timeline_view::{RoundEdge, account_edge};
 use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
@@ -341,6 +342,11 @@ impl Workspace {
                                     .children(self.render_nav_filter(p, cx))
                                     .children(self.nav_choice(cx))
                                     .child(self.render_tree(p, &label, cx))
+                                    .children(
+                                        (!self.room_commands.asks(p))
+                                            .then(|| self.render_nav_ticks(p))
+                                            .flatten(),
+                                    )
                                     .children(self.render_on_screen(p, cx)),
                             })
                             .child(
@@ -348,6 +354,7 @@ impl Workspace {
                                     .flex_none()
                                     .px(scaled(8.))
                                     .children(self.render_leaving(p, "navigator"))
+                                    .children(self.render_rooms_question(p, "navigator"))
                                     .children(self.render_navigator_report(p)),
                             ),
                     ),
@@ -774,6 +781,7 @@ impl Workspace {
     ) -> Stateful<Div> {
         let t = &self.tokens;
         let selected = tab == self.nav.tab;
+        let ticked = matches!(tab, Tab::Space(space) if self.entry_is_ticked(space));
         let indicator = seed
             .and_then(|seed| self.identity(Element::SpaceRailIndicator, seed))
             .unwrap_or(t.link);
@@ -813,10 +821,16 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("navtab-{p}-{key}")))
             .role(Role::Tab)
-            .aria_label(if mark.unread {
-                format!("{name}, {}", labels::marks_text(mark))
-            } else {
-                name.to_owned()
+            .aria_label({
+                let mut said = name.to_owned();
+                if mark.unread {
+                    said.push_str(", ");
+                    said.push_str(&labels::marks_text(mark));
+                }
+                if ticked {
+                    said.push_str(", ticked");
+                }
+                said
             })
             .aria_selected(selected)
             .aria_position_in_set(at)
@@ -825,10 +839,17 @@ impl Workspace {
                 gpui::AccessibleAction::Click,
                 a11y::select_handler(Some(p), Box::new(show.clone())),
             )
-            .pressable(
-                format!("kyubi.panel.navigator.{p}.tab.{key}"),
-                a11y::click_handler(None, Box::new(show)),
-            )
+            .pressable(format!("kyubi.panel.navigator.{p}.tab.{key}"), {
+                let mark =
+                    matches!(tab, Tab::Space(_)).then(|| navigator::MarkTab { tab: key.clone() });
+                let show = a11y::click_handler(None, Box::new(show));
+                move |event: &gpui::ClickEvent, window: &mut Window, cx: &mut App| match &mark {
+                    Some(mark) if event.modifiers().secondary(cx) => {
+                        window.dispatch_action(Box::new(mark.clone()), cx);
+                    }
+                    _ => show(event, window, cx),
+                }
+            })
             .menu_of(Subject::Space {
                 account: self.nav.account + 1,
                 tab: key.clone(),
@@ -856,6 +877,16 @@ impl Workspace {
                     .child(face),
             )
             .when(selected, |d| d.child(bar))
+            .when(ticked, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom(scaled(1.))
+                        .right(scaled(3.))
+                        .debug_selector(|| format!("navtab-{p}-{key}-ticked"))
+                        .child(tick_box(t, whole(true), false)),
+                )
+            })
             .when(mark.count > 0, |d| {
                 d.child(
                     self.corner_badge(mark.count, format!("navtab-{p}-{key}-count"))
@@ -1376,6 +1407,24 @@ impl Workspace {
                 .child(mark)
         };
         let select = navigator::Select { entry: k, under };
+        let ticked = self.entry_is_ticked(row.room);
+        let any = self.entries_ticked();
+        let group: SharedString = format!("entry-{p}-{place}-row").into();
+        // A room's box stands in the empty column of the folds. A space has
+        // its fold there, so its box comes with the first tick, before it.
+        let tick = (!space || any).then(|| {
+            self.row_tick(RowTick {
+                panel: None,
+                place: TickPlace::MIDDLE,
+                id: format!("kyubi.panel.navigator.{p}.entry.{place}.tick"),
+                group: group.clone(),
+                label: row.name.clone().into(),
+                on: ticked,
+                any,
+                tick: Box::new(navigator::MarkEntry { entry: k, under }),
+                draw: Box::new(navigator::MarkTo { entry: k, under }),
+            })
+        });
         let name_size = scaled(if space { 12. } else { 13. });
         let name_colour = named.unwrap_or(if bright && !space {
             t.text
@@ -1429,10 +1478,17 @@ impl Workspace {
         let entry = div()
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)
-            .aria_label(Self::label_with_sign(
-                labels::entry_label(&row.name, badge, invited, label),
-                sign,
-            ))
+            .aria_label({
+                let said = Self::label_with_sign(
+                    labels::entry_label(&row.name, badge, invited, label),
+                    sign,
+                );
+                if ticked {
+                    format!("{said}, ticked").into()
+                } else {
+                    said
+                }
+            })
             .when_some(said, gpui::StatefulInteractiveElement::aria_description)
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
@@ -1459,6 +1515,16 @@ impl Workspace {
                 // at once.
                 let write = open.clone();
                 let click = move |event: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                    let held = event.modifiers();
+                    if held.shift || held.secondary(cx) {
+                        let act: Box<dyn gpui::Action> = if held.shift {
+                            Box::new(navigator::MarkTo { entry: k, under })
+                        } else {
+                            Box::new(navigator::MarkEntry { entry: k, under })
+                        };
+                        window.dispatch_action(act, cx);
+                        return;
+                    }
                     let how = if event.click_count() > 1 {
                         OpenRoom::WriteTab
                     } else {
@@ -1486,11 +1552,13 @@ impl Workspace {
                 gpui::StatefulInteractiveElement::aria_active_descendant,
             )
             .cursor_pointer()
+            .group(group)
             .relative()
             .flex_1()
             .min_w_0()
             .h_full()
             .px(scaled(6.))
+            .when(space && any, |d| d.pl(scaled(TICK_MARGIN)))
             .flex()
             .flex_row()
             .items_center()
@@ -1502,7 +1570,7 @@ impl Workspace {
             } else {
                 transparent_black()
             })
-            .map(|d| match (open_here, selected) {
+            .map(|d| match (open_here, selected || ticked) {
                 (true, _) => d.bg(t.selection).shows(Token::Selection),
                 (false, true) => d.bg(t.hover).shows(Token::Hover),
                 (false, false) => d.hover(|d| d.bg(t.hover)),
@@ -1522,6 +1590,7 @@ impl Workspace {
             )
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(marks.into_iter().flatten().map(in_column))
+            .children(tick)
             .when(open_here, |d| d.child(edge))
             .when_some(nth, |d, room| {
                 d.key_badge(self.focused_place(), move |_| {

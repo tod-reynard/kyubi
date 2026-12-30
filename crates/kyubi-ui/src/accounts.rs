@@ -520,6 +520,31 @@ pub mod navigator {
             ShowDirect,
             /// Show the last space tab of the strip (D119).
             ShowLastSpace,
+            /// Tick the selected room or space, or take the tick off: leaving
+            /// and the acts of the bar take the ticked ones (D1010).
+            Mark,
+            /// Tick the selected row and the next one, and go there.
+            MarkNext,
+            /// Tick the selected row and the previous one, and go there.
+            MarkPrev,
+            /// Tick every room and space the navigator lists, or take their
+            /// ticks off once all have one.
+            MarkAll,
+            /// Take every tick off, of what is not listed now too.
+            ClearMarks,
+            /// Tick the space whose tab is shown, itself and none of its
+            /// rooms, or take its tick off.
+            MarkSpace,
+            /// Tick every room in the selected space and its subspaces, or
+            /// take their ticks off once all have one.
+            MarkRoomsUnder,
+            /// Tick every room in the space whose tab is shown and in its
+            /// subspaces, or take their ticks off once all have one.
+            MarkSpaceRooms,
+            /// Open every ticked room in a tab, or the selected one.
+            OpenMarked,
+            /// Mark every ticked room read, or the selected one.
+            ReadMarked,
             /// Open the room below the one in view, among the rooms the
             /// room tree draws, as the navigator's preview, and focus it:
             /// the first where the tree does not list the one in view
@@ -539,6 +564,40 @@ pub mod navigator {
     pub struct ShowNthSpace {
         /// The space's place among the strip's spaces, from 1.
         pub space: usize,
+    }
+
+    /// Tick a row of the room tree by its interned key, or take the tick
+    /// off: what a click on its box does, and one on the row with `ctrl`
+    /// (`cmd` on macOS).
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MarkEntry {
+        /// The entry's interned key.
+        pub entry: u64,
+        /// The interned key of the subspace the entry stands under.
+        #[serde(default)]
+        pub under: Option<u64>,
+    }
+
+    /// Tick everything from the selected row of the room tree to the one of
+    /// this interned key: what a click with `shift` does.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MarkTo {
+        /// The entry's interned key.
+        pub entry: u64,
+        /// The interned key of the subspace the entry stands under.
+        #[serde(default)]
+        pub under: Option<u64>,
+    }
+
+    /// Tick the space of a tab of the rail, or take its tick off: what a
+    /// click on the tab with `ctrl` (`cmd` on macOS) does.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct MarkTab {
+        /// The space's interned key, as `ShowTab` takes it.
+        pub tab: String,
     }
 
     /// List the navigator's rooms in the order named (D175): on a space's

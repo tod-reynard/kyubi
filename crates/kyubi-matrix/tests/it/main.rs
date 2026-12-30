@@ -223,6 +223,8 @@ mod send_queue;
 mod session_saving;
 #[path = "../several_messages.rs"]
 mod several_messages;
+#[path = "../several_rooms.rs"]
+mod several_rooms;
 #[path = "../space_edits.rs"]
 mod space_edits;
 #[path = "../space_parent.rs"]

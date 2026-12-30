@@ -542,6 +542,40 @@ pub struct ManageLineSnapshot {
     pub locked: bool,
 }
 
+/// One line of a page for several rooms.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SeveralLineSnapshot {
+    /// What it sets, such as `notifications.level`: the end of its
+    /// `kyubi.panel.several_rooms.<p>.line.` accessibility ID.
+    pub line: String,
+    /// What the rooms have: `same`, `different`, `unread` where some could
+    /// not be read, or `nowhere`.
+    pub state: String,
+    /// The place of the chosen value among those it offers, from 0.
+    pub chosen: Option<usize>,
+    /// How many values it offers.
+    pub offers: usize,
+    /// Whether a value was chosen for all the rooms.
+    pub edited: bool,
+    /// Whether it cannot be changed.
+    pub locked: bool,
+    /// How many warnings stand under it.
+    pub warnings: usize,
+}
+
+/// One change in the list of a page for several rooms.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SeveralChangeSnapshot {
+    /// `room:<k>`.
+    pub room: String,
+    /// What it sets, as the page's line names it.
+    pub line: String,
+    /// Whether it is to be made.
+    pub on: bool,
+    /// What became of it: `done` or `not`.
+    pub told: Option<String>,
+}
+
 /// The window's messages to several rooms. No room is named, and neither is
 /// the message's text.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -900,6 +934,9 @@ pub enum PanelModel {
         /// protocol 39).
         #[serde(default)]
         leaving: Option<LeavingSnapshot>,
+        /// The question before several rooms are left (D1010, protocol 77).
+        #[serde(default)]
+        rooms: Option<RoomsSnapshot>,
         /// The rows shown, each seen through the browsed account: the
         /// chosen tab's rooms and subspaces as a tree, or what the filter
         /// lists.
@@ -1265,6 +1302,34 @@ pub enum PanelModel {
         questions: Vec<String>,
         /// How many reasons are shown why something was not saved.
         problems: usize,
+    },
+    /// A page that sets several rooms together (D1020, protocol 83): its
+    /// lines, or the list of changes that waits for an answer. No value
+    /// somebody wrote is in it.
+    SeveralRooms {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `everyone` for what everyone in the rooms sees, `mine` for
+        /// Kyubi's own settings.
+        side: String,
+        /// `room:<k>` of each room and space it is about.
+        rooms: Vec<String>,
+        /// Whether the rooms' values were read.
+        read: bool,
+        /// The lines, in order.
+        lines: Vec<SeveralLineSnapshot>,
+        /// The place of the selected line, or change, from 0.
+        selected: usize,
+        /// How many settings would be changed.
+        settings: usize,
+        /// How far the list of changes is: `asking`, `making` or `made`.
+        review: Option<String>,
+        /// The list's changes, in order.
+        changes: Vec<SeveralChangeSnapshot>,
+        /// How many of them are to be made.
+        to_make: usize,
     },
     /// A search view (D360, protocol 43): the messages of one room, of
     /// every room of the account or of every account (protocol 74) that hold
@@ -2601,6 +2666,9 @@ pub struct TabSnapshot {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
+    /// Whether it is ticked, for an act on several (D1010, protocol 77).
+    #[serde(default)]
+    pub marked: bool,
     /// Whether anything unread in its rooms shows a mark (protocol 63,
     /// D501).
     #[serde(default)]
@@ -2632,6 +2700,9 @@ pub struct EntrySnapshot {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether it is ticked, for an act on several (D1010, protocol 77).
+    #[serde(default)]
+    pub marked: bool,
     /// Whether it shows a mark: something unread that the room's level does
     /// not hide, or that a folded subspace hides (D501).
     #[serde(default)]
@@ -3064,6 +3135,13 @@ pub struct RoomsSnapshot {
     pub dry_run: bool,
     /// How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.
     pub rooms: Vec<String>,
+    /// The places, from 1, of the rooms the user left out (protocol 77).
+    #[serde(default)]
+    pub left_out: Vec<usize>,
+    /// The place, from 1, of the room the keys are on, while rooms can be
+    /// left out (protocol 77).
+    #[serde(default)]
+    pub selected: Option<usize>,
     /// How many characters the reason has; none where none can be given
     /// (protocol 63).
     pub reason_chars: Option<usize>,

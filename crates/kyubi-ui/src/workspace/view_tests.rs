@@ -2161,6 +2161,9 @@ mod several_messages;
 /// (`into_composer.rs`).
 mod standard;
 
+/// Selecting rooms and spaces in the navigator, and leaving several.
+mod nav_ticks;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.

@@ -409,6 +409,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const LAYOUTS: &str = "LayoutList > Input";
     const LAYOUT_ASKS: &str = "LayoutQuestion";
     const NAV: &str = "Navigator && !Input";
+    const NAV_TICKED: &str = "Navigator && ticked && !Input";
     const NAV_FILTER: &str = "NavigatorFilter > Input";
     // Not while it asks before a room's own settings go.
     const SET: &str = "SettingsEditor && !Input && !resetting";
@@ -742,6 +743,22 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("h", navigator::Collapse, NAV),
         all("left", navigator::Collapse, NAV),
         bare("z", navigator::ToggleFold, NAV),
+        // Rooms are ticked as in every list (D1010).
+        bare("x", navigator::Mark, NAV),
+        yields("space", navigator::Mark, NAV),
+        standard("secondary-shift-x", navigator::Mark, NAV),
+        bare("shift-j", navigator::MarkNext, NAV),
+        all("shift-down", navigator::MarkNext, NAV),
+        bare("shift-k", navigator::MarkPrev, NAV),
+        all("shift-up", navigator::MarkPrev, NAV),
+        all("secondary-a", navigator::MarkAll, NAV),
+        bare("u", navigator::ClearMarks, NAV),
+        bare("shift-x", navigator::MarkSpace, NAV),
+        vim("space n x", navigator::MarkSpaceRooms, NAV),
+        vim("space n shift-x", navigator::MarkRoomsUnder, NAV),
+        vim("space n o", navigator::OpenMarked, NAV),
+        vim("space n e", navigator::ReadMarked, NAV),
+        all("escape", navigator::ClearMarks, NAV_TICKED),
         bare("/", navigator::FocusFilter, NAV),
         all("down", navigator::SelectNext, NAV_FILTER),
         all("up", navigator::SelectPrev, NAV_FILTER),
@@ -1598,6 +1615,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", rooms::Confirm, ROOMS),
             bare("n", rooms::Cancel, ROOMS),
             all("escape", rooms::Cancel, ROOMS),
+            bare("j", rooms::SelectNext, ROOMS),
+            all("down", rooms::SelectNext, ROOMS),
+            bare("k", rooms::SelectPrev, ROOMS),
+            all("up", rooms::SelectPrev, ROOMS),
+            bare("x", rooms::Mark, ROOMS),
+            yields("space", rooms::Mark, ROOMS),
+            standard("secondary-shift-x", rooms::Mark, ROOMS),
             bare("p", tasks::TogglePause::default(), ROOMS),
             bare("b", tasks::ToBackground, ROOMS),
         ]);
@@ -1831,6 +1855,56 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             // In a field `escape` goes back to the lines.
             all("escape", manage::LeaveField, field)
         }));
+    }
+    // The page that sets several rooms together (`several.rs`, D1020). The
+    // keys of its list of changes hold only while it waits for an answer.
+    {
+        use crate::workspace::several_actions as several;
+        use crate::workspace::tasks_actions as tasks;
+        const PAGE: &str = "SeveralRooms && !several_asking && !several_making && !several_made";
+        const LINES: &str =
+            "SeveralRooms && !Input && !several_asking && !several_making && !several_made";
+        const LISTS: &str = "SeveralRooms && !Input";
+        const ASKING: &str = "SeveralRooms && several_asking";
+        const MAKING: &str = "SeveralRooms && several_making";
+        const MADE: &str = "SeveralRooms && several_made";
+        const VALUE: &str = "SeveralValue > Input";
+        rows.extend([
+            bare("j", several::SelectNext, LISTS),
+            all("down", several::SelectNext, LISTS),
+            bare("k", several::SelectPrev, LISTS),
+            all("up", several::SelectPrev, LISTS),
+            bare("s", several::OtherSide, LISTS),
+            all("alt-s", several::OtherSide, LISTS),
+            bare("]", several::NextSection, LISTS),
+            bare("[", several::PrevSection, LISTS),
+            all("pagedown", several::NextSection, LISTS),
+            all("pageup", several::PrevSection, LISTS),
+            bare("l", several::NextValue, LINES),
+            all("right", several::NextValue, LINES),
+            bare("h", several::PrevValue, LINES),
+            all("left", several::PrevValue, LINES),
+            all("enter", several::Write, LINES),
+            bare("o", several::ShowRooms, LINES),
+            all("alt-enter", several::ShowRooms, LINES),
+            bare("u", several::Undo, LINES),
+            all("delete", several::Undo, LINES),
+            bare("shift-u", several::Discard, LINES),
+            all("shift-delete", several::Discard, LINES),
+            all("secondary-s", several::Review, PAGE),
+            all("enter", several::Apply, VALUE),
+            all("escape", several::LeaveField, VALUE),
+            bare("x", several::Mark, ASKING),
+            yields("space", several::Mark, ASKING),
+            standard("secondary-shift-x", several::Mark, ASKING),
+            bare("b", several::GroupByRoom, ASKING),
+            all("alt-b", several::GroupByRoom, ASKING),
+            all("secondary-enter", several::Make, ASKING),
+            all("escape", several::Back, ASKING),
+            all("escape", several::Back, MAKING),
+            bare("p", tasks::TogglePause::default(), MAKING),
+            all("escape", several::Back, MADE),
+        ]);
     }
     // The poll dialog (D1050): its fields push `Input` inside
     // `PollQuestion` and `PollAnswer`, beside which `empty` stands while an

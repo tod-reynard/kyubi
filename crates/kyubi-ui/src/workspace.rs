@@ -245,6 +245,7 @@ mod nav_keys;
 /// Weights and integer geometry).
 mod nav_style;
 mod nav_tab;
+mod nav_ticks;
 mod navigator;
 mod navigator_view;
 mod new_tab;
@@ -360,6 +361,10 @@ mod sender_line;
 mod server_page;
 mod session;
 mod session_file;
+mod several;
+#[cfg(test)]
+mod several_tests;
+mod several_view;
 pub(crate) use session_file::{LastShown, Windows};
 #[cfg(test)]
 mod saved_layout_name_tests;
@@ -527,6 +532,7 @@ pub use room_settings::actions as room_settings_actions;
 use row_actions::{Act, TimelineUi};
 pub use search::actions as search_actions;
 pub use settings::actions as account_settings_actions;
+pub use several::actions as several_actions;
 pub use share_ahead::AheadSnap;
 pub use share_ahead::actions as share_ahead_actions;
 pub use share_history::actions as share_history_actions;
@@ -613,6 +619,9 @@ enum PanelKind {
     Members(usize, RoomKey),
     /// The Manage view of (account, room) (`manage.rs`).
     Manage(usize, RoomKey),
+    /// The page that sets several rooms of an account together, by its
+    /// context key (`several.rs`).
+    Several(usize, u64),
     /// A search of an account's messages, in one room or in every room
     /// (`search.rs`, D360).
     Search(usize, Option<RoomKey>),
@@ -892,6 +901,8 @@ pub struct Workspace {
     alone: Option<(u64, u64)>,
     /// The Manage views (`manage.rs`).
     manage: manage::ManageUi,
+    /// The pages that set several rooms together (`several.rs`).
+    several: several::SeveralUi,
     /// The search views (`search.rs`).
     search: search::SearchUi,
     /// The room info views (`room_info.rs`).
@@ -1145,6 +1156,7 @@ impl Workspace {
             }
             this.say_lost(cx);
             this.report_rooms(cx);
+            this.own_settings_changed(cx);
             this.privacy_settings_changed(cx);
             this.look_at_uses(cx);
             this.tabs_changed(cx);
@@ -1259,6 +1271,7 @@ impl Workspace {
             members: members::MembersUi::default(),
             alone: None,
             manage: manage::ManageUi::default(),
+            several: several::SeveralUi::default(),
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
             topics: topic::TopicsUi::default(),
@@ -1658,6 +1671,7 @@ impl Workspace {
             + self.knocking.pending()
             + self.share_history.pending()
             + self.manage.pending()
+            + self.several.pending()
             + self.manager.pending
             + self.broadcast_busy()
             + self.removal.pending
@@ -2490,6 +2504,9 @@ impl Workspace {
         if let Some(kind) = self.manage.kind(raw) {
             return kind;
         }
+        if let Some(kind) = self.several.kind(raw) {
+            return kind;
+        }
         if let Some(kind) = self.search.kind(raw) {
             return kind;
         }
@@ -2526,6 +2543,7 @@ impl Workspace {
             PanelKind::Event(..) => focused::EVENT_VIEW,
             PanelKind::Members(..) => members::MEMBERS_VIEW,
             PanelKind::Manage(..) => manage::MANAGE_VIEW,
+            PanelKind::Several(..) => several::SEVERAL_VIEW,
             PanelKind::Search(..) => search::SEARCH_VIEW,
             PanelKind::RoomInfo(..) => room_info::ROOM_INFO_VIEW,
             PanelKind::Person(..) => person::PERSON_VIEW,
@@ -2558,6 +2576,7 @@ impl Workspace {
             }
             PanelKind::Members(account, room) => self.members_title(reader, account, room),
             PanelKind::Manage(account, room) => self.manage_title(reader, account, room),
+            PanelKind::Several(_, context) => self.several_title(reader, context),
             PanelKind::Search(..) => self.search_title(reader, panel),
             PanelKind::RoomInfo(account, room) => self.room_info_title(reader, account, room),
             PanelKind::Person(account, person) => self.person_title(reader, account, person),
@@ -2778,7 +2797,8 @@ impl Workspace {
                     .and_then(|editor| editor.field_handle(cx))
             })
             .or_else(|| self.theme_field_handle(panel, cx))
-            .or_else(|| self.edits.keys_in_reason(panel.raw(), cx));
+            .or_else(|| self.edits.keys_in_reason(panel.raw(), cx))
+            .or_else(|| self.several_field(panel, cx));
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
             (None, Some(field)) => field,
@@ -3317,6 +3337,7 @@ impl Workspace {
                         .into_iter()
                         .map(|tab| (tab, self.tab_mark(self.nav.account, &marked, tab)))
                         .map(|(tab, mark)| TabSnap {
+                            marked: matches!(tab, Tab::Space(space) if self.entry_is_ticked(space)),
                             key: navigator::tab_key(tab),
                             unread: mark.unread,
                             mentions: mark.mentions,
@@ -3339,6 +3360,7 @@ impl Workspace {
                     rows: browsed.map_or("compact", |m| nav_style::rows_name(m.navigator.rows)),
                     create: self.create_snap(cx),
                     leaving: self.leaving_snap(panel.raw(), cx),
+                    rooms: self.rooms_snap(panel.raw(), cx),
                     entries: self
                         .nav_rows()
                         .into_iter()
@@ -3516,6 +3538,7 @@ impl Workspace {
             PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
             PanelKind::Members(..) => self.members_model(panel, cx),
             PanelKind::Manage(account, room) => self.manage_model(panel.raw(), account, room, cx),
+            PanelKind::Several(_, context) => self.several_model(context),
             PanelKind::Search(..) => self.search_model(panel, cx),
             PanelKind::RoomInfo(account, room) => self.room_info_model(account, room),
             PanelKind::Person(..) => self.person_model(panel, cx),
@@ -3825,6 +3848,9 @@ impl Workspace {
                 PanelKind::View(ViewKind::Navigator) if self.creating() => {
                     "Navigation NavigatorDialog"
                 }
+                PanelKind::View(ViewKind::Navigator) if self.entries_ticked() => {
+                    "Navigation Navigator ticked"
+                }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
                 PanelKind::View(ViewKind::NetworkMap)
@@ -3954,6 +3980,7 @@ impl Workspace {
                 PanelKind::Search(..) if self.search_asks_depth(panel.raw()) => {
                     "Navigation MessageSearch depth_asking"
                 }
+                PanelKind::Several(_, context) => self.several_context(context),
                 PanelKind::Search(..) => "Navigation MessageSearch",
                 PanelKind::RoomInfo(..) if self.link_asking(panel.raw()) => self.link_context(
                     [
@@ -4010,6 +4037,7 @@ impl Workspace {
                             | PanelKind::ThreadList(..)
                             | PanelKind::Members(..)
                             | PanelKind::Manage(..)
+                            | PanelKind::Several(..)
                             | PanelKind::Search(..)
                             | PanelKind::RoomInfo(..)
                             | PanelKind::Person(..)
@@ -4199,6 +4227,9 @@ impl Workspace {
                     body.child(self.render_manage(panel, account, room, cx))
                 }
                 PanelKind::Search(..) => body.child(self.render_search(panel, cx)),
+                PanelKind::Several(_, context) => {
+                    body.child(self.render_several(panel, context, cx))
+                }
                 PanelKind::RoomInfo(account, room) => {
                     body.child(self.render_room_info(panel, account, room, cx))
                 }
@@ -4739,6 +4770,7 @@ impl Render for Workspace {
         self.note_requests_seen(window);
         self.note_visit(window);
         self.reconcile_manage(window, cx);
+        self.reconcile_several(cx);
         self.reconcile_search(window, cx);
         self.reconcile_room_info();
         self.reconcile_topics(cx);
@@ -6469,10 +6501,12 @@ impl Render for Workspace {
             .map(|d| share_history::on_actions(d, cx))
             .map(|d| share_ahead::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
+            .map(|d| several::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::OpenSpace, w, cx| {
                 this.open_space_invite(w, cx);
             }))
+            .map(|d| nav_ticks::on_ticks(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::Open, w, cx| {
                 this.open_invite(w, cx);
             }))

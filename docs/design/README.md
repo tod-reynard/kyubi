@@ -287,14 +287,15 @@ Key query parameters on `mockups/workspace.html`:
 - `?scene=tabs&overflow=scroll|shrink|wrap` shows more tabs than fit
   (`&names=1`, `&list=1`, `&menu=pinned` for variants).
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|search|network|privacy|vpn|links|theming|avatars|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|search|network|rooms|privacy|vpn|links|theming|avatars|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
   `&square=1`, `&unsaid=1`, `&tr=timeline|setup`, `&slash=1`,
   `&display=below`, `&trpop=1`,
   `&link=tor|other-site|tor-open|settings`,
   `&net_acct=all|wrk|tor|prv|alt`, `&net_size=dual|members|activity`,
-  `&net_cutoff=24h|7d|30d|all`, `&net_scale=dense`, `&net_select=<id>`
+  `&net_cutoff=24h|7d|30d|all`, `&net_scale=dense`, `&net_select=<id>`,
+  `&step=select|more|manage|review|review-room|settings|leave|running`
   for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
@@ -352,6 +353,10 @@ Key query parameters on `mockups/workspace.html`:
 | Bots — Commands | [mockups/workspace-bots-menu-dark.png](mockups/workspace-bots-menu-dark.png) | Bots' commands in the `/` menu, grouped by bot; Kyubi's own `/ban` keeps the bare name |
 | Bots — Buttons & marks | [mockups/workspace-bots-buttons-dark.png](mockups/workspace-bots-buttons-dark.png) | Buttons under a bot's message, the "Bot" tag, "AI-generated" behind the text, the command that a press sent, and the typing line of a known bot |
 | Bots — Values of a command | [mockups/workspace-bots-form-dark.png](mockups/workspace-bots-form-dark.png) | The form a button opens when its command needs values |
+| Several rooms — Selected | [mockups/workspace-rooms-select.png](mockups/workspace-rooms-select.png) | Checkboxes in the navigator and on the space rail, the bar with what can be done to the ticked rooms |
+| Several rooms — Manage | [mockups/workspace-rooms-manage.png](mockups/workspace-rooms-manage.png) | Rooms with different values on one page, an edited setting and what it changes |
+| Several rooms — Review | [mockups/workspace-rooms-review.png](mockups/workspace-rooms-review.png) | Every change by room, old and new value, before anything is sent |
+| Several rooms — Leave | [mockups/workspace-rooms-leave.png](mockups/workspace-rooms-leave.png) | The question before leaving several rooms, with what cannot be taken back |
 
 Note that several scenes above illustrate post-M6 designs recorded under
 [../plans/](../plans/README.md) rather than behaviour already shipped in

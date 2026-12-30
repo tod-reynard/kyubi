@@ -45,10 +45,10 @@ use kyubi_automation_proto::{
     ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
     RoomPreviewSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
     SelectedNetworkNodeSnapshot, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, SharingAheadRoomSnapshot, SharingAheadSnapshot, SharingHistorySnapshot,
-    Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, TaskSnapshot,
-    TextEditSnapshot, ThemeRowSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
-    VimSnapshot,
+    SettingsTargetSnapshot, SeveralChangeSnapshot, SeveralLineSnapshot, SharingAheadRoomSnapshot,
+    SharingAheadSnapshot, SharingHistorySnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
+    SwitcherSnapshot, TabSnapshot, TaskSnapshot, TextEditSnapshot, ThemeRowSnapshot,
+    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1272,6 +1272,8 @@ fn rooms_snapshot(question: &RoomsSnap) -> RoomsSnapshot {
         stage: question.stage.to_owned(),
         dry_run: question.dry_run,
         rooms: question.rooms.iter().map(|r| (*r).to_owned()).collect(),
+        left_out: question.left_out.clone(),
+        selected: question.selected,
         reason_chars: question.reason_chars,
     }
 }
@@ -1621,9 +1623,11 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
             create,
             leaving,
+            rooms,
             entries,
             report,
         } => PanelModel::Navigator {
+            rooms: rooms.as_ref().map(rooms_snapshot),
             leaving: leaving.as_ref().map(leaving_snapshot),
             create: create.as_ref().map(|c| CreateJoinSnapshot {
                 page: c.page.to_owned(),
@@ -1661,6 +1665,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         t.name.clone()
                     },
                     selected: t.selected,
+                    marked: t.marked,
                     unread: t.unread,
                     mentions: t.mentions,
                 })
@@ -1676,6 +1681,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     space: e.space,
                     open: e.open,
                     selected: e.selected,
+                    marked: e.marked,
                     unread: e.unread,
                     count: e.count,
                     mentions: e.mentions,
@@ -2205,6 +2211,50 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             saving: saving.map(str::to_owned),
             questions: questions.iter().map(|q| (*q).to_owned()).collect(),
             problems: *problems,
+        },
+        ModelSnap::SeveralRooms {
+            account,
+            account_label,
+            side,
+            rooms,
+            read,
+            lines,
+            selected,
+            settings,
+            review,
+            changes,
+            to_make,
+        } => PanelModel::SeveralRooms {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, clear),
+            side: (*side).to_owned(),
+            rooms: rooms.iter().map(|room| format!("room:{room}")).collect(),
+            read: *read,
+            lines: lines
+                .iter()
+                .map(|l| SeveralLineSnapshot {
+                    line: l.line.clone(),
+                    state: l.state.to_owned(),
+                    chosen: l.chosen,
+                    offers: l.offers,
+                    edited: l.edited,
+                    locked: l.locked,
+                    warnings: l.warnings,
+                })
+                .collect(),
+            selected: *selected,
+            settings: *settings,
+            review: review.map(str::to_owned),
+            changes: changes
+                .iter()
+                .map(|c| SeveralChangeSnapshot {
+                    room: format!("room:{}", c.room),
+                    line: c.line.clone(),
+                    on: c.on,
+                    told: c.told.map(str::to_owned),
+                })
+                .collect(),
+            to_make: *to_make,
         },
         ModelSnap::Search {
             account,
@@ -3897,6 +3947,7 @@ mod reveal {
             rows: "preview",
             create: None,
             leaving: None,
+            rooms: None,
             entries: vec![kyubi_ui::snapshot::EntrySnap {
                 account: 1,
                 room: 1,
@@ -3905,6 +3956,7 @@ mod reveal {
                 space: false,
                 open: false,
                 selected: false,
+                marked: false,
                 unread: false,
                 count: 0,
                 mentions: 0,

@@ -610,6 +610,7 @@ impl Workspace {
         self.focused_again(index);
         self.members_again(index, cx);
         self.manage_again(index);
+        self.several_again(index, cx);
         self.room_info_again(index);
         self.people_again(index);
         self.searches_again(index, cx);

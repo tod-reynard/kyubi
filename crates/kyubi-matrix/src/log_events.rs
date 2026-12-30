@@ -721,6 +721,9 @@ pub const ACCOUNT_ROOM_EDITED: &str = "account.room_edited";
 /// What a room is set to was read for the Manage view; `outcome` is `read`
 /// or why it could not be.
 pub const ACCOUNT_ROOM_ADMIN_READ: &str = "account.room_admin_read";
+/// What several rooms are set to was read for their page; `rooms` says how
+/// many were, `unread` how many of them the account is not in any more.
+pub const ACCOUNT_SEVERAL_ROOMS_READ: &str = "account.several_rooms_read";
 /// A row's permalink was written for the UI to copy.
 pub const ACCOUNT_PERMALINK_WRITTEN: &str = "account.permalink_written";
 /// A row has no permalink; `reason` a written-out word.
@@ -2004,6 +2007,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_ADMIN_READ,
         level: "debug|warn",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_SEVERAL_ROOMS_READ,
+        level: "debug|warn",
+        fields: &[("rooms", "number"), ("unread", "number")],
     },
     EventDecl {
         name: ACCOUNT_PERMALINK_WRITTEN,

@@ -163,6 +163,8 @@ pub(super) struct NavUi {
     shown: Option<nav_rules::OpenRoom>,
     /// The rows the last frame drew.
     pub(super) drawn: std::ops::Range<usize>,
+    /// The ticked rooms and spaces (`nav_ticks.rs`).
+    pub(super) ticks: super::nav_ticks::NavTicks,
     /// Whether the dialog closed under the keys, which go back to the
     /// navigator with the next frame.
     pub(super) refocus: bool,
@@ -386,6 +388,12 @@ impl Workspace {
 
     /// Selects the place at `at`, as the user or a change of tab does.
     pub(super) fn set_nav_selection(&mut self, at: usize) {
+        self.moved_past_ticks(self.nav.selection, at);
+        self.stand_on(at);
+    }
+
+    /// Selects the place at `at`, whatever that means for the ticks.
+    fn stand_on(&mut self, at: usize) {
         self.nav.selection = at;
         self.navigator.reveal = None;
         self.navigator.held = None;
@@ -409,6 +417,7 @@ impl Workspace {
         {
             self.sync_focus(window, cx);
         }
+        self.settle_nav_ticks();
         if self.navigator.filter.is_some() {
             return;
         }
@@ -509,6 +518,12 @@ impl Workspace {
         self.navigator.scroll.show(at);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Selects the row at `at` and scrolls to it, as a tick there does.
+    pub(super) fn stand_on_row(&mut self, at: usize) {
+        self.stand_on(at);
+        self.navigator.scroll.show(at);
     }
 
     /// Asks the browsed account's actor for a tab's rooms, and shows them
@@ -998,6 +1013,7 @@ impl Workspace {
             | PanelKind::Settings(SettingsOf::Window)
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_)
+            | PanelKind::Several(..)
             | PanelKind::Search(_, None)
             | PanelKind::Kept(_) => None,
         }

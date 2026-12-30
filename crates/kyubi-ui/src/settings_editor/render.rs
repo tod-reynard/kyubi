@@ -132,7 +132,7 @@ fn holds(values: &[Value], choice: &Choice) -> bool {
 }
 
 /// A value as a reader sees it, for the "Default" note.
-fn readable(shape: &Shape, value: &str) -> String {
+pub(crate) fn readable(shape: &Shape, value: &str) -> String {
     let value: Value = serde_json::from_str(value).unwrap_or(Value::Null);
     let text = match (shape, &value) {
         (Shape::Toggle, Value::Bool(true)) => "on".to_owned(),

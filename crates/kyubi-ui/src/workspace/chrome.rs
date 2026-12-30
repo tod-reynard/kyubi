@@ -737,6 +737,10 @@ impl Workspace {
             PanelKind::Timeline(a, r) => room(a, r),
             PanelKind::Members(a, r) => format!("Members · {}", room(a, r)),
             PanelKind::Manage(a, r) => format!("Manage · {}", room(a, r)),
+            PanelKind::Several(_, context) => self
+                .several
+                .page(context)
+                .map_or_else(String::new, |page| self.several_heading(page)),
             PanelKind::Search(..) => self.search_tab_text(panel),
             PanelKind::RoomInfo(a, r) => format!("About {}", room(a, r)),
             PanelKind::Person(a, person) => self
@@ -804,7 +808,9 @@ impl Workspace {
                         .debug_selector(|| format!("tab-{p}-search")),
                 );
             }
-            PanelKind::Verification(account) | PanelKind::Search(account, None) => {
+            PanelKind::Verification(account)
+            | PanelKind::Search(account, None)
+            | PanelKind::Several(account, _) => {
                 let avatar = self.account_face(account, 16.);
                 let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
                 return Some(div().flex_none().child(avatar));

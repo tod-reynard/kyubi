@@ -43,6 +43,7 @@ use kyubi_matrix::account::spaces::space_reply;
 use kyubi_matrix::reason::Reason;
 
 use super::create_join::Arriving;
+use super::link_opener::LINK_WAITS;
 use super::membership_view::marked;
 use super::people::label_of;
 use super::person::Whom;
@@ -707,9 +708,10 @@ impl Workspace {
     }
 
     /// What the core offers for the room the actions are about; a joined
-    /// space can be left.
+    /// space can be left, and so can what is ticked in the navigator, listed
+    /// now or not.
     pub(super) fn membership_offers(&self) -> Offers {
-        match self.membership_target() {
+        let one = match self.membership_target() {
             // A preview draws no question, and a leave always asks one.
             Some((account, room, false)) if self.previewed().is_some() => Offers {
                 leave: false,
@@ -718,6 +720,14 @@ impl Workspace {
             Some((account, room, false)) => self.offers_for(account, room),
             Some((_, _, true)) => offers(Some(Membership::Joined)),
             None => offers(None),
+        };
+        let navigator = matches!(
+            self.panel_kind(self.layout.focused_panel()),
+            PanelKind::View(ViewKind::Navigator)
+        );
+        Offers {
+            leave: one.leave || navigator && self.alone.is_none() && self.entries_ticked(),
+            ..one
         }
     }
 
@@ -739,6 +749,22 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let selected = matches!(
+            self.panel_kind(self.layout.focused_panel()),
+            PanelKind::View(ViewKind::Navigator)
+        );
+        if ask == MembershipAsk::Leave {
+            let panel = self.layout.focused_panel().raw();
+            if self.room_commands.asks(panel) {
+                self.refuse(LINK_WAITS, cx);
+                return;
+            }
+            // The ticks may all be of rooms the list does not show now.
+            if selected && self.acts_on_ticks() {
+                self.ask_to_leave_ticked(window, cx);
+                return;
+            }
+        }
         let Some((account, room, space)) = self.membership_target() else {
             self.status = Some(StatusLine::refused(
                 "Refused: choose a room in the navigator or an invitation in the inbox, or go to one",
@@ -753,10 +779,6 @@ impl Workspace {
         }
         // A leave is asked about by name first. Any other ask goes out at
         // once, so it has to be about the entry the user chose.
-        let selected = matches!(
-            self.panel_kind(self.layout.focused_panel()),
-            PanelKind::View(ViewKind::Navigator)
-        );
         if selected && ask != MembershipAsk::Leave && std::mem::take(&mut self.navigator.strayed) {
             self.status = Some(StatusLine::refused(
                 "Refused: the room you selected has left the list. Check which one is selected \

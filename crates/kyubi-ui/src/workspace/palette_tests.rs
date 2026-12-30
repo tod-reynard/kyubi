@@ -105,6 +105,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("leave_room::Cancel", &[]),
     ("rooms::Confirm", &[]),
     ("rooms::Cancel", &[]),
+    ("rooms::SelectNext", &[]),
+    ("rooms::SelectPrev", &[]),
+    ("rooms::Mark", &[]),
     ("reason::Focus", &[]),
     ("reason::Leave", &[]),
     ("notifications::SelectNext", &[]),
@@ -352,6 +355,16 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("manage::LetIn", &[]),
     ("manage::Confirm", &[]),
     ("manage::Cancel", &[]),
+    ("several::SelectNext", &[]),
+    ("several::SelectPrev", &[]),
+    ("several::NextSection", &[]),
+    ("several::PrevSection", &[]),
+    ("several::NextValue", &[]),
+    ("several::PrevValue", &[]),
+    ("several::Write", &[]),
+    ("several::Apply", &[]),
+    ("several::LeaveField", &[]),
+    ("several::Mark", &[]),
     ("members::SelectNext", &[]),
     ("members::SelectPrev", &[]),
     ("members::ClearFilter", &[]),
@@ -652,6 +665,7 @@ enum From {
     /// What a room is set to.
     Manage,
     Navigator,
+    SeveralRooms,
     Accounts,
     Settings,
     Log,
@@ -778,6 +792,12 @@ fn window_at(
         From::Members => cx.dispatch_action(super::members_actions::FocusMembers),
         From::Manage => cx.dispatch_action(super::manage_actions::Open),
         From::Navigator => cx.dispatch_action(actions::OpenNavigator),
+        From::SeveralRooms => {
+            cx.dispatch_action(actions::OpenNavigator);
+            cx.run_until_parked();
+            cx.dispatch_action(crate::accounts::navigator::MarkAll);
+            cx.dispatch_action(super::manage_actions::Open);
+        }
         From::Accounts => cx.dispatch_action(actions::OpenAccountManager),
         From::Settings => cx.dispatch_action(actions::OpenSettings),
         From::Log => cx.dispatch_action(actions::OpenLog),
@@ -962,6 +982,7 @@ every_entry_does_something! {
     every_entry_does_something_from_the_members: From::Members;
     every_entry_does_something_from_the_manage_view: From::Manage;
     every_entry_does_something_from_the_navigator: From::Navigator;
+    every_entry_does_something_from_several_rooms: From::SeveralRooms;
     every_entry_does_something_from_the_accounts: From::Accounts;
     every_entry_does_something_from_the_settings: From::Settings;
     every_entry_does_something_from_the_log: From::Log;

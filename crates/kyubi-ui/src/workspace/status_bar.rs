@@ -1073,6 +1073,7 @@ impl Workspace {
             PanelKind::Event(..) => "Message",
             PanelKind::Members(..) => "Members",
             PanelKind::Manage(..) => "Manage",
+            PanelKind::Several(..) => "Several rooms",
             PanelKind::Search(..) => "Search",
             PanelKind::RoomInfo(..) => "Room info",
             PanelKind::Person(..) => "Profile",

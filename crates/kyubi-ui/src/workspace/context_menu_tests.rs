@@ -400,6 +400,7 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "open_tab",
                 "open_right",
                 "open_below",
+                "mark",
                 "members",
                 "invite",
                 "manage",

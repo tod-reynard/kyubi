@@ -417,6 +417,7 @@ impl Workspace {
             space: row.space,
             open: row.open,
             selected: index == self.nav.selection,
+            marked: self.entry_is_ticked(row.room),
             unread: badge.unread,
             count: badge.count,
             mentions: badge.mentions,

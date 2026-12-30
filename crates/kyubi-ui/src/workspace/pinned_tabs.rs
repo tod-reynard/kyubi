@@ -180,7 +180,9 @@ impl Workspace {
                 ViewKind::NetworkMap => Icon::Globe,
                 ViewKind::ThemeEditor => Icon::Pencil,
             },
-            PanelKind::Settings(_) | PanelKind::Manage(..) => Icon::Settings,
+            PanelKind::Settings(_) | PanelKind::Manage(..) | PanelKind::Several(..) => {
+                Icon::Settings
+            }
             PanelKind::SpaceBrowser(_) => Icon::Home,
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => Icon::Thread,
             PanelKind::Members(..) | PanelKind::Person(..) => Icon::Members,

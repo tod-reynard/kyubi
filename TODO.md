@@ -3300,6 +3300,30 @@ What M6 built is under Done. What is left of the rules in
       stands in `kyubi-ui` and `kyubi-matrix` and passes on the proved
       bodies.
 
+- [ ] The property test of several rooms at once (component 175;
+      [verification.md](docs/verification.md#175-several-rooms-at-once)),
+      by neither Verus role and by an agent that has not read
+      `several_rooms`' specification functions (D77). *Problem:* what
+      the page says, the list of changes, the check of a whole room
+      before each of its requests and the order of these (D1021) are
+      specified and have no check that does not come from the
+      specification. What it covers is in verification.md,
+      *Property tests in the shell*, "Several rooms at once"; it also
+      holds that the way for several rooms never uses the calls of the
+      "Manage" view for one, which take moderation's permit alone. Done
+      when it stands in `kyubi-ui` and `kyubi-matrix` and passes on the
+      proved bodies.
+
+- [ ] The rule "members of its spaces" of a room whose allow list holds
+      only entries that are no rooms. *Problem:* the "Manage" view shows
+      such a room as open to the members of its joined spaces and offers
+      to save that, but `write_join` (`kyubi-matrix`
+      `account/room_admin.rs`) keeps an allow list that is not empty, so
+      the spaces are not written and nobody can join. Read from the code
+      by the audit of component 175 on 2026-12-26, not run. *Outcome:*
+      what is saved is what was shown (D471). Done when a test with such
+      a list passes, with the bug in the ledger.
+
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read
@@ -7023,6 +7047,31 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the facts of a bundle, with several records of one space, one
       millisecond below, at and above an hour and 24 hours; the table of
       property tests says so, and the test fails on the frozen stubs.
+
+- [ ] Act on several rooms and spaces at once
+      ([plan](docs/plans/several-rooms-at-once.md), accepted 2026-12-26,
+      D1020). *Problem:* leaving or configuring many rooms goes room by
+      room. *Outcome:* rooms and spaces are ticked in the navigator,
+      left together, and changed on one page that shows where they
+      differ and lists every change before it is made. Done when
+      selecting, leaving and both tabs of the page work by mouse alone
+      and by keyboard alone, component 175 is verified, tests cover
+      rooms with different values, missing power and a value that
+      changed meanwhile, and the Matrix part runs in the background
+      tasks view.
+
+- [ ] What acting on several rooms still lacks
+      ([plan](docs/plans/several-rooms-at-once.md), D1020, D1021).
+      *Problem:* the page has no line for the banned servers, a finished
+      run cannot be put back (Q1282), and the menu of selected rooms has
+      no entries to send a message to them, invite somebody to them, add
+      them to a space or take them out of one. *Outcome:* servers are
+      added to each room's list or taken out of it, after a list of
+      changes of their own, and never by replacing a list; the menu has
+      the four acts, each through the question it has for one room. Done
+      when each works by mouse alone and by keyboard alone, the rule for
+      the banned servers is verified, and tests cover rooms with
+      different lists.
 
 ## Work from questions decided by recommendation
 

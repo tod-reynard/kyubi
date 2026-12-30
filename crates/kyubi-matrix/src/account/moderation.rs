@@ -64,6 +64,7 @@ use super::read_only::{HeldBack, ReadOnly};
 use super::resend_state::{self, Invited, ResendOutcome};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
+use super::several_rooms::{self, Again, LineAnswer, Names, RoomRun, SeveralRead};
 use super::state_writes::{Seals, StateError, not_sent, send_plain_state, send_state};
 use super::steer::{Kept, Turns};
 pub use super::steer::{Stop, Stopper, Way, Ways, stopper};
@@ -406,6 +407,29 @@ pub enum ModerationCommand {
         stop: Stop,
         /// Each change's answer.
         answers: mpsc::UnboundedSender<(usize, EditAnswer)>,
+    },
+    /// Reads what several rooms are set to, for the page that sets them
+    /// together (D1020), and again whenever one of them changes, until the
+    /// other end of `answers` is dropped. Only reads.
+    FollowSeveral {
+        /// The rooms.
+        rooms: Vec<RoomKey>,
+        /// The page's numbers.
+        names: Names,
+        /// The rooms as they were read.
+        answers: mpsc::UnboundedSender<SeveralRead>,
+    },
+    /// Makes the changes of several rooms that the user agreed to as one
+    /// list, each only where the room is as the list showed it.
+    EditSeveral {
+        /// The changes, room by room.
+        rooms: Vec<RoomRun>,
+        /// The page's numbers.
+        names: Names,
+        /// Pauses or ends it.
+        stop: Stop,
+        /// The answer to each line, by its place among all of them.
+        answers: mpsc::UnboundedSender<(usize, LineAnswer)>,
     },
 }
 
@@ -1515,6 +1539,26 @@ impl<'a> Invitations<'a> {
     }
 }
 
+/// Rooms to be read again after a change ([`Moderation::again`]).
+struct ReadAgain {
+    followed: Vec<room_admin::Reader>,
+    pages: Vec<mpsc::UnboundedSender<Again>>,
+    rooms: Vec<RoomKey>,
+}
+
+impl ReadAgain {
+    fn read(self) {
+        for reader in self.followed {
+            reader.read_again();
+        }
+        for page in self.pages {
+            for room in &self.rooms {
+                let _closed = page.send(Again::Asked(*room));
+            }
+        }
+    }
+}
+
 /// The account's moderation: its followed rooms, and what is under way.
 pub struct Moderation {
     client: Client,
@@ -1529,6 +1573,8 @@ pub struct Moderation {
     turns: Turns,
     ahead: Option<AheadNotes>,
     rooms: HashMap<RoomKey, room_admin::Followed>,
+    /// What has a page for several rooms read one of them again.
+    pages: Vec<mpsc::UnboundedSender<Again>>,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -1555,6 +1601,7 @@ impl Moderation {
             turns,
             ahead: None,
             rooms: HashMap::new(),
+            pages: Vec::new(),
             tasks: Vec::new(),
         }
     }
@@ -1673,12 +1720,7 @@ impl Moderation {
                 stop,
                 answers,
             } => {
-                let again: Vec<_> = self
-                    .rooms
-                    .iter()
-                    .filter(|(room, _)| changes.iter().any(|change| change.room == **room))
-                    .map(|(_, followed)| followed.reader())
-                    .collect();
+                let again = self.again(changes.iter().map(|change| change.room).collect());
                 let client = self.client.clone();
                 let keys = self.keys.clone();
                 let gate = self.read_only.clone();
@@ -1689,12 +1731,70 @@ impl Moderation {
                     // Whether a room is in the public list comes with no
                     // event, so a followed room is read again.
                     if !dry {
-                        for reader in again {
-                            reader.read_again();
-                        }
+                        again.read();
                     }
                 });
             }
+            ModerationCommand::FollowSeveral {
+                rooms,
+                names,
+                answers,
+            } => {
+                let (again, wanted) = mpsc::unbounded_channel();
+                self.pages.retain(|page| !page.is_closed());
+                self.pages.push(again.clone());
+                let page = several_rooms::Page {
+                    client: self.client.clone(),
+                    keys: self.keys.clone(),
+                    names,
+                    rooms,
+                    busy: self.busy.clone(),
+                    turns: self.turns.clone(),
+                    answers,
+                };
+                let first = self.busy.raise();
+                self.tasks.retain(|task| !task.is_finished());
+                self.tasks.push(tokio::spawn(
+                    page.follow(first, again, wanted).in_current_span(),
+                ));
+            }
+            ModerationCommand::EditSeveral {
+                rooms,
+                names,
+                stop,
+                answers,
+            } => {
+                let again = self.again(
+                    rooms
+                        .iter()
+                        .map(|run| RoomKey(run.changes.room()))
+                        .collect(),
+                );
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let gate = self.read_only.clone();
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    several_rooms::run_several(&client, &keys, &gate, &names, rooms, stop, answers)
+                        .await;
+                    again.read();
+                });
+            }
+        }
+    }
+
+    /// What reads `rooms` again, once they were changed from here, wherever
+    /// they are shown.
+    fn again(&self, rooms: Vec<RoomKey>) -> ReadAgain {
+        ReadAgain {
+            followed: self
+                .rooms
+                .iter()
+                .filter(|(room, _)| rooms.contains(room))
+                .map(|(_, followed)| followed.reader())
+                .collect(),
+            pages: self.pages.clone(),
+            rooms,
         }
     }
 

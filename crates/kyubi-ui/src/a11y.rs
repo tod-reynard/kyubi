@@ -445,7 +445,7 @@ mod tests {
     /// itself.
     #[test]
     fn every_click_handler_is_a_hint_target() {
-        const LISTED: [(&str, usize, &str); 6] = [
+        const LISTED: [(&str, usize, &str); 7] = [
             ("a11y.rs", 1, "Pressable itself"),
             (
                 "workspace/timeline_view.rs",
@@ -469,6 +469,11 @@ mod tests {
                 "workspace/manage_view.rs",
                 1,
                 "what stands around a line's controls, each of which is a target itself",
+            ),
+            (
+                "workspace/several_view.rs",
+                2,
+                "likewise: a line's controls stand beside its name, or under it",
             ),
         ];
         // Split, so that this file does not hold it.

@@ -39,7 +39,7 @@ const AUTOLOAD: &str = "privacy.media.autoload";
 const TYPING: &str = "privacy.typing.send";
 const QUALITY: &str = "privacy.attachments.jpeg_quality";
 
-type Inbox = Arc<Mutex<Vec<Command>>>;
+pub(super) type Inbox = Arc<Mutex<Vec<Command>>>;
 
 /// An account that keeps the commands on its rooms' settings.
 struct Keeping {
@@ -60,6 +60,7 @@ impl AccountHandle for Keeping {
                 | Command::ResetRoomSettings { .. }
                 | Command::TypeRoomSettings { .. }
                 | Command::ReloadRoomSettings
+                | Command::Moderation(_)
         );
         if kept && let Ok(mut inbox) = self.inbox.lock() {
             inbox.push(command);
@@ -72,16 +73,16 @@ impl AccountHandle for Keeping {
     }
 }
 
-struct Window<'a> {
-    workspace: Entity<Workspace>,
+pub(super) struct Window<'a> {
+    pub(super) workspace: Entity<Workspace>,
     acct: String,
-    inbox: Inbox,
+    pub(super) inbox: Inbox,
     config: PathBuf,
-    cx: &'a mut VisualTestContext,
+    pub(super) cx: &'a mut VisualTestContext,
 }
 
 /// The room ID of a key, which only the account knows.
-fn room_id(room: RoomKey) -> String {
+pub(super) fn room_id(room: RoomKey) -> String {
     format!("!room-{}:example.org", room.0)
 }
 
@@ -92,12 +93,12 @@ fn is_space(room: RoomKey) -> bool {
 
 /// A window with rooms in the navigator, whose first account answers through
 /// [`serve`].
-fn window(cx: &mut TestAppContext) -> Window<'_> {
+pub(super) fn window(cx: &mut TestAppContext) -> Window<'_> {
     window_with(cx, None)
 }
 
 /// [`window`], where the account's settings file holds `plain`.
-fn window_with<'a>(cx: &'a mut TestAppContext, plain: Option<&str>) -> Window<'a> {
+pub(super) fn window_with<'a>(cx: &'a mut TestAppContext, plain: Option<&str>) -> Window<'a> {
     let name = std::thread::current().name().map(str::to_owned);
     let name = name.unwrap_or_default().replace(':', "-");
     let config = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
@@ -150,7 +151,7 @@ fn window_with<'a>(cx: &'a mut TestAppContext, plain: Option<&str>) -> Window<'a
 
 impl Window<'_> {
     /// Answers what the account was asked, until it is asked nothing more.
-    fn serve(&mut self) {
+    pub(super) fn serve(&mut self) {
         loop {
             let asked = std::mem::take(&mut *self.inbox.lock().expect("the inbox"));
             if asked.is_empty() {
@@ -163,7 +164,7 @@ impl Window<'_> {
         }
     }
 
-    fn answer(&mut self, command: Command) {
+    pub(super) fn answer(&mut self, command: Command) {
         let acct = self.acct.clone();
         self.cx.update(|_, cx| match command {
             Command::ReportRoomSettings { room, done } => {
@@ -276,7 +277,7 @@ impl Window<'_> {
         self.shown().1.map_or_default(|(text, _)| text)
     }
 
-    fn kind(&mut self) -> PanelKind {
+    pub(super) fn kind(&mut self) -> PanelKind {
         self.cx.update(|_, cx| {
             let ws = self.workspace.read(cx);
             ws.panel_kind(ws.layout.focused_panel())
@@ -284,7 +285,7 @@ impl Window<'_> {
     }
 
     /// Opens entry `id` of the menu of room `room` in the navigator.
-    fn menu_entry(&mut self, room: u64, id: &str) {
+    pub(super) fn menu_entry(&mut self, room: u64, id: &str) {
         let entry = self
             .workspace
             .update(self.cx, |ws, _| ws.timeline_context(0, RoomKey(room)).raw());

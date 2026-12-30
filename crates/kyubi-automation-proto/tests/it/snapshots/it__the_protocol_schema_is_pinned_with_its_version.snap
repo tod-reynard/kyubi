@@ -831,6 +831,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "rooms": {
+                "description": "The question before several rooms are left (D1010, protocol 77).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RoomsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "entries": {
                 "description": "The rows shown, each seen through the browsed account: the\nchosen tab's rooms and subspaces as a tree, or what the filter\nlists.",
                 "type": "array",
@@ -1905,6 +1917,91 @@ expression: schema
               "changes",
               "questions",
               "problems"
+            ]
+          },
+          {
+            "description": "A page that sets several rooms together (D1020, protocol 83): its\nlines, or the list of changes that waits for an answer. No value\nsomebody wrote is in it.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "several_rooms"
+              },
+              "account": {
+                "description": "`acct:<n>`: the account the panel is bound to.",
+                "type": "string"
+              },
+              "account_label": {
+                "description": "That account's label, or a length marker.",
+                "type": "string"
+              },
+              "side": {
+                "description": "`everyone` for what everyone in the rooms sees, `mine` for\nKyubi's own settings.",
+                "type": "string"
+              },
+              "rooms": {
+                "description": "`room:<k>` of each room and space it is about.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "read": {
+                "description": "Whether the rooms' values were read.",
+                "type": "boolean"
+              },
+              "lines": {
+                "description": "The lines, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/SeveralLineSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The place of the selected line, or change, from 0.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "settings": {
+                "description": "How many settings would be changed.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "review": {
+                "description": "How far the list of changes is: `asking`, `making` or `made`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "changes": {
+                "description": "The list's changes, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/SeveralChangeSnapshot"
+                }
+              },
+              "to_make": {
+                "description": "How many of them are to be made.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "account_label",
+              "side",
+              "rooms",
+              "read",
+              "lines",
+              "selected",
+              "settings",
+              "changes",
+              "to_make"
             ]
           },
           {
@@ -3524,6 +3621,11 @@ expression: schema
             "description": "Whether it is the chosen tab.",
             "type": "boolean"
           },
+          "marked": {
+            "description": "Whether it is ticked, for an act on several (D1010, protocol 77).",
+            "type": "boolean",
+            "default": false
+          },
           "unread": {
             "description": "Whether anything unread in its rooms shows a mark (protocol 63,\nD501).",
             "type": "boolean",
@@ -3631,6 +3733,66 @@ expression: schema
           "reason_chars"
         ]
       },
+      "RoomsSnapshot": {
+        "description": "The question before rooms are joined or left (protocol 60).",
+        "type": "object",
+        "properties": {
+          "act": {
+            "description": "`join`, `leave`, `name` or `topic`.",
+            "type": "string"
+          },
+          "stage": {
+            "description": "`checking`, `asked`, `acting` or `finished`.",
+            "type": "string"
+          },
+          "dry_run": {
+            "description": "Whether it only shows what would happen.",
+            "type": "boolean"
+          },
+          "rooms": {
+            "description": "How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "left_out": {
+            "description": "The places, from 1, of the rooms the user left out (protocol 77).",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "default": []
+          },
+          "selected": {
+            "description": "The place, from 1, of the room the keys are on, while rooms can be\nleft out (protocol 77).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0,
+            "default": null
+          },
+          "reason_chars": {
+            "description": "How many characters the reason has; none where none can be given\n(protocol 63).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "act",
+          "stage",
+          "dry_run",
+          "rooms"
+        ]
+      },
       "EntrySnapshot": {
         "description": "One room entry of the navigator's tree.",
         "type": "object",
@@ -3667,6 +3829,11 @@ expression: schema
           "selected": {
             "description": "Whether it is selected.",
             "type": "boolean"
+          },
+          "marked": {
+            "description": "Whether it is ticked, for an act on several (D1010, protocol 77).",
+            "type": "boolean",
+            "default": false
           },
           "unread": {
             "description": "Whether it shows a mark: something unread that the room's level does\nnot hide, or that a folded subspace hides (D501).",
@@ -4239,46 +4406,6 @@ expression: schema
         },
         "required": [
           "usage"
-        ]
-      },
-      "RoomsSnapshot": {
-        "description": "The question before rooms are joined or left (protocol 60).",
-        "type": "object",
-        "properties": {
-          "act": {
-            "description": "`join`, `leave`, `name` or `topic`.",
-            "type": "string"
-          },
-          "stage": {
-            "description": "`checking`, `asked`, `acting` or `finished`.",
-            "type": "string"
-          },
-          "dry_run": {
-            "description": "Whether it only shows what would happen.",
-            "type": "boolean"
-          },
-          "rooms": {
-            "description": "How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "reason_chars": {
-            "description": "How many characters the reason has; none where none can be given\n(protocol 63).",
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "uint",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "act",
-          "stage",
-          "dry_run",
-          "rooms"
         ]
       },
       "EmojiPickerSnapshot": {
@@ -5466,6 +5593,87 @@ expression: schema
           "value",
           "changed",
           "locked"
+        ]
+      },
+      "SeveralLineSnapshot": {
+        "description": "One line of a page for several rooms.",
+        "type": "object",
+        "properties": {
+          "line": {
+            "description": "What it sets, such as `notifications.level`: the end of its\n`kyubi.panel.several_rooms.<p>.line.` accessibility ID.",
+            "type": "string"
+          },
+          "state": {
+            "description": "What the rooms have: `same`, `different`, `unread` where some could\nnot be read, or `nowhere`.",
+            "type": "string"
+          },
+          "chosen": {
+            "description": "The place of the chosen value among those it offers, from 0.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          },
+          "offers": {
+            "description": "How many values it offers.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "edited": {
+            "description": "Whether a value was chosen for all the rooms.",
+            "type": "boolean"
+          },
+          "locked": {
+            "description": "Whether it cannot be changed.",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "How many warnings stand under it.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "line",
+          "state",
+          "offers",
+          "edited",
+          "locked",
+          "warnings"
+        ]
+      },
+      "SeveralChangeSnapshot": {
+        "description": "One change in the list of a page for several rooms.",
+        "type": "object",
+        "properties": {
+          "room": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "line": {
+            "description": "What it sets, as the page's line names it.",
+            "type": "string"
+          },
+          "on": {
+            "description": "Whether it is to be made.",
+            "type": "boolean"
+          },
+          "told": {
+            "description": "What became of it: `done` or `not`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "room",
+          "line",
+          "on"
         ]
       },
       "FoundSnapshot": {

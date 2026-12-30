@@ -1825,6 +1825,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Event source | `EventSource` | (account, room) plus the row | the row's `RowSource` in the account's mirror of the room's timeline, or the one the panel took when it opened; built 2026-12-13 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)) | `kyubi-ui` | |
 | Members | `Members` | (account, room) | room membership, as a `uniform_list`, followed through the panel's account; built 2026-12-07, one membership at a time in the core's order under a filter ([below](#views)) | `kyubi-ui` | yes; opens the DM with a member, or offers `room::StartDm` when there is none (built 2026-12-13) |
 | Manage | `Manage` | (account, room) | what a room or a space is set to, from its state, followed through the panel's account ([D471](architecture.md#decision-records)); built 2026-12-22 ([below](#manage-view)) | `kyubi-ui` | no |
+| Several rooms | `SeveralRooms` | (account, rooms) | what several rooms and spaces are set to, from their state or from Kyubi's own settings, and one change for all of them ([D1020, D1021](architecture.md#decision-records)); built 2026-12-26 ([below](#several-rooms-view)) | `kyubi-ui` | no |
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
 | Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; the profile's other accounts for the shared rooms and the devices' names; built 2026-12-22 ([Profile](#profile), D440 to D443) | `kyubi-ui` | yes; opens a shared room or space as any account in it, and the direct chat |
@@ -4591,6 +4592,83 @@ can send it. Each value sent can notify people in their other apps
 ([D1096](architecture.md#decision-records)). The lines are
 `.encrypt_state` and its button `.encrypt_state.resend`.
 
+#### Several rooms view
+
+*Built (2026-12-26, [D1020, D1021](architecture.md#decision-records),
+`workspace/several.rs`):* one page that sets several rooms and spaces of
+an account together. With more than one ticked in the navigator,
+*Manage* (`manage::Open`) and *Settings* (`room::OpenSettings`,
+`secondary-shift-,`) open it, from the bar, a ticked row's menu or by
+key. The rooms stand at its head, each with a button that takes it out
+of the page; ticking another room later does not add it. It opens in
+place, in the preview tab, and becomes a tab of its own once something
+is chosen in it.
+
+It has two sides that are never on one screen. *For everyone in them* is
+the rooms' Matrix state: topic, encryption, who can join and read, the
+server's public list, and each permission alone. *For you alone* is
+Kyubi's own settings for them. `s` or `alt-s` (`several::OtherSide`)
+goes to the other one.
+
+- **A line says whether the rooms agree.** Where they do, their value is
+  the chosen one. Where they do not, *As they are* is, and the line
+  opens into which room has what (`o`, `alt-enter`). Each value says how
+  many rooms have it. What could not be read, and rooms without such a
+  setting, are listed there too, and never counted as agreeing.
+- **Nothing is written that was not chosen.** Under a chosen value the
+  line says how many rooms and spaces it changes, which it cannot and
+  why ("that takes an admin"), and what it opens to whom. *Undo* takes
+  it back. A setting that nobody may change from here says so and offers
+  nothing.
+- **The list of changes comes before anything is changed**, on both
+  sides: every room with its value now and the new one, by setting or by
+  room, each with a box that leaves it out. Warnings stand under what
+  they are about, and the foot counts them. While the list is open it
+  stays as it is, whatever happens in the rooms.
+- **Kyubi's own settings** then change at once. **Matrix state** goes
+  out one request after another as one of the
+  [background tasks](#tasks), and goes on if the page is closed. Just
+  before a room's first request, and again before each other one, its
+  values are read from the homeserver. If one of those listed is another
+  by now, the rest of that room is left alone. A request that would do
+  something the list did not warn of is not sent.
+- **The list then says what became of each change.** If all were made it
+  closes. If not, the choices stay on the page, and *Try again* in the
+  background tasks goes back to them: the rooms that have the value by
+  then are no change any more.
+
+| Keys | Where | Action |
+|---|---|---|
+| `j` / `down`, `k` / `up` | lines, changes | the next / previous one (`several::SelectNext`, `SelectPrev`) |
+| `]` / `pagedown`, `[` / `pageup` | lines, changes | the first of the next / previous section or heading (`several::NextSection`, `PrevSection`) |
+| `l` / `right`, `h` / `left` | lines | the next / previous value for all (`several::NextValue`, `PrevValue`) |
+| `enter` | lines | write one value for all, where the setting takes one (`several::Write`); again to take it (`Apply`), `escape` to go back (`LeaveField`) |
+| `o`, `alt-enter` | lines | which room has what (`several::ShowRooms`) |
+| `u` / `delete`, `shift-u` / `shift-delete` | lines | take back the line's choice (`several::Undo`), or all of them (`Discard`) |
+| `s`, `alt-s` | the page | the other side (`several::OtherSide`) |
+| `secondary-s` | the page | the list of changes (`several::Review`) |
+| `x`; `space` without Vim keys; `secondary-shift-x` in `standard` | changes | leave one out, or put it back (`several::Mark`) |
+| `b`, `alt-b` | changes | by room, or by setting again (`several::GroupByRoom`) |
+| `secondary-enter` | changes | make them (`several::Make`) |
+| `p` | changes being sent | pause, or go on (`tasks::TogglePause`) |
+| `escape` | changes | go back; while they are made, stop after the one under way (`several::Back`) |
+
+By mouse every value, box and button is a control of its own;
+`several::Select`, `Choose`, `MarkChange`, `ShowSide`, `Group` and
+`TakeOut` are what a click does. Key contexts `SeveralRooms` with
+`several_asking`, `several_making` or `several_made` while the list is
+open, and `SeveralValue > Input` in the field.
+
+Accessibility IDs `kyubi.panel.several_rooms.<p>`, `.title`,
+`.side.<name>`, `.rooms` with `.room.<n>`, `.section.<name>`, `.list`
+with a `ListItem` for each line (`.line.join`, `.line.level.ban`; an
+unknown permission by its place) and its controls under it, `.review`,
+`.changes` with `.change.<n>`, `.group.<name>` and `.make`. The snapshot
+model is `several_rooms`: the rooms by number, the lines with whether
+the rooms agree, what is chosen, whether locked and how many warnings,
+and the list of changes with what became of each. No value that somebody
+wrote is in either.
+
 #### Search
 
 *Built (2026-12-22):* the message search
@@ -5791,9 +5869,9 @@ names the subject by its per-process key and `at` a place in the window.
 ### Selecting several
 
 **Decided** ([D1010](architecture.md#decision-records)), built on
-2026-12-26 for the members view and its sidebar and for the messages of
-a room (`kyubi-ui` `workspace/tick.rs`). The rooms of the navigator are
-to work the same way. The core decides what every step ticks
+2026-12-26 for the members view and its sidebar, for the messages of a
+room (`kyubi-ui` `workspace/tick.rs`) and for the navigator
+(`workspace/nav_ticks.rs`). The core decides what every step ticks
 ([verification.md §174](verification.md#174-ticks)).
 
 Ticking a row is apart from selecting it: `j`, `k` and a plain click
@@ -5858,6 +5936,49 @@ it back is no request. The snapshot's rows say `ticked`. What is drawn
 on a message (its buttons, its reactions, its file's *Save*) is about
 that message alone. A click with `shift` on a message whose text is
 being selected extends that text instead, unless a message is ticked.
+
+#### Rooms and spaces
+
+In the navigator the same keys are `navigator::Mark`, `MarkNext`,
+`MarkPrev`, `MarkAll` and `ClearMarks`.
+
+- **The ticks are of the browsed account.** They stay while another of
+  its spaces or a filter is looked at, and the bar counts those neither
+  listed nor on the rail as hidden. Browsing another account takes them
+  off, and a room the account no longer has loses its tick.
+- **A ticked space is the space alone**, never its rooms. Every room in
+  it and in its subspaces is ticked by *Select the rooms in this space*
+  (`navigator::MarkRoomsUnder` for the selected space,
+  `space n shift-x`; `MarkSpaceRooms` for the one shown, `space n x`),
+  and a second time takes those ticks off.
+- **A space of the rail** is ticked by a click on its tab with
+  `secondary`, by *Select* in its menu, or, for the one shown, by
+  `shift-x` (`navigator::MarkSpace`). Its tab then has a small box.
+- **The acts**, on the bar and in a ticked row's menu: *Leave…*
+  (`room::Leave`), *Mark read* (`navigator::ReadMarked`, `space n e`)
+  and *Open in tabs* (`navigator::OpenMarked`, `space n o`). The last
+  two pass over spaces, which have no messages, and say how many rooms
+  they are about when spaces are ticked too. An act on ticked rooms is
+  never done to the selected row instead, not even if every ticked room
+  has gone since: it is refused.
+- **Marking read** asks nothing, since the rooms were chosen one by one,
+  and sends a receipt only for those with something unread, muted or not
+  ([D1022](architecture.md#decision-records)). It is a background task
+  that can be paused, cancelled and tried again. What arrives in a room
+  while the task waits stays unread. Where `privacy.receipts.send` is
+  `none` for a room, how far it was read is kept on this computer and
+  nothing is sent (D522).
+- **Leaving** opens the question of `/leave` in the navigator
+  ([The composer](#the-composer)), with every ticked room and space and
+  what leaving it loses. Nothing is sent to leave a room before the user
+  agrees, and closing the question keeps the ticks. It then goes on as a
+  background task. A panel has one such question at a time.
+
+In a question about several rooms each has a box, ticked at first.
+Taking a tick off leaves the room out: with the mouse by a click on the
+row, with the keys by `j` and `k` (`rooms::SelectNext`, `SelectPrev`)
+and `x` (`rooms::Mark`). The title counts what is ticked. A room taken
+off when a background task is tried again goes from the task, too.
 
 ### Thrown to the edge
 

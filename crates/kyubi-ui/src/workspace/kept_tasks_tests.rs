@@ -594,8 +594,8 @@ fn a_join_comes_back_by_its_address(cx: &mut TestAppContext) {
     };
     let kept = workspace.update(cx, |ws, cx| {
         let settings = vec![
-            About::Setting(RoomKey(1), "Topic"),
-            About::Setting(RoomKey(1), "Name"),
+            About::Setting(RoomKey(1), "Topic".into()),
+            About::Setting(RoomKey(1), "Name".into()),
         ];
         ws.begin_task(Some(0), What::Settings(RoomKey(1)), settings, None, cx);
         let join = What::Rooms {

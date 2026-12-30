@@ -344,6 +344,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rows,
             create,
             leaving,
+            rooms: several,
             entries,
             report,
         } => {
@@ -361,7 +362,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 spaces = spaces.child(
                     Node::new("tab", tab.name.clone())
                         .with_ref(tab.reference.clone())
-                        .flag("selected", tab.selected),
+                        .flag("selected", tab.selected)
+                        .flag("marked", tab.marked),
                 );
             }
             let mut rooms = Node::new("listbox", "rooms");
@@ -370,6 +372,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("option", entry.name.clone())
                         .with_ref(entry.reference.clone())
                         .flag("selected", entry.selected)
+                        .flag("marked", entry.marked)
                         .attr("account", entry.account.clone())
                         .attr_opt("depth", (entry.depth > 0).then(|| entry.depth.to_string()))
                         .attr_opt(
@@ -406,6 +409,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .flag("sending", create.sending)
                         .attr_opt("problem", create.problem.clone()),
                 );
+            }
+            if let Some(question) = several {
+                panel = panel.child(rooms_node(question));
             }
             if let Some(question) = leaving {
                 panel = panel.child(leaving_node(question));
@@ -962,6 +968,57 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             if !questions.is_empty() {
                 panel = panel
                     .child(Node::new("alertdialog", "save").attr("warnings", questions.join(",")));
+            }
+            panel
+        }
+        PanelModel::SeveralRooms {
+            account,
+            account_label: _,
+            side,
+            rooms,
+            read,
+            lines,
+            selected,
+            settings,
+            review,
+            changes,
+            to_make,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("side", side.clone())
+                .attr("rooms", rooms.join(","))
+                .flag("read", *read)
+                .attr("settings", settings.to_string())
+                .attr_opt("review", review.clone());
+            // The list of changes stands in the place of the lines.
+            if review.is_some() {
+                panel = panel.attr("to_make", to_make.to_string());
+                for (at, change) in changes.iter().enumerate() {
+                    panel = panel.child(
+                        Node::new("checkbox", change.line.clone())
+                            .attr("room", change.room.clone())
+                            .flag("checked", change.on)
+                            .attr_opt("told", change.told.clone())
+                            .flag("selected", at == *selected),
+                    );
+                }
+                return panel;
+            }
+            for (at, line) in lines.iter().enumerate() {
+                panel = panel.child(
+                    Node::new("listitem", line.line.clone())
+                        .attr("state", line.state.clone())
+                        .attr_opt("chosen", line.chosen.map(|at| at.to_string()))
+                        .attr("offers", line.offers.to_string())
+                        .attr_opt(
+                            "warnings",
+                            (line.warnings > 0).then(|| line.warnings.to_string()),
+                        )
+                        .flag("edited", line.edited)
+                        .flag("locked", line.locked)
+                        .flag("selected", at == *selected),
+                );
             }
             panel
         }
@@ -2191,6 +2248,11 @@ fn rooms_node(question: &RoomsSnapshot) -> Node {
     Node::new("alertdialog", format!("{} rooms", question.act))
         .attr("stage", question.stage.clone())
         .attr("rooms", question.rooms.join(" "))
+        .attr_opt("left_out", {
+            let places: Vec<String> = question.left_out.iter().map(ToString::to_string).collect();
+            (!places.is_empty()).then(|| places.join(" "))
+        })
+        .attr_opt("selected", question.selected.map(|at| at.to_string()))
         .attr_opt(
             "reason",
             question.reason_chars.map(|n| format!("{n} chars")),

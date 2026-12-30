@@ -67,10 +67,15 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::reporting::actions as report;
     use super::room_commands::actions as rooms;
     use super::search::actions as search;
+    use super::several::actions as several;
     use super::share_ahead::actions as ahead;
     use super::share_history::actions as share;
     use accounts::{long_message, paste, pooled_row, send_as};
     vec![
+        Box::new(several::Discard),
+        Box::new(several::Review),
+        Box::new(several::Make),
+        Box::new(several::Back),
         Box::new(pooled_row::Continue),
         Box::new(pooled_row::OpenInDecrypter),
         Box::new(pooled_row::Cancel),
@@ -304,6 +309,7 @@ impl Workspace {
         self.timeline_ui.get(&panel).is_some_and(|ui| {
             ui.confirm.is_some() || ui.send_confirm.is_some() || ui.link.is_some()
         }) || self.thread_send_confirming(panel)
+            || self.several_focused().is_some()
     }
 
     /// The keys of the focused panel's answers, read where the focus is in

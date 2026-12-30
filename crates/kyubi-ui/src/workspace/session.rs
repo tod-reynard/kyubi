@@ -503,6 +503,12 @@ impl Naming<'_> {
                 account: self.account(a),
                 ..view(source::SOURCE_VIEW)
             },
+            // So is a page for several rooms: which they are was a passing
+            // choice, and what waited to be changed is not kept.
+            PanelKind::Several(a, _) => PanelFile {
+                account: self.account(a),
+                ..view(super::several::SEVERAL_VIEW)
+            },
         }
     }
 }

@@ -58,6 +58,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         mentions: 0,
         model: Some(PanelModel::Navigator {
             leaving: None,
+            rooms: None,
             account: Some("acct:1".to_owned()),
             rail: vec![RailSnapshot {
                 reference: "acct:1".to_owned(),
@@ -69,6 +70,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 reference: "tab:outside".to_owned(),
                 name: "Rooms".to_owned(),
                 selected: true,
+                marked: false,
                 unread: true,
                 mentions: 1,
             }],
@@ -94,6 +96,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     space: false,
                     open: false,
                     selected: true,
+                    marked: false,
                     unread: true,
                     count: 1,
                     mentions: 1,
@@ -111,6 +114,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     space: false,
                     open: false,
                     selected: false,
+                    marked: false,
                     unread: false,
                     count: 0,
                     mentions: 0,

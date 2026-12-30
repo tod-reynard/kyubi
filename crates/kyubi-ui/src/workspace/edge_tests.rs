@@ -180,6 +180,25 @@ fn every_views_scroll_bar_is_at_the_edge(cx: &mut TestAppContext) {
     }
 }
 
+/// So does that of the page for several rooms.
+#[gpui::test]
+fn the_scroll_bar_for_several_rooms_is_at_the_edge(cx: &mut TestAppContext) {
+    let (workspace, cx) = rooms(cx);
+    run(cx, actions::OpenNavigator);
+    run(cx, crate::accounts::navigator::MarkAll);
+    run(
+        cx,
+        super::room_settings::actions::OpenSettings { space: false },
+    );
+    let kind = focused(&workspace, cx);
+    assert!(matches!(kind, PanelKind::Several(..)), "{kind:?}");
+    let group = cx.update(|_, cx| super::node_name(workspace.read(cx).layout.focus()));
+    let group = bounds(cx, &format!("group-{group}"));
+    let bar = bounds(cx, "scroll-bar");
+    assert!(group.contains(&bar.center()), "{group:?} {bar:?}");
+    assert_eq!(group.right() - bar.right(), px(1.), "{bar:?}");
+}
+
 /// A window the app draws a frame for is resized by its edges: only a side
 /// that is held, as each is while it is maximized, has a band.
 #[cfg(target_os = "linux")]

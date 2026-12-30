@@ -266,6 +266,8 @@ pub(super) enum What {
         /// decrypted.
         pooled: bool,
     },
+    /// It changes several rooms together, for the page with this context.
+    Several(u64),
     /// It sends a message, or a file, to several rooms.
     Broadcast { file: bool },
     /// It fetches a file to be saved.
@@ -292,7 +294,7 @@ impl What {
             Self::People { .. } => Kind::People,
             Self::Rooms { .. } | Self::Ahead { .. } | Self::Read => Kind::Rooms,
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
-            Self::Settings(_) => Kind::Settings,
+            Self::Settings(_) | Self::Several(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
             Self::Save { .. } | Self::NetworkMembers => Kind::Save,
             Self::Images(_) => Kind::Images,
@@ -337,7 +339,7 @@ pub(super) enum About {
     /// A room.
     Room(Which),
     /// A setting, of this room.
-    Setting(RoomKey, &'static str),
+    Setting(RoomKey, SharedString),
     /// A ticked message.
     OneMessage(OneMessage),
     /// A room or a thread that a message goes to, by its account.
@@ -1150,6 +1152,15 @@ impl Workspace {
         self.tasks_moved(cx);
     }
 
+    /// Takes the ended tasks of the page with `context` off the list: another
+    /// takes their place.
+    pub(super) fn drop_ended_several(&mut self, context: u64, cx: &mut Context<'_, Self>) {
+        self.tasks.list.retain(|task| {
+            task.over.is_none() || !matches!(task.what, What::Several(of) if of == context)
+        });
+        self.tasks_moved(cx);
+    }
+
     /// Takes task `id` off the list: it is asked about again, or nobody
     /// needs to hear of it.
     pub(super) fn drop_task(&mut self, id: u64, cx: &mut Context<'_, Self>) {
@@ -1269,6 +1280,7 @@ impl Workspace {
             .or_else(|| self.acting.question(panel)?.running())
             .or_else(|| self.deleting.question(panel)?.running())
             .or_else(|| self.manage.task(panel))
+            .or_else(|| self.several_task(panel))
     }
 
     /// What the task an action names offers now.
@@ -1390,6 +1402,7 @@ impl Workspace {
             | What::OnMessages { .. }
             | What::Read
             | What::Settings(_)
+            | What::Several(_)
             | What::Images(_)
             | What::Ahead { .. } => {}
         }
@@ -1422,8 +1435,9 @@ impl Workspace {
     }
 
     /// `tasks::TryAgain`: opens the command's own question again, with what
-    /// is left. The task leaves the list once that is agreed to. Marking
-    /// rooms read asks nothing.
+    /// is left. The task leaves the list once that is agreed to, with the
+    /// rooms or people the user took off the question too. Marking rooms
+    /// read asks nothing.
     fn try_task_again(
         &mut self,
         task: Option<u64>,
@@ -1553,6 +1567,12 @@ impl Workspace {
                 let act = (act.clone(), *pooled);
                 self.messages_again(id, (account, room), act, left, window, cx);
             }
+            What::Several(context) => {
+                let context = *context;
+                if !self.show_several(context, window, cx) {
+                    self.notice = Some("What was not changed is gone: choose it again".into());
+                }
+            }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
             What::Save { .. } | What::Images(_) | What::Ahead { .. } | What::NetworkMembers => {}
         }
@@ -1583,7 +1603,9 @@ impl Workspace {
     /// Whether panel `panel` has a question that can close while its work
     /// goes on.
     pub(super) fn goes_to_background(&self, panel: u64) -> bool {
-        self.question_task(panel).is_some() && self.manage.task(panel).is_none()
+        self.question_task(panel).is_some()
+            && self.manage.task(panel).is_none()
+            && self.several_task(panel).is_none()
     }
 
     /// `tasks::ToBackground`: closes the focused panel's question while its
@@ -1691,8 +1713,14 @@ impl Workspace {
 
     fn task_room_name(&self, account: Option<usize>, room: RoomKey) -> String {
         account
-            .and_then(|account| Self::timeline_entry(self.accounts.get(account)?, room))
-            .map_or_else(|| "a room".to_owned(), |entry| entry.name.clone())
+            .and_then(|account| {
+                let model = self.accounts.get(account)?;
+                let entry = Self::timeline_entry(model, room).map(|entry| &entry.name);
+                // A space on the rail is in no list of rooms.
+                let tab = || model.strip.iter().find(|tab| tab.space == room);
+                entry.or_else(|| tab().map(|tab| &tab.name)).cloned()
+            })
+            .unwrap_or_else(|| "a room".to_owned())
     }
 
     /// What a task does, as its line and its end name it.
@@ -1765,6 +1793,24 @@ impl Workspace {
                 act.title(steps),
                 self.task_room_name(task.account, *room)
             ),
+            What::Several(_) => {
+                let rooms: BTreeSet<RoomKey> = task
+                    .steps
+                    .iter()
+                    .filter_map(|step| match &step.about {
+                        About::Setting(room, _) => Some(*room),
+                        _ => None,
+                    })
+                    .collect();
+                let is_space =
+                    |room: &&RoomKey| task.account.is_some_and(|a| self.is_space(a, **room));
+                let spaces = rooms.iter().filter(is_space).count();
+                format!(
+                    "Make {} in {}",
+                    counted(steps, "change", "changes"),
+                    super::several::places(rooms.len() - spaces, spaces)
+                )
+            }
             What::Broadcast { file } => format!(
                 "Send a {} to {}",
                 if *file { "file" } else { "message" },
@@ -1882,9 +1928,9 @@ impl Workspace {
                 });
                 named(if several(rooms) {
                     let room = self.task_room_name(task.account, *room);
-                    format!("{setting} of {room}")
+                    format!("{room}: {setting}")
                 } else {
-                    (*setting).to_owned()
+                    setting.to_string()
                 })
             }
             Some(About::OneMessage(one)) => StepName {

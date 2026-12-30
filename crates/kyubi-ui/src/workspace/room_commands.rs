@@ -28,15 +28,18 @@ use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement as _,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div,
+    ParentElement as _, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div,
 };
 use gpui_base::input::InputState;
 use kyubi_core::ids::MatrixUri;
 use kyubi_core::moderation::EditRefusal;
+use kyubi_core::navigator::Step as NavStep;
 use kyubi_core::tasks::Item;
+use kyubi_core::ticks::{Step as TickStep, Ticks};
 use kyubi_feature_api::command_line::{Named, Parsed};
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::knocking::Place;
@@ -64,9 +67,12 @@ use super::reason_field::{chars, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::tasks::{About, What, failed_item, with_ways};
+use super::tick::{RowTick, TICK_MARGIN, TickPlace};
 use super::typed_in::TypedIn;
 use super::{Workspace, id_draw};
-use crate::theme::{fonts, scaled};
+use crate::a11y::Pressable as _;
+use crate::live_region;
+use crate::theme::{RADIUS_SMALL, fonts, scaled};
 
 /// Said where a carried message came to a composer that edits a message.
 const BEHIND_EDIT: &str =
@@ -74,6 +80,11 @@ const BEHIND_EDIT: &str =
 
 /// The question's actions (D25).
 pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+    )]
+
     gpui::actions!(
         rooms,
         [
@@ -82,8 +93,26 @@ pub mod actions {
             /// Close the question and do nothing; while requests go out,
             /// stop the rest.
             Cancel,
+            /// Go to the next room the question lists.
+            SelectNext,
+            /// Go to the previous room the question lists.
+            SelectPrev,
+            /// Leave the room the keys are on out of the question, or take
+            /// it back in.
+            Mark,
         ]
     );
+
+    /// Leave a room of the open question out, or take it back in: what a
+    /// click on its box does.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = rooms)]
+    pub struct MarkRoom {
+        /// The room's place in the question, from 1.
+        pub room: usize,
+    }
 }
 
 /// Listens to the actions above on the workspace's root.
@@ -93,6 +122,18 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
     }))
     .on_action(cx.listener(|this, _: &actions::Cancel, w, cx| {
         this.cancel_rooms(w, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::SelectNext, _, cx| {
+        this.step_in_rooms(NavStep::Next, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::SelectPrev, _, cx| {
+        this.step_in_rooms(NavStep::Prev, cx);
+    }))
+    .on_action(cx.listener(|this, _: &actions::Mark, _, cx| {
+        this.tick_asked_room(None, cx);
+    }))
+    .on_action(cx.listener(|this, a: &actions::MarkRoom, _, cx| {
+        this.tick_asked_room(Some(a.room), cx);
     }))
 }
 
@@ -199,6 +240,14 @@ struct Question {
     /// It only shows what would happen.
     dry: bool,
     rooms: Vec<(Which, Fate)>,
+    /// The rooms agreeing is about, by their places: every one until the
+    /// user leaves some out.
+    ticks: Ticks,
+    /// The place of the room the keys are on.
+    at: usize,
+    /// Whether it is about what is ticked in the navigator, which loses its
+    /// ticks once the user agrees.
+    from_ticks: bool,
     /// The field for a reason, of a question whose requests take one.
     reason: Option<Entity<InputState>>,
     stage: Stage,
@@ -211,8 +260,30 @@ struct Question {
 impl Question {
     /// Whether agreeing would do something.
     fn goes(&self) -> bool {
-        let mut rooms = self.rooms.iter();
-        rooms.any(|(_, fate)| !matches!(fate, Fate::Failed(_)))
+        let mut rooms = self.rooms.iter().enumerate();
+        rooms.any(|(n, (_, fate))| self.takes(n) && !matches!(fate, Fate::Failed(_)))
+    }
+
+    /// The places of its rooms, which the ticks are by.
+    fn places(&self) -> Vec<u64> {
+        (0..self.rooms.len()).map(place).collect()
+    }
+
+    /// Whether agreeing is about the room at place `n` too.
+    fn takes(&self, n: usize) -> bool {
+        self.ticks.is_ticked(place(n))
+    }
+
+    /// Whether rooms can be left out of it: it waits for the user, would do
+    /// something, and is about several.
+    fn offers_ticks(&self) -> bool {
+        let waits = matches!(self.stage, Stage::Checking | Stage::Asked);
+        waits && !self.dry && self.rooms.len() > 1
+    }
+
+    /// How many rooms it is about.
+    fn count(&self) -> usize {
+        (0..self.rooms.len()).filter(|n| self.takes(*n)).count()
     }
 }
 
@@ -237,6 +308,8 @@ pub(super) struct Chat {
 #[derive(Default)]
 pub(super) struct RoomCommandsUi {
     question: Option<Question>,
+    /// How far the question's list is scrolled.
+    scroll: ScrollHandle,
     /// Numbers the questions.
     last: u64,
     carried: Option<Carried>,
@@ -355,8 +428,18 @@ pub struct RoomsSnap {
     pub dry_run: bool,
     /// How each room fares: `listed`, `warned`, `sent`, `done` or `failed`.
     pub rooms: Vec<&'static str>,
+    /// The places, from 1, of the rooms the user left out.
+    pub left_out: Vec<usize>,
+    /// The place, from 1, of the room the keys are on, while rooms can be
+    /// left out.
+    pub selected: Option<usize>,
     /// How many characters the reason has; none where none can be given.
     pub reason_chars: Option<usize>,
+}
+
+/// `n` spaces, in words.
+fn counted_spaces(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "space" } else { "spaces" })
 }
 
 /// The link to a room at `address`, through `via` where its servers are
@@ -369,6 +452,11 @@ fn room_href(address: &str, via: &[&str]) -> String {
         href.push_str(server);
     }
     href
+}
+
+/// The key of the tick of the room at place `n`.
+fn place(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
 }
 
 /// `n` rooms, in words.
@@ -960,6 +1048,9 @@ impl Workspace {
             .map(|why| reason_field(&base, why, window, cx));
         self.room_commands.stop();
         self.room_commands.last += 1;
+        let mut ticks = Ticks::new();
+        let places: Vec<u64> = (0..rooms.len()).map(place).collect();
+        ticks.step(&places, None, TickStep::All);
         self.room_commands.question = Some(Question {
             id: self.room_commands.last,
             panel,
@@ -967,6 +1058,9 @@ impl Workspace {
             act,
             dry,
             rooms,
+            ticks,
+            at: 0,
+            from_ticks: false,
             reason,
             stage: Stage::Asked,
             stopped: Rc::default(),
@@ -987,6 +1081,7 @@ impl Workspace {
         let Some(question) = question.filter(|q| q.panel == panel) else {
             return self.refuse("Refused: no question is waiting", cx);
         };
+        let ticks_of = question.from_ticks.then_some(question.account);
         match question.stage {
             Stage::Asked if question.dry => self.cancel_rooms(window, cx),
             Stage::Asked if !question.goes() => {
@@ -994,6 +1089,10 @@ impl Workspace {
             }
             Stage::Asked => {
                 self.keys_from_reason(window, cx);
+                self.leave_out_unticked();
+                if let Some(account) = ticks_of {
+                    self.ticks_handed_over(account);
+                }
                 self.run_rooms(true, window, cx);
             }
             Stage::Checking | Stage::Acting => {
@@ -1001,6 +1100,63 @@ impl Workspace {
             }
             Stage::Finished => self.cancel_rooms(window, cx),
         }
+    }
+
+    /// Takes the rooms the user left out off the question, which is agreed
+    /// to.
+    fn leave_out_unticked(&mut self) {
+        let Some(question) = self.room_commands.question.as_mut() else {
+            return;
+        };
+        let taken: Vec<bool> = (0..question.rooms.len())
+            .map(|n| question.takes(n))
+            .collect();
+        let mut taken = taken.into_iter();
+        question.rooms.retain(|_| taken.next().unwrap_or(true));
+        let places = question.places();
+        question.ticks = Ticks::new();
+        question.ticks.step(&places, None, TickStep::All);
+        question.at = 0;
+    }
+
+    /// `rooms::SelectNext` and `SelectPrev`: the keys go to another room of
+    /// the focused panel's question.
+    fn step_in_rooms(&mut self, step: NavStep, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel().raw();
+        let question = self.room_commands.question.as_mut();
+        let question = question.filter(|q| q.panel == panel && q.offers_ticks());
+        let Some(question) = question else {
+            return self.refuse("Refused: no question lists several rooms", cx);
+        };
+        if let Some(at) = super::move_in(Some(question.at), question.rooms.len(), step) {
+            question.at = at;
+            self.room_commands.scroll.scroll_to_item(at);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `rooms::Mark` and `MarkRoom`: leaves the room at place `room`, from 1,
+    /// out of the focused panel's question or takes it back in; without a
+    /// place, the one the keys are on.
+    fn tick_asked_room(&mut self, room: Option<usize>, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel().raw();
+        let question = self.room_commands.question.as_mut();
+        let question = question.filter(|q| q.panel == panel && q.offers_ticks());
+        let Some(question) = question else {
+            return self.refuse("Refused: no question lists several rooms", cx);
+        };
+        let at = room.map_or(Some(question.at), |room| room.checked_sub(1));
+        let Some(at) = at.filter(|at| *at < question.rooms.len()) else {
+            return self.refuse("Refused: the question lists no such room", cx);
+        };
+        let places = question.places();
+        question
+            .ticks
+            .step(&places, Some(question.at), TickStep::Tick(at));
+        question.at = at;
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// `rooms::Cancel`: closes the focused panel's question, or while
@@ -1018,6 +1174,39 @@ impl Workspace {
         self.data_revision += 1;
         self.keys_to_composer(panel.raw(), window, cx);
         cx.notify();
+    }
+
+    /// `room::Leave` in the navigator while rooms or spaces are ticked: the
+    /// question of `/leave` about them, in the navigator. The ticks stay until
+    /// the user agrees, so that closing the question loses nothing.
+    pub(super) fn ask_to_leave_ticked(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.settle_nav_ticks();
+        let rooms = self.entries_acted_on();
+        if rooms.is_empty() {
+            return self.refuse("Refused: the rooms that were selected are gone", cx);
+        }
+        let panel = self.layout.focused_panel().raw();
+        if self.question_waits(panel) {
+            return self.refuse(LINK_WAITS, cx);
+        }
+        let rooms = rooms
+            .into_iter()
+            .map(|room| (Which::Room(room), Fate::Listed))
+            .collect();
+        let asked = (false, Some(""));
+        self.ask_rooms_about(
+            panel,
+            self.nav.account,
+            Act::Leave,
+            rooms,
+            asked,
+            window,
+            cx,
+        );
+        if let Some(question) = self.room_commands.question.as_mut() {
+            question.from_ticks = true;
+        }
+        self.run_rooms(false, window, cx);
     }
 
     /// Asks again about the rooms that the background task `task` did not
@@ -1570,7 +1759,19 @@ impl Workspace {
         let model = self.accounts.get(question.account)?;
         let t = &self.tokens;
         let base = format!("kyubi.panel.{view}.{p}.rooms");
-        let count = counted(question.rooms.len());
+        // Spaces are counted as what they are: "2 rooms and 1 space".
+        let spaces = question.rooms.iter().enumerate().filter(|(n, (which, _))| {
+            let Which::Room(room) = which else {
+                return false;
+            };
+            question.takes(*n) && Self::timeline_entry(model, *room).is_some_and(|e| e.space)
+        });
+        let spaces = spaces.count();
+        let count = match (question.count() - spaces, spaces) {
+            (rooms, 0) => counted(rooms),
+            (0, spaces) => counted_spaces(spaces),
+            (rooms, spaces) => format!("{} and {}", counted(rooms), counted_spaces(spaces)),
+        };
         let (does, doing, did) = match question.act {
             Act::Join => ("join", "Joining", "Joined"),
             Act::Leave => ("leave", "Leaving", "Left"),
@@ -1602,21 +1803,35 @@ impl Workspace {
                 format!("{did} {} of {count}", done.count())
             }
         };
+        let ticks = question.offers_ticks();
+        // What a room is called, without the address it was typed as.
+        let named = |n: usize, which: &Which| match which {
+            Which::Room(room) => Self::timeline_entry(model, *room)
+                .map_or_else(String::new, |entry| entry.name.clone()),
+            Which::Link { .. } => format!("Room {}", n + 1),
+        };
+        // The focus stays on the panel, so a reader is told where the keys
+        // are in the list.
+        let at = question.at;
+        let chosen = question.rooms.get(at).filter(|_| ticks);
+        let chosen = chosen.and_then(|(which, _)| {
+            let count = question.rooms.len();
+            let state = if question.takes(at) {
+                "selected"
+            } else {
+                "left out"
+            };
+            live_region::selection("kyubi.rooms.selection", Some(&named(at, which)), at, count)
+                .map(|region| region.stating(state))
+        });
         let rows = question.rooms.iter().enumerate().map(|(n, (which, fate))| {
-            let (label, name) = match which {
-                Which::Room(room) => {
-                    let name = Self::timeline_entry(model, *room)
-                        .map_or_else(String::new, |entry| entry.name.clone());
-                    let drawn = crate::emoji::text(name.clone()).into_any_element();
-                    (name, drawn)
-                }
-                Which::Link { address, .. } => (
-                    format!("Room {}", n + 1),
-                    div()
-                        .font_family(fonts::code())
-                        .child(id_text(address.clone(), &[address.as_str()]))
-                        .into_any_element(),
-                ),
+            let label = named(n, which);
+            let name = match which {
+                Which::Room(_) => crate::emoji::text(label.clone()).into_any_element(),
+                Which::Link { address, .. } => div()
+                    .font_family(fonts::code())
+                    .child(id_text(address.clone(), &[address.as_str()]))
+                    .into_any_element(),
             };
             let said = match fate {
                 Fate::Listed => String::new(),
@@ -1631,11 +1846,41 @@ impl Workspace {
                 }
                 Fate::Failed(why) => format!("Cannot be done: {why}"),
             };
+            let group: SharedString = format!("rooms-{p}-{n}-row").into();
+            let on = question.takes(n);
+            let tick = ticks.then(|| {
+                self.row_tick(RowTick {
+                    panel: None,
+                    place: TickPlace::MIDDLE,
+                    id: format!("{base}.room.{}.tick", n + 1),
+                    group: group.clone(),
+                    label: label.clone().into(),
+                    on,
+                    any: true,
+                    tick: Box::new(actions::MarkRoom { room: n + 1 }),
+                    draw: Box::new(actions::MarkRoom { room: n + 1 }),
+                })
+            });
+            let left_out = if on { "" } else { ", left out" };
             div()
                 .id(SharedString::from(format!("rooms-{p}-{n}")))
                 .role(Role::ListItem)
-                .aria_label(format!("{label}. {said}"))
-                .accessibility_id(format!("{base}.room.{}", n + 1))
+                .aria_label(format!("{label}{left_out}. {said}"))
+                .group(group)
+                .relative()
+                .when(!ticks, |d| {
+                    d.accessibility_id(format!("{base}.room.{}", n + 1))
+                })
+                .when(ticks, |d| {
+                    let selected = n == question.at;
+                    let mark = actions::MarkRoom { room: n + 1 };
+                    d.selectable(format!("{base}.room.{}", n + 1), Some(p), Box::new(mark))
+                        .cursor_pointer()
+                        .pl(scaled(TICK_MARGIN))
+                        .rounded(RADIUS_SMALL)
+                        .when(selected, |d| d.bg(t.selection))
+                })
+                .children(tick)
                 .flex()
                 .flex_col()
                 .child(div().text_size(scaled(13.)).truncate().child(name))
@@ -1657,6 +1902,7 @@ impl Workspace {
             .accessibility_id(format!("{base}.list"))
             .max_h(scaled(220.))
             .overflow_y_scroll()
+            .track_scroll(&self.room_commands.scroll)
             .flex()
             .flex_col()
             .gap(scaled(6.))
@@ -1716,6 +1962,7 @@ impl Workspace {
                     .child(crate::emoji::text(text))
             }))
             .child(list)
+            .children(chosen)
             .children(
                 question
                     .task
@@ -1742,6 +1989,11 @@ impl Workspace {
             stage: question.stage.name(),
             dry_run: question.dry,
             rooms: question.rooms.iter().map(|(_, fate)| fate.name()).collect(),
+            left_out: (0..question.rooms.len())
+                .filter(|n| !question.takes(*n))
+                .map(|n| n + 1)
+                .collect(),
+            selected: question.offers_ticks().then_some(question.at + 1),
             reason_chars: question.reason.as_ref().map(|field| chars(field, cx)),
         })
     }

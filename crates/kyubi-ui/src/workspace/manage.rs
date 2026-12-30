@@ -60,6 +60,7 @@ use super::acting::{ROLES, counted};
 use super::create_join::ENCRYPTED_STATE;
 use super::people::listed;
 use super::room_commands::SPOILER_TOO_LONG;
+use super::several::Side;
 use super::status::StatusLine;
 use super::tasks::{About, What, failed_item, with_ways};
 use super::{PanelKind, Workspace, move_in};
@@ -161,9 +162,16 @@ pub mod actions {
 /// Listens to the actions above on the workspace's root.
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Workspace>) -> E {
     root.on_action(cx.listener(
-        |this, _: &actions::Open, w, cx| match this.room_acted_on() {
-            Some((account, room)) => this.open_manage(account, room, w, cx),
-            None => this.refuse("Refused: go to a room first", cx),
+        |this, _: &actions::Open, w, cx| match this.ticked_to_set() {
+            Some((account, rooms)) => match rooms.as_slice() {
+                [] => this.refuse("Refused: you are in none of the selected rooms", cx),
+                [room] => this.open_manage(account, *room, w, cx),
+                _ => this.open_several(account, rooms, Side::Everyone, w, cx),
+            },
+            None => match this.room_acted_on() {
+                Some((account, room)) => this.open_manage(account, room, w, cx),
+                None => this.refuse("Refused: go to a room first", cx),
+            },
         },
     ))
     .on_action(
@@ -430,7 +438,7 @@ fn event_words(kind: &str) -> Option<(&'static str, &'static str)> {
         .map(|(_, id, text)| (id, text))
 }
 
-fn level_id(name: &LevelName) -> Option<&'static str> {
+pub(super) fn level_id(name: &LevelName) -> Option<&'static str> {
     Some(match name {
         LevelName::UsersDefault => "everyone",
         LevelName::EventsDefault => "send",
@@ -470,7 +478,7 @@ pub(super) fn level_known(name: &LevelName) -> bool {
 
 /// The permissions shown, in order: about messages, about people, about the
 /// room, those kyubi has no words for, and last what everyone starts with.
-fn level_names(space: bool, levels: &Levels) -> Vec<LevelName> {
+pub(super) fn level_names(space: bool, levels: &Levels) -> Vec<LevelName> {
     let event = |kind: &str| LevelName::Event(kind.to_owned());
     let mut names = Vec::new();
     if !space {
@@ -526,7 +534,7 @@ pub(super) const fn join_text(rule: JoinRule) -> &'static str {
 /// [`join_text`] with the rooms whose members a rule lets in by name, as the
 /// user is to see before agreeing to it; `unknown` counts those the account
 /// has no name for.
-fn let_in_text(rule: JoinRule, rooms: &[String], unknown: usize) -> String {
+pub(super) fn let_in_text(rule: JoinRule, rooms: &[String], unknown: usize) -> String {
     let more = match rule {
         JoinRule::Restricted => "",
         JoinRule::KnockRestricted => "; others can ask",
@@ -566,7 +574,7 @@ pub(super) const fn history_text(history: History) -> &'static str {
     }
 }
 
-const HISTORIES: [History; 4] = [
+pub(super) const HISTORIES: [History; 4] = [
     History::Shared,
     History::Invited,
     History::Joined,
@@ -2052,7 +2060,7 @@ impl Workspace {
         let steps = changes
             .iter()
             .zip(&kinds)
-            .map(|(change, kind)| About::Setting(change.room, setting_name(*kind)))
+            .map(|(change, kind)| About::Setting(change.room, setting_name(*kind).into()))
             .collect();
         let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(ModerationCommand::Edit {

@@ -459,7 +459,23 @@ impl Workspace {
         );
         needs(
             room.is_some_and(|row| row.space),
-            &["navigator::ToggleFold"],
+            &["navigator::ToggleFold", "navigator::MarkRoomsUnder"],
+        );
+        needs(
+            !self.entry_keys().is_empty(),
+            &[
+                "navigator::Mark",
+                "navigator::MarkNext",
+                "navigator::MarkPrev",
+            ],
+        );
+        let rooms = self.rooms_acted_on();
+        needs(!rooms.is_empty(), &["navigator::OpenMarked"]);
+        let of_account = rooms.iter().map(|room| (self.nav.account, *room));
+        let of_account: Vec<_> = of_account.collect();
+        needs(
+            !self.unread_among(&of_account).is_empty(),
+            &["navigator::ReadMarked"],
         );
         needs(
             self.selected_member(panel.raw()).is_some(),
@@ -499,12 +515,21 @@ impl Workspace {
                 "invite::Open",
             ],
         );
+        let several = self.several_offers();
+        needs(several.review, &["several::Review"]);
+        needs(several.edited, &["several::Discard"]);
+        needs(several.undo, &["several::Undo"]);
+        needs(several.lines, &["several::ShowRooms"]);
+        needs(several.asking, &["several::GroupByRoom", "several::Make"]);
+        needs(several.back, &["several::Back"]);
         needs(
             matches!(self.nav.tab, Tab::Space(_)),
             &[
                 "timeline::OpenSpaceMembers",
                 "manage::OpenSpace",
                 "invite::OpenSpace",
+                "navigator::MarkSpace",
+                "navigator::MarkSpaceRooms",
             ],
         );
         let manage = self.manage_offers(cx);

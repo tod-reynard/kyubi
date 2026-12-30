@@ -192,6 +192,26 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["members::SelectNext", "members::SelectPrev"],
     ),
     (
+        "navigator::MarkEntry",
+        "a click on the row's box, or with `ctrl` held",
+        &["navigator::Mark"],
+    ),
+    (
+        "navigator::MarkTo",
+        "a click with `shift` held",
+        &["navigator::Mark"],
+    ),
+    (
+        "navigator::MarkTab",
+        "a click on a space's tab with `ctrl` held",
+        &["navigator::MarkSpace"],
+    ),
+    (
+        "rooms::MarkRoom",
+        "a click on the box of a room the question lists",
+        &["rooms::Mark"],
+    ),
+    (
         "members::MarkMember",
         "a click on the row's box, or with `ctrl` held",
         &["members::Mark"],
@@ -220,6 +240,37 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "manage::Choose",
         "what a click on a value or a box does",
         &["manage::NextValue", "manage::PrevValue", "manage::Edit"],
+    ),
+    (
+        "several::Select",
+        "absolute select",
+        &["several::SelectNext", "several::SelectPrev"],
+    ),
+    (
+        "several::Choose",
+        "what a click on a value does",
+        &["several::NextValue", "several::PrevValue"],
+    ),
+    // The button on a room's chip, which hint mode presses too.
+    (
+        "several::TakeOut",
+        "the button on a room of the page",
+        &["hint::Start"],
+    ),
+    (
+        "several::ShowSide",
+        "a click on one of the two tabs",
+        &["several::OtherSide"],
+    ),
+    (
+        "several::Group",
+        "a click on one of the two ways",
+        &["several::GroupByRoom"],
+    ),
+    (
+        "several::MarkChange",
+        "what a click on a box does",
+        &["several::Mark"],
     ),
     (
         "notifications::Select",

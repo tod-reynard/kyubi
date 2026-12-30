@@ -730,6 +730,7 @@ impl Workspace {
         self.tasks.forget_account(index);
         self.keep_tasks(cx);
         self.source.forget_account(index);
+        self.several.forget_account(index);
         self.forget_focused_account(index);
         self.forget_closed_browsers(index);
         self.forget_quiet_account(index, cx);

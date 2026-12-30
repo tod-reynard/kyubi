@@ -122,6 +122,7 @@ pub(super) fn view_role(view: &str) -> Option<(PanelRole, bool)> {
     match view {
         focused::EVENT_VIEW => Some((PanelRole::Timeline, true)),
         source::SOURCE_VIEW => Some((PanelRole::Other, true)),
+        super::several::SEVERAL_VIEW => Some((PanelRole::Navigation, false)),
         verification::VERIFICATION_VIEW => Some((PanelRole::Other, false)),
         name => ViewKind::from_name(name).map(|kind| {
             let facts = kind.facts();
@@ -288,8 +289,11 @@ pub(super) fn classify(p: &PanelIn<'_>) -> Plan {
         };
     }
     match (p.view, here) {
-        // Both show one message that the file does not name.
-        (source::SOURCE_VIEW | focused::EVENT_VIEW, _) => Plan::Drop { role, per_room },
+        // They show one message, or several rooms, that the file does not
+        // name.
+        (source::SOURCE_VIEW | focused::EVENT_VIEW | super::several::SEVERAL_VIEW, _) => {
+            Plan::Drop { role, per_room }
+        }
         (verification::VERIFICATION_VIEW, Some(a)) => Plan::Verification(a),
         // Until D660 a settings editor was one account's.
         (name, Some(_)) if name == ViewKind::Settings.name() => Plan::View(ViewKind::Settings),

@@ -146,6 +146,7 @@ impl Workspace {
             || self.knocking.question(panel).is_some()
             || self.share_history.question(panel).is_some()
             || self.manage.busy(panel)
+            || self.several_asks(self.layout.focused_panel())
             || (self.inbox.asking.is_some()
                 && self.panel_kind(self.layout.focused_panel())
                     == PanelKind::View(ViewKind::Notifications))

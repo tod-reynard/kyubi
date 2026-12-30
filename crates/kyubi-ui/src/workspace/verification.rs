@@ -659,6 +659,7 @@ impl Workspace {
             | PanelKind::Event(account, ..)
             | PanelKind::Members(account, _)
             | PanelKind::Manage(account, _)
+            | PanelKind::Several(account, _)
             | PanelKind::Search(account, _)
             | PanelKind::RoomInfo(account, _)
             | PanelKind::Person(account, _)

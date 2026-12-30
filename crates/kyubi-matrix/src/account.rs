@@ -115,6 +115,7 @@ pub mod saved;
 pub mod search;
 pub mod send_as;
 pub mod services;
+pub mod several_rooms;
 pub mod shared_rooms;
 mod space_children;
 pub mod space_edits;

@@ -286,6 +286,8 @@ pub(super) const APP_MENU: &str = "kyubi.bar.menu";
 const USUAL_ORDER: &str = "Use the usual order";
 /// Takes a space off the space rail (D940).
 const UNPIN_SPACE: &str = "Unpin from the space rail";
+/// Ticks every room in a space, or takes their ticks off.
+const SELECT_ROOMS: &str = "Select the rooms in this space";
 
 /// One entry of a menu.
 struct Item {
@@ -373,7 +375,7 @@ impl Items {
     }
 
     /// An action on the menu's subject once that is chosen.
-    fn on_chosen(&mut self, id: &'static str, label: &'static str, action: impl Action) {
+    fn on_chosen(&mut self, id: &'static str, label: impl Into<SharedString>, action: impl Action) {
         self.push(id, label, Box::new(action), true);
     }
 
@@ -626,6 +628,11 @@ impl Workspace {
             Subject::Row { panel, row } => self
                 .message_menu_is_alone(*panel, *row, by)
                 .then_some((*panel, *row)),
+            Subject::Room { entry, under } => {
+                let panel = self.layout.find(ViewKind::Navigator.key())?;
+                let room = self.entry_menu_alone(*entry, *under, by)?;
+                Some((panel.raw(), room.0))
+            }
             _ => None,
         }
     }
@@ -637,6 +644,7 @@ impl Workspace {
             && match subject {
                 Subject::Member { panel, .. } => self.members_ticked(*panel),
                 Subject::Row { panel, .. } => self.messages_ticked(*panel),
+                Subject::Room { .. } => self.entries_ticked(),
                 _ => false,
             }
     }
@@ -924,6 +932,14 @@ impl Workspace {
                     if self.usual_order_offered(Tab::Space(RoomKey(space))) {
                         items.on_chosen("usual", USUAL_ORDER, navigator::UseUsualOrder);
                     }
+                    let mark = if self.entry_is_ticked(RoomKey(space)) {
+                        "Unselect"
+                    } else {
+                        "Select"
+                    };
+                    let tab = tab.clone();
+                    items.on_chosen("mark", mark, navigator::MarkTab { tab });
+                    items.on_chosen("mark_rooms", SELECT_ROOMS, navigator::MarkSpaceRooms);
                     items.module("browse", "Browse space", BROWSE_SPACE, window, cx);
                     items.on_chosen(
                         "members",
@@ -1485,11 +1501,43 @@ impl Workspace {
         else {
             return false;
         };
+        let several = self.alone.is_none() && self.entries_ticked();
+        let mark = if self.entry_is_ticked(row.room) {
+            "Unselect"
+        } else {
+            "Select"
+        };
+        if several {
+            let count = self.entries_acted_on().len();
+            items.on_chosen("mark", mark, navigator::Mark);
+            items.on_chosen("unmark", "Clear the selection", navigator::ClearMarks);
+            items.line();
+            let (read, open) = self.room_act_labels();
+            if let Some(open) = open {
+                items.on_chosen("open_tab", open, navigator::OpenMarked);
+            }
+            if let Some(read) = read {
+                items.on_chosen("read", read, navigator::ReadMarked);
+            }
+            items.line();
+            let settings = super::room_settings::actions::OpenSettings { space: false };
+            items.on_chosen(
+                "manage",
+                format!("Manage ({count})"),
+                super::manage::actions::Open,
+            );
+            items.on_chosen("settings", format!("Settings ({count})"), settings);
+            items.line();
+            items.on_chosen("leave", format!("Leave ({count})…"), membership::Leave);
+            return row.space;
+        }
         if row.space {
             let label = if row.open { "Fold" } else { "Unfold" };
             items.on_chosen("fold", label, navigator::ToggleFold);
             let messages = navigator::OpenMessages::default();
             items.on_chosen("messages", "Open its messages", messages);
+            items.on_chosen("mark", mark, navigator::Mark);
+            items.on_chosen("mark_rooms", SELECT_ROOMS, navigator::MarkRoomsUnder);
             items.on_chosen("manage", "Manage space", super::manage::actions::Open);
             items.on_chosen("invite", "Invite someone…", super::invites::actions::Open);
             items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
@@ -1510,6 +1558,8 @@ impl Workspace {
         items.on_chosen("open_tab", "Open in new tab", navigator::OpenTab);
         items.on_chosen("open_right", "Open to the right", navigator::OpenRight);
         items.on_chosen("open_below", "Open below", navigator::OpenBelow);
+        items.line();
+        items.on_chosen("mark", mark, navigator::Mark);
         items.line();
         if self.membership_of(account, row.room) == Some(Membership::Joined) {
             items.on_chosen("members", "Members", super::members::actions::OpenMembers);
@@ -2476,6 +2526,7 @@ impl ContextMenu {
             w.close_menu(back.as_ref(), window, cx);
             // What it was about has left the list since. The entry would
             // select the menu's row, and act on that instead (B1421).
+            w.settle_nav_ticks();
             if w.menu_on_ticks(&subject, alone) != ticked {
                 w.status = Some("Refused: what was selected is not in this list any more".into());
                 return cx.notify();

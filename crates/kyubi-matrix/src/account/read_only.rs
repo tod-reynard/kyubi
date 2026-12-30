@@ -402,6 +402,8 @@ fn asks(command: &Command) -> Asks<'_> {
             | ModerationCommand::FindMessages { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Own { .. }
+            | ModerationCommand::EditSeveral { .. }
+            | ModerationCommand::FollowSeveral { .. }
             | ModerationCommand::Person { .. }
             | ModerationCommand::Rights { .. }
             | ModerationCommand::Follow { .. }

@@ -159,7 +159,9 @@ impl AccountHandle for Moderating {
             | ModerationCommand::FindMessages { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Person { .. }
-            | ModerationCommand::Rights { .. } => {}
+            | ModerationCommand::Rights { .. }
+            | ModerationCommand::FollowSeveral { .. }
+            | ModerationCommand::EditSeveral { .. } => {}
         }
         Ok(())
     }

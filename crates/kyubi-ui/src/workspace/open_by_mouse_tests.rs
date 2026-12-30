@@ -551,7 +551,7 @@ fn a_click_on_a_room_that_left_opens_no_other(cx: &mut TestAppContext) {
             (stale.press)(&ClickEvent::Mouse(click), window, cx);
         });
         cx.run_until_parked();
-        write(cx, "x");
+        write(cx, "q");
         assert_eq!(open(&workspace, cx), []);
         assert!(actors[0].take().iter().all(|h| !h.starts_with("read")));
         let status = super::drag_tests::status(&workspace, cx);

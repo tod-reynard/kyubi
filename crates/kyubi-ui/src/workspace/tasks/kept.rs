@@ -298,6 +298,7 @@ impl Workspace {
             | What::OnMessages { .. }
             | What::Read
             | What::Settings(_)
+            | What::Several(_)
             | What::Broadcast { .. }
             | What::Save { .. }
             | What::Images(_)

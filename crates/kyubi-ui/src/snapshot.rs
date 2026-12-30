@@ -265,6 +265,8 @@ pub enum ModelSnap {
         create: Option<crate::workspace::CreateJoinSnap>,
         /// The question before a room is left, while it waits (D280).
         leaving: Option<crate::workspace::LeavingSnap>,
+        /// The question about several rooms (`room_commands.rs`).
+        rooms: Option<crate::workspace::RoomsSnap>,
         /// The rows shown: the chosen tab's rooms and subspaces as a tree,
         /// or what the filter lists.
         entries: Vec<EntrySnap>,
@@ -548,6 +550,34 @@ pub enum ModelSnap {
         questions: Vec<&'static str>,
         /// How many reasons are shown why something was not saved.
         problems: usize,
+    },
+    /// A page that sets several rooms together (D1020): its lines, or the
+    /// list of changes that waits for an answer. No value somebody wrote is
+    /// in it.
+    SeveralRooms {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// `everyone` for what everyone in the rooms sees, `mine` for
+        /// Kyubi's own settings.
+        side: &'static str,
+        /// The interned keys of the rooms it is about.
+        rooms: Vec<u64>,
+        /// Whether the rooms' values were read.
+        read: bool,
+        /// The lines, in order.
+        lines: Vec<SeveralLineSnap>,
+        /// The place of the selected line, or change, from 0.
+        selected: usize,
+        /// How many settings would be changed.
+        settings: usize,
+        /// How far the list of changes is: `asking`, `making` or `made`.
+        review: Option<&'static str>,
+        /// The list's changes, in order.
+        changes: Vec<SeveralRowSnap>,
+        /// How many of them are to be made.
+        to_make: usize,
     },
     /// A search view (D360, D892): the messages of one room, of every room of
     /// the account or of every account that hold the query, newest first.
@@ -926,6 +956,39 @@ pub struct ManageLineSnap {
     pub locked: bool,
 }
 
+/// One line of a page for several rooms, `ModelSnap::SeveralRooms`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeveralLineSnap {
+    /// What it sets.
+    pub line: String,
+    /// What the rooms have: `same`, `different`, `unread` where some could
+    /// not be read, or `nowhere`.
+    pub state: &'static str,
+    /// The place of the chosen value among those it offers, from 0.
+    pub chosen: Option<usize>,
+    /// How many values it offers.
+    pub offers: usize,
+    /// Whether a value was chosen for all the rooms.
+    pub edited: bool,
+    /// Whether it cannot be changed.
+    pub locked: bool,
+    /// How many warnings stand under it.
+    pub warnings: usize,
+}
+
+/// One change in the list of a page for several rooms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeveralRowSnap {
+    /// The room's interned key.
+    pub room: u64,
+    /// What it sets, as the page's line names it.
+    pub line: String,
+    /// Whether it is to be made.
+    pub on: bool,
+    /// What became of it: `done` or `not`.
+    pub told: Option<&'static str>,
+}
+
 /// One member of a members view. No user ID: the member is named by the
 /// actor's interned key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1214,6 +1277,8 @@ pub struct TabSnap {
     pub name: String,
     /// Whether it is the chosen tab.
     pub selected: bool,
+    /// Whether its space is ticked, for an act on several (D1010).
+    pub marked: bool,
     /// Whether anything unread in its rooms shows a mark (NL-5, D501).
     pub unread: bool,
     /// The number it shows: the mentions and keywords in its rooms.
@@ -1237,6 +1302,8 @@ pub struct EntrySnap {
     pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// Whether it is ticked, for an act on several (D1010).
+    pub marked: bool,
     /// Whether it shows a mark: something in the room is unread that its
     /// level does not hide, or in the rooms a folded subspace hides (NL-4,
     /// NL-5, D501).

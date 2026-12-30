@@ -79,6 +79,7 @@ mod browser_list;
 pub(crate) mod choices;
 mod render;
 
+pub(crate) use render::readable;
 pub use render::{Asked, Drawing, TabView, render};
 
 gpui::actions!(
@@ -1772,7 +1773,7 @@ pub struct Outcome {
 }
 
 /// What a value of `shape` is typed as, for a text that does not fit.
-fn expected(shape: &Shape) -> String {
+pub(crate) fn expected(shape: &Shape) -> String {
     match shape {
         Shape::Toggle => "Expected true or false".to_owned(),
         Shape::Choice(choices) => {
