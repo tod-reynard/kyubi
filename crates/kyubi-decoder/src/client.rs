@@ -123,6 +123,9 @@ enum Way {
     /// This process itself, in tests that are not about the processes.
     #[cfg(feature = "in-process")]
     InProcess,
+    /// A program of another version, in tests of what is said of one.
+    #[cfg(feature = "in-process")]
+    OtherVersion,
 }
 
 impl fmt::Debug for Decoder {
@@ -147,6 +150,7 @@ impl Decoder {
                     starts: Starts::none(),
                     ready: Vec::new(),
                     keeper: None,
+                    other_version: false,
                 }),
             })),
         }
@@ -159,6 +163,32 @@ impl Decoder {
     pub const fn in_process() -> Self {
         Self {
             way: Way::InProcess,
+        }
+    }
+
+    /// As one whose program was replaced by another version of it, for tests
+    /// of what is said then.
+    #[cfg(feature = "in-process")]
+    #[must_use]
+    pub const fn of_another_version() -> Self {
+        Self {
+            way: Way::OtherVersion,
+        }
+    }
+
+    /// Whether the program is of another version than this kyubi, as after
+    /// an update that replaced both files while kyubi ran (D1130): nothing
+    /// is decoded then until kyubi is started again. Known once a process
+    /// has started, and until one fits again.
+    #[must_use]
+    pub fn is_of_another_version(&self) -> bool {
+        match &self.way {
+            Way::Absent => false,
+            Way::Processes(shared) => lock(&shared.state).other_version,
+            #[cfg(feature = "in-process")]
+            Way::InProcess => false,
+            #[cfg(feature = "in-process")]
+            Way::OtherVersion => true,
         }
     }
 
@@ -176,6 +206,8 @@ impl Decoder {
             Way::InProcess => {
                 in_this_process(Wanted::Picture(kind, side), bytes).map(|drawn| drawn.image)
             }
+            #[cfg(feature = "in-process")]
+            Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
     }
 
@@ -198,6 +230,8 @@ impl Decoder {
             Way::Processes(shared) => shared.drawing(side, palette, bytes),
             #[cfg(feature = "in-process")]
             Way::InProcess => in_this_process(Wanted::Drawing(side, palette), bytes),
+            #[cfg(feature = "in-process")]
+            Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
     }
 
@@ -221,6 +255,8 @@ impl Decoder {
             }
             #[cfg(feature = "in-process")]
             Way::InProcess => crate::clean_font(file, number).ok_or(NotDecoded::Refused),
+            #[cfg(feature = "in-process")]
+            Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
     }
 }
@@ -297,6 +333,8 @@ struct State {
     ready: Vec<Fit>,
     /// The thread that keeps them ready, while there is one.
     keeper: Option<mpsc::Sender<()>>,
+    /// Whether the last process that reported was of another version.
+    other_version: bool,
 }
 
 /// One place among what is handed over, until it is dropped.
@@ -483,6 +521,11 @@ impl Shared {
             let mut state = lock(&self.state);
             let (starts, permit) = started(state.starts, report, self.now_ms());
             state.starts = starts;
+            match &permit {
+                Ok(_) => state.other_version = false,
+                Err(Unfit::OtherProtocol) => state.other_version = true,
+                Err(Unfit::NotConfined | Unfit::NoReport) => {}
+            }
             (permit, starts.failures())
         };
         let reason = match (new, permit) {

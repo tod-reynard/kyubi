@@ -1664,7 +1664,7 @@ impl Workspace {
                     .h(scaled(BANNER))
                     .child(pictured_later(picture, Cut::Square).size_full()),
             ),
-            Shown::Loading | Shown::TooLarge => None,
+            Shown::Loading | Shown::TooLarge | Shown::Updated => None,
         }
     }
 

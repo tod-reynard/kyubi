@@ -414,6 +414,14 @@ pub(crate) fn decode_in_process() {
     });
 }
 
+/// Has this thread's test find a decoding program of another version.
+#[cfg(test)]
+pub(crate) fn decode_with_another_version() {
+    THUMBNAILS.with_borrow_mut(|thumbnails| {
+        thumbnails.decoder = Some(Decoder::of_another_version());
+    });
+}
+
 /// Has `bytes` decoded unless it is or will be, and the windows drawn again
 /// when it is done.
 fn decode(bytes: Arc<[u8]>, cx: &App) {

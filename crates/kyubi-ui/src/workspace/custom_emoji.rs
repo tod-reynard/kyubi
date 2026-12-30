@@ -144,7 +144,7 @@ pub(super) fn placed(shown: Shown, side: f32) -> Option<Div> {
     match shown {
         Shown::Picture(picture) => Some(fitted(Some(picture), side)),
         Shown::Loading => Some(fitted(None, side)),
-        Shown::Held | Shown::TooLarge | Shown::Failed => None,
+        Shown::Held | Shown::TooLarge | Shown::Failed | Shown::Updated => None,
     }
 }
 
@@ -203,7 +203,7 @@ impl ReactionKey {
             face: match shown {
                 Shown::Loading => Face::Coming,
                 Shown::Picture(picture) => Face::Picture(picture),
-                Shown::Held | Shown::TooLarge | Shown::Failed => Face::Text,
+                Shown::Held | Shown::TooLarge | Shown::Failed | Shown::Updated => Face::Text,
             },
             custom: true,
         }

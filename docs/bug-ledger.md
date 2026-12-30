@@ -68,7 +68,7 @@ found is answered under I or V, which would have come before it.
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 43: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B1023, B1026, B1072, B1131, B1133, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 24: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 8: B11, B725, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
-| Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 7: B810, B811, B812, B813, B814, B932, B966 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
+| Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 8: B810, B811, B812, B813, B814, B932, B966, B1300 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 13: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015, B1336 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 25: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1410 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
@@ -16913,6 +16913,28 @@ found is answered under I or V, which would have come before it.
   `a_name_is_not_sent_in_the_clear_before_a_sync_says_so`.
 - **Fixed by**: this entry's commit: the homeserver is asked, and
   matrix-sdk's record corrected.
+
+### B1300. 2026-12-26, after an update no picture loads, and kyubi says "Try again"
+
+- **Found by**: the owner, for an encrypted picture that another client
+  showed. A restart cured it. The cause was read in the code and in the
+  times of the two builds, not in the log of that run.
+- **Where**: `kyubi-decoder`'s client and `kyubi-ui`'s
+  `workspace/previews.rs`, unverified shell.
+- **What goes wrong**: `just app-install` replaced the program files
+  under a running kyubi. The new `kyubi-decoder` spoke version 2 of the
+  messages and the old kyubi version 1, so the core rightly gave it no
+  file. Every image that was not decoded yet said "Image could not be
+  loaded. Try again", which could never help.
+- **Since**: D850, 2026-12-26; it was known, as an item of `TODO.md`.
+- **Would have caught it first**: the installed app updated to the next
+  version while it runs, with a picture received after that
+  ([Q](#checks-the-entries-call-for)): what does not work any more says
+  that a restart helps.
+- **Regression test**: `an_update_meanwhile_is_said`.
+- **Fixed by**: this entry's commit: the tile and the status bar say
+  that Kyubi was updated and has to be started again
+  ([D1130](architecture.md#decision-records)).
 
 ### B1400. 2026-12-30, an app build fails where Windows Defender does not run
 

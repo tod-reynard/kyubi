@@ -2149,7 +2149,7 @@ expression: schema
                 ]
               },
               "picture": {
-                "description": "Their large picture: `loading`, `shown`, `held`, `too_large` or\n`failed`; none where they have none.",
+                "description": "Their large picture: `loading`, `shown`, `held`, `too_large`,\n`failed` or `updated`; none where they have none.",
                 "type": [
                   "string",
                   "null"
@@ -3978,7 +3978,7 @@ expression: schema
             "default": null
           },
           "image": {
-            "description": "What stands for an image message's image (D190): `loading`,\n`shown`, `held` until `timeline::ShowImage` asks for it, `too_large`\nor `failed`; none for any other row. It is\n`kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).",
+            "description": "What stands for an image message's image (D190): `loading`,\n`shown`, `held` until `timeline::ShowImage` asks for it, `too_large`,\n`failed`, or `updated` where kyubi has to be started again first\n(protocol 83); none for any other row. It is\n`kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).",
             "type": [
               "string",
               "null"

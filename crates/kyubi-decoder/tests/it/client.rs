@@ -156,6 +156,8 @@ fn a_process_that_is_not_confined_is_handed_nothing() {
                 "{mode}"
             );
         }
+        // Only one that says it is another version is taken for an update.
+        assert_eq!(decoder.is_of_another_version(), mode == "old", "{mode}");
     }
 }
 

@@ -926,6 +926,13 @@ impl MediaViewer {
                 Some(answer) => answer.await.unwrap_or(PreviewAnswer::Failed),
                 None => PreviewAnswer::Failed,
             };
+            if matches!(answer, PreviewAnswer::Failed) {
+                let _closed = this.update(cx, |this, cx| {
+                    if crate::picture::decoder(cx).is_of_another_version() {
+                        let _gone = this.workspace.update(cx, Workspace::say_updated);
+                    }
+                });
+            }
             let drawn = match &answer {
                 PreviewAnswer::Drawn(_, drawn) => Some(*drawn),
                 _ => None,

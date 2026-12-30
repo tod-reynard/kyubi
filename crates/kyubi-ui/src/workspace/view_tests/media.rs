@@ -762,7 +762,7 @@ fn a_jump_by_mouse_waits_for_the_viewer(cx: &mut TestAppContext) {
 fn preview(shown: &mut Shown<'_>, key: u64, width: u32, height: u32) {
     shown.workspace.update(shown.cx, |ws, cx| {
         let place = (0, RoomKey(1), PreviewKey(key));
-        ws.previews.answered(place, pixels(width, height), 0);
+        ws.previews.answered(place, pixels(width, height), false, 0);
         cx.notify();
     });
 }

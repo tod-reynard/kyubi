@@ -10174,6 +10174,18 @@ Backfilled on 2026-12-19 (issue 2).
   fails if none comes: 400 runs with forty at a time pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, clippy on the notice of an update, a closure that names a method
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features`.
+- **Change under test**: saying that kyubi was updated while it ran
+  (D1130).
+- **What failed**: `redundant_closure_for_method_calls` in
+  `media_viewer.rs`.
+- **Cause**: `|ws, cx| ws.say_updated(cx)` where the method's path does.
+- **Bug**: none in kyubi.
+- **Follow-up**: the path stands there.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, the pinned lists of `kyubi-e2e`, `kyubi-matrix` and the automation protocol, slip
 
 - **Check**: the full tests in a cloud container before a landing:

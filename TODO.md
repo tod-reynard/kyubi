@@ -3797,16 +3797,6 @@ What M6 built is under Done. What is left of the rules in
       `kyubi_media::traces::traces` is expected in `kyubi-decoder`
       alone.
 
-- [ ] A decoder that outlives an update (D850). `just app-install` and
-      the AppImage's `--install` replace the program files while kyubi
-      runs, and the old kyubi then starts the new `kyubi-decoder`. That
-      works while `kyubi_core::decoding::PROTOCOL` is the same; after a
-      change no received picture is shown until kyubi is started again,
-      and only the log says why (`decoder.start_failed`,
-      `other_protocol`). Intended outcome: the interface says that kyubi
-      was updated and should be started again. Done when a view test
-      sees that with a stand-in of another version.
-
 - [ ] The tests of the decoding process's decisions (DC-1 to DC-13,
       component 153;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -7110,6 +7100,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] A decoder that outlives an update (D850, B1300), done 2026-12-26:
+      an update may replace the program files while kyubi runs, and the
+      old kyubi then refuses a `kyubi-decoder` whose
+      `kyubi_core::decoding::PROTOCOL` is another. The image's tile and
+      the status bar now say that kyubi was updated and has to be
+      started again ([D1130](docs/architecture.md#decision-records)).
+      View test: `an_update_meanwhile_is_said`; the client against a
+      stand-in that reports another version:
+      `a_process_that_is_not_confined_is_handed_nothing`.
 
 - [x] Prove PO-1 to PO-10 of component 181, the form of a new poll
       ([verification.md §181](docs/verification.md#181-the-poll-form),

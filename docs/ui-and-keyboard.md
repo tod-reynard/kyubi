@@ -6451,9 +6451,12 @@ the [media viewer](#media-viewer), which fetches the image itself.
   the one made last is drawn.
 - **While it is not shown** a tile stands in its place and says why:
   "Loading image", "Show image" with its declared size where it waits
-  for the user, "Image could not be loaded. Try again", or "Image too
-  large to preview". The file's name stands under a tile and goes once
-  the image is there; a caption stays under both.
+  for the user, "Image could not be loaded. Try again", "Image too large
+  to preview", or "Kyubi was updated. Start it again to see this image"
+  after an update that changed the program that decodes
+  ([D1130](architecture.md#decision-records)), which the status bar says
+  too. The file's name stands under a tile and goes once the image is
+  there; a caption stays under both.
 - **Loading one by hand.** `timeline::ShowImage` (`g i`, or a click on
   the tile) loads the image of the selected message, or of the row it
   names, whatever the media settings say. In thread and event panels,
@@ -6465,9 +6468,9 @@ the [media viewer](#media-viewer), which fetches the image itself.
 - **Without pixels.** The image has the role `Image` and the tile that
   takes a click the role `Button`, with the accessibility ID
   `kyubi.panel.<view>.<p>.row.<k>.image`; the snapshot's row says
-  `rich.image` (`loading`, `shown`, `held`, `failed` or `too_large`,
-  automation protocol 37). None names the file or its URI. The log has
-  `account.preview` with the outcome alone.
+  `rich.image` (`loading`, `shown`, `held`, `failed`, `too_large` or
+  `updated`, automation protocols 37 and 83). None names the file or its
+  URI. The log has `account.preview` with the outcome alone.
 
 Not drawn as previews: videos, images inside a formatted body that are
 no custom emoji, and the images of messages that only the key pool could

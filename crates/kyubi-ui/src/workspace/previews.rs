@@ -43,6 +43,7 @@ use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewWant};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
 use tokio::sync::mpsc;
 
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::device_px::preview_size;
@@ -63,6 +64,10 @@ const TILE_LEAST: (f32, f32) = (220., 56.);
 /// drawn longest ago go, and are asked for again when drawn again, which
 /// the account's media cache answers.
 const KEPT_BYTES: usize = 128 * 1024 * 1024;
+
+/// What is said once an update has put another version of the decoding
+/// program beside this kyubi (D1130).
+const UPDATED: &str = "Kyubi was updated while it ran. Start it again to see new pictures";
 
 pub mod actions {
     //! The previews' action, as the keymap and the palette name it.
@@ -109,6 +114,9 @@ pub(super) enum Shown {
     TooLarge,
     /// It could not be fetched or decoded.
     Failed,
+    /// Nothing is decoded until kyubi is started again: an update put
+    /// another version of the decoding program in its place (D1130).
+    Updated,
 }
 
 impl Shown {
@@ -120,6 +128,7 @@ impl Shown {
             Self::Held => "held",
             Self::TooLarge => "too_large",
             Self::Failed => "failed",
+            Self::Updated => "updated",
         }
     }
 }
@@ -143,7 +152,7 @@ impl Entry {
             Shown::Loading => BlockState::Asked,
             Shown::Picture(_) => BlockState::Ready,
             Shown::Held => BlockState::Held,
-            Shown::TooLarge | Shown::Failed => BlockState::Failed,
+            Shown::TooLarge | Shown::Failed | Shown::Updated => BlockState::Failed,
         }
     }
 }
@@ -418,8 +427,16 @@ impl PreviewsUi {
         matches!(shown, Some(Shown::Held | Shown::Failed))
     }
 
+    /// Whether an answer kept here waits for kyubi to be started again.
+    fn knows_of_update(&self) -> bool {
+        self.answers
+            .values()
+            .any(|entry| matches!(entry.shown, Shown::Updated))
+    }
+
     /// Asks for the preview at `place` as the user's own wish. `false` when
-    /// it is shown, on its way, or too large whoever asks.
+    /// it is shown, on its way, too large whoever asks, or waits for kyubi to
+    /// be started again.
     pub(super) fn insist(&mut self, place: Place) -> bool {
         let waits = self.waits(place);
         if waits {
@@ -432,7 +449,14 @@ impl PreviewsUi {
     /// Takes the answer for `place`, and drops the pictures drawn longest
     /// ago while there are too many: never one the last frame drew, which
     /// the next would ask for again.
-    pub(super) fn answered(&mut self, place: Place, answer: PreviewAnswer, frame: u64) {
+    /// `updated` says that the program that decodes is of another version.
+    pub(super) fn answered(
+        &mut self,
+        place: Place,
+        answer: PreviewAnswer,
+        updated: bool,
+        frame: u64,
+    ) {
         let drawn_as = match &answer {
             PreviewAnswer::Drawn(_, drawn) => Some(*drawn),
             _ => None,
@@ -460,6 +484,7 @@ impl PreviewsUi {
             }
             PreviewAnswer::Held => (Shown::Held, 0),
             PreviewAnswer::TooLarge => (Shown::TooLarge, 0),
+            PreviewAnswer::Failed if updated => (Shown::Updated, 0),
             PreviewAnswer::Failed | PreviewAnswer::Refused => (Shown::Failed, 0),
         };
         // A slower answer that would take an image away changes nothing, but
@@ -568,6 +593,9 @@ fn tile_words(shown: &Shown, sticker: bool, bytes: Option<u64>, asks: bool) -> S
         Shown::TooLarge => format!("{name} too large to preview"),
         Shown::Failed if asks => format!("{name} could not be loaded. Try again"),
         Shown::Failed => format!("{name} could not be loaded"),
+        Shown::Updated => {
+            return format!("Kyubi was updated. Start it again to see this {named}");
+        }
     };
     match bytes {
         Some(bytes) => format!("{words} ({})", in_words(bytes)),
@@ -623,9 +651,14 @@ impl Workspace {
             return;
         }
         let missed = matches!(answer, PreviewAnswer::Failed | PreviewAnswer::Refused);
+        let updated = matches!(answer, PreviewAnswer::Failed)
+            && crate::picture::decoder(cx).is_of_another_version();
+        if updated && !self.previews.knows_of_update() {
+            self.say_updated(cx);
+        }
         let loaded = matches!(answer, PreviewAnswer::Loaded(_) | PreviewAnswer::Drawn(..));
         self.previews
-            .answered((account, room, preview), answer, self.frames);
+            .answered((account, room, preview), answer, updated, self.frames);
         if let Some((left, any_missed)) = self.previews.on_way.get_mut(&(account, room))
             && left.remove(&preview)
         {
@@ -645,6 +678,12 @@ impl Workspace {
                 || (preview.is_code() && self.draws(row, preview))
         });
         self.data_revision += 1;
+    }
+
+    /// Says that kyubi was updated while it ran, so that no picture is
+    /// decoded until it is started again (D1130).
+    pub(super) fn say_updated(&mut self, cx: &mut Context<'_, Self>) {
+        self.say(StatusLine::failed(UPDATED), cx);
     }
 
     /// What `row` shows for its image, for the snapshot; `None` for a row
@@ -839,6 +878,9 @@ impl Workspace {
     /// was held back or did not load.
     pub(super) fn show_image(&mut self, action: &actions::ShowImage, cx: &mut Context<'_, Self>) {
         self.status = match self.find_image(action) {
+            Ok((place, _)) if self.previews.peek(place) == Shown::Updated.name() => {
+                Some(StatusLine::failed(UPDATED))
+            }
             Ok((place, row)) => {
                 if self.previews.insist(place) {
                     let (account, room, _) = place;
@@ -923,6 +965,10 @@ mod tests {
             "Image could not be loaded"
         );
         assert_eq!(
+            tile_words(&Shown::Updated, false, Some(2_000_000), true),
+            "Kyubi was updated. Start it again to see this image"
+        );
+        assert_eq!(
             tile_words(&Shown::Loading, true, Some(1), true),
             "Loading sticker"
         );
@@ -931,7 +977,7 @@ mod tests {
     /// image is there; a caption stays.
     #[test]
     fn a_file_name_gives_way_to_its_image() {
-        for shown in [Shown::Held, Shown::TooLarge, Shown::Failed] {
+        for shown in [Shown::Held, Shown::TooLarge, Shown::Failed, Shown::Updated] {
             assert!(shows_text(false, &shown), "{}", shown.name());
             assert!(shows_text(true, &shown), "{}", shown.name());
         }

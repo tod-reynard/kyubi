@@ -221,6 +221,37 @@ fn a_held_image_loads_when_asked_for(cx: &mut TestAppContext) {
     );
 }
 
+/// An update that puts another version of the decoding program beside this
+/// kyubi is said, in the image's place and in the status bar, and not as an
+/// image that asking again could load (B1300, D1130).
+#[gpui::test]
+fn an_update_meanwhile_is_said(cx: &mut TestAppContext) {
+    const SAID: &str = "Kyubi was updated while it ran. Start it again to see new pictures";
+    let (workspace, cx, heard) = shown(cx);
+    asked(&heard);
+    crate::picture::decode_in_process();
+    answer(&workspace, cx, 1, PreviewAnswer::Failed);
+    assert_eq!(state(&workspace, cx, 5), Some("failed"));
+    assert_eq!(status(&workspace, cx), None);
+    show(cx, ShowImage::default());
+    assert_eq!(asked(&heard), [(7, 1, true)]);
+
+    crate::picture::decode_with_another_version();
+    answer(&workspace, cx, 1, PreviewAnswer::Failed);
+    assert_eq!(state(&workspace, cx, 5), Some("updated"));
+    assert_eq!(status(&workspace, cx).as_deref(), Some(SAID));
+    assert!(!offered(&workspace, cx));
+    workspace.update(cx, |ws, _| ws.status = None);
+    show(cx, ShowImage::default());
+    assert_eq!(asked(&heard), []);
+    assert_eq!(status(&workspace, cx).as_deref(), Some(SAID));
+
+    // The version before was put back, and the account asked again.
+    crate::picture::decode_in_process();
+    answer(&workspace, cx, 1, pixels(640, 320));
+    assert_eq!(state(&workspace, cx, 5), Some("shown"));
+}
+
 /// The keys of `timeline::ShowImage` run it on the selected message.
 #[gpui::test]
 fn the_keys_ask_for_a_held_image(cx: &mut TestAppContext) {

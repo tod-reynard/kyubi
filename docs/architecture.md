@@ -20886,3 +20886,28 @@ here. It takes too much rather than too little, so `#/@ann:…` in a link
 would be one room alias, and its tags are hashes that nobody can read.
 Here safety does not hang on finding every ID, since every word that is
 on no list is replaced whether or not it is part of one.
+
+### D1130. A kyubi that was updated while it runs says so, and shows no new pictures until it is started again (accepted)
+
+An update may replace the program files while kyubi runs (D93, D800).
+The old kyubi then starts the new `kyubi-decoder`, and refuses it where
+the two speak another version (D850, DC-1).
+
+- **The check stays as it is.** What a process of another version
+  reports of its confinement may mean something else, so it gets no
+  file.
+- **Kyubi says what helps.** The decoder's client keeps that the last
+  process that reported was of another version, until one fits again. An
+  image that failed for this offers no "Try again": its tile and the
+  status bar say that Kyubi was updated and has to be started again.
+- **Kyubi does not start itself again.** The user may be in the middle
+  of something, and with a passphrase set they have to type it.
+
+Considered and not taken: keeping a copy of the old `kyubi-decoder` for
+as long as the old kyubi runs. The copy would need a place that nobody
+else can write, and somebody who clears it away, for a state that ends
+with the next start.
+
+Reason: on 2026-12-26 the owner saw "Image could not be loaded. Try
+again" for a picture that nothing was wrong with (B1300). Only the log
+could have said why.

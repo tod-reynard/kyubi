@@ -1340,8 +1340,8 @@ pub enum PanelModel {
         own: bool,
         /// Their display name, or a length marker.
         name: Option<String>,
-        /// Their large picture: `loading`, `shown`, `held`, `too_large` or
-        /// `failed`; none where they have none.
+        /// Their large picture: `loading`, `shown`, `held`, `too_large`,
+        /// `failed` or `updated`; none where they have none.
         picture: Option<String>,
         /// The same of their banner.
         banner: Option<String>,
@@ -2722,8 +2722,9 @@ pub struct RichSnapshot {
     #[serde(default)]
     pub quote: Option<String>,
     /// What stands for an image message's image (D190): `loading`,
-    /// `shown`, `held` until `timeline::ShowImage` asks for it, `too_large`
-    /// or `failed`; none for any other row. It is
+    /// `shown`, `held` until `timeline::ShowImage` asks for it, `too_large`,
+    /// `failed`, or `updated` where kyubi has to be started again first
+    /// (protocol 83); none for any other row. It is
     /// `kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).
     #[serde(default)]
     pub image: Option<String>,
