@@ -29,7 +29,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
         close: impl FnOnce(&mut Self, &mut Window, &mut Context<'_, Self>),
     ) {
-        let ClosePlan { back, closes } = self.layout.close_plan(what, &ViewKind::homes());
+        let ClosePlan { back, closes } = self.layout.close_plan(what, &ViewKind::homes(), &[]);
         // Asked before the focus moves to a panel no frame has drawn yet.
         let keys = back.first().and_then(|b| dock_keys(b.dock, window, cx));
         for goes in &back {

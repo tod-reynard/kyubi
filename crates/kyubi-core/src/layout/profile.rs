@@ -86,6 +86,8 @@ use super::restore::{fresh_layout, merge, region_checks};
 #[cfg(verus_only)]
 use super::shape::links_survive;
 #[cfg(verus_only)]
+use super::side::*;
+#[cfg(verus_only)]
 use super::tiling::{lemma_lt21_first_in_reading_is_unique, lemma_lt21_reading_order_is_unique};
 #[cfg(verus_only)]
 use super::trace::{CloseTrace, drops_in_order};
@@ -2568,6 +2570,96 @@ pub proof fn lemma_lt49_an_in_place_open_names_no_new_account(
             if q != n {
                 assert(m.info.contains_key(q) && q != panel);
                 assert(m.info[q].facts == w2.now.info[q].facts);
+                assert(arrangement_names(m, a));
+            }
+        }
+    }
+}
+
+/// LT-48. A view opened beside a room ([`Layout::open_side`]), one that back
+/// or forward brings there ([`Layout::jump_beside`]), and what becomes of a view
+/// whose room has gone ([`Layout::settle_side`]), leave the workspace its
+/// profile, as their contracts give it.
+pub proof fn lemma_lt48_a_view_beside_a_room_keeps_the_profile(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    from: PanelId,
+    nav: Option<PanelId>,
+    facts: PanelFacts,
+    place: SidePlace,
+    p: PanelId,
+    back: bool,
+    room: PanelId,
+    view: PanelId,
+    s: Settled,
+)
+    ensures
+        open_side_contract(w, w2, from, nav, facts, place, p) ==> w2.profile == w.profile,
+        jump_beside_contract(w, w2, back, place, p) ==> w2.profile == w.profile,
+        settle_side_contract(w, w2, room, view, nav, s) ==> w2.profile == w.profile,
+{
+}
+
+/// LT-49, LT-62. A view opened beside a room names no new account: every
+/// account the workspace names after `open_side` succeeded it named before, or
+/// it is the account the view is bound to. With
+/// [`lemma_lt51_an_admitted_panel_keeps_a_workspace_to_its_profile`], a view of
+/// an admitted account keeps a window to its profile.
+pub proof fn lemma_lt49_a_view_beside_a_room_names_no_new_account(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    from: PanelId,
+    nav: Option<PanelId>,
+    facts: PanelFacts,
+    place: SidePlace,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        open_side_contract(w, w2, from, nav, facts, place, p),
+    ensures
+        forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
+{
+    let m = w.now;
+    let t = side_opener(m, from, nav).unwrap();
+    let plan = side_plan(m, t, place);
+    assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a) || bound_to(
+        facts,
+        a,
+    ) by {
+        if found(m, facts.context) is None {
+            if exists|i: int|
+                0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a) {
+                let i = choose|i: int|
+                    0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a);
+                let entries = entry_seq(open_closes(m, plan));
+                lemma_closed_all_names(w.closed, entries, a, i);
+                if exists|k: int|
+                    0 <= k < entries.len() && bound_to((#[trigger] entries[k]).facts, a) {
+                    if let OpenPlan::Replace(u) = plan {
+                        assert(m.info.contains_key(u) && bound_to(m.info[u].facts, a));
+                        assert(arrangement_names(m, a));
+                    }
+                }
+            }
+            if exists|i: int|
+                0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a) {
+                let i = choose|i: int|
+                    0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a);
+                lemma_push_bounded_names(w.undo, w.now, a, i);
+            }
+        }
+        if exists|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a);
+            lemma_jumps_after_names(w.jumps, w.jump_at, w2.now, a, i);
+        }
+        if arrangement_names(w2.now, a) {
+            let q = choose|q: PanelId| #[trigger]
+                w2.now.info.contains_key(q) && bound_to(w2.now.info[q].facts, a);
+            if q != p || found(m, facts.context) is Some {
+                assert(w2.now.info.dom().contains(q));
+                assert(m.info.contains_key(q));
                 assert(arrangement_names(m, a));
             }
         }

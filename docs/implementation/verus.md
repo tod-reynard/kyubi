@@ -77,7 +77,7 @@ and time is never read.
 `reading`, `switch`, `levels`, `kept_read`, `database`, `room_sidebar`,
 `lock`, `log_file`, `image_packs`, `command_search`, `account_edit`,
 `reactions`, `link_browser`, `topic`, `knocking`, `taskbar`,
-`log_badge`, `encrypted_state`, `app_link`, `outside_link`,
+`log_badge`, `tab_keys`, `encrypted_state`, `app_link`, `outside_link`,
 `link_registration`, `link_command`, `link_list`, `ticks`, plus
 `trusted`. The names for components 8 to 18 are **proposed**. A new
 decision gets its own module, or a fold into an existing one as
@@ -270,9 +270,9 @@ From
   `LE-` (log files), `IP-` (image packs), `PA-` (the palette's order),
   `AE-` (editing an account), `RX-` (reactions of one meaning; `RG-` is
   the registry's), `TP-` (a room's topic), `KN-` (asking to join, in
-  `knocking`), `TB-` (the taskbar's icon), `GL-` (smooth scrolling). The
-  ranges are in the [summary table](../verification.md#summary). `LM-`
-  is long messages.
+  `knocking`), `TB-` (the taskbar's icon), `TK-` (the keys when another
+  tab is shown), `GL-` (smooth scrolling). The ranges are in the
+  [summary table](../verification.md#summary). `LM-` is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
