@@ -18347,3 +18347,78 @@ person's edges outside each room's top `max_people_per_room`.
   account turns spaced by `kyubi_core::timing::fan_out_schedule` from
   fresh OS randomness (D11, D134). Once fetched, `matrix-sdk` persists
   members in SQLite so later opens stay zero-egress.
+
+### D1120. A message's source can be copied redacted, and the panel shows the copy first (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for a copy of a message's source that can
+be handed to somebody who looks into a fault, and what such a copy
+should keep. The case behind it: a reply to one of two accounts counted
+as a mention of the other. What explained it was the shape of `body` and
+`formatted_body`, that `m.mentions` was missing, and that both accounts
+had the same localpart on different servers. None of that needs a real
+name or a real word.
+
+- **Stand-ins, not blanks (proposed).** What names somebody or something
+  is replaced by a stand-in, and the same original has the same stand-in
+  everywhere in one copy: in both events of an edited message, in a
+  field, in a text, in a link and in a key. A user ID is replaced part
+  by part, `@user1:server1.example`, so that two accounts with one
+  localpart still look alike, and so does a bare localpart in a text.
+  Letters are compared without case, as push rules do. Rooms, aliases,
+  events, media and files have stand-ins of their own.
+- **Words become numbered words (proposed).** Each word of a text is
+  replaced by `word1`, `word2` and so on, the same word by the same
+  number. What gives a text its form stays: spaces, line breaks and
+  ASCII punctuation, so the reply fallback's `> <@…>` too, the names of
+  HTML tags and attributes, `@room`, and the fixed parts of links.
+- **Only known names stay (proposed).** A field's name, an event's type,
+  a `msgtype` and the like are kept when they are on a list of names the
+  Matrix specification, its proposals or a well-known client define. Any
+  other field is `field1` and shows only which kinds of values it holds,
+  however deep, also where a field in it has a known name: a namespace
+  can be somebody's own domain.
+- **What never stays**, not even as a stand-in: keys, hashes,
+  signatures, ciphertext, session, device and transaction IDs, places,
+  and previews of pictures (`blurhash`). An object of such things is
+  `[removed]` as a whole, with its fields' names. The size, the length
+  and the width and height of a file become `[number]`, since they tell
+  which file it is.
+- **Times are relative (proposed)** to the event's own, in whole
+  seconds. Only a time within a year of it (366 days) gets a number; one
+  further away is only said to be long before or long after. A client
+  that writes 0, or seconds for milliseconds, would else have the copy
+  tell the event's own time by the distance.
+- **The real text is a choice**, off for each new view. It puts the
+  words of texts people write back (a message, a caption, a topic, a
+  reason). Known names, IDs, servers and files in them stay replaced,
+  and so does everything that is not such a text. What stands in an
+  attribute of a tag is none: an address there names rooms, servers and
+  pictures. Nor are the texts a client makes for a location, which hold
+  the place and the time. Where a source holds more names than are
+  looked for, its text does not stay either, and the copy says so.
+- **Which accounts are the user's.** The copy says as which account the
+  message was seen, by its stand-in. That another person in it is the
+  user's too is said only when the user asks for it, since it links the
+  two for everyone who recognises the message. Nor does the copy imply
+  it: a word that is the name or the server of an account the message
+  does not name is a word like any other. With the real text such a word
+  is hidden all the same, and that something is hidden there shows. Only
+  accounts of the window's profile are ever named (D134).
+- **The panel shows exactly what a copy takes.** The redacted source is
+  another way the source panel is drawn, not a dialog, and "Copy source"
+  copies what is drawn. From a message, "View source redacted" opens it,
+  and nothing is copied before it has been seen.
+- **It is not called anonymous.** Over the text the panel says that it
+  should be read before it is passed on. A stand-in hides a name, not
+  that the message has three words and an answer: who was in the room
+  may recognise it. With the real text, no rule finds everything
+  private.
+- **It does not say which client made it** ([D23](#decision-records)),
+  since it may be pasted into a room.
+
+Reason: a blank says that something was there; most faults of messages
+are about what equals what. The log's redactor (D33, D36) is not used
+here. It takes too much rather than too little, so `#/@ann:…` in a link
+would be one room alias, and its tags are hashes that nobody can read.
+Here safety does not hang on finding every ID, since every word that is
+on no list is replaced whether or not it is part of one.

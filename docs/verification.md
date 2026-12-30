@@ -174,6 +174,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [181. The poll form](#181-the-poll-form)
   - [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room)
   - [183. The profile network map](#183-the-profile-network-map)
+  - [188. Redacted source](#188-redacted-source)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -328,6 +329,7 @@ attempt, successful or not, is recorded in
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
+| 188 | Redacted source | `kyubi-core::source_copy` | RC-1 to RC-12 | In a redacted copy of an event nothing comes back out of a field that is removed, not even that it is an object, and in a field that nobody knows only the kinds of values are shown, at any depth; a text is cut whole, and without the real text every byte of a word that is copied lies in an entry of the public texts or, in HTML, of the names of tags and attributes; wherever a name to hide stands, it is hidden, or one public text holds all of it, or a name that starts before takes its first byte, and a name never stays, also not with the real text, which keeps words only in what people write and none in a tag, and stays only if the user asked for it and every name to hide was listed; no piece cuts a character; and a time is told by the whole seconds between it and the event's own, or, more than 366 days away, only as long before or long after ([D1120](architecture.md#decision-records)); RC-1 to RC-10 specified and proved 2026-12-26, RC-11 and RC-12 specified that day and not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -726,6 +728,7 @@ existing one:
 | Whether kyubi locks, for each thing that can lock it, and how long until a time without input does | [136. The lock](#136-the-lock) | [D636](architecture.md#decision-records) |
 | What a log file is by its first bytes; which frame of an encrypted one is read next, and when the file is over or refused; whether a run writes one, when it is full, and how many are kept | [137. Log files](#137-log-files) | [D635](architecture.md#decision-records) |
 | What an app link opens, how the one of a setting is written, and where they stand that somebody typed in a text | [141. App links](#141-app-links) | [D710](architecture.md#decision-records) |
+| How each field of an event's source is treated in a redacted copy, what is shown of a value, how a text is cut into pieces, which of them are copied, whether the real text stays, and how a time is told from the event's own | [188. Redacted source](#188-redacted-source) | [D1120](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -48547,6 +48550,289 @@ and active senders; zero heap growth beyond the capped output vectors.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 188. Redacted source
+
+**Purpose.** A message's source can be copied so that somebody who looks
+into a fault may read it ([D1120](architecture.md#decision-records)):
+names become stand-ins, words numbered words, and what gives a text its
+form stays. How a field is treated, what is shown of a value, where a
+text is cut, which piece is copied, whether the real text stays and how
+a time is told are choices over plain data, so under D15 the core makes
+them: `kyubi-core::source_copy`. What it must rule out is a word, a name
+or an ID that is copied because nobody recognised it. So nothing is
+searched for: a text is cut whole, and only what is on a list of public
+texts, or belongs to no word, stays.
+
+**Status.** Specified on 2026-12-26 (ledger entry "Redacted source, not
+verified"), audited the same day (D89), amended for it, and verified
+against the amended spec, RC-1 to RC-10 (ledger entry "Redacted source,
+verified"). RC-11 and RC-12 were added the same day, when the review of
+the shell (D90) found their two decisions there and D1120 was amended.
+They are specified and neither proved nor audited yet (ledger entry
+"Redacted source, times and the real text, not verified"). The
+independent property test and mutation pass are open.
+
+*Sketch (as frozen; each function also has the clauses below):*
+
+```rust
+pub enum Treat { Constant, Text, Html, Other, Count, Time, Removed, Unknown }
+pub enum Key { Known(Treat), Id, Unlisted }
+pub enum Value { Null, Bool, Number, EmptyString, String { known: bool }, Container }
+pub enum Shown { AsIs, Kind, Removed, Elapsed, StandIn, Pieces { html: bool }, Inside }
+pub enum What { Shape, Fixed, Markup, Name { index: usize }, Word, InTag }
+pub struct Piece { pub start: usize, pub end: usize, pub what: What }
+pub enum Distance {
+    Same, After { seconds: u64 }, Before { seconds: u64 }, LongAfter, LongBefore,
+}
+
+pub fn treat_field(parent: Treat, key: Key) -> Treat;
+pub fn show_value(treat: Treat, value: Value) -> Shown;
+pub fn pieces(text: &[u8], html: bool, fixed: &[Vec<u8>], names: &[Vec<u8>],
+    markup: &[Vec<u8>]) -> Vec<Piece>;
+pub fn stays(what: What, treat: Treat, real_text: bool) -> bool;
+pub fn text_stays(asked: bool, all_listed: bool) -> bool;
+pub fn distance(base: u64, time: u64) -> Distance;
+```
+
+**What the shell supplies.** The one caller is planned for the same
+feature: the source panel of `kyubi-ui`. It parses the event (EX-5) and
+walks it from `Other`, asking `treat_field` for each key; the items of
+an array are treated as the array is, without a call. For an object or
+an array it asks `show_value` too, before it looks inside. The core
+assumes, and does not prove:
+
+- `Known` and `known: true` are said only of names on the shell's list,
+  and `Id` only of a key that is a Matrix ID. A key on no list is shown
+  as a numbered field, one that is an ID in pieces, with `Other` as its
+  treatment.
+- `names` holds every name to hide in each spelling that a text may use:
+  as HTML writes it (`&amp;`), and, where it matters, with percent
+  escapes inside it. Several places in the list may have one stand-in.
+  For a localpart `ann` it also gives `_ann_`, `_ann` and `ann_`, whose
+  stand-ins keep the underscores, so that Markdown's emphasis hides it.
+- `fixed` and `markup` hold public texts alone. For links, `fixed` needs
+  the escapes that they write for a sigil or a colon (`%40`, `%23`,
+  `%21`, `%24`, `%3A`), or each of them counts as a word.
+- For each piece that does not stay the shell writes the stand-in of the
+  name, or of the word without the case of its letters.
+- `all_listed` is false if any name that the shell came upon and had to
+  hide is not in `names`, be it for their number or for its own length.
+  What `text_stays` answers is the `real_text` of every call of `stays`
+  for one copy. Where the user asked and it says no, the copy says so.
+- `base` is the event's `origin_server_ts` and `time` the number of a
+  field that `show_value` answers `Elapsed` for, both as they stand in
+  the JSON. A homeserver passes them on as the sender wrote them, so any
+  number can come. `distance` is not called where the source has no
+  `base`, or where either is no whole number from 0 to 2^64 - 1; the
+  copy then gives no distance. No answer holds `base` or `time`.
+
+**Places.** A byte *belongs to a word* if it is an ASCII letter or
+digit, `_`, or no ASCII. An entry of a list *stands* at a place if it is
+not empty, the bytes there equal it but for the case of ASCII letters,
+and neither of its edges divides an ASCII word: an ASCII letter, digit
+or `_` on both sides of an edge divides one, unless a percent escape
+(`%` and two hexadecimal digits) ends right before the edge. A name
+*crosses* an entry of `fixed` or `markup` if it stands at one of the
+entry's bytes, the first one included, and ends behind the entry. Such
+an entry *does not count* there.
+
+**Properties.**
+
+- RC-1. The treatment of a field. Under `Removed` everything is
+  `Removed`, and under `Unknown` everything is `Unknown`. Elsewhere a
+  key that is an ID takes the parent's treatment, a key on no list is
+  `Unknown`, and a known one has its own. Second statements: the clauses
+  of `treat_field` by the answer, which say exactly when it is `Removed`
+  and `Unknown` and where any other comes from;
+  `lemma_rc1_removed_at_any_depth` and `lemma_rc1_unknown_at_any_depth`,
+  over any run of keys; and `lemma_rc1_fields_in_values`, the way to
+  eleven fields, a `body` one and two levels down in an unknown field
+  among them.
+- RC-2. What is shown of a value. Of what is `Removed`, nothing, and of
+  an object or an array there not even that it is one. Elsewhere such a
+  container is shown with its items, each by its own treatment; `null`
+  and an empty string are shown as they are, and of any other value in
+  an `Unknown` field only its kind. `true` and `false` are shown; a
+  number as it is under `Count`, as the time since the event's own under
+  `Time`, and else by its kind; a string under `Constant` as it is if it
+  is a known one, and else as one stand-in, in pieces under `Text`,
+  `Html` and `Other`, and by its kind under `Count` and `Time`. Second
+  statements: the clauses of `show_value`, which say of each answer
+  exactly when it is given, and `lemma_rc2_containers_in_values`.
+- RC-3. The whole text. The pieces stand in its order, none is empty,
+  each starts where the one before ends, and together they are the text.
+  Second statements: four literal clauses of `pieces`, and
+  `lemma_rc3_a_reply_in_values`, D1120's reply fallback.
+- RC-4. What a piece of a list is. A `Fixed`, `Markup` or `Name` piece
+  is an entry of its list that stands there, and one of the first two
+  counts there. Second statements: the clause of `pieces` that says it
+  of each piece through `spec_occurs`, byte by byte and by the two ways
+  a letter can be written, where the rule (`spec_stands`) makes every
+  letter small; `lemma_rc4_bytes_in_values`, every kind of byte by its
+  codes, and that the two comparisons are one; and
+  `lemma_rc4_names_in_values`, `annie`, `joann`, `ann_`, `ann2`,
+  `x@ann`, a name between letters outside ASCII, `%40ann%3aone.example`
+  and `%4gann`.
+- RC-5. No name is missed. An entry of `fixed` or `markup` that a name
+  crosses does not count. Of what is left a fixed text is taken first,
+  then `markup` where RC-7 lets it stand, then a name, then anything
+  else; of several entries of one list the longest, and of equal ones
+  the first. So wherever a name stands, its first byte lies in no word
+  and no `Shape`: it is hidden as itself, or as a longer one that starts
+  there; or a `Fixed` or `Markup` piece holds all of it; or a name that
+  starts before takes that byte. Second statements: the clause of
+  `pieces` that says so of every place (`spec_covered`), the one that no
+  fixed text is missed that counts (`spec_caught`), those on what counts
+  (`spec_crossed`, by any name and any two places, where the rule goes
+  from byte to byte) and on which entry a piece takes; and
+  `lemma_rc5_the_order_in_values`, `lemma_rc5_a_name_across_in_values`
+  (`@room-bot:one.example`, where `room-bot` is a name, and four more)
+  and `lemma_rc5_a_tag_before_a_name_in_values` (`<b b="b">b</b>`, where
+  somebody is called `b`, and `<b-c>`, where somebody is called that).
+- RC-6. Words and single bytes. A `Word` or `InTag` holds bytes of words
+  alone, and ends where the text does, where no such byte follows, or
+  where a fixed text that counts, or a name, stands. A `Shape` is one
+  byte that belongs to no word. Second statements: the literal clauses
+  of `pieces` on these, and the values of RC-3, RC-4 and RC-5.
+- RC-7. Tags and attributes. `Markup` and `InTag` are found in HTML
+  alone. A tag starts at `<` or `</` with an ASCII letter right behind
+  it, and ends at the next `>` that is in no value. Its own name may
+  stand at that letter, and the names of attributes anywhere behind it
+  but in a value; only there `Markup` may stand. A value starts behind
+  an `=` and the white space that follows it; it ends at the same `"` or
+  `'` that it starts with, or, without one, at white space or `>`. A
+  word is `InTag` if it stands in a tag, be it part of the tag's name,
+  of an attribute's or of a value, and else a `Word`. Second statements:
+  the clause that a `<` with a letter or `/` behind it stands before
+  each `Markup` and `InTag`; the one that neither `>` nor `=` stands
+  right before a `Markup`; the one that before a `Word` in HTML every
+  `<` with a letter behind it is followed by a `>`;
+  `lemma_rc7_no_name_in_a_quoted_value` and `lemma_rc7_names_in_a_tag`,
+  for values and tags of any length; `lemma_rc7_a_link_in_values`, a
+  whole link to a person; `lemma_rc7_an_address_in_values`, a media ID
+  in an address and the same letters in the text; and
+  `lemma_rc7_places_in_values`, eight texts, malformed ones among them.
+- RC-8. What is copied. `Shape`, `Fixed` and `Markup` stay, a `Name` and
+  an `InTag` never do, and a `Word` only with the real text under `Text`
+  and `Html`. Hence, without the real text, every byte of a word that is
+  copied lies in a piece equal to an entry of `fixed` or `markup`; and
+  with it, so does every such byte in a tag. Second statements: the four
+  clauses of `stays` by cases, the clause of `pieces` that says the
+  consequence of every piece, and the end of
+  `lemma_rc7_an_address_in_values`.
+- RC-9. No character is cut. If the text and the entries are UTF-8,
+  every piece starts and ends between two characters. Stated against
+  `vstd`'s `is_char_boundary`, in a clause that names no part of the
+  rule; the values of RC-4 and RC-6 with `é` and `ß` are the second.
+- RC-10. Totality. No function has a precondition, and none panics,
+  whatever the bytes and the lists. The signatures carry it.
+- RC-11. How a time is told from the event's own, both in milliseconds.
+  It is `Same` if less than 1,000 ms lie between them. If at least that
+  and at most 31,622,400,000 ms do, which are 366 days, it is `After` or
+  `Before`, by which of them is the later, with the whole seconds
+  between them, rounded towards zero: from 1 to 31,622,400. If more do,
+  it is `LongAfter` or `LongBefore`, and nothing else is told. Second
+  statements: the clauses of `distance`, which say of each answer
+  exactly when it is given, and what its number is, by products and
+  literal bounds where the rule (`spec_distance`) divides;
+  `lemma_rc11_only_the_difference_counts`, by which any two pairs of
+  times that lie as far apart get one answer;
+  `lemma_rc11_the_other_way_round`, by which exchanging the two times
+  changes the direction alone; and `lemma_rc11_times_in_values`, 17
+  pairs, each bound and its neighbour among them, and a client that
+  writes 0, seconds or microseconds.
+- RC-12. The real text stays exactly if the user asked for it and every
+  name to hide was listed. Second statements: the three clauses of
+  `text_stays` by cases, and `lemma_rc12_what_it_keeps`, by which a word
+  is copied exactly if both are so and it stands in a `Text` or `Html`,
+  and a name never is.
+
+*Determinacy.* The clauses of `treat_field`, `show_value`, `stays`,
+`distance` and `text_stays` leave one answer without the rule. Those of
+`pieces` do so for plain text; in HTML they leave open where exactly
+`Markup` and `InTag` may stand, which the equality with the rule and the
+values settle. The stubs, which remove everything, find no piece and
+keep nothing, fail RC-1 to RC-3 and RC-8; those of the two later
+functions, which tell every time as `Same` and keep no text, fail RC-11
+and RC-12.
+
+**Readings chosen**, where D1120 is silent:
+
+1. **A percent escape is no part of the word behind it.** Links write
+   `%23den%3Aone.example`. Without this `den` and the server would stand
+   in the middle of words, get no stand-in of their own, and stay with
+   the real text. It also finds a name in `%abann`, which hides more
+   than it has to.
+2. **`_` belongs to a word**, since `ann_b` is another localpart than
+   `ann`, and since push rules count it so
+   ([client-server API v1.16](https://spec.matrix.org/v1.16/client-server-api/#push-rules),
+   "word boundary", read 2026-12-26). So of Markdown's `_ann_` the name
+   `ann` is not found. The shell gives that spelling as a further name.
+3. **Only ASCII letters are compared without case.** The shell adds
+   other spellings of a name such as `Émile` itself.
+4. **A name that starts inside another one is not found by itself.** Of
+   the names `ann lee` and `lee smith`, `ann lee smith` gives the first
+   and the word `smith`, which stays with the real text.
+5. **A name goes before a public text that it crosses**, and else the
+   public text goes first. So `@room-bot` hides `room-bot`, also where
+   `@room` stays. Where somebody is called `room`, `@room` still stays:
+   it is a mention of everybody, and holds the whole name. Where
+   somebody is called `room me`, `@room me` hides the mention.
+6. **A tag's name comes before a name.** Where somebody is called `b`,
+   `<b>` stays a tag, and the `b` in it tells nothing of them. In a
+   value, and in the text, `b` is hidden.
+7. **A tag starts only with an ASCII letter**, as in browsers. So
+   `I <3 b` is text, and its `b` is a word. A tag that never ends, or a
+   value whose quotation mark is missing, goes on to the text's end,
+   which hides more.
+8. **White space behind an `=` belongs to no value yet**, as in HTML:
+   the `b` of `<x = b>` is a value and no attribute.
+9. **HTML comments, `<script>` and the like are not known.** What stands
+   in them is read as text and tags, so their words stay with the real
+   text, although nobody sees them in the message.
+10. **A name of a tag or an attribute on no list is `InTag`** and never
+    stays, as a value's words do not: it is no text that people see.
+11. **A field in an unknown one is unknown, also one that would be
+    removed elsewhere.** Its string is `[string]` and not `[removed]`,
+    which says as little.
+12. **An empty string and `null` are shown in an unknown field too.**
+    They say no more than what kind of value there is.
+13. **An empty object or array is shown as one**, but in what is
+    removed. A container under `Constant`, `Text` or `Count` is looked
+    into like any other: the `users` of the power levels is one.
+14. **A constant that nobody knows is one stand-in**, not cut into
+    pieces: `com.example.ann.poll` would else show how it is made up.
+15. **Control characters are `Shape` and stay.** The panel and the copy
+    write strings with JSON's escapes, so that none reaches the
+    clipboard or the screen as itself. The core does not check that.
+16. **The 366 days are counted in milliseconds, before the rounding.**
+    Exactly 366 days still get a number, and a millisecond more gets
+    none, although it would round to the same one.
+17. **Less than a second is `Same`, on either side.** Which of the two
+    came first is not told then.
+18. **The seconds are those between the two times**, and not the
+    difference of their seconds by the clock: 999 and 1,000 ms are
+    `Same`. The remainder is dropped before the event's time as after
+    it, so nothing is told of the milliseconds but that they round so.
+19. **One name that was not listed takes the whole text**, also where it
+    stands in none of the texts of the copy.
+
+**Not proved.** Everything under *What the shell supplies*; that the
+shell writes exactly the pieces that stay, and a stand-in for each other
+one; that one original has one stand-in in the whole copy; that it says
+rightly whether every name was listed; and that the names it collects
+are all there are. A name it does not collect is hidden as a word, and
+stays with the real text.
+
+**Cost.** No property. A text can have 64 KiB and a stranger writes it,
+and the names can be a few hundred. The body goes over the text once and
+keeps where in HTML it is, so that it is not quadratic in the text.
+Whether a name crosses an entry is asked only where the entry stands,
+and only of the entry's own bytes. Inside an ASCII word no entry is
+looked for. The ledger entry has times.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -48811,6 +49097,7 @@ island lands.
 | Smooth scrolling | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of smooth scrolling"), by neither Verus role ([D77](architecture.md#decision-records)), from D1040 and D1041 without reading the specification functions |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | App links | `kyubi-matrix`, and `kyubi-ui` for the keys | Built 2026-12-23 by the shell's implementer, neither Verus role ([D77](architecture.md#decision-records)), from D710 and the readings of section 141, without reading the specification functions. `tests/app_links.rs`: random texts put together from schemes in mixed case and in lookalike letters, kinds, keys, the characters D710 lists, others of ASCII, Japanese text, `U+202E`, web addresses and `matrix:` URIs, against a reference written with the standard library's text functions, for what a text opens and for where the links stand between the addresses that `addresses` finds, 4,000 cases each; the shell's list of typed links, which holds each and no two that overlap; `a` elements with such targets through the real parser, where a target is an `AppLink` exactly when the reference accepts it and no other link's is one; the link of a key; and the three lengths at their ends. All six fail on the frozen spec's stubs and pass on the proved bodies. `a_link_to_each_setting_can_be_copied` in `kyubi-ui` writes and reads back the link of every setting in the registry. KL-9 to KL-12, built the same day in the same way: `kyubi-ui`'s `tests/core/link_guard.rs`, runs of up to twelve choices, clicks and keys with gaps about the second, against a reference that keeps no guard and looks back over the whole run since the opening, 4,000 cases; and an editor that no link opened, and times at both ends, in values. The view tests of `view_tests/setting_links.rs` press the keys and the control in the drawn editor on a virtual clock and read the settings files |
+| Redacted source | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the redacted source"), by neither Verus role and by somebody who has not read `source_copy`'s specification functions ([D77](architecture.md#decision-records)), from D1120 and the prose of RC-1 to RC-12: `treat_field`, `show_value`, `stays` and `text_stays` over every input, the lists built through a `match` with no wildcard, against tables; `pieces` over random texts put together from names, public texts, tags, quotation marks, percent escapes, letters outside ASCII and single signs, plain and as HTML, with lists of up to six entries, empty and equal ones and names that start in a public text and leave it among them, against a reference that marks the places of every entry first, and, for tags and the words in them, against an HTML parser on well-formed texts; that a copy without the real text holds no word that is on no list, and one with it none out of a tag; `distance` over random pairs, near each other and far, against a reference in signed 128-bit numbers that tells the time from its answer to the second, with 999 and 1,000 ms, 366 days and a millisecond more on both sides, 0 and the largest number, and both times moved alike; that a source with more names than are looked for keeps no word of its text; and a text of 64 KiB of one sign over and over, for the time |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |

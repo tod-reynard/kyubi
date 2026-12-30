@@ -188,6 +188,10 @@
 //! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
 //! the inch, and where the amount of a conversion ends ([`sums`]).
 //!
+//! For a redacted copy of an event's source: what is shown of each value, how a
+//! text is cut into pieces, which of them are copied, whether the real text stays,
+//! and how a time is told from the event's own ([`source_copy`]).
+//!
 //! For deleting many messages: how far back a room is read, which of its events
 //! are deleted, when enough was read, and whether one message is deleted, asked
 //! about or left ([`sweep`]).
@@ -441,6 +445,8 @@ pub mod send_queue;
 pub mod settings_search;
 
 pub mod settle;
+
+pub mod source_copy;
 
 pub mod space;
 

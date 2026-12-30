@@ -3698,6 +3698,24 @@ What M6 built is under Done. What is left of the rules in
       Done when it fails on the stubs of the frozen spec and passes on
       the proved bodies.
 
+- [ ] The property test of the redacted source, component 188 (RC-1 to
+      RC-12;
+      [verification.md §188](docs/verification.md#188-redacted-source),
+      [D1120](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). RC-1 to RC-10 are
+      specified and proved since 2026-12-26. RC-11, how a time is told
+      from the event's own (`distance`), and RC-12, whether the real
+      text stays (`text_stays`), are specified since that day and not
+      proved yet. Left: the test that the row "Redacted source" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions (D77), and the mutants that the ledger
+      entries "Redacted source, not verified" and "Redacted source,
+      times and the real text, not verified" plan. Done when the test
+      fails on the stubs of the frozen specs and passes on the proved
+      bodies, and each surviving mutant is fixed or explained.
+
 - [ ] The property test of strengthened colour schemes, component 172
       (HC-1 to HC-7;
       [verification.md §172](docs/verification.md#172-strengthened-colour-schemes),

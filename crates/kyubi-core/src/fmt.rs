@@ -11177,6 +11177,96 @@ impl fmt::Debug for crate::sums::Asked {
     }
 }
 
+// What a redacted copy of an event's source shows (RC-1 to RC-12): kinds, places
+// in a text and how far a time is from the event's own, never the text.
+debug_variants!(crate::source_copy::Treat {
+    Constant,
+    Text,
+    Html,
+    Other,
+    Count,
+    Time,
+    Removed,
+    Unknown
+});
+
+debug_model!(
+    crate::source_copy::Place => "Place",
+    crate::source_copy::Lists => "Lists",
+);
+
+impl fmt::Debug for crate::source_copy::Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Known(treat) => f.debug_tuple("Known").field(treat).finish(),
+            Self::Id => f.write_str("Id"),
+            Self::Unlisted => f.write_str("Unlisted"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::source_copy::Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Null => f.write_str("Null"),
+            Self::Bool => f.write_str("Bool"),
+            Self::Number => f.write_str("Number"),
+            Self::EmptyString => f.write_str("EmptyString"),
+            Self::String { known } => f.debug_struct("String").field("known", known).finish(),
+            Self::Container => f.write_str("Container"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::source_copy::Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AsIs => f.write_str("AsIs"),
+            Self::Kind => f.write_str("Kind"),
+            Self::Removed => f.write_str("Removed"),
+            Self::Elapsed => f.write_str("Elapsed"),
+            Self::StandIn => f.write_str("StandIn"),
+            Self::Pieces { html } => f.debug_struct("Pieces").field("html", html).finish(),
+            Self::Inside => f.write_str("Inside"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::source_copy::Distance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Same => f.write_str("Same"),
+            Self::After { seconds } => f.debug_struct("After").field("seconds", seconds).finish(),
+            Self::Before { seconds } => f.debug_struct("Before").field("seconds", seconds).finish(),
+            Self::LongAfter => f.write_str("LongAfter"),
+            Self::LongBefore => f.write_str("LongBefore"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::source_copy::What {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape => f.write_str("Shape"),
+            Self::Fixed => f.write_str("Fixed"),
+            Self::Markup => f.write_str("Markup"),
+            Self::Name { index } => f.debug_struct("Name").field("index", index).finish(),
+            Self::Word => f.write_str("Word"),
+            Self::InTag => f.write_str("InTag"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::source_copy::Piece {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Piece")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .field("what", &self.what)
+            .finish()
+    }
+}
+
 // What an address says (AF-1 to AF-11). An address and a network's number are
 // not printed (D22, D980), only what kind each is.
 debug_variants!(crate::address_facts::NetworkKind {
