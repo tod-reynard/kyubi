@@ -6037,6 +6037,67 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): (a), as built.
 
+- **Q1320. Should kyubi hold other protocols, and in which shape?**
+  (Raised 2026-12-26.) (a) Each protocol is an app of its own inside
+  kyubi's window, which shares the shell and no chat model. (b) Separate
+  programs on shared crates. (c) No other protocol; the documentation
+  names good clients and bridges. Recommended: (a), begun after the
+  first release, with one IRC channel in one panel as the first real
+  step and a decision after it whether to go on. (a) and (b) need the
+  same split of the shell, so (a) leaves (b) open. The cost that stays
+  is upkeep. [plans/protocol-apps.md, D1140]
+
+- **Q1321. Which protocols?** (Raised 2026-12-26.) Recommended: IRC
+  first, since free-software projects use it, a client for it is small,
+  and it is unlike Matrix enough to test the split. The second is chosen
+  when IRC is in use. Delta Chat leads today. XMPP waits for an OMEMO
+  library in Rust (Q1327), Nostr for its encrypted groups (Marmot) to
+  stay compatible, SimpleX for a helper program on all three systems.
+  [plans/protocol-apps.md, The second protocol]
+
+- **Q1322. May one profile hold accounts of several protocols?** (Raised
+  2026-12-26.) Accounts of one profile may be linked by their use
+  (D134), and people in an IRC channel often see the address one
+  connects from. Recommended: yes, since one window for both is the
+  point. The dialog that adds the account says what links them and
+  offers a new profile. [plans/protocol-apps.md, Security]
+
+- **Q1323. How is plain text kept apart from encrypted text?** (Raised
+  2026-12-26.) Recommended: a composer whose messages aren't encrypted
+  says so in words in its frame, and text copied in one app asks before
+  it is pasted or forwarded into another, as D351 asks between accounts.
+  Should an unencrypted Matrix room get the same words? Recommended:
+  yes. [plans/protocol-apps.md, Security]
+
+- **Q1324. Does kyubi keep the history of IRC channels on disk?**
+  (Raised 2026-12-26.) Most networks keep none, so without it a restart
+  empties every channel. Recommended: yes, in the account's sealed
+  store, for 90 days, to be changed or turned off for each account.
+  [plans/protocol-apps.md, The IRC app]
+
+- **Q1325. Does each protocol run in a process of its own?** (Raised
+  2026-12-26.) Recommended: a protocol whose parser is in the verified
+  core runs in kyubi's process; a foreign core (chatmail, SimpleX,
+  anything in C) runs in its own, and only state crosses the border.
+  [plans/protocol-apps.md, The seam]
+
+- **Q1326. Is the space rail shared by all protocols, or Matrix's own?**
+  (Raised 2026-12-26.) Recommended: shared, as a rail of groups that an
+  account may have: spaces on Matrix, networks on IRC behind a bouncer,
+  relays on Nostr. How spaces nest, what they hand down to settings,
+  their messages and their editing go to the Matrix app. An account
+  without groups keeps the rail with *Rooms* and *Direct messages*.
+  [plans/protocol-apps.md, The navigator and the rail]
+
+- **Q1327. Does kyubi write an OMEMO library with its rules proved in
+  Verus?** (Raised 2026-12-26.) Recommended: yes if XMPP is wanted, and
+  not before the IRC app is in use. OMEMO's own layer (devices, trust,
+  one-time keys, the text's encryption) comes first, since it is needed
+  on any base. Whether `libsignal` can carry the sessions below it is
+  tested before kyubi writes a ratchet. Primitives come from other
+  projects, and an outside review comes before anybody relies on it.
+  [plans/protocol-apps.md, An OMEMO library of kyubi's own]
+
 - **Q880. When has an `on-demand` account been left?** (Raised
   2026-12-23 with component 146.) D595 pauses it so many minutes after
   the user last turned to it, and not while one of its panels has the
