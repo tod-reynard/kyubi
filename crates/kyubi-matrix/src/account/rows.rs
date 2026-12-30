@@ -1150,6 +1150,9 @@ struct KeysInner {
     /// Per room: the key of the row that last stood for an event in the
     /// room's live timeline ([`Keys::carry`]).
     live: HashMap<(RoomKey, OwnedEventId), RowKey>,
+    /// The rows that stood for an event there before, and stand for none
+    /// any more. A key is never given out twice.
+    earlier: HashMap<(RoomKey, RowKey), OwnedEventId>,
     /// Per room: the key of the row that stands for an event in its thread's
     /// timeline, however often that is built ([`Keys::row`]).
     threaded: HashMap<(RoomKey, OwnedEventId), RowKey>,
@@ -1442,10 +1445,19 @@ impl Keys {
     /// lookup, not a decision.
     pub(crate) fn carry(&self, room: RoomKey, event: &EventId, key: RowKey) -> Option<RowKey> {
         let mut inner = self.inner.lock().unwrap();
-        inner
+        let earlier = inner
             .live
             .insert((room, event.to_owned()), key)
-            .filter(|earlier| *earlier != key)
+            .filter(|earlier| *earlier != key)?;
+        inner.earlier.insert((room, earlier), event.to_owned());
+        Some(earlier)
+    }
+
+    /// The event for which `key` stood in `room`'s live timeline before that
+    /// was built again: for what the user agreed to while it still did.
+    pub(crate) fn earlier_event(&self, room: RoomKey, key: RowKey) -> Option<OwnedEventId> {
+        let inner = self.inner.lock().unwrap();
+        inner.earlier.get(&(room, key)).cloned()
     }
 
     /// The event whose row in `room`'s live timeline `key` is, or was last

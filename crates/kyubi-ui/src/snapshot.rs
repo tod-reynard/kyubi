@@ -1239,6 +1239,8 @@ pub struct EntrySnap {
 pub struct RowSnap {
     /// The row's interned key.
     pub key: u64,
+    /// Whether it is ticked, in a room's timeline (D1011).
+    pub ticked: bool,
     /// The sender's interned key.
     pub sender: Option<u64>,
     /// When it was sent, in milliseconds since the Unix epoch, as the

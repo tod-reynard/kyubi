@@ -54,6 +54,7 @@ use super::room_sidebar::{self, keeps_keys};
 use super::row_actions::{Pointed, PointedAt};
 use super::row_readers::{self, Group};
 use super::runs::{self, Run};
+use super::tick::bring_forward;
 use super::topic::one_line;
 use super::{
     DrawnRows, Workspace, labels, row_actions, row_notes, send_as, thread_rows, trust_mark,
@@ -72,6 +73,7 @@ use crate::theme::{
     shape::{self, Depth as _},
     spaced, tinted,
 };
+use crate::workspace::message_ticks::{self, MESSAGE_MARGIN};
 use kyubi_settings::theme::Token;
 use row_notes::MARK_GAP;
 
@@ -630,6 +632,8 @@ impl Workspace {
     /// Where the panel has no tab, the header stands in for it: the name is
     /// slanted while the panel is a preview, a double click or the button
     /// keeps it (D99), and dragging it moves the panel (D100).
+    ///
+    /// While messages are ticked, their bar takes its place.
     fn render_timeline_header(
         &self,
         panel: PanelId,
@@ -641,6 +645,9 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
+        if let Some(bar) = self.render_messages_bar(p) {
+            return bar;
+        }
         let alone = self.alone(panel);
         let preview = self.layout.is_preview(panel);
         // Of a room the account is not in, its members and threads are not
@@ -943,29 +950,39 @@ impl Workspace {
     /// The button that stands for those a narrow header leaves out: it
     /// opens the panel's menu, which has them all.
     fn more_button(&self, p: u64) -> AnyElement {
+        let id = format!("kyubi.panel.timeline.{p}.more");
+        self.menu_button(p, id, "More", Some(Subject::Panel { panel: p }))
+    }
+
+    /// The button `label` of panel `p` that opens the menu of `on`, or of
+    /// what is selected in the panel, where it was pressed.
+    pub(super) fn menu_button(
+        &self,
+        p: u64,
+        id: String,
+        label: &'static str,
+        on: Option<Subject>,
+    ) -> AnyElement {
         let t = &self.tokens;
-        let subject = Subject::Panel { panel: p };
-        let open = {
-            let on = Some(subject);
-            move |at| super::context_menu::actions::Open { on: on.clone(), at }
-        };
+        let of_selected = on.is_none();
+        let open = move |at| super::context_menu::actions::Open { on: on.clone(), at };
         let named = open(None);
         div()
-            .id(SharedString::from(format!("timeline-more-{p}")))
+            .id(SharedString::from(format!("{id}-button")))
             .role(Role::Button)
-            .aria_label("More")
-            .key_tipped(self.badge_tip(Words::say("More"), Some(p), Box::new(named)))
-            .pressable(
-                format!("kyubi.panel.timeline.{p}.more"),
-                move |event, window, cx| {
-                    let at = event.position();
-                    let at = At {
-                        x: at.x.into(),
-                        y: at.y.into(),
-                    };
-                    window.dispatch_action(Box::new(open(Some(at))), cx);
-                },
-            )
+            .aria_label(label)
+            .key_tipped(self.badge_tip(Words::say(label), Some(p), Box::new(named)))
+            .pressable(id, move |event, window, cx| {
+                if of_selected {
+                    bring_forward(Some(p), window, cx);
+                }
+                let at = event.position();
+                let at = At {
+                    x: at.x.into(),
+                    y: at.y.into(),
+                };
+                window.dispatch_action(Box::new(open(Some(at))), cx);
+            })
             .cursor_pointer()
             .flex_none()
             .size(scaled(26.))
@@ -1202,31 +1219,37 @@ impl Workspace {
         };
         if let Some(pending) = &ui.confirm {
             let text = Text::new(|reader| {
-                let (_, by) = self.decrypter(reader, pending.by);
-                row_actions::confirm_text(&pending.act, model.name(reader), &by)
+                let by = self.decrypters(reader, &pending.decrypted_by());
+                row_actions::confirm_text(
+                    &pending.act,
+                    pending.several.len(),
+                    model.name(reader),
+                    &by,
+                )
             });
-            let (_, by) = self.decrypter(Reader::Eye, pending.by);
+            let by = self.decrypters(Reader::Eye, &pending.decrypted_by());
             let id = format!("kyubi.panel.timeline.{p}.confirm");
+            // Messages of several accounts are open in no one of them.
+            let open_as = pending.others.is_empty().then(|| {
+                Answer::plain(
+                    "open_as",
+                    Text::new(|reader| format!("Open as {}", self.decrypter(reader, pending.by).1)),
+                    accounts::pooled_row::OpenInDecrypter,
+                )
+            });
+            let answers = std::iter::once(Answer::strong(
+                "continue",
+                Text::new(|reader| format!("Continue as {}", model.name(reader))),
+                accounts::pooled_row::Continue,
+            ));
+            let answers = answers.chain(open_as);
+            let answers = answers.chain([Answer::cancel(accounts::pooled_row::Cancel)]);
             asked.push(
                 self.ask(
                     p,
                     &id,
                     text,
-                    vec![
-                        Answer::strong(
-                            "continue",
-                            Text::new(|reader| format!("Continue as {}", model.name(reader))),
-                            accounts::pooled_row::Continue,
-                        ),
-                        Answer::plain(
-                            "open_as",
-                            Text::new(|reader| {
-                                format!("Open as {}", self.decrypter(reader, pending.by).1)
-                            }),
-                            accounts::pooled_row::OpenInDecrypter,
-                        ),
-                        Answer::cancel(accounts::pooled_row::Cancel),
-                    ],
+                    answers.collect(),
                     &[model.drawn_id(), Some(by.as_str())]
                         .into_iter()
                         .flatten()
@@ -1924,6 +1947,29 @@ impl Workspace {
         } else {
             label
         };
+        // A room's messages are ticked by the box in their margin (D1011),
+        // or by a click on them with a key held.
+        let ticks = view == "timeline";
+        let label = if ticks && self.message_is_ticked(p, key) {
+            format!("{label}, ticked")
+        } else {
+            label
+        };
+        let row_group = SharedString::from(format!("{id}-{key}-row"));
+        let tick = ticks.then(|| {
+            let line = if run.head {
+                1. + ROW_PAD + head_line::LINE / 2.
+            } else {
+                RUN_PAD + TEXT * BODY_LINE / 2.
+            };
+            self.message_tick(
+                p,
+                key,
+                row_group.clone(),
+                &format!("message from {}", accounts::sender_label(r)),
+                line,
+            )
+        });
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
         // D125: every text of the head stands at the head's top and is
@@ -2022,14 +2068,29 @@ impl Workspace {
             .when_some(at, |d, (at, of)| {
                 d.aria_position_in_set(at + 1).aria_size_of_set(of)
             })
-            .selectable(format!("kyubi.panel.{view}.{p}.row.{key}"), Some(p), select)
+            .map(|d| {
+                let id = format!("kyubi.panel.{view}.{p}.row.{key}");
+                if ticks {
+                    let any = self.messages_ticked(p);
+                    d.on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        a11y::select_handler(Some(p), select.boxed_clone()),
+                    )
+                    .pressable(id, message_ticks::click_row((p, key), any, select))
+                    .group(row_group)
+                } else {
+                    d.selectable(id, Some(p), select)
+                }
+            })
             .when(
                 view == "timeline" || view == super::threads::THREAD_VIEW,
                 |d| d.menu_of(Subject::Row { panel: p, row: key }),
             )
             .relative()
             .w_full()
-            .px(scaled(10.))
+            .pl(scaled(if ticks { MESSAGE_MARGIN } else { 10. }))
+            .pr(scaled(10.))
+            .children(tick)
             // The rows of one run stand closer together than two people's.
             .when(first, |d| d.pt(spaced(1.)))
             .when(last, |d| d.pb(spaced(1.)))
@@ -2175,7 +2236,8 @@ impl Workspace {
             let react = accounts::React {
                 key: reaction.key.clone(),
             };
-            let press = click_all(p, vec![selects(view, row), Box::new(react)]);
+            let press =
+                message_ticks::click_alone(p, row, vec![selects(view, row), Box::new(react)]);
             self.reaction_pill(p, r, i, reaction).pressable(id, press)
         };
         Some(
@@ -2348,11 +2410,9 @@ impl Workspace {
                     format!("kyubi.panel.{view}.{p}.row.{row}.{name}"),
                     move |_, window, cx| {
                         cx.stop_propagation();
-                        window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
-                        window.dispatch_action(selects(view, row), cx);
-                        if let Some(action) = act.action(cx) {
-                            window.dispatch_action(action, cx);
-                        }
+                        let all = [Some(selects(view, row)), act.action(cx)];
+                        let all = all.into_iter().flatten().collect();
+                        message_ticks::dispatch_alone(p, row, all, window, cx);
                     },
                 )
                 .cursor_pointer()

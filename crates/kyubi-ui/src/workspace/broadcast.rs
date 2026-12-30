@@ -76,7 +76,7 @@ use kyubi_settings::store::Context as SettingsContext;
 use super::broadcast_tree::{
     AccountRooms, Entry, Kind, Leaf, Panels, Shown, TargetKey, Tree, acct_ref, index, key,
 };
-use super::focused_row::PanelRow;
+use super::forward::Picked;
 use super::staged::InPlace as _;
 use super::status::{Serial, StatusLine};
 use super::tasks::{About, What};
@@ -243,8 +243,8 @@ enum Origin {
     /// They are those ticked there.
     Forward {
         targets: Vec<Target>,
-        /// The message, to choose its rooms again.
-        message: Option<PanelRow>,
+        /// The message or messages, to choose the rooms again.
+        message: Option<Picked>,
     },
     /// They are those a run did not reach.
     Again {
@@ -683,7 +683,7 @@ impl Flow {
 
     /// The forwarded message and the rooms it was to go to, for them to be
     /// chosen again.
-    fn forwarded(&self) -> Option<(PanelRow, Vec<(usize, RoomKey)>)> {
+    fn forwarded(&self) -> Option<(Picked, Vec<(usize, RoomKey)>)> {
         let Origin::Forward { targets, message } = &self.origin else {
             return None;
         };
@@ -691,7 +691,7 @@ impl Flow {
             .iter()
             .filter_map(|t| Some((index(t.account)?, self.room(*t)?.0)))
             .collect();
-        Some(((*message)?, rooms))
+        Some((message.clone()?, rooms))
     }
 
     /// What changes with the ticks, the filter or the rooms.
@@ -2353,12 +2353,12 @@ impl Workspace {
         Some(rooms.collect::<Vec<_>>()).filter(|rooms| !rooms.is_empty())
     }
 
-    /// Sends `text`, the message `message` of the panel `panel`, to `targets`
+    /// Sends `text`, of the messages `message` of the panel `panel`, to `targets`
     /// by the rules of any message to several rooms.
     pub(super) fn forward_text(
         &mut self,
         panel: PanelId,
-        message: PanelRow,
+        message: Picked,
         text: DraftText,
         targets: Vec<Target>,
         window: &mut Window,
@@ -2491,7 +2491,7 @@ impl Workspace {
         if let Origin::Forward {
             message: Some(message),
             ..
-        } = flow.origin
+        } = &flow.origin
             && let Some(why) = self.no_longer_says(message, &flow.text)
         {
             self.close_broadcast(flow, window, cx);

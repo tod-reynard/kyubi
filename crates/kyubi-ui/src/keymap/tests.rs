@@ -211,7 +211,8 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
         let led: Vec<&str> = rows
             .iter()
             .map(|d| d.keystrokes)
-            .filter(|k| k.starts_with("ctrl-w") || k.starts_with("space"))
+            // `space` alone ticks a row (D1010) and waits for nothing.
+            .filter(|k| k.starts_with("ctrl-w") || k.starts_with("space "))
             .collect();
         assert_eq!(led, Vec::<&str>::new(), "{os:?}");
         let gone = [
@@ -841,9 +842,9 @@ fn no_key_means_two_things_in_one_panel() {
         "Navigation MessageSearch",
         "Navigation RoomInfo",
         "Navigation Members",
-        "Navigation Members members_marked",
+        "Navigation Members ticked",
         "Navigation Members members_banned",
-        "Navigation Members members_marked members_banned",
+        "Navigation Members ticked members_banned",
         "Navigation Members chat_asking",
         "Navigation Person",
         "Navigation Person chat_asking",
@@ -854,7 +855,7 @@ fn no_key_means_two_things_in_one_panel() {
     // While somebody is marked, `u` takes the marks off, and where who is
     // banned is listed, `shift-u` lifts a ban: the narrower row is meant.
     let meant = [
-        ("members_marked", "u", "members::ClearMarks"),
+        ("ticked", "u", "members::ClearMarks"),
         ("members_banned", "shift-u", "members::Unban"),
     ];
     let mut twice = Vec::new();
@@ -902,7 +903,7 @@ fn the_profile_keys_work_among_the_members(cx: &mut TestAppContext) {
         let marked = [
             "Workspace",
             "TabGroup",
-            "Navigation Members members_marked MembersSidebar",
+            "Navigation Members ticked MembersSidebar",
         ];
         assert!(runs(cx, &marked, "u", &members::ClearMarks));
         assert!(runs(cx, &marked, "shift-u", &person::OpenRight::default()));

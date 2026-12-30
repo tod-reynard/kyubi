@@ -112,6 +112,7 @@ fn a_question_in_the_room_beside_keeps_the_text_out(cx: &mut TestAppContext) {
                 row: RowKey(1),
                 key: "👍".to_owned(),
                 pooled: false,
+                several: None,
                 target: Target {
                     acct: account,
                     room: RoomKey(1),

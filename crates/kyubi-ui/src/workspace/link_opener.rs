@@ -74,6 +74,7 @@ use super::link_address::Address;
 use super::link_browsers::{LinkBrowsers, Listed, Program, for_core};
 use super::navigator_view::id_wrap;
 use super::questions::Answer;
+use super::several_messages::MessageAct;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::accounts::Text;
@@ -614,6 +615,9 @@ impl Workspace {
     /// `timeline::CopyPermalink`: asks the focused timeline's account for
     /// the selected row's permalink and puts it on the clipboard.
     pub(super) fn copy_permalink(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.act_on_ticked(MessageAct::Links, window, cx) {
+            return;
+        }
         // The copy is made once the account has answered, when nothing
         // tells any more who asked for it.
         if self.copy_withheld("Permalink", cx) {

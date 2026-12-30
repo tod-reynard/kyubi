@@ -63,6 +63,21 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "absolute select",
         &["timeline::SelectNextRow", "timeline::SelectPrevRow"],
     ),
+    (
+        "timeline::MarkMessage",
+        "a click on the row's box, or with `ctrl` held",
+        &["timeline::Mark"],
+    ),
+    (
+        "timeline::MarkTo",
+        "a click with `shift` held",
+        &["timeline::Mark"],
+    ),
+    (
+        "timeline::RowAlone",
+        "what a button drawn on a message dispatches before its act",
+        &["timeline::ClearMarks"],
+    ),
     // A press on a link of the document, which hint mode presses too.
     ("media_viewer::OpenLink", "a link's press", &["hint::Start"]),
     (
@@ -163,7 +178,7 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
     ),
     (
         "members::MarkMember",
-        "a click with `ctrl` held",
+        "a click on the row's box, or with `ctrl` held",
         &["members::Mark"],
     ),
     (

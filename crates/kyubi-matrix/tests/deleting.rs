@@ -214,6 +214,7 @@ impl Fixture {
             reason: Reason::given("spam"),
             agreed,
             yes,
+            unasked: Vec::new(),
         };
         run_batch(&self.client, &self.keys, &self.gate, &batch, stop, &answers).await;
         drop(answers);

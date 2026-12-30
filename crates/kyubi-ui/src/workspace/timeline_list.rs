@@ -856,6 +856,7 @@ impl Workspace {
             self.lists.restore(panel, anchor, &rows, &batch.carried);
         }
         for panel in panels {
+            self.relist_messages(panel, &rows, &batch.carried);
             let to = selection_after(&before, &rows, self.selected_key(panel));
             self.settle_selection(panel, &rows, to, false, cx);
         }
@@ -938,6 +939,11 @@ impl Workspace {
             }
             if let Some(pending) = ui.confirm.as_mut() {
                 moved(&mut pending.row);
+                pending.several.iter_mut().for_each(moved);
+            }
+            if let Some(PendingSend::React { several, .. }) = ui.send_confirm.as_mut() {
+                let rows = several.iter_mut().flat_map(|all| &mut all.rows);
+                rows.for_each(moved);
             }
             if let Some(
                 PendingSend::Text {
@@ -981,6 +987,8 @@ impl Workspace {
         self.carry_viewer((account, room), &moved, cx);
         self.source.carry(account, room, carried);
         self.reports.carry(account, room, carried);
+        self.tasks.carry(account, room, carried);
+        self.deleting.carry(account, room, carried);
     }
 
     /// A gate or a setting may have changed what the rows of `account`'s
@@ -1001,6 +1009,7 @@ impl Workspace {
             self.selection_to_runs(account, room, cx);
             let rows = self.list_rows(account, room, cx);
             let keys: Vec<u64> = rows.iter().map(|r| r.key).collect();
+            self.relist_messages(panel, &rows, &HashMap::new());
             let to = selection_after(&keys, &rows, self.selected_key(panel));
             self.settle_selection(panel, &rows, to, false, cx);
             if let Some(shown) = self.lists.panels.get_mut(&panel) {
@@ -1097,6 +1106,7 @@ impl Workspace {
         if step.is_a_jump() {
             self.keep_earlier(panel, before);
         }
+        self.message_chosen(panel, &rows);
         let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
         self.readers.point_out(panel, false);
         self.reader_acted(panel, cx);
@@ -1137,11 +1147,28 @@ impl Workspace {
         }
     }
 
+    /// Selects `key` in timeline panel `panel` as [`Self::show_key`] does,
+    /// because the user chose it: an open range of ticks is over (D1010).
+    pub(super) fn select_key(
+        &mut self,
+        panel: PanelId,
+        key: RowKey,
+        by: AskedBy,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let shown = self.show_key(panel, key, by, cx);
+        if shown && let PanelKind::Timeline(account, room) = self.panel_kind(panel) {
+            let rows = self.list_rows(account, room, cx);
+            self.message_chosen(panel.raw(), &rows);
+        }
+        shown
+    }
+
     /// Selects `key` in timeline panel `panel`, where the core finds a row
     /// of it the selection may rest on (TL-4), reveals it and steps the
     /// watch, whose request goes at once where `by` is the press itself. Says
     /// whether it found one; nothing changes when it did not.
-    pub(super) fn select_key(
+    pub(super) fn show_key(
         &mut self,
         panel: PanelId,
         key: RowKey,

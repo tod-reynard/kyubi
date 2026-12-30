@@ -386,6 +386,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     use crate::workspace::forward_actions as forward;
     use crate::workspace::identity_actions as identity;
     use crate::workspace::message_edit_actions as edits;
+    use crate::workspace::message_ticks_actions as ticks;
     use crate::workspace::search_actions as search;
     use crate::workspace::unsent_actions as unsent;
     const WS: &str = "Workspace && !Input";
@@ -754,6 +755,19 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("tab", accounts::composer::Accept::default(), COMPLETING),
         bare("@", accounts::MentionSender, ROW),
         bare("@", accounts::MentionSender, THREAD_ROW),
+    ]);
+    // Ticking messages, to act on several (ui-and-keyboard.md, Selecting
+    // several; D1010, D1011).
+    rows.extend([
+        bare("x", ticks::Mark, ROW),
+        yields("space", ticks::Mark, ROW),
+        standard("secondary-shift-x", ticks::Mark, ROW),
+        bare("shift-j", ticks::MarkNext, ROW),
+        all("shift-down", ticks::MarkNext, ROW),
+        bare("shift-k", ticks::MarkPrev, ROW),
+        all("shift-up", ticks::MarkPrev, ROW),
+        all("secondary-a", ticks::MarkAll, ROW),
+        all("escape", ticks::ClearMarks, "Timeline && ticked && !Input"),
     ]);
     // Editing and deleting the selected message (ui-and-keyboard.md, Default
     // keymap: TimelineEvent; D250), and the question before a deletion,
@@ -1554,15 +1568,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::members_actions as members;
         use crate::workspace::tasks_actions as tasks;
         const MEMBERS: &str = "Members && !Input && !chat_asking";
+        const TICKED: &str = "Members && ticked && !Input && !chat_asking";
         // Elsewhere among the members `u` and `shift-u` open a profile.
-        const MARKED: &str = "Members && members_marked && !Input && !chat_asking";
         const BANNED: &str = "Members && members_banned && !Input && !chat_asking";
         const ASKING: &str = "Acting && !Input";
         const FIELD: &str = "ActingField > Input";
         rows.extend([
             bare("x", members::Mark, MEMBERS),
+            yields("space", members::Mark, MEMBERS),
+            standard("secondary-shift-x", members::Mark, MEMBERS),
+            bare("shift-j", members::MarkNext, MEMBERS),
+            all("shift-down", members::MarkNext, MEMBERS),
+            bare("shift-k", members::MarkPrev, MEMBERS),
+            all("shift-up", members::MarkPrev, MEMBERS),
             all("secondary-a", members::MarkAll, MEMBERS),
-            bare("u", members::ClearMarks, MARKED),
+            bare("u", members::ClearMarks, TICKED),
+            // Before the sidebar gives the keys back to the messages.
+            all("escape", members::ClearMarks, TICKED),
             bare("a", members::LetIn, MEMBERS),
             bare("shift-x", members::Remove, MEMBERS),
             bare("shift-b", members::Ban, MEMBERS),

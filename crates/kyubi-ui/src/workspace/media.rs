@@ -41,6 +41,7 @@ use super::key_tip::Words;
 use super::previews::in_words;
 use super::rich_rows::HIDDEN_LINK;
 use super::rich_rows::actions::OpenLink;
+use super::several_messages::MessageAct;
 use super::status::StatusLine;
 use super::tasks::{About, What};
 use super::texts::claims_text;
@@ -175,10 +176,15 @@ pub(super) struct MediaUi {
     saves: HashMap<Place, Saving>,
     /// The folder a file was last saved to, while kyubi runs.
     folder: Option<PathBuf>,
-    writes: Writes,
+    pub(super) writes: Writes,
 }
 
 impl MediaUi {
+    /// Notes the folder that files are saved to now.
+    pub(super) fn saves_to(&mut self, folder: PathBuf) {
+        self.folder = Some(folder);
+    }
+
     /// Ends what is still being fetched for a removed account. A file that
     /// is there already is saved: the user is being asked where it goes, and
     /// an answer that did nothing would mislead.
@@ -374,6 +380,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if *action == actions::Save::default() && self.act_on_ticked(MessageAct::Save, window, cx) {
+            return;
+        }
         let found =
             self.find_message(action.panel, action.row)
                 .and_then(|(_, account, room, row)| {

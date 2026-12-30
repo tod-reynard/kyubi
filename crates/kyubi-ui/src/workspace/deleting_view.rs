@@ -19,6 +19,7 @@ use super::labels::moment;
 use super::navigator_view::id_text;
 use super::questions::Answer as Button;
 use super::{Workspace, id_draw};
+use crate::accounts::Reader;
 use crate::scroll::scroll_bar;
 use crate::theme::{RADIUS_CONTROL, fonts, scaled};
 
@@ -46,8 +47,8 @@ fn group_words(group: &Group, stage: Stage, events: bool) -> String {
 }
 
 impl Workspace {
-    /// What the question says under its title.
-    fn deleting_lines(&self, question: &Deleting) -> Vec<String> {
+    /// What the question says under its title, to `reader`.
+    fn deleting_lines(&self, question: &Deleting, reader: Reader) -> Vec<String> {
         let mut lines = Vec::new();
         if question.stage == Stage::Reading {
             return lines;
@@ -77,6 +78,25 @@ impl Workspace {
                 (refused, _) => lines.push(format!(
                     "{refused} of them you may not delete, and they stay."
                 )),
+            }
+        }
+        // Where the rest is tried again too: it may ask for this.
+        if question.offers() {
+            let keys = self.keys_used(question);
+            if !keys.is_empty()
+                && let Some(model) = self.accounts.get(question.account)
+            {
+                let (which, some) = match question.going().all() {
+                    1 => ("It was", "a message"),
+                    _ => ("Some were", "messages"),
+                };
+                lines.push(format!(
+                    "{which} decrypted with keys from {}: the room's members and servers \
+                     will see {} delete {some} it had no key for, which can link the \
+                     accounts.",
+                    self.decrypters(reader, &keys),
+                    model.name(reader),
+                ));
             }
         }
         for (room, failure) in &question.missed {
@@ -116,8 +136,9 @@ impl Workspace {
             Stage::Acting => format!("Deleting {amount} in {place}"),
             Stage::Finished => format!("Delete {amount} in {place}: not all done"),
         };
-        let lines = self.deleting_lines(question);
-        let label = format!("{title} As {}. {}", model.label, lines.join(" "));
+        let lines = self.deleting_lines(question, Reader::Eye);
+        let said = self.deleting_lines(question, Reader::Tree).join(" ");
+        let label = format!("{title} As {}. {said}", model.label);
         let listed = (!question.groups.is_empty())
             .then(|| self.render_deleting_list(p, &base, question, cx));
         Some(

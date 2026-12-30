@@ -149,6 +149,9 @@ pub enum Failure {
     /// The key names no person.
     #[error("no such person")]
     UnknownPerson,
+    /// The message, or the reaction to it, is not there any more.
+    #[error("the message is not there any more")]
+    NoSuchMessage,
     /// What the room holds now could not be read, so nothing was sent.
     #[error("the room's settings could not be read")]
     Unreadable,
@@ -200,6 +203,7 @@ impl Failure {
         match self {
             Self::UnknownRoom => "unknown_room",
             Self::UnknownPerson => "unknown_person",
+            Self::NoSuchMessage => "no_such_message",
             Self::Unreadable => "unreadable",
             Self::NotAllowed => "not_allowed",
             Self::TooManyTries => "too_many_tries",
@@ -1613,6 +1617,17 @@ impl Moderation {
             drop(answers);
             parts.invited(&invited).await;
         });
+    }
+
+    /// Has `work` steer by the account's turns, on a task of its own that
+    /// ends with the account: another module's list of requests.
+    pub(super) fn begin<F: Future<Output = ()> + Send + 'static>(
+        &mut self,
+        stop: Stop,
+        work: impl FnOnce(Stop) -> F,
+    ) {
+        let work = work(stop.at(&self.turns));
+        self.spawn(work);
     }
 
     /// What it takes to send the encrypted state of a room again.

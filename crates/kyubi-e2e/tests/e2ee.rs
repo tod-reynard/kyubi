@@ -3075,7 +3075,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| {
             Command::Pins(PinCommand::Pin {
                 room: at_b,
-                row,
+                rows: vec![row],
                 confirmed: false,
                 done,
             })
@@ -3089,7 +3089,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .ask(|done| {
             Command::Pins(PinCommand::Unpin {
                 room: at_b,
-                row,
+                rows: vec![row],
                 confirmed: false,
                 done,
             })

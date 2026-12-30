@@ -67,6 +67,7 @@ use super::rich_rows::as_said;
 use super::row_actions::{Act, Pointed};
 use super::runs::{self, LastRuns, Run};
 use super::send_as::{PendingSend, SEND_WAITS, SendNumber, UNCONFIRMED};
+use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::stickers::Sticker;
@@ -1011,7 +1012,7 @@ impl Global for Hosts {}
 struct Host;
 
 /// The workspace of `window`, which hosts its modules' views.
-fn workspace_of(window: &Window, app: &App) -> Result<Entity<Workspace>, HostError> {
+pub(super) fn workspace_of(window: &Window, app: &App) -> Result<Entity<Workspace>, HostError> {
     let id = window.window_handle().window_id();
     app.try_global::<Hosts>()
         .and_then(|h| h.0.get(&id).cloned())
@@ -1934,6 +1935,16 @@ impl Workspace {
             }
             // The pins and reporting modules' requests (`pins.rs`,
             // `reporting.rs`).
+            (HostRequest::PinSelected | HostRequest::UnpinSelected, PanelKind::Timeline(..))
+                if self.pins_ticked(request, panel.raw(), window, cx) =>
+            {
+                Ok(())
+            }
+            (HostRequest::ReportSelectedEvent, PanelKind::Timeline(..))
+                if self.act_on_ticked(MessageAct::Report, window, cx) =>
+            {
+                Ok(())
+            }
             (
                 HostRequest::PinSelected | HostRequest::UnpinSelected,
                 PanelKind::Timeline(account, room),
@@ -2767,7 +2778,7 @@ impl Workspace {
                 let by = self.root_decrypter(reader, account, room, thread);
                 Some((
                     POOLED_THREAD_REPLY,
-                    super::row_actions::confirm_text(&Act::Reply, label, &by),
+                    super::row_actions::confirm_text(&Act::Reply, 1, label, &by),
                 ))
             }
             ThreadWaiting::Reaction { reaction, asks } => {
@@ -3138,6 +3149,7 @@ impl Workspace {
                             .filter(|(at, _)| places.get(*at).is_some_and(Option::is_some))
                             .map(|(at, r)| RowSnap {
                                 key: r.key.0,
+                                ticked: false,
                                 sender: r.sender.map(|s| s.0),
                                 own: r.own,
                                 state: match r.send_state {

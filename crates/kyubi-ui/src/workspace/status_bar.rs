@@ -239,6 +239,10 @@ pub(super) enum Lead {
     WriteInThread,
     /// To a reply to the selected message.
     Reply,
+    /// Ticks the selected member, to act on several.
+    Select,
+    /// Ticks the selected message, to act on several (D1011).
+    SelectMessage,
     /// Sends the draft.
     Send,
     /// Back to the messages.
@@ -257,10 +261,12 @@ pub(super) enum Lead {
 
 impl Lead {
     /// In the order they are named.
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 12] = [
         Self::Write,
         Self::WriteInThread,
         Self::Reply,
+        Self::Select,
+        Self::SelectMessage,
         Self::Send,
         Self::Messages,
         Self::Normal,
@@ -276,6 +282,8 @@ impl Lead {
         Some(match self {
             Self::Write => Box::new(accounts::FocusComposer),
             Self::Reply => Box::new(accounts::Reply),
+            Self::Select => Box::new(super::members::actions::Mark),
+            Self::SelectMessage => Box::new(super::message_ticks::actions::Mark),
             Self::Send => Box::new(accounts::composer::Send::default()),
             // `escape` stays in the composer there (D568).
             Self::Messages if crate::keymap::preset(cx) == KeymapPreset::Standard => {
@@ -298,6 +306,7 @@ impl Lead {
         match self {
             Self::Write | Self::WriteInThread => "write",
             Self::Reply => "reply",
+            Self::Select | Self::SelectMessage => "select",
             Self::Send => "send",
             Self::Messages => "messages",
             Self::Normal => "normal",
@@ -313,6 +322,7 @@ impl Lead {
             Self::Write => "Write a message",
             Self::WriteInThread => "Write a reply in the thread",
             Self::Reply => "Reply to the selected message",
+            Self::Select | Self::SelectMessage => "Select this one, to act on several",
             Self::Send => "Send the message",
             Self::Messages => "Go to the messages",
             Self::Normal => "Go to Vim's Normal mode",
@@ -482,7 +492,12 @@ impl Workspace {
         Lead::ALL
             .into_iter()
             .filter(|lead| match lead {
-                Lead::Reply => self.active_list(panel).is_none() && self.selected_row().is_some(),
+                Lead::Reply | Lead::SelectMessage => {
+                    self.active_list(panel).is_none() && self.selected_row().is_some()
+                }
+                Lead::Select => {
+                    self.members_have_boxes(panel) && self.members_selected(panel).is_some()
+                }
                 Lead::OpenThread => {
                     let focused = self.panel_kind(self.layout.focused_panel());
                     (matches!(focused, PanelKind::ThreadList(..))

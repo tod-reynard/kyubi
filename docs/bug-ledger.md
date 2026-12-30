@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 235: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B504, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B742, B746, B748, B757, B780, B782, B801, B820, B821, B920, B930, B931, B934, B935, B936, B961, B962, B963, B964, B965, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1071, B1073, B1100, B1116, B1181, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1269, B1272, B1412, B1413 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 244: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B504, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B742, B746, B748, B757, B780, B782, B801, B820, B821, B920, B930, B931, B934, B935, B936, B961, B962, B963, B964, B965, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1071, B1073, B1100, B1116, B1161, B1162, B1164, B1165, B1166, B1167, B1169, B1181, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1269, B1272, B1412, B1413, B1420, B1421 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 66: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B505, B512, B740, B747, B1011, B1017, B1091, B1092, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 31: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B1112, B1117, B1185, B1260, B1261, B1262, B1263, B1264, B1267, B1268 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 14: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -84,7 +84,7 @@ found is answered under I or V, which would have come before it.
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 8: B89, B94, B165, B166, B168, B170, B357, B641 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 4: B95, B171, B172, B689 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
-| Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 7: B178, B340, B341, B342, B343, B348, B1183 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
+| Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 9: B178, B340, B341, B342, B343, B348, B1160, B1163, B1183 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 2: B1030, B1207 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 
@@ -14243,6 +14243,177 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: each command gets its turn where
   the actor takes it (`device::Turns`).
 
+### B1160. 2026-12-26, a member's box took no click
+
+- **Found by**: the owner, using the app.
+- **Where**: `kyubi-ui`'s `workspace/members.rs`, unverified shell.
+- **What goes wrong**: once a member was marked, every row showed a box,
+  drawn as the boxes elsewhere that are clicked. A click on one selected
+  the row and ticked nothing; only `secondary` or `shift` and a click
+  did, and nothing on the screen said so.
+- **Since**: the marks of the member list (D473).
+- **Would have caught it first**: the accessibility contract
+  ([Y](#checks-the-entries-call-for)), had the box been drawn with a
+  role: what can be pressed has a click. It was a picture without one,
+  which no check can tell from a mark.
+- **Regression test**: `boxes_are_clicked`.
+- **Fixed by**: this entry's commit: the box is a button that ticks its
+  row (D1010).
+
+### B1161. 2026-12-26, unpinning several messages unpinned another one
+
+- **Found by**: the shell review (D90) of the acts on several messages
+  (D1011), before they landed.
+- **Where**: `kyubi-ui`'s `workspace/message_ticks.rs`, unverified
+  shell.
+- **What goes wrong**: an entry of the pinned list was selected, then
+  messages were ticked with their boxes. Unpin took the entry and left
+  the ticked messages pinned.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)): an act takes what the panel says
+  is selected or ticked, whatever was selected before.
+- **Regression test**: `ticks_take_over_from_the_pinned_list`.
+- **Fixed by**: this entry's commit: a tick leaves the pinned list's
+  entry, as a click on a message does.
+
+### B1162. 2026-12-26, reports went out after reporting was switched off
+
+- **Found by**: the shell review (D90) of the acts on several messages
+  (D1011), before they landed.
+- **Where**: `kyubi-ui`'s `workspace/message_tasks.rs`, unverified
+  shell.
+- **What goes wrong**: the reports of several messages that were paused
+  went on, and those that were left were sent by "Try again", though the
+  user had switched reporting off meanwhile (D650).
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a feature switched off
+  between any two steps, judged by D650: no command of a feature that is
+  off reaches an account.
+- **Regression test**: `no_report_goes_out_once_reporting_is_off`.
+- **Fixed by**: this entry's commit: switching it off cancels them, and
+  trying again is refused.
+
+### B1163. 2026-12-26, a screen reader was told a sender's ID
+
+- **Found by**: the shell review (D90) of the acts on several messages
+  (D1011), before they landed.
+- **Where**: `kyubi-ui`'s `workspace/message_tasks.rs`, unverified
+  shell.
+- **What goes wrong**: a step of a background task about a message of
+  somebody without a name was labelled with their user ID.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the accessibility contract
+  ([Y](#checks-the-entries-call-for)), over a task about somebody
+  without a name: no label holds an identifier. No view test drew one.
+- **Regression test**: `a_step_tells_a_screen_reader_no_id`.
+- **Fixed by**: this entry's commit: the label says "Someone without a
+  name", and the ID is drawn beside it.
+
+### B1164. 2026-12-26, the question about pooled messages named one of several accounts
+
+- **Found by**: the shell review (D90) of the acts on several messages
+  (D1011), before they landed.
+- **Where**: `kyubi-ui`'s `workspace/row_actions.rs`, unverified shell.
+- **What goes wrong**: with ticked messages that two other accounts'
+  keys had decrypted, the question that warns of linking the accounts
+  (D46) named the first alone, and the answer counted for both.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over rows of several decrypting
+  accounts: every account a confirmation counts for is in the question
+  that was drawn.
+- **Regression test**: `the_question_names_every_account`.
+- **Fixed by**: this entry's commit: it names them all, and offers to
+  open the room as another account only where there is one.
+
+### B1165. 2026-12-26, trying again could lose a background task
+
+- **Found by**: the shell review (D90) of the acts on several messages
+  (D1011), before they landed.
+- **Where**: `kyubi-ui`'s `workspace/message_tasks.rs`, unverified
+  shell.
+- **What goes wrong**: the task left the list before the account had
+  taken the rest. Where the room asks which account sends, the rest was
+  refused, no question was shown, and the task was gone. Messages that
+  were not loaded any more were left out without a word.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an account that refuses any
+  command: a task that is offered to be tried again is listed until its
+  rest is.
+- **Regression test**: `trying_again_asks_and_loses_nothing`.
+- **Fixed by**: this entry's commit: it comes back unless its rest
+  begins, the room's panel asks, and messages that are not there stay in
+  it as not done.
+
+### B1166. 2026-12-26, files could be listed for an account that had left
+
+- **Found by**: the shell review (D90) of the acts on several messages
+  (D1011), before they landed.
+- **Where**: `kyubi-ui`'s `workspace/message_tasks.rs`, unverified
+  shell.
+- **What goes wrong**: an account was removed, or moved to another
+  profile, while the dialog that asks for a folder was open. The files'
+  names were then listed as a task in the window it had left.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an account removed between
+  any two steps, a dialog of the OS among them: no state names an
+  account that is not there.
+- **Regression test**: none: the walk's own rule, and the test
+  platform's dialog is answered in one step.
+- **Fixed by**: this entry's commit: whether the account is still there
+  is asked again after each wait.
+
+### B1167. 2026-12-26, a timeline built again kept messages from being deleted
+
+- **Found by**: reading how the question about the selected messages
+  (D1011) names them, before it landed.
+- **Where**: `kyubi-matrix`'s `account/deleting.rs` and `kyubi-ui`'s
+  `workspace/deleting.rs` and `tasks.rs`, unverified shell.
+- **What goes wrong**: a message was named by its row's key until its
+  request went out. After a gap in the sync the timeline is built again
+  and its rows get new keys, so the messages that were still to go were
+  "not here any more", in the question, while the others were being
+  deleted, and when the rest was tried again.
+- **Since**: the change itself; it never landed. `/delete` names events,
+  so it was never affected.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a timeline built again
+  between any two steps: what a question asks about and what is then
+  asked of the account are the same messages.
+- **Regression test**: `a_timeline_built_again_changes_no_message` in
+  `kyubi-ui`, and `a_row_takes_its_edits_along` in `kyubi-matrix`,
+  during whose run the timeline is built again.
+- **Fixed by**: this entry's commit: the account looks its events up
+  once, as the run begins, also by the key a row had before, and the
+  question and the task follow the rows.
+
+### B1169. 2026-12-26, a message that another account's keys decrypted late was deleted without saying so
+
+- **Found by**: the shell review (D90) of deleting the selected messages
+  (D1011), before it landed.
+- **Where**: `kyubi-ui`'s `workspace/deleting.rs`, unverified shell.
+- **What goes wrong**: whether another account's keys decrypted a
+  message was looked at once, as the question opened. One that they
+  decrypted while it was open was not named in it, and yet deleted: the
+  room can then tell that this account read what it had no key for
+  (KS-24).
+- **Since**: the change itself; it never landed. `/delete` picks by
+  sender and time, not by what the account has read.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with rows that change between any
+  two steps: what a question says of a message is what its row says as
+  it is answered.
+- **Regression test**: `keys_that_come_later_are_named_too`. The
+  account's own look at its rows as the run begins has none, since a
+  message from the pool needs two accounts with encryption.
+- **Fixed by**: this entry's commit: the question reads the rows as they
+  are, and the account looks once more as the run begins and asks again
+  about what the user was not told.
+
 ### B1180. 2026-12-26, two settings of the timeline do nothing
 
 - **Found by**: the owner using the app.
@@ -15610,3 +15781,47 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: all fetched deletions are handed
   on, the task waits up to ten seconds without holding the list, and a
   stop lets it finish for up to two.
+
+### B1420. 2026-12-26, edits of some selected messages stayed when they were deleted
+
+- **Found by**: the shell review (D90) of deleting the selected messages
+  (D1011), before it landed.
+- **Where**: `kyubi-matrix`'s `account/deleting.rs` and `kyubi-ui`'s
+  `workspace/deleting.rs`, unverified shell.
+- **What goes wrong**: the edits of a message were deleted only if its
+  row said "edited" as the question opened. A message that was edited
+  since, or that the account cannot decrypt, lost its first wording and
+  kept the later ones readable for whoever asks for them.
+- **Since**: the change itself; it never landed. `/delete` finds the
+  edits in the history itself.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with rows that change between any
+  two steps, over an account that answers from a kept history: of a
+  message that is said to be deleted, no event with its text is left.
+- **Regression test**: `a_row_takes_its_edits_along`, whose rows say
+  nothing of edits any more.
+- **Fixed by**: this entry's commit: the edits of every selected message
+  are looked up once it is deleted.
+
+### B1421. 2026-12-26, a menu about what was selected acted on the row under it
+
+- **Found by**: another agent, who met the same case in the navigator
+  while building several rooms on these ticks (D1020), before it landed;
+  reproduced here in the member list and the timeline.
+- **Where**: `kyubi-ui`'s `workspace/context_menu.rs`, unverified shell.
+- **What goes wrong**: a menu opened with the keys is about everything
+  ticked, wherever the selection is. Where all of that left the list
+  while the menu was open, choosing an entry first selected the menu's
+  row. That is a step of the user's, which ends that the ticks are lost
+  (TC-9), so the act took this one row: a ban asked about somebody who
+  was never ticked, and a quick reaction went out without a question.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a list that loses rows while
+  a menu is open: a press acts on what the menu said it is about, or on
+  nothing.
+- **Regression test**: `a_menu_of_people_who_left_is_about_nobody`,
+  `a_menu_of_messages_that_are_gone_does_nothing`.
+- **Fixed by**: this entry's commit: a menu remembers whether it was
+  opened about what is ticked, and its entries do nothing once that is
+  not so any more.

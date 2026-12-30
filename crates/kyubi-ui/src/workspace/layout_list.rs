@@ -20,14 +20,14 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use super::Workspace;
 use super::key_tip::key_cap;
+use super::tick::{tick_box, whole};
 use crate::a11y::Pressable as _;
 use crate::actions::{self, layouts};
 use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::palette::fold;
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, Tokens, row_height, scaled,
-    shape::Depth as _, spaced,
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled, shape::Depth as _, spaced,
 };
 
 /// The height of a row.
@@ -656,16 +656,7 @@ impl LayoutList {
         const LABEL: &str = "Keep the rooms open in it";
         let t = &self.tokens;
         let on = self.rooms;
-        let mark = div()
-            .flex_none()
-            .size(scaled(15.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(RADIUS_SMALL)
-            .border(OUTLINE)
-            .border_color(if on { t.accent } else { t.border })
-            .when(on, |d| d.child(icon(Icon::Check, 11.).text_color(t.accent)));
+        let mark = tick_box(&self.tokens, whole(on), false);
         let field = self.input.read(cx).focus_handle(cx);
         let keys = crate::a11y::shortcut(&layouts::ToggleRooms, &field, window, cx);
         let list = cx.entity().downgrade();

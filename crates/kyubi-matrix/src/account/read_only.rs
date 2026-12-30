@@ -44,6 +44,7 @@ use super::knocking::{KnockCommand, KnockError};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
+use super::message_acts::{MessagesAct, MessagesCommand};
 use super::moderation::ModerationCommand;
 use super::new_room::CreateError;
 use super::person::PersonCommand;
@@ -221,6 +222,11 @@ fn asks(command: &Command) -> Asks<'_> {
         }),
         // A report goes to the homeserver, so no member's identity holds it back.
         Command::Report(_) => Asks::Account(Act::Report), // not into the room
+        // Asked again before each request: the user can pause them.
+        Command::Messages(MessagesCommand { room, act, .. }) => match act {
+            MessagesAct::React { .. } => Asks::Room(Act::Reaction, Outgoing::Reaction, *room, LookupFor::Room),
+            MessagesAct::Report { .. } => Asks::Account(Act::Report),
+        },
         Command::RequestVerification { .. }
         | Command::RequestOwnVerification { .. }
         | Command::RequestMemberVerification { .. }
@@ -737,6 +743,7 @@ fn refuse(command: Command, why: HeldBack) {
         | Command::React { done, .. } => done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::SendSticker(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::ChangeMessage(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
+        Command::Messages(command) => command.done.send(Err(SendError::HeldBack(why))).is_ok(),
         Command::Polls(command) => {
             command.refuse(SendError::HeldBack(why));
             true

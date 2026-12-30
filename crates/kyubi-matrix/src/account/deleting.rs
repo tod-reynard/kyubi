@@ -204,9 +204,9 @@ pub enum Which {
         by: UserKey,
         /// Whether the account sent it.
         own: bool,
-        /// Whether the row says that it was edited. Its edits, which are
-        /// its sender's, are then looked up and deleted behind it.
-        edited: bool,
+        /// Whether the user was told that another account's keys decrypted
+        /// it, where they did (KS-24).
+        pooled: bool,
     },
 }
 
@@ -240,22 +240,40 @@ impl Which {
         }
     }
 
-    /// The sender of the edits to look up.
+    /// The sender of the edits to look up. Whatever the row says: it may
+    /// have been edited since, and one the account cannot read says nothing.
+    /// A search has found the edits itself.
     const fn edits_of(&self) -> Option<UserKey> {
         match self {
-            Self::Row {
-                by, edited: true, ..
-            } => Some(*by),
-            Self::Found(_) | Self::Row { .. } => None,
+            Self::Row { by, .. } => Some(*by),
+            Self::Found(_) => None,
         }
     }
 
-    fn event(&self, keys: &Keys) -> Option<OwnedEventId> {
+    /// Whether it is a row that the user agreed to delete without having
+    /// been told of another account's keys.
+    pub(super) const fn is_untold(&self) -> bool {
+        matches!(self, Self::Row { pooled: false, .. })
+    }
+
+    /// Moves a row of `at` to the one that now stands for its message, where
+    /// `to` knows one.
+    pub fn carry(&mut self, at: RoomKey, to: impl Fn(RowKey) -> Option<RowKey>) {
+        if let Self::Row { room, row, .. } = self
+            && *room == at
+            && let Some(to) = to(*row)
+        {
+            *row = to;
+        }
+    }
+
+    pub(super) fn event(&self, keys: &Keys) -> Option<OwnedEventId> {
         match self {
             Self::Found(found) => Some(found.event.clone()),
             Self::Row { room, row, .. } => keys
                 .event_of(*room, *row)
-                .or_else(|| keys.threaded_event(*room, *row)),
+                .or_else(|| keys.threaded_event(*room, *row))
+                .or_else(|| keys.earlier_event(*room, *row)),
         }
     }
 }
@@ -272,6 +290,9 @@ pub struct Batch {
     pub agreed: Option<usize>,
     /// Whether a command came with `--yes`.
     pub yes: bool,
+    /// The places of rows that another account's keys decrypted since the
+    /// user was asked: each asks again. The account fills it in.
+    pub unasked: Vec<usize>,
 }
 
 impl std::fmt::Debug for Batch {
@@ -673,10 +694,11 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// Deletes one message, and its edits where it takes them along.
-    async fn one(&mut self, at: usize, which: &Which) -> Answer {
+    /// Deletes one message, `event`, and its edits where it takes them
+    /// along.
+    async fn one(&mut self, at: usize, which: &Which, event: Option<OwnedEventId>) -> Answer {
         let (room, own) = (which.room(), which.own());
-        let event = match self.delete(at, room, own, |keys| which.event(keys)).await {
+        let event = match self.delete(at, room, own, event).await {
             Ok(event) => event,
             Err(answer) => return answer,
         };
@@ -689,7 +711,7 @@ impl Run<'_> {
         };
         let mut left = None;
         for edit in edits {
-            let deleted = self.delete(at, room, own, |_| Some(edit.clone())).await;
+            let deleted = self.delete(at, room, own, Some(edit)).await;
             match deleted {
                 Ok(_) => {}
                 Err(Answer::Failed(Failure::Stopped)) => {
@@ -702,14 +724,14 @@ impl Run<'_> {
         left.map_or(Answer::Done, Answer::EditsLeft)
     }
 
-    /// Judges the event that `event` gives and deletes it, for place `at` of
-    /// the list. After a pause it is judged again.
+    /// Judges `event` and deletes it, for place `at` of the list; none is a
+    /// message that is not there. After a pause it is judged again.
     async fn delete(
         &mut self,
         at: usize,
         room: RoomKey,
         own: bool,
-        event: impl Fn(&Keys) -> Option<OwnedEventId>,
+        event: Option<OwnedEventId>,
     ) -> Result<OwnedEventId, Answer> {
         let mut tries = Tries::new(&self.stop, vec![at]);
         // The same for every try: the homeserver then takes a second one
@@ -722,7 +744,6 @@ impl Run<'_> {
                     .check_room(wrong_account::Act::Message, room)
                     .await?;
                 let room = room_of(self.client, self.keys, room)?;
-                let event = event(self.keys);
                 let rights = RedactRights::read(&room).await;
                 let step = delete_step(
                     at,
@@ -733,27 +754,27 @@ impl Run<'_> {
                     self.batch.agreed,
                     self.batch.yes,
                 );
-                Ok::<_, Failure>((step, room, event))
+                Ok::<_, Failure>((step, room))
             }
             .await;
-            let (permit, room, event) = match judged.map_err(Answer::Failed)? {
-                (DeleteStep::Refuse(refusal), ..) => return Err(Answer::Refused(refusal)),
-                (DeleteStep::Ask, ..) => return Err(Answer::Asks),
-                (DeleteStep::Do(permit), room, Some(event)) => (permit, room, event),
-                (DeleteStep::Do(_), _, None) => {
-                    return Err(Answer::Refused(DeleteRefusal::Gone));
-                }
+            let (permit, room) = match judged.map_err(Answer::Failed)? {
+                (DeleteStep::Refuse(refusal), _) => return Err(Answer::Refused(refusal)),
+                (DeleteStep::Ask, _) => return Err(Answer::Asks),
+                (DeleteStep::Do(permit), room) => (permit, room),
+            };
+            let Some(event) = &event else {
+                return Err(Answer::Refused(DeleteRefusal::Gone));
             };
             if permit.at() != at {
                 return Err(Answer::Asks);
             }
             // An edit that still waits here would bring the text back.
-            if own && let Err(_queue) = drop_edits(&room, &event).await {
+            if own && let Err(_queue) = drop_edits(&room, event).await {
                 return Err(Answer::Failed(Failure::Unreadable));
             }
-            let sent = self.redact(&room, &event, &id, &mut tries).await;
+            let sent = self.redact(&room, event, &id, &mut tries).await;
             if let Sent::Got(()) = sent.map_err(Answer::Failed)? {
-                return Ok(event);
+                return Ok(event.clone());
             }
         }
     }
@@ -780,7 +801,7 @@ impl Run<'_> {
 
     /// The edits of a message that is deleted: they keep its text. Anybody
     /// can send an event that says it edits this one, so only those of `by`,
-    /// its sender, whom the core judged, count (inventory row 68).
+    /// its sender, whom the core judged, count (inventory row 69).
     async fn edits(
         &mut self,
         room: RoomKey,
@@ -838,6 +859,9 @@ pub async fn run_batch(
     stop: Stop,
     answers: &mpsc::UnboundedSender<(usize, Answer)>,
 ) {
+    // A row's key is its message's only until the timeline is built again,
+    // which may happen while the others go.
+    let events: Vec<_> = batch.list.iter().map(|which| which.event(keys)).collect();
     let mut run = Run {
         client,
         keys,
@@ -846,11 +870,13 @@ pub async fn run_batch(
         stop,
     };
     let (mut done, mut failed) = (0_usize, 0_usize);
-    for (at, which) in batch.list.iter().enumerate() {
+    for (at, (which, event)) in batch.list.iter().zip(events).enumerate() {
         let answer = if run.stop.asked() {
             Answer::Failed(Failure::Stopped)
+        } else if batch.unasked.contains(&at) {
+            Answer::Asks
         } else {
-            run.one(at, which).await
+            run.one(at, which, event).await
         };
         match answer {
             Answer::Done => done += 1,
@@ -874,7 +900,7 @@ mod tests {
     use matrix_sdk::ruma::{event_id, room_id, user_id};
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk::test_utils::wiremock::matchers::path_regex;
-    use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+    use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
     use matrix_sdk_test::JoinedRoomBuilder;
     use serde_json::json;
 
@@ -984,29 +1010,46 @@ mod tests {
             edit("$new", ben.as_str(), false),
             edit("$old", ben.as_str(), true),
         ] });
-        Mock::given(path_regex("/relations/[^/]+/m.replace$"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(edits))
-            .mount(server.server())
-            .await;
-        Mock::given(path_regex("/redact/"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "event_id": "$r" })))
-            .mount(server.server())
-            .await;
+        for (event, edits) in [("first", edits), ("second", json!({ "chunk": [] }))] {
+            Mock::given(path_regex(format!("/relations/[^/]*{event}/m.replace$")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(edits))
+                .mount(server.server())
+                .await;
+        }
         let keys = Keys::default();
+        // The timeline is built again as the first is deleted.
+        let (again, at) = (keys.clone(), keys.room(room));
+        Mock::given(path_regex("/redact/"))
+            .respond_with(move |_: &Request| {
+                again.carry(at, event_id!("$second"), RowKey(9));
+                ResponseTemplate::new(200).set_body_json(json!({ "event_id": "$r" }))
+            })
+            .mount(server.server())
+            .await;
         let gate = ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None);
         keys.carry(keys.room(room), event_id!("$first"), RowKey(1));
-        let row = |row, edited| Which::Row {
+        // The third is the row that stood for it when the user agreed.
+        keys.carry(keys.room(room), event_id!("$second"), RowKey(3));
+        keys.carry(keys.room(room), event_id!("$second"), RowKey(8));
+        keys.carry(keys.room(room), event_id!("$third"), RowKey(4));
+        let row = |row| Which::Row {
             room: keys.room(room),
             row,
             by: keys.user(ben),
             own: false,
-            edited,
+            pooled: false,
         };
         let batch = Batch {
-            list: vec![row(RowKey(1), true), row(RowKey(2), false)],
+            list: vec![
+                row(RowKey(1)),
+                row(RowKey(2)),
+                row(RowKey(3)),
+                row(RowKey(4)),
+            ],
             reason: None,
-            agreed: Some(2),
+            agreed: Some(4),
             yes: false,
+            unasked: vec![3],
         };
         let (answers, mut heard) = mpsc::unbounded_channel();
         let (_stopper, stop) = stopper();
@@ -1014,6 +1057,8 @@ mod tests {
         assert_eq!(heard.recv().await, Some((0, Answer::Done)));
         let gone = Answer::Refused(DeleteRefusal::Gone);
         assert_eq!(heard.recv().await, Some((1, gone)));
+        assert_eq!(heard.recv().await, Some((2, Answer::Done)));
+        assert_eq!(heard.recv().await, Some((3, Answer::Asks)));
         let requests = server.received_requests().await.expect("they are kept");
         let deleted: Vec<String> = requests
             .iter()
@@ -1022,6 +1067,6 @@ mod tests {
                 Some(event.split('/').next()?.replace("%24", "$"))
             })
             .collect();
-        assert_eq!(deleted, ["$first", "$new"]);
+        assert_eq!(deleted, ["$first", "$new", "$second"]);
     }
 }

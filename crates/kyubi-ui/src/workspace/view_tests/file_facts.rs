@@ -22,7 +22,7 @@ use kyubi_matrix::account::members::{ChatError, ChatOutcome, MembersCommand};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
 use kyubi_matrix::account::reach::{OwnAsked, ReachStep};
 use kyubi_matrix::account::rows::{
-    FileKind, RoomKey, RowFile, RowImage, SendState, TimelineRow, UserKey,
+    FileKind, RoomKey, RowFile, RowImage, RowKey, SendState, TimelineRow, UserKey,
 };
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
@@ -628,6 +628,32 @@ fn there_is_nobody_to_tell_of_an_own_picture(cx: &mut TestAppContext) {
     shown.keys("g w");
     assert!(shown.status().starts_with("Refused"));
     assert_eq!(shown.chats(), 0);
+}
+
+/// The button under an own picture that tells too much asks to delete that
+/// message alone, whatever else is ticked.
+#[gpui::test]
+fn the_button_deletes_its_own_message(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 5);
+    shown.workspace.update(shown.cx, |ws, cx| {
+        let rights = RedactRights {
+            own: true,
+            others: true,
+        };
+        ws.accounts[0].redact_rights.insert(RoomKey(1), rights);
+        cx.notify();
+    });
+    shown.answer(4, FileAnswer::Facts(holds(true, &[TraceKind::Place])));
+    shown.keys("space");
+    let button = format!("metadata.delete-{}-4", shown.panel);
+    shown.click(&button);
+    let panel = shown.panel;
+    shown.workspace.read_with(shown.cx, |ws, cx| {
+        assert!(ws.messages_ticked(panel), "message 5 still is");
+        assert!(ws.edits.is_asking(panel), "one message is asked about");
+        assert_eq!(ws.snapshot(cx).deleting, None);
+        assert_eq!(ws.timeline_ui[&panel].selected, Some(RowKey(4)));
+    });
 }
 
 /// The dashboard's tally counts the account's own files that were looked

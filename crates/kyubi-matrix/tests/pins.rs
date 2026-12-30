@@ -154,19 +154,23 @@ impl Account {
     }
 
     async fn change(&mut self, pin: bool, row: RowKey) -> Result<PinChange, PinError> {
+        self.change_all(pin, vec![row]).await
+    }
+
+    async fn change_all(&mut self, pin: bool, rows: Vec<RowKey>) -> Result<PinChange, PinError> {
         let (done, answer) = pin_reply();
         let room = self.room;
         let command = if pin {
             PinCommand::Pin {
                 room,
-                row,
+                rows,
                 confirmed: false,
                 done,
             }
         } else {
             PinCommand::Unpin {
                 room,
-                row,
+                rows,
                 confirmed: false,
                 done,
             }
@@ -542,7 +546,7 @@ async fn refusals_send_nothing_or_report_the_server() {
         .command(
             PinCommand::Pin {
                 room: a.room,
-                row,
+                rows: vec![row],
                 confirmed: false,
                 done,
             },
@@ -644,7 +648,7 @@ async fn the_pinned_list_arrives_as_rows_and_unpins() {
         .command(
             PinCommand::Unpin {
                 room,
-                row: entry.key,
+                rows: vec![entry.key],
                 confirmed: false,
                 done,
             },

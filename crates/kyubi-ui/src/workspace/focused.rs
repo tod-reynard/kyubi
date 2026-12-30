@@ -1090,6 +1090,7 @@ impl Workspace {
             .filter(|r| !matches!(r.content, RowContent::Virtual(_)))
             .map(|r| RowSnap {
                 key: r.key.0,
+                ticked: false,
                 sender: r.sender.map(|s| s.0),
                 own: r.own,
                 state: match r.send_state {

@@ -28,16 +28,19 @@ use std::fmt::Write as _;
 
 use gpui::{Context, Entity, InteractiveElement, UniformListScrollHandle, Window};
 use gpui_base::input::InputState;
+use kyubi_core::key_pool::{RowAction, needs_confirmation};
 use kyubi_core::sweep::DeleteRefusal;
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::deleting::{Answer, Batch, Outcome, Search, Told, Which};
 use kyubi_matrix::account::moderation::{self, Failure, ModerationCommand, Stopper, stopper};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
 use super::acting::{Target, answer_text, counted};
 use super::reason_field::{chars, reason_field, typed};
+use super::row_actions::provenance;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::tasks::{About, MessagesAct, What, failed_item, with_ways};
@@ -87,6 +90,17 @@ pub(super) struct Message {
     pub(super) edit: bool,
     /// Why the account may not delete it, where that is known.
     pub(super) refused: Option<DeleteRefusal>,
+    /// The other account whose keys decrypted it when it was chosen, where
+    /// the account has none for it (D46).
+    pub(super) keys_of: Option<AcctId>,
+}
+
+/// The other account whose keys decrypted `row`, where a deletion has to
+/// tell the user so (KS-24).
+pub(super) fn decrypted_for(row: &TimelineRow) -> Option<AcctId> {
+    let (whose, by) = provenance(row);
+    let (acct, _) = by.filter(|_| needs_confirmation(RowAction::Delete, whose))?;
+    Some(acct)
 }
 
 /// Which messages are deleted.
@@ -302,6 +316,11 @@ impl Deleting {
         Some((times().min()?, times().max()?))
     }
 
+    /// The messages that go.
+    pub(super) fn goes(&self) -> impl Iterator<Item = &Message> {
+        self.listed.iter().filter(|l| l.goes()).map(|l| &l.message)
+    }
+
     /// Whether the user can agree, or have the rest tried again.
     pub(super) fn offers(&self) -> bool {
         match self.stage {
@@ -471,6 +490,17 @@ impl DeletingUi {
             .is_some_and(|q| !live.contains(&q.panel))
         {
             self.forget();
+        }
+    }
+
+    /// Moves the messages of (`account`, `room`) the question is about to the
+    /// rows that now stand for them, where `carried` names one (by the old
+    /// key, the new).
+    pub(super) fn carry(&mut self, account: usize, room: RoomKey, carried: &HashMap<u64, u64>) {
+        let to = |row: RowKey| carried.get(&row.0).copied().map(RowKey);
+        let question = self.question.as_mut().filter(|q| q.account == account);
+        for listed in question.into_iter().flat_map(|q| &mut q.listed) {
+            listed.message.which.carry(room, to);
         }
     }
 
@@ -700,6 +730,8 @@ impl Workspace {
                 at_ms: found.at_ms,
                 edit: found.edit,
                 refused: found.refused,
+                // It was read by the account itself.
+                keys_of: None,
                 which: Which::Found(found),
             }
         });
@@ -733,13 +765,67 @@ impl Workspace {
         }
     }
 
+    /// The rows of the rooms of `question` that another account's keys
+    /// decrypted, by room and row, and which account: the pool may have
+    /// shown one only after it was chosen.
+    fn pooled_of(&self, question: &Deleting) -> HashMap<(u64, u64), AcctId> {
+        let Some(model) = self.accounts.get(question.account) else {
+            return HashMap::new();
+        };
+        let rows = question.rooms.iter().filter_map(|room| {
+            let rows = model.timelines.get(room)?;
+            Some(rows.iter().map(move |row| (room.0, row)))
+        });
+        rows.flatten()
+            .filter_map(|(room, row)| Some(((room, row.key.0), decrypted_for(row)?)))
+            .collect()
+    }
+
+    /// The other accounts whose keys decrypted any of what `question` has
+    /// deleted, each once.
+    pub(super) fn keys_used(&self, question: &Deleting) -> Vec<AcctId> {
+        let pooled = self.pooled_of(question);
+        let mut all = Vec::new();
+        for message in question.goes() {
+            let now = match &message.which {
+                Which::Row { room, row, .. } => pooled.get(&(room.0, row.0)).copied(),
+                Which::Found(_) => None,
+            };
+            if let Some(acct) = now.or(message.keys_of)
+                && !all.contains(&acct)
+            {
+                all.push(acct);
+            }
+        }
+        all
+    }
+
     /// Has what is left on the list deleted. `agreed` says that the user saw
     /// the list and agreed to it.
     fn run_deleting(&mut self, agreed: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         let run = self.deleting.next();
+        // As the question names them now, which the user agreed to.
+        let pooled = self
+            .deleting
+            .question
+            .as_ref()
+            .map_or_else(HashMap::new, |question| self.pooled_of(question));
         let Some(question) = self.deleting.question.as_mut() else {
             return;
         };
+        for listed in &mut question.listed {
+            let message = &mut listed.message;
+            if let Which::Row {
+                room,
+                row,
+                pooled: told,
+                ..
+            } = &mut message.which
+            {
+                message.keys_of = pooled.get(&(room.0, row.0)).copied().or(message.keys_of);
+                *told = message.keys_of.is_some();
+            }
+        }
         let places: Vec<usize> = question
             .listed
             .iter()
@@ -757,6 +843,7 @@ impl Workspace {
             reason: reason.clone(),
             agreed: agreed.then_some(messages.len()),
             yes: question.yes,
+            unasked: Vec::new(),
         };
         let (mut stopper, stop) = stopper();
         let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();

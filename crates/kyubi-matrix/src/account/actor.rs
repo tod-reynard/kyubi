@@ -81,6 +81,7 @@ use super::crypto::{
     RecoveryStatus, VerificationStep,
 };
 use super::deed::{self, DeedCommand};
+use super::deleting;
 use super::device::{self, RemoveNameCommand, RenameCommand};
 use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
@@ -108,6 +109,7 @@ use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::mentions::{self, DraftText};
+use super::message_acts::{self, MessagesAct, MessagesCommand};
 use super::message_index::MessageIndex;
 use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
 use super::network_map::{self, NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse};
@@ -906,6 +908,9 @@ pub enum Command {
     RoomPreview(PreviewCommand),
     /// A search of the account's messages (`super::search`, D360, D361).
     Search(SearchCommand),
+    /// Do one thing to several messages of a room, one request after the
+    /// other (`super::message_acts`, D1011).
+    Messages(MessagesCommand),
     /// Send a report to the account's homeserver (features-and-mscs.md,
     /// Reporting).
     Report(ReportCommand),
@@ -4032,7 +4037,13 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor.focused.paginate(focus, done, actor.busy.raise());
             }
             Command::Members(command) => actor.members.command(command),
-            Command::Moderation(command) => actor.moderation.command(command),
+            Command::Moderation(mut command) => {
+                if let ModerationCommand::DeleteMessages { batch, .. } = &mut command {
+                    batch.unasked = actor.unasked_of(batch).await;
+                }
+                actor.moderation.command(command);
+            }
+            Command::Messages(command) => actor.act_on_messages(command).await,
             Command::RoomInfo(command) => actor.room_infos.command(command),
             Command::Person(command) => actor.people.command(command),
             Command::LocateFile { file, room, done } => {
@@ -6481,6 +6492,126 @@ impl Actor {
             .await
     }
 
+    /// Finds the messages of `command` and asks the checks of one such act
+    /// for each, then has the act go on beside the actor
+    /// (`super::message_acts`). Nothing is sent where one of the checks says
+    /// no.
+    async fn act_on_messages(&mut self, command: MessagesCommand) {
+        let MessagesCommand {
+            room,
+            rows,
+            act,
+            confirmed,
+            stop,
+            answers,
+            done,
+        } = command;
+        let _busy = self.busy.raise();
+        let (timeline, steps) = match self.messages_to_act_on(room, &rows, &act, confirmed).await {
+            Ok(found) => found,
+            Err(why) => {
+                let _answered = done.send(sent_logged(Err(why)));
+                return;
+            }
+        };
+        if done.send(Ok(())).is_err() {
+            // Whoever asked is gone, and so is what could stop it.
+            return;
+        }
+        // One choice of the user's counts once, to however many it goes (D516).
+        let counts = match &act {
+            MessagesAct::React {
+                key, adds: true, ..
+            } => Some(reactions::plain(key).to_owned()),
+            _ => None,
+        };
+        let (client, keys) = (self.client.clone(), self.keys.clone());
+        let read_only = self.read_only.clone();
+        self.moderation.begin(stop, |stop| {
+            let run = message_acts::Run {
+                client,
+                keys,
+                read_only,
+                timeline,
+                room,
+                act,
+                stop,
+            };
+            run.all(steps, answers)
+        });
+        if let Some(key) = counts {
+            self.count_reaction(room, LookupFor::Room, &key).await;
+        }
+    }
+
+    /// The messages `rows` of `room`'s open timeline, each with the permit
+    /// `act` takes, and `None` for one that is not there.
+    async fn messages_to_act_on(
+        &mut self,
+        room: RoomKey,
+        rows: &[RowKey],
+        act: &MessagesAct,
+        confirmed: bool,
+    ) -> Result<(Arc<Timeline>, Vec<Option<message_acts::Step>>), SendError> {
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let (timeline, generation) = (Arc::clone(&open.timeline), open.generation);
+        let items: HashMap<RowKey, EventTimelineItem> = timeline
+            .items()
+            .await
+            .iter()
+            .filter_map(|item| {
+                let key = self.keys.row(room, generation, item);
+                Some((key, item.as_event()?.clone()))
+            })
+            .collect();
+        let asks = |item: &EventTimelineItem| {
+            let provenance = key_pool::provenance_of(
+                self.seat.as_ref(),
+                item.event_id(),
+                item.content().is_unable_to_decrypt(),
+            );
+            let act = match act {
+                MessagesAct::React { .. } => kyubi_core::key_pool::RowAction::React,
+                MessagesAct::Report { .. } => kyubi_core::key_pool::RowAction::Report,
+            };
+            kyubi_core::key_pool::needs_confirmation(act, provenance)
+        };
+        let found = rows.iter().filter_map(|row| items.get(row));
+        if !confirmed && found.into_iter().any(asks) {
+            return Err(SendError::NeedsConfirmation);
+        }
+        let mut steps = Vec::with_capacity(rows.len());
+        for row in rows {
+            let event = items.get(row).and_then(|item| item.event_id());
+            let Some(event) = event.map(ToOwned::to_owned) else {
+                steps.push(None);
+                continue;
+            };
+            let permit = match act {
+                MessagesAct::React {
+                    send_as, target, ..
+                } => {
+                    let permit = self
+                        .send_checks
+                        .check(
+                            &self.client,
+                            &self.keys,
+                            *send_as,
+                            room,
+                            LookupFor::Room,
+                            Some(*target),
+                        )
+                        .await?;
+                    let _own = self.permitted_room(&permit)?;
+                    Some(permit)
+                }
+                MessagesAct::Report { .. } => None,
+            };
+            steps.push(Some(message_acts::Step { event, permit }));
+        }
+        Ok((timeline, steps))
+    }
+
     /// Replies to or reacts to the row at `place`, in the room `permit`
     /// names, under the send-as check's permit, taken by value (SA-7).
     /// Whether that needs
@@ -6833,6 +6964,35 @@ impl Actor {
         );
         let delete = kyubi_core::key_pool::RowAction::Delete;
         kyubi_core::key_pool::needs_confirmation(delete, provenance)
+    }
+
+    /// The places of the rows of `batch` that another account's keys
+    /// decrypted without the user having been told so (KS-24): the row may
+    /// have come from the pool while the question was open.
+    async fn unasked_of(&self, batch: &deleting::Batch) -> Vec<usize> {
+        let mut unasked = Vec::new();
+        for (at, which) in batch.list.iter().enumerate() {
+            if !which.is_untold() {
+                continue;
+            }
+            let Some(event) = which.event(&self.keys) else {
+                continue;
+            };
+            let item = match self.timelines.get(&which.room()) {
+                Some(open) => open.timeline.item_by_event_id(&event).await,
+                None => None,
+            };
+            // One that is not loaded is taken for one the account cannot
+            // read: the pool then says whether it showed it.
+            let undecryptable = item.is_none_or(|item| item.content().is_unable_to_decrypt());
+            let provenance =
+                key_pool::provenance_of(self.seat.as_ref(), Some(&event), undecryptable);
+            let delete = kyubi_core::key_pool::RowAction::Delete;
+            if kyubi_core::key_pool::needs_confirmation(delete, provenance) {
+                unasked.push(at);
+            }
+        }
+        unasked
     }
 
     /// The message at `place`, in the room or in its thread's timeline, and

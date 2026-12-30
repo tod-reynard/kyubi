@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use super::Workspace;
 use super::navigator_view::id_wrap;
+use super::tick::{tick_box, whole};
 use super::timeline_view::click_all;
 use crate::a11y::{Pressable as _, shortcut};
 use crate::accounts::{self, AccountModel, Text};
@@ -474,20 +475,14 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The square of a box that is ticked or not, as the settings draw it.
+    /// The check mark in a box that is ticked.
+    pub(super) fn check_mark(t: &crate::theme::Tokens) -> gpui::Svg {
+        icon(Icon::Check, 11.).text_color(t.on_accent)
+    }
+
+    /// The box of a line that is ticked or not.
     pub(super) fn tick_mark(&self, on: bool) -> Div {
-        let t = &self.tokens;
-        div()
-            .flex_none()
-            .size(scaled(15.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(crate::theme::shape::Corner::Small(4.))
-            .border(OUTLINE)
-            .border_color(if on { t.link } else { t.border })
-            .bg(if on { t.link } else { t.background })
-            .children(on.then(|| icon(Icon::Check, 11.).text_color(t.background)))
+        tick_box(&self.tokens, whole(on), false)
     }
 
     /// Text of a question that explains, smaller and fainter.

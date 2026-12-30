@@ -245,7 +245,7 @@ impl Stop {
     }
 
     /// Waits until the user cancels, and for ever when they do not.
-    async fn ended(&mut self) {
+    pub async fn ended(&mut self) {
         while !self.asked() {
             self.changed().await;
         }

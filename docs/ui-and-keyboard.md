@@ -141,6 +141,7 @@ What a change to the interface is asked, before it is done:
 | Dividers and docks' edges drag | built (D161) |
 | A tab closes with its X or a middle click, and moves by dragging | built (D100, D102) |
 | The empty window says what to click | built for the start panel (D205) |
+| Several things are ticked by clicking their boxes, and a bar says what can be done with them | built 2026-12-26 for the members and a room's messages (D1010, D1011); the navigator's rooms are open |
 | A filter is emptied by a button in its field, and by one where nothing matches | built 2026-12-23: the rooms, the members, the log, the settings and a new tab; the message search has the one in its field |
 | Verification opens in the one place too, and a click elsewhere does not end it | built 2026-12-23 (D811) |
 | One place has what is of no room: search everywhere, zoom, do not disturb, layouts, quit | built 2026-12-23: the menu of the mark in the window bar (D810) |
@@ -4216,6 +4217,14 @@ line of the menu says it (D443). The members of a space are opened from
 its tab's menu (`timeline::OpenSpaceMembers`), and those of a selected
 room by `space o m` in the navigator.
 
+Since 2026-12-26 members are selected as in every list
+([Selecting several](#selecting-several)), which replaces the marks of
+the paragraph above: a box at each row's left edge ticks a member, `x`
+ticks the one the keys are on and stays there, and a right click on
+somebody without a tick is about them alone and leaves the ticks. While
+somebody is ticked, `escape` takes the ticks off too, and the acts are
+on the bar under the list.
+
 The question before an act is one for the window, drawn at the foot of
 the panel it was asked from, over the composer in a timeline
 (`kyubi.panel.<view>.<p>.acting`, an `AlertDialog`, key context
@@ -5323,7 +5332,9 @@ mouse must reach by itself, is in
 | Drag a room from the navigator | `shift-enter` for a tab, `v` or `s` for a new group |
 | Click Kyubi's mark in the window bar (D810) | the key of each entry, which the menu shows, or the palette |
 | Press the X in a filter field, or *Clear the filter* where nothing matches | `escape` in the field |
-| *Mark all* under the members once one is marked | `secondary-a` in the member list |
+| Click the box at a row's or a message's left, or `secondary` and a click on the row (D1010) | `x` in the list |
+| `shift` and a click, on the row or its box | `shift-j`/`k` or `shift` and an arrow, a row at a time |
+| The box of the bar under a list with ticks, and the button that takes them off | `secondary-a`, `escape` |
 | Press the X of a tab, or of a lone room's header | `secondary-w` in the `kyubi` preset; `ctrl-w q` |
 | Middle-click a tab, a dock's too | the same in the centre; in a dock, *Close* in the panel's menu |
 | Double-click a tab, or press the pin in a lone preview's header | `shift-p` |
@@ -5459,6 +5470,77 @@ names the subject by its per-process key and `at` a place in the window.
 - **How long a list is** is known only once each row was drawn. Until
   then a message is taken to be 44 pixels tall, so the bar spans the
   whole list, and its thumb settles as rows are drawn.
+
+### Selecting several
+
+**Decided** ([D1010](architecture.md#decision-records)), built on
+2026-12-26 for the members view and its sidebar and for the messages of
+a room (`kyubi-ui` `workspace/tick.rs`). The rooms of the navigator are
+to work the same way. The core decides what every step ticks
+([verification.md §174](verification.md#174-ticks)).
+
+Ticking a row is apart from selecting it: `j`, `k` and a plain click
+move the selection and leave the ticks alone.
+
+| With the mouse | With the keys | What it does |
+|---|---|---|
+| click the box in the margin at the row's left, or `secondary` and a click on the row | `x`; `space` without Vim keys; `secondary-shift-x` in `standard` (`members::Mark`, `timeline::Mark`) | tick the row, or take the tick off |
+| `shift` and a click, on the row or its box | `shift-j` and `shift-k`, `shift` and an arrow (`MarkNext`, `MarkPrev`) | tick everything from the selected row to there; again, from the same start |
+| the box on the bar | `secondary-a` (`MarkAll`) | tick every row shown, or none |
+| the X on the bar | `escape` (`ClearMarks`) | take every tick off; the next `escape` does what it always does |
+| *Select* in the row's menu | the same | tick the row beside those that are |
+
+- **The box** shows on the row under the pointer, and on every row while
+  anything is ticked. Its whole margin takes the click, and no row moves
+  when it comes.
+- **The bar** stands at the foot of the list while anything is ticked:
+  "3 selected, 1 hidden", where a filter hides one, and the acts as
+  buttons. The status bar names the key that ticks the selected row. An
+  act takes the hidden ones too, and its question lists them.
+- **No box** stands on the rows of a list where the account may do
+  nothing to anybody, as in most rooms for most members.
+- **The menu** of a ticked row is about all of them, says how many an
+  act takes ("Ban from room (3)", or "(2 of 3)" where the account may
+  not do it to one), and leaves out what is about one alone. A right
+  click on another row is about that row alone and leaves the ticks. `.`
+  and `shift-f10` take what a key would take.
+- **For a screen reader** the box is a check box named after its row
+  ("Select Ana", ID `<row>.tick`), a ticked row's label says so, and the
+  bar's box is ticked, mixed or empty (`<list>.ticked.all`).
+
+#### Several messages
+
+**Decided** ([D1011](architecture.md#decision-records)), built on
+2026-12-26 for a room's timeline (`workspace/message_ticks.rs`,
+`several_messages.rs`, `message_tasks.rs`). The bar stands in the place
+of the room's title bar, so no message moves when it comes. Each act has
+the key it has for one message, and takes the ticked messages it can be
+done to:
+
+| Act | Keys | With several ticked |
+|---|---|---|
+| React | `r` | the picker once; the emoji goes to those that lack it, or is taken back where all have it; a [background task](#tasks) |
+| Copy text | `y` | one text, each message under its sender and time |
+| Copy links | `shift-y` | one a line |
+| Save files | `s`, `secondary-s` | one folder is asked for; a background task |
+| Forward | `g f` | the texts as one message |
+| Pin, unpin | the menu, the palette | one request |
+| Report | the menu, the palette | one reason for all; a background task |
+| Delete | `shift-d`, `delete` | one question for all, which says how many of whom go; a background task |
+| Remove, ban | the menu, the palette | the senders, each once, in one question |
+
+React, copy, save, forward and delete are on the bar and the rest is
+under *More* there, which is the menu of the ticked messages. Deleting
+takes the way of `/delete` (D468): the question about the ticked
+messages is that command's, with its field for a reason, and names the
+accounts whose keys decrypted any of them (D46), also one whose keys do
+so while the question is open. Each goes with its sender's edits, which
+keep its text otherwise (D467), and an own edit that still waits to be
+sent is dropped. A message that was not sent is left out, since taking
+it back is no request. The snapshot's rows say `ticked`. What is drawn
+on a message (its buttons, its reactions, its file's *Save*) is about
+that message alone. A click with `shift` on a message whose text is
+being selected extends that text instead, unless a message is ticked.
 
 ### Thrown to the edge
 

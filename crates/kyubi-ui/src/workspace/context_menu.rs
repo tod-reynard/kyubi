@@ -35,6 +35,7 @@ use kyubi_core::moderation::Act;
 use kyubi_core::quick_reactions::{MenuPlace, menu_start, menu_step};
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
+use kyubi_core::ticks::MenuBy;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::{
     FileKind, Membership, QuoteShown, RoomKey, RowContent, RowKey, TimelineRow,
@@ -50,6 +51,8 @@ use super::inbox::Line;
 use super::members::MemberAct;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
+use super::message_ticks::Taken;
+use super::message_ticks::actions as marks;
 use super::messages_at::MessagesAt;
 use super::navigator::tab_key;
 use super::pointed::pointed;
@@ -255,9 +258,9 @@ const INSET: f32 = 24.;
 
 /// The feature modules' actions a menu offers, where their module does.
 const THREAD: &str = "threads::Open";
-const PIN: &str = "pins::Pin";
-const UNPIN: &str = "pins::Unpin";
-const REPORT_EVENT: &str = "reporting::ReportEvent";
+pub(super) const PIN: &str = "pins::Pin";
+pub(super) const UNPIN: &str = "pins::Unpin";
+pub(super) const REPORT_EVENT: &str = "reporting::ReportEvent";
 pub(super) const REPORT_USER: &str = "reporting::ReportUser";
 const BROWSE_SPACE: &str = "spaces::OpenBrowser";
 const BROADCAST: &str = "broadcast::Open";
@@ -345,7 +348,7 @@ impl Items {
     fn module(
         &mut self,
         id: &'static str,
-        label: &'static str,
+        label: impl Into<SharedString>,
         name: &str,
         window: &Window,
         cx: &App,
@@ -408,6 +411,11 @@ struct QuickCell {
 pub(super) struct ContextMenu {
     workspace: WeakEntity<Workspace>,
     subject: Subject,
+    /// The panel and the row's key where the menu is about its row alone,
+    /// whatever else is ticked.
+    alone: Option<(u64, u64)>,
+    /// Whether it is about what is ticked.
+    ticked: bool,
     label: &'static str,
     /// The quick reactions above the entries of a message's menu, and where
     /// they are sent (D515).
@@ -461,15 +469,24 @@ impl Workspace {
                 | Subject::Inbox { .. }
                 | Subject::Task { .. }
         );
+        // One opened with the pointer is about the row under it, unless that
+        // is ticked (D1010). A key's takes what the key of an act would.
+        let by = if open.on.is_some() {
+            MenuBy::Pointer
+        } else {
+            MenuBy::Key
+        };
         if selects && !self.choose(&subject, window, cx) {
             return;
         }
+        let alone = self.menu_alone(&subject, by);
+        let ticked = self.menu_on_ticks(&subject, alone);
         if let Some((account, room)) = self.room_acted_on() {
             // For the next menu; this one offers by the last answer.
             self.read_rights(account, room, cx);
         }
-        let (label, items) = self.menu_items(&subject, window, cx);
-        let quick = self.menu_reactions(&subject, &items, cx);
+        let (label, items) = self.about_alone(alone, |this| this.menu_items(&subject, window, cx));
+        let quick = self.about_alone(alone, |this| this.menu_reactions(&subject, &items, cx));
         let entries = items.iter().filter(|item| item.action.is_some()).count();
         let start = menu_start(quick.as_ref().map_or(0, |(_, q)| q.len()), entries);
         let first = items.iter().position(|item| item.action.is_some());
@@ -499,6 +516,8 @@ impl Workspace {
             ContextMenu {
                 workspace,
                 subject,
+                alone,
+                ticked,
                 label,
                 quick,
                 quick_at: match start {
@@ -529,6 +548,31 @@ impl Workspace {
         if let Some(back) = menu.or(dialog) {
             window.focus(&back, cx);
         }
+    }
+
+    /// What a menu that `by` opened on `subject` is about alone, whatever is
+    /// ticked: the panel and the row's key.
+    fn menu_alone(&self, subject: &Subject, by: MenuBy) -> Option<(u64, u64)> {
+        match subject {
+            Subject::Member { panel, member } => self
+                .menu_is_alone(*panel, *member, by)
+                .then_some((*panel, *member)),
+            Subject::Row { panel, row } => self
+                .message_menu_is_alone(*panel, *row, by)
+                .then_some((*panel, *row)),
+            _ => None,
+        }
+    }
+
+    /// Whether a menu on `subject`, about its row `alone` or not, is about
+    /// what is ticked.
+    fn menu_on_ticks(&self, subject: &Subject, alone: Option<(u64, u64)>) -> bool {
+        alone.is_none()
+            && match subject {
+                Subject::Member { panel, .. } => self.members_ticked(*panel),
+                Subject::Row { panel, .. } => self.messages_ticked(*panel),
+                _ => false,
+            }
     }
 
     /// What the focused panel has selected, or the panel.
@@ -564,15 +608,13 @@ impl Workspace {
                 thread().unwrap_or(panel)
             }
             PanelKind::ThreadList(..) => thread().unwrap_or(panel),
-            PanelKind::Timeline(..) => {
-                self.timeline_ui
-                    .get(&p)
-                    .and_then(|ui| ui.selected)
-                    .map_or(panel, |row| Subject::Row {
-                        panel: p,
-                        row: row.0,
-                    })
-            }
+            PanelKind::Timeline(..) => self
+                .timeline_ui
+                .get(&p)
+                .and_then(|ui| ui.selected)
+                .map(|row| row.0)
+                .or_else(|| self.first_ticked(p))
+                .map_or(panel, |row| Subject::Row { panel: p, row }),
             PanelKind::Members(..) => member().unwrap_or(panel),
             PanelKind::Thread(..) => {
                 self.threads
@@ -674,7 +716,6 @@ impl Workspace {
                 self.activate_sidebar(*panel, true);
                 self.activate_panel(*panel, window, cx);
                 if self.status.is_none() {
-                    self.keep_marks_with(*panel, *member);
                     self.select_member(*member, cx);
                 }
             }
@@ -765,11 +806,20 @@ impl Workspace {
         }
         let at = self.messages_at(panel)?;
         let row = self.row_of(at, RowKey(*row))?;
+        let ticked = match self.messages_taken(panel.raw()) {
+            Taken::Ticked(rows) => Some(rows),
+            Taken::Selected | Taken::Nothing => None,
+        };
+        // Of several, what a press would take back from all (D1011).
+        let own = |key: &str| match &ticked {
+            Some(rows) => Self::takes_back(key, rows),
+            None => row.reactions.iter().any(|r| r.own && r.key == key),
+        };
         let quick = self.quick_reactions(at, std::iter::empty(), cx);
         let ids = quick_reactions::ids(&quick);
         let cells = ids.into_iter().zip(quick).map(|(id, quick)| QuickCell {
             id,
-            own: row.reactions.iter().any(|r| r.own && r.key == quick.key),
+            own: own(&quick.key),
             quick,
         });
         let cells: Vec<QuickCell> = cells.collect();
@@ -849,39 +899,47 @@ impl Workspace {
                 self.panel_items(&mut items, *panel, cx);
                 "Panel"
             }
-            Subject::Member { panel, .. } => {
+            Subject::Member { panel, member } => {
                 use super::members::actions as members;
                 use super::person::actions as person;
                 use super::verification::actions as verification;
-                items.on_chosen("profile", "Show profile", person::Open::default());
-                items.on_chosen(
-                    "profile_right",
-                    "Show profile to the right",
-                    person::OpenRight::default(),
-                );
-                items.line();
-                items.on_chosen("chat", "Open direct chat", members::OpenChat);
-                items.on_chosen("verify", "Verify", verification::RequestVerification);
-                items.line();
+                // What is about one person has no place in a menu of several.
+                if !self.takes_several(*panel) {
+                    items.on_chosen("profile", "Show profile", person::Open::default());
+                    items.on_chosen(
+                        "profile_right",
+                        "Show profile to the right",
+                        person::OpenRight::default(),
+                    );
+                    items.line();
+                    items.on_chosen("chat", "Open direct chat", members::OpenChat);
+                    items.on_chosen("verify", "Verify", verification::RequestVerification);
+                    items.line();
+                }
                 let acts = self.member_acts(*panel);
-                if !acts.is_empty() {
-                    items.on_chosen("mark", "Mark", members::Mark);
+                if self.members_have_boxes(*panel) {
+                    let label = if self.member_is_ticked(*panel, *member) {
+                        "Unselect"
+                    } else {
+                        "Select"
+                    };
+                    items.on_chosen("mark", label, members::Mark);
                 }
                 let role = self.chosen_role(*panel).map(|role| role.exact);
                 // Whoever may not change it is told it all the same.
                 if let Some(role) = &role
-                    && !acts.iter().any(|(act, _)| *act == MemberAct::SetRole)
+                    && !acts.iter().any(|offer| offer.act == MemberAct::SetRole)
                 {
                     items.says("role", format!("Role: {role}"));
                 }
-                for (act, label) in acts {
-                    let label: SharedString = match &role {
-                        Some(role) if act == MemberAct::SetRole => {
-                            format!("{label} (now: {role})").into()
+                for offer in acts {
+                    let label = match &role {
+                        Some(role) if offer.act == MemberAct::SetRole => {
+                            format!("{} (now: {role})", offer.said())
                         }
-                        _ => label.into(),
+                        _ => offer.said(),
                     };
-                    items.push(act.id(), label, act.action(), true);
+                    items.push(offer.act.id(), label, offer.act.action(), true);
                 }
                 "Member"
             }
@@ -1026,6 +1084,15 @@ impl Workspace {
         }
     }
 
+    /// What the entry that ticks message `key` of panel `panel` says.
+    fn mark_label(&self, panel: u64, key: RowKey) -> &'static str {
+        if self.message_is_ticked(panel, key.0) {
+            "Unselect"
+        } else {
+            "Select"
+        }
+    }
+
     /// The entries of a message: those of its row buttons, and the rest of
     /// what the timeline's keys do with the selected message.
     fn row_items(&self, items: &mut Items, panel: u64, key: RowKey, window: &Window, cx: &App) {
@@ -1036,6 +1103,23 @@ impl Workspace {
         let Some((at, row)) = found else {
             return;
         };
+        // What is about one message has no place in a menu of several.
+        if let Some(offers) = self.several_offered(panel) {
+            let label = self.mark_label(panel, key);
+            items.on_chosen("mark", label, marks::Mark);
+            items.line();
+            for offer in offers {
+                if offer.act.starts_group() {
+                    items.line();
+                }
+                let id = offer.act.id();
+                match offer.act.action() {
+                    Ok(action) => items.push(id, offer.said(), action, true),
+                    Err(name) => items.module(id, offer.said(), name, window, cx),
+                }
+            }
+            return;
+        }
         if matches!(row.content, RowContent::Change(_)) {
             self.change_items(items, at, row, window, cx);
             return;
@@ -1147,6 +1231,7 @@ impl Workspace {
         if forward {
             items.on_chosen("forward", "Forward", Forward);
         }
+        items.on_chosen("mark", self.mark_label(panel, key), marks::Mark);
         items.line();
         if readable {
             let part = self.picked.takes_in(panel, key);
@@ -2046,6 +2131,7 @@ impl Workspace {
         &mut self,
         subject: &Subject,
         (action, on_chosen): (Box<dyn Action>, bool),
+        alone: Option<(u64, u64)>,
         back: Option<FocusHandle>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -2064,8 +2150,12 @@ impl Workspace {
             cx.notify();
             return;
         };
+        let workspace = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
+            // A closed window has nothing to act on.
+            let _gone = workspace.update(cx, |w, _| w.act_alone(alone));
             from.dispatch_action(action.as_ref(), window, cx);
+            let _gone = workspace.update(cx, |w, _| w.act_alone(None));
         });
     }
 }
@@ -2142,10 +2232,17 @@ impl ContextMenu {
         let Some(run) = run else {
             return self.close(window, cx);
         };
-        let (subject, back) = (self.subject.clone(), self.back.clone());
+        let (subject, back, alone) = (self.subject.clone(), self.back.clone(), self.alone);
+        let ticked = self.ticked;
         let _gone = self.workspace.update(cx, |w, cx| {
             w.close_menu(back.as_ref(), window, cx);
-            w.run_from_menu(&subject, run, back, window, cx);
+            // What it was about has left the list since. The entry would
+            // select the menu's row, and act on that instead (B1421).
+            if w.menu_on_ticks(&subject, alone) != ticked {
+                w.status = Some("Refused: what was selected is not in this list any more".into());
+                return cx.notify();
+            }
+            w.run_from_menu(&subject, run, alone, back, window, cx);
         });
     }
 

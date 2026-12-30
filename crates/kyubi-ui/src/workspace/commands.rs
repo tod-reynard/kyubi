@@ -24,6 +24,7 @@ use super::changes::actions::ToggleFold;
 use super::completion;
 use super::drawings::actions::ToggleDrawing;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
+use super::several_messages::MessageAct;
 use super::status::StatusLine;
 use super::switcher::Places;
 use super::zoom::held_by;
@@ -453,6 +454,8 @@ impl Workspace {
             self.acts_on_anybody(panel.raw()),
             &[
                 "members::Mark",
+                "members::MarkNext",
+                "members::MarkPrev",
                 "members::LetIn",
                 "members::SetRole",
                 "members::Remove",
@@ -461,7 +464,9 @@ impl Workspace {
             ],
         );
         needs(
-            self.selected_row().is_some_and(|row| row.sender.is_some()),
+            self.selected_row().is_some_and(|row| row.sender.is_some())
+                || self.offers_ticked(MessageAct::Remove)
+                || self.offers_ticked(MessageAct::Ban),
             &["timeline::RemoveSender", "timeline::BanSender"],
         );
         needs(
@@ -592,8 +597,16 @@ impl Workspace {
             &["timeline::MentionSender"],
         );
         needs(edit, &["timeline::EditMessage"]);
-        needs(delete, &["timeline::DeleteMessage"]);
+        needs(
+            delete || self.offers_ticked(MessageAct::Delete),
+            &["timeline::DeleteMessage"],
+        );
         needs(self.has_editable(), &["composer::EditLast"]);
+        needs(
+            self.selected_row().is_some(),
+            &["timeline::Mark", "timeline::MarkNext", "timeline::MarkPrev"],
+        );
+        needs(self.messages_ticked(panel.raw()), &["timeline::ClearMarks"]);
         needs(self.is_held(), &["timeline::SendAgain", "timeline::GiveUp"]);
         let (told, about_one) = self.identity_told();
         needs(told, &["timeline::AcceptIdentity"]);
@@ -625,7 +638,10 @@ impl Workspace {
             &["media::CheckOlderPhotos"],
         );
         needs(self.checks_photos(), &["media::StopCheckingPhotos"]);
-        needs(self.offers_forward(), &["timeline::Forward"]);
+        needs(
+            self.offers_forward() || self.offers_ticked(MessageAct::Forward),
+            &["timeline::Forward"],
+        );
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);
         // Refused in a dock (D160), which its own entry hides.

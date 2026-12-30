@@ -41,6 +41,7 @@ use crate::theme::{
 use crate::workspace::Arranged;
 use crate::workspace::link_settings::BROWSERS;
 use crate::workspace::theme_editor_actions::Open as EditTheme;
+use crate::workspace::tick::{tick_box, whole};
 
 /// How tall an entry not drawn yet is taken to be, for the scroll bar.
 const ROW_ABOUT: f32 = 110.;
@@ -1325,19 +1326,8 @@ impl Drawing {
             )
             .cursor_pointer()
             .flex_none()
-            .mt(scaled(1.))
-            .size(scaled(17.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(crate::theme::shape::Corner::Small(4.))
-            .border(OUTLINE)
-            .map(|d| match (on, locked) {
-                (true, false) => d.border_color(t.link).bg(t.link),
-                (true, true) => d.border_color(t.text_disabled).bg(t.text_disabled),
-                (false, _) => d.border_color(t.border).bg(t.background),
-            })
-            .children(on.then(|| icon(Icon::Check, 12.).text_color(t.background)))
+            .mt(scaled(2.))
+            .child(tick_box(t, whole(on), locked))
             .into_any_element()
     }
 

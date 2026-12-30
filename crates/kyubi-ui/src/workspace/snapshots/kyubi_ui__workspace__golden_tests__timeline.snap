@@ -19,6 +19,7 @@ PanelSnap {
             rows: [
                 RowSnap {
                     key: 1,
+                    ticked: false,
                     sender: None,
                     time: None,
                     own: false,
@@ -48,6 +49,7 @@ PanelSnap {
                 },
                 RowSnap {
                     key: 2,
+                    ticked: false,
                     sender: None,
                     time: None,
                     own: true,

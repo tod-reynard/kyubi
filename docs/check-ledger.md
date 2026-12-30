@@ -9034,6 +9034,21 @@ Backfilled on 2026-12-19 (issue 2).
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, a preset may not bind `ctrl-space`
+
+- **Check**: `kyubi-ui`'s `conflict_tests`, which know the chords an
+  operating system keeps, and `the_kyubi_preset_has_the_chords_of_d119`.
+- **Change under test**: the keys that tick a row (D1010).
+- **What failed**: the record gave `ctrl-space` to every preset, as file
+  managers do. Windows and macOS switch input methods with it.
+- **Cause**: the record was written without looking at the table of
+  reserved chords.
+- **Bug**: none; it never landed.
+- **Follow-up**: the `standard` preset has `secondary-shift-x`, the
+  others `x` and `space`. The second test took any binding of `space`
+  for one of its sequences and now reads only those.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, the reading model knew no way back from a change of the room, wrong check
 
 - **Check**: `kyubi-ui`'s `random_runs_agree_with_the_model` in
@@ -9269,6 +9284,65 @@ Backfilled on 2026-12-19 (issue 2).
   that opens the store of received files, and that nothing uses the
   SDK's shorter way.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `inventory_rows_name_code_that_exists`
+
+- **Check**: `kyubi-e2e`'s inventory test, run by hand before asking for
+  a landing.
+- **Change under test**: reporting several messages at once (D1011).
+- **What failed**: row 43 of the egress inventory named the new code as
+  a module without its crate, which resolves to no file.
+- **Cause**: the row was written as prose, and the table is read by a
+  test.
+- **Bug**: none; it never landed.
+- **Follow-up**: the row names the function that sends.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, a reader is missing from `readers::who_has_read_everything_stands_at_the_last_message` again, not explained
+
+- **Check**: `kyubi-matrix`'s integration tests, in a cloud container
+  with four processors and the proofs running beside them.
+- **Change under test**: selecting several things (D1010, D1011) laid on
+  the landing it follows. It touches no read receipt.
+- **What failed**: after the first reaction, Dan stood at no message for
+  30 s, and Carol at the last one. In 16 more runs of the module, four
+  at a time, `a_reader_stands_at_the_last_message_they_read` failed
+  once; its message was not kept.
+- **Cause**: not found. 25 later runs of the module, five at a time,
+  pass.
+- **Bug**: none known, but it is the second time within a day: a receipt
+  may get lost under load.
+- **Follow-up**: open. Whoever sees it next should keep the whole
+  output.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, `a_registry_that_cannot_be_written_does_not_connect_anything` counted a late request, flake
+
+- **Check**: `kyubi-matrix`'s integration tests (`pausing`), in a cloud
+  container with the proofs running beside them.
+- **Change under test**: selecting several things (D1010, D1011) laid on
+  the landing it follows. Neither touches pausing.
+- **What failed**: "nothing is sent": 11 requests had come where 10 had
+  been counted.
+- **Cause**: not found. Three runs of the test alone and 32 of the
+  module, eight at a time, pass. Likely a request that was on its way
+  when the account paused and reached the server after the first count.
+- **Bug**: none known.
+- **Follow-up**: none yet. If it fails again, the test should name the
+  request that came late.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `u` already opens a message's sender
+
+- **Check**: `kyubi-ui`'s `no_keys_mean_two_things_on_a_message`.
+- **Change under test**: the keys that tick messages (D1011).
+- **What failed**: `u` took the ticks off the messages, as it does in
+  the member list, and opened the sender's profile.
+- **Cause**: the key was taken over from the member list without a look
+  at the keys of a message.
+- **Bug**: none; it never landed.
+- **Follow-up**: `escape` alone takes the ticks off messages.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, `readers::who_has_read_everything_stands_at_the_last_message` and `tor_login::a_kept_account_is_there_while_it_waits_for_tor`, not explained
 

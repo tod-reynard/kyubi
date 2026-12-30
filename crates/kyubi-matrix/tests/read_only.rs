@@ -23,6 +23,8 @@ use kyubi_matrix::account::image_packs::{PackImage, Stated};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
 use kyubi_matrix::account::mentions::DraftText;
+use kyubi_matrix::account::message_acts::{MessagesAct, MessagesCommand};
+use kyubi_matrix::account::moderation::stopper;
 use kyubi_matrix::account::new_room::{CreateRoom, Encrypts, NewRoomKind};
 use kyubi_matrix::account::pins::PinCommand;
 use kyubi_matrix::account::poll_start::AnswerRef;
@@ -43,7 +45,7 @@ use matrix_sdk::ruma::{room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 /// A space, whose lookups as a space answer [`AS_SPACE`]'s value.
 const SPACE: &str = "!space:hs.test";
@@ -366,6 +368,25 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             }),
         ),
         (
+            "a reaction to several messages",
+            put!(r, gate, |done| {
+                Command::Messages(MessagesCommand {
+                    room,
+                    rows: vec![row],
+                    act: MessagesAct::React {
+                        key: "+".to_owned(),
+                        adds: true,
+                        send_as,
+                        target,
+                    },
+                    confirmed: true,
+                    stop: stopper().1,
+                    answers: mpsc::unbounded_channel().0,
+                    done,
+                })
+            }),
+        ),
+        (
             "poll",
             put!(r, gate, |done| Command::Polls(PollCommand::Create {
                 send_as,
@@ -407,7 +428,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             "pin",
             put!(r, gate, |done| Command::Pins(PinCommand::Pin {
                 room,
-                row,
+                rows: vec![row],
                 confirmed: true,
                 done
             })),
@@ -416,7 +437,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             "unpin",
             put!(r, gate, |done| Command::Pins(PinCommand::Unpin {
                 room,
-                row,
+                rows: vec![row],
                 confirmed: true,
                 done
             })),

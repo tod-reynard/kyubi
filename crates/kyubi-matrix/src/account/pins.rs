@@ -61,13 +61,13 @@ const PIN_ROW_SPACE: u64 = 1 << 41;
 
 /// A pins command from the UI.
 pub enum PinCommand {
-    /// Pin a row of the room's open live timeline: the list read from the
-    /// homeserver, with the event added.
+    /// Pin rows of the room's open live timeline: the list read from the
+    /// homeserver, with the events added in one change.
     Pin {
         /// The room; its live timeline must be open.
         room: RoomKey,
-        /// The row.
-        row: RowKey,
+        /// The rows, in the order they are added.
+        rows: Vec<RowKey>,
         /// Whether the user confirmed pinning a row the key pool decrypted
         /// (D56). A pin that needs the confirmation is refused without it:
         /// the core's `needs_confirmation` (KS-24).
@@ -75,14 +75,14 @@ pub enum PinCommand {
         /// Answered when the state event is sent, or refused.
         done: oneshot::Sender<PinOutcome>,
     },
-    /// Unpin a row, the list read from the homeserver without it: a row of
-    /// the room's live timeline, or an entry of its open pinned-events
-    /// list.
+    /// Unpin rows, the list read from the homeserver without them in one
+    /// change: rows of the room's live timeline, or entries of its open
+    /// pinned-events list.
     Unpin {
         /// The room.
         room: RoomKey,
-        /// The row or list entry.
-        row: RowKey,
+        /// The rows or list entries.
+        rows: Vec<RowKey>,
         /// Whether the user confirmed unpinning a row the key pool
         /// decrypted, as for [`PinCommand::Pin`].
         confirmed: bool,
@@ -277,21 +277,21 @@ impl Pins {
         match command {
             PinCommand::Pin {
                 room,
-                row,
+                rows,
                 confirmed,
                 done,
             } => {
-                let of = (room, row, true);
+                let of = (room, &*rows, true);
                 let change = self.change(of, confirmed, &live, seat).await;
                 self.carry_out(change, true, done, busy);
             }
             PinCommand::Unpin {
                 room,
-                row,
+                rows,
                 confirmed,
                 done,
             } => {
-                let of = (room, row, false);
+                let of = (room, &*rows, false);
                 let change = self.change(of, confirmed, &live, seat).await;
                 self.carry_out(change, false, done, busy);
             }
@@ -395,10 +395,10 @@ impl Pins {
         Err(PinError::NoSuchRow)
     }
 
-    /// What pinning or unpinning a row asks of the room.
+    /// What pinning or unpinning rows asks of the room.
     async fn change(
         &self,
-        (room, row, pin): (RoomKey, RowKey, bool),
+        (room, rows, pin): (RoomKey, &[RowKey], bool),
         confirmed: bool,
         live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
         seat: Option<&Seat>,
@@ -408,9 +408,12 @@ impl Pins {
         } else {
             (RowAction::Unpin, PinEdit::Unpin)
         };
-        let event = self
-            .event_of(room, row, action, confirmed, live, seat)
-            .await?;
+        // One that cannot be changed leaves the list as it is.
+        let mut events = Vec::with_capacity(rows.len());
+        for row in rows {
+            let event = self.event_of(room, *row, action, confirmed, live, seat);
+            events.push(event.await?);
+        }
         let room = self
             .keys
             .room_id(room)
@@ -418,7 +421,7 @@ impl Pins {
             .ok_or(PinError::NotOpen)?;
         Ok(Change {
             room,
-            event,
+            events,
             edit,
             keys: self.keys.clone(),
             turns: self.turns.clone(),
@@ -502,9 +505,10 @@ pub fn locate_reply() -> (
     oneshot::channel()
 }
 
-/// The list a pin or an unpin of `event` sends, as the core's `pin_edit`
-/// decides it (PN-1 to PN-3), or `None` when nothing is sent. `pinned` is the list read
-/// from the homeserver. Its entries and the event are numbered for the one
+/// The list a pin or an unpin of `events` sends, as the core's `pin_edit`
+/// decides it for one after the other (PN-1 to PN-3), or `None` when nothing
+/// is sent. `pinned` is the list read
+/// from the homeserver. Its entries and the events are numbered for the one
 /// call, two of them the same number exactly when they are the same event
 /// ID, and the answer's numbers are turned back into their event IDs in
 /// the answer's order. The answer holds only numbers given here (PN-2, PN-3); a
@@ -512,7 +516,7 @@ pub fn locate_reply() -> (
 /// [`PinError::Unnumbered`] and sends nothing.
 fn edited_list(
     pinned: &[OwnedEventId],
-    event: &OwnedEventId,
+    events: &[OwnedEventId],
     edit: PinEdit,
 ) -> Result<Option<Vec<OwnedEventId>>, PinError> {
     // `ids[n]` is the event ID numbered `n`.
@@ -528,8 +532,14 @@ fn edited_list(
         n
     };
     let listed: Vec<u64> = pinned.iter().map(&mut number).collect();
-    let event = number(event);
-    let Some(sent) = pin_edit(&listed, event, edit) else {
+    let events: Vec<u64> = events.iter().map(&mut number).collect();
+    let mut sent: Option<Vec<u64>> = None;
+    for event in events {
+        if let Some(next) = pin_edit(sent.as_ref().unwrap_or(&listed), event, edit) {
+            sent = Some(next);
+        }
+    }
+    let Some(sent) = sent else {
         return Ok(None);
     };
     sent.iter()
@@ -558,7 +568,8 @@ async fn find(
 /// A change of a room's pinned list.
 struct Change {
     room: Room,
-    event: OwnedEventId,
+    /// Those that are pinned or unpinned, all in one change.
+    events: Vec<OwnedEventId>,
     edit: PinEdit,
     keys: Keys,
     turns: Turns,
@@ -578,7 +589,7 @@ impl Change {
         // a newer one. A room with no list (`404`) has an empty one; a
         // failed read changes nothing.
         let (pinned, on) = self.held(&mut stop).await?;
-        let Some(pinned) = edited_list(&pinned, &self.event, self.edit)? else {
+        let Some(pinned) = edited_list(&pinned, &self.events, self.edit)? else {
             return Ok(PinChange::Unchanged);
         };
         let content = Raw::new(&RoomPinnedEventsEventContent::new(pinned))

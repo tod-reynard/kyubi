@@ -42,7 +42,7 @@ use kyubi_matrix::account::moderation::{
 };
 use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
-use kyubi_matrix::account::rows::{Membership, RoomKey, UserKey};
+use kyubi_matrix::account::rows::{Membership, RoomKey, TimelineRow, UserKey};
 
 use super::reason_field::{one_line, reason_field, typed};
 use super::staged::InPlace as _;
@@ -209,6 +209,37 @@ pub(super) struct Wanted {
     /// The composer it was typed in, where it is a command. The command
     /// leaves it once this is under way.
     pub(super) typed: Option<TypedIn>,
+}
+
+impl Target {
+    /// The sender `user` of `row` in `room`, named as the row names them.
+    pub(super) fn sender(room: RoomKey, user: UserKey, row: &TimelineRow) -> Self {
+        let by_id = row.named_by_id();
+        Self {
+            room,
+            user,
+            name: (!by_id).then(|| row.sender_name.clone()),
+            id: by_id.then(|| row.sender_name.clone()),
+        }
+    }
+}
+
+impl Wanted {
+    /// `act` on people chosen one by one on screen, by account `account`.
+    pub(super) const fn chosen(account: usize, act: Act, targets: Vec<Target>) -> Self {
+        Self {
+            account,
+            act,
+            targets,
+            reason: String::new(),
+            answers: false,
+            pattern: false,
+            yes: false,
+            choose: false,
+            dry: false,
+            typed: None,
+        }
+    }
 }
 
 /// How far a question has come.
@@ -468,6 +499,7 @@ pub(super) fn answer_text(answer: Answer) -> String {
         Answer::Failed(failure) => match failure {
             Failure::UnknownRoom => "You do not have this room",
             Failure::UnknownPerson => "No such person",
+            Failure::NoSuchMessage => "The message is not there any more",
             Failure::Unreadable => "The room could not be read",
             Failure::NotAllowed => "The homeserver does not allow it",
             Failure::TooManyTries => "The homeserver wants a longer pause",
@@ -1423,6 +1455,8 @@ impl Workspace {
             Some(rights) => self.acting.rights.insert(at, rights),
             None => self.acting.rights.remove(&at),
         };
+        // The bar over the messages offers acts on their senders by it.
+        self.count_messages_in(at.0, at.1);
     }
 
     /// Reads what `account` may do in `room` from the account's store, for

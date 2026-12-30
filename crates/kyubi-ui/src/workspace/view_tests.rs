@@ -2127,6 +2127,13 @@ mod reading;
 /// Vim's modes in the composers (`view_tests/vim.rs`).
 mod vim;
 
+/// Selecting several members, by mouse and by key (`view_tests/ticks.rs`).
+mod ticks;
+
+/// Selecting several messages and acting on them
+/// (`view_tests/several_messages.rs`, D1011).
+mod several_messages;
+
 /// What leads into the composer and out of it in the `standard` preset
 /// (`into_composer.rs`).
 mod standard;
@@ -2485,6 +2492,7 @@ fn a_slash_command_runs_from_either_composer(cx: &mut TestAppContext) {
 #[derive(Clone, Debug, PartialEq)]
 enum RowCommand {
     Pin(u64, bool),
+    PinAll(Vec<u64>, bool),
     Unpin(u64, bool),
     Report(kyubi_matrix::account::reporting::Subject, bool),
 }
@@ -2504,22 +2512,25 @@ impl AccountHandle for RowActing {
         use kyubi_matrix::account::pins::{PinChange, PinCommand};
         let seen = match command {
             Command::Pins(PinCommand::Pin {
-                row,
+                rows,
                 confirmed,
                 done,
                 ..
             }) => {
                 let _answered = done.send(Ok(PinChange::Changed));
-                RowCommand::Pin(row.0, confirmed)
+                match rows.as_slice() {
+                    [row] => RowCommand::Pin(row.0, confirmed),
+                    _ => RowCommand::PinAll(rows.iter().map(|row| row.0).collect(), confirmed),
+                }
             }
             Command::Pins(PinCommand::Unpin {
-                row,
+                rows,
                 confirmed,
                 done,
                 ..
             }) => {
                 let _answered = done.send(Ok(PinChange::Changed));
-                RowCommand::Unpin(row.0, confirmed)
+                RowCommand::Unpin(rows.first().expect("a row is unpinned").0, confirmed)
             }
             Command::Report(report) => {
                 let _answered = report.done.send(Ok(()));

@@ -501,7 +501,8 @@ pub enum Kind {
     Rooms,
     /// It saves settings of a room.
     Settings,
-    /// It deletes messages.
+    /// It acts on messages of a room: it deletes or reports them, reacts to
+    /// them or saves their files.
     Messages,
     /// It sends a message to several rooms.
     Broadcast,

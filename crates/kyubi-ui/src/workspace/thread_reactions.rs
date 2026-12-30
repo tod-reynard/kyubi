@@ -21,6 +21,7 @@ use kyubi_matrix::account::rows::{RowKey, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
 use super::Workspace;
+use super::message_ticks::Taken;
 use super::messages_at::MessagesAt;
 use super::row_actions::{Act, confirm_text, provenance};
 use super::send_as::{PANEL_GONE, SEND_WAITS};
@@ -75,6 +76,11 @@ impl Workspace {
     /// `timeline::React`: reacts with `key` to the selected message of the
     /// focused panel, or takes that reaction back.
     pub(super) fn react(&mut self, key: String, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some((panel, ..)) = self.focused_timeline()
+            && !matches!(self.messages_taken(panel), Taken::Selected)
+        {
+            return self.react_to_ticked(panel, key, window, cx);
+        }
         if let Some((at, row)) = self.chosen_in_focus(cx) {
             self.react_at(at, key, &row, window, cx);
         }
@@ -240,7 +246,7 @@ impl Workspace {
                     || "another account".to_owned(),
                     |(by, _)| self.decrypter(reader, by).1,
                 );
-                confirm_text(&Act::React(reaction.key.clone()), this, &by)
+                confirm_text(&Act::React(reaction.key.clone()), 1, this, &by)
             }
         })
     }

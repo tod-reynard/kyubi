@@ -11389,7 +11389,7 @@ the correction included.
   listed, and see and send nothing new. The question says so and offers
   nothing more; removing them is an act of its own.
 
-### D473. Moderation in the members view, and requests to join (accepted; the choices listed as proposed are proposed)
+### D473. Moderation in the members view, and requests to join (accepted; the choices listed as proposed are proposed; how members are marked superseded by D1010 on 2026-12-26)
 
 - The members view and its sidebar get the acts on what is selected:
   `members::Remove` (`shift-x`), `Ban` (`shift-b`), `Unban` (`shift-u`),
@@ -18747,15 +18747,18 @@ messages of a room and the rooms of the navigator tick in one way, which
   click opens a room, and selects a message or a member. They leave the
   ticks as they are. Rows are ticked beside that.
 - **With the mouse** a row shows its box while it is pointed at, and
-  every row of the list shows one while anything is ticked. The box
-  stands in the margin at the row's left, and the whole height of the
-  margin takes the click, so that nothing moves when boxes appear. A
+  every row of the list shows one while anything is ticked. A list where
+  the account may do nothing to any row has no boxes (**proposed**). The
+  box stands in the margin at the row's left, and the whole height of
+  the margin takes the click, so that nothing moves when boxes appear. A
   click on the box, or `secondary` and a click on the row, ticks the row
   or takes the tick off. A tick moves the selection to its row. `shift`
   and a click takes in every row from the selected one to the one
   clicked, both included.
 - **With the keys** `x` ticks the selected row or takes the tick off;
-  `space` does too without Vim's keys, and `ctrl-space` in every preset.
+  `space` does too without Vim's keys, and `secondary-shift-x` in the
+  `standard` preset, which binds no bare letters (`ctrl-space` is what
+  file managers use, but Windows and macOS take it for input methods).
   `shift-j` and `shift-k`, or `shift` and an arrow, take in the selected
   row and the next one, and go there. `secondary-a` ticks every row
   shown, and takes those ticks off once all of them have one. `escape`
@@ -18778,8 +18781,9 @@ messages of a room and the rooms of the navigator tick in one way, which
 - **A right click** on a ticked row opens the menu of all the ticked
   ones. On another row it is about that row alone, and the ticks stay
   (**proposed**), so that "Select" there adds the row to them and no
-  click by mistake loses many. A menu opened by a key takes what a key
-  would: the ticked ones where there are any.
+  click by mistake loses many. The menu of several says how many each
+  act takes, and has no entry about one of them alone. A menu opened by
+  a key takes what a key would: the ticked ones where there are any.
 - **A bar at the foot of the list** says how many are ticked and has the
   acts as buttons, a box that ticks all and one button that takes every
   tick off. It stands at the foot so that no row moves from under the
@@ -18797,31 +18801,61 @@ selection itself is what a copy takes, as in a list of files.
 ### D1011. Acting on several messages (accepted; the choices listed as proposed are proposed)
 
 The messages of a timeline are ticked by D1010. "Select" is in a
-message's menu and among its buttons, for someone who looks for it
-there.
+message's menu, for someone who looks for it there. It is not among the
+buttons that show on a message, since the box shows there too.
 
 - **The keys, the bar and the menu are those of one message.** With
   messages ticked, an act that makes sense for several takes them all:
   react, copy the text, copy the links, save the files, forward, pin,
   unpin, delete, report, and remove or ban the senders. One that is
   about one message (reply, edit, open its thread, its source) takes the
-  selected message, and the menu of several does not list it.
+  selected message, and the menu of several does not list it. The bar
+  has what is done most: react, copy, save, forward and delete. The rest
+  is in the menu, which the bar's "More" opens too.
+- **The bar takes the place of the panel's title bar** while anything is
+  ticked, unlike the member list's, which stands at the foot. A timeline
+  keeps to its newest message, so a bar at the foot moves every row up:
+  a second click where the last message's box was landed on the bar's
+  box and ticked everything (seen in the running app, 2026-12-26). The
+  room's name comes back with the last tick, and the composer names the
+  account all the while (**proposed**).
+- **What is drawn on a message is about that message alone**, whatever
+  is ticked: its buttons, its reactions, the "Save" of its file.
+- **A click with `shift` on a message** draws a range while anything is
+  ticked, and where no text was selected. Otherwise it extends the
+  selected text, as before (D207) (**proposed**).
 - **An act takes the messages it can be done to** and says how many
   before it is done: "Save 2 files", "Delete 5 of 6". It is not offered
   where it could be done to none.
 - **A reaction is added to each message that lacks the account's own.**
   Only where every one of them has it already is it taken back from all
   of them (**proposed**), as a label is in a mail program. The core
-  decides which (`kyubi_core::ticks::react_all`).
+  decides which (`kyubi_core::ticks::react_all`), when the emoji is
+  picked and again before each request, since the user may have reacted
+  by hand while the others waited. For the most used reactions (D516)
+  one choice counts once, to however many messages it goes
+  (**proposed**).
+- **Reactions to several do not go through matrix-sdk's send queue**, as
+  one does. It takes everything at once, so nothing could be paused. The
+  account sends them one by one (`kyubi_matrix::account::message_acts`),
+  after the same checks. Where a room asks which account sends, it asks
+  once, as the act begins.
 - **Text is copied in the order of the room**, each message under its
   sender's name and time once there are several; links one a line.
+  Several texts are forwarded as one message, joined the same way. Files
+  among several are not forwarded yet.
+- **Files are saved in one folder**, which is asked for once. No file
+  there is replaced: a second `photo.jpg` is `photo (2).jpg`
+  (**proposed**).
 - **What sends more than one request is a background task** (D680), with
   its progress, pause and cancel: reacting, deleting, reporting and
-  forwarding, and saving files. Pinning several is one request, since a
-  room's pinned messages are one list.
+  forwarding, and saving files. "Try again" takes the messages that are
+  left; for files it asks for the folder again. Pinning several is one
+  request, since a room's pinned messages are one list.
 - **A question comes once for all of them** where the act on one asks:
   deleting, reporting, removing and banning. A message that another
-  account's keys decrypted (D46) is asked about in the same question.
+  account's keys decrypted (D46) is asked about in the same question,
+  which names every such account.
 - **Messages keep their tick while they are loaded.** A message that is
   deleted loses it.
 

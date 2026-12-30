@@ -117,7 +117,7 @@ async fn kyubi_pins_lists_and_unpins_against_tuwunel() {
         .handle
         .command(Command::Pins(PinCommand::Pin {
             room,
-            row,
+            rows: vec![row],
             confirmed: false,
             done,
         }))
@@ -214,7 +214,7 @@ async fn kyubi_pins_lists_and_unpins_against_tuwunel() {
         .handle
         .command(Command::Pins(PinCommand::Unpin {
             room,
-            row: entry,
+            rows: vec![entry],
             confirmed: false,
             done,
         }))

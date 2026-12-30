@@ -40,6 +40,7 @@ use super::emoji_large::Large;
 use super::emoji_search::{Found, Search};
 use super::key_tip::plain_tip;
 use super::messages_at::MessagesAt;
+use super::several_messages::MessageAct;
 use super::who_reacted::{LARGE, key_drawn};
 use crate::a11y::{Pressable as _, click_handler, shortcut};
 use crate::assets::{Icon, icon};
@@ -157,6 +158,8 @@ pub(super) enum For {
     Composer,
     /// A reaction to this row.
     Reaction(RowKey),
+    /// A reaction to the ticked rows (D1011).
+    Ticked,
 }
 
 /// What a cell of the grid holds.
@@ -680,6 +683,7 @@ impl EmojiPicker {
             of: match self.of {
                 For::Composer => "composer",
                 For::Reaction(_) => "reaction",
+                For::Ticked => "reactions",
             },
             shows: if self.offered.stickers {
                 "stickers"
@@ -1106,12 +1110,21 @@ enum Taken {
     Sticker(PackImage),
 }
 
+/// The key of a reaction with what was `taken`.
+fn reaction_key(taken: Taken) -> String {
+    match taken {
+        Taken::Emoji(emoji) => emoji.as_str().to_owned(),
+        Taken::Custom(image) | Taken::Sticker(image) => image.uri.to_string(),
+    }
+}
+
 impl Render for EmojiPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let label = match self.of {
             For::Composer if self.offered.stickers => "Stickers",
             For::Composer => "Emoji",
             For::Reaction(_) => "React with an emoji",
+            For::Ticked => "React to the selected messages",
         };
         let lines = if self.offered.stickers {
             let line = cx.processor(|this, n: usize, _, cx| {
@@ -1283,7 +1296,7 @@ impl Workspace {
     /// meanwhile.
     pub(super) fn pick_reaction(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
-        if self.refuse_read_only(panel, cx) {
+        if self.refuse_read_only(panel, cx) || self.act_on_ticked(MessageAct::React, window, cx) {
             return;
         }
         if let Some((at, row)) = self.chosen_in_focus(cx) {
@@ -1293,6 +1306,18 @@ impl Workspace {
                 return;
             }
             self.open_emoji_picker(at, For::Reaction(row.key), window, cx);
+        }
+    }
+
+    /// The same for the ticked messages of the focused timeline: the emoji
+    /// picked goes to those that are ticked then.
+    pub(super) fn pick_reaction_to_ticked(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(at) = self.messages_at(self.layout.focused_panel()) {
+            self.open_emoji_picker(at, For::Ticked, window, cx);
         }
     }
 
@@ -1346,13 +1371,12 @@ impl Workspace {
             (For::Composer, Taken::Custom(image)) => {
                 self.put_custom_emoji(at, &image, window, cx);
             }
+            (For::Ticked, taken) => {
+                self.react_to_ticked(at.panel.raw(), reaction_key(taken), window, cx);
+            }
             (For::Reaction(key), taken) => match self.row_of(at, key).cloned() {
                 Some(row) => {
-                    let reaction = match taken {
-                        Taken::Emoji(emoji) => emoji.as_str().to_owned(),
-                        Taken::Custom(image) | Taken::Sticker(image) => image.uri.to_string(),
-                    };
-                    self.react_at(at, reaction, &row, window, cx);
+                    self.react_at(at, reaction_key(taken), &row, window, cx);
                 }
                 None => self.refuse("Refused: the message picked for is not here any more", cx),
             },

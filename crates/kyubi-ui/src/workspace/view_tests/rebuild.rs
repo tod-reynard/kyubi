@@ -19,6 +19,7 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
+use super::super::message_tasks::ReactAll;
 use super::super::row_actions::{Act, Pending};
 use super::super::send_as::PendingSend;
 use super::super::{PanelKind, Workspace};
@@ -159,13 +160,19 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
         ui.confirm = Some(Pending {
             act: Act::Pin,
             row: RowKey(4),
+            several: vec![RowKey(4), RowKey(5)],
             by: acct,
             by_room: RoomKey(1),
+            others: Vec::new(),
         });
         ui.send_confirm = Some(PendingSend::React {
             row: RowKey(5),
             key: "👍".to_owned(),
             pooled: false,
+            several: Some(ReactAll {
+                rows: vec![RowKey(5), RowKey(4)],
+                adds: true,
+            }),
             target,
         });
         ui.spoilers.insert(RowKey(1));
@@ -185,13 +192,19 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
             Some(RowKey(14)),
             "the waiting confirmation"
         );
+        assert_eq!(
+            ui.confirm.as_ref().map(|p| p.several.as_slice()),
+            Some([RowKey(14), RowKey(15)].as_slice()),
+            "and the other messages it is about"
+        );
         assert!(
             matches!(
-                ui.send_confirm,
+                &ui.send_confirm,
                 Some(PendingSend::React {
                     row: RowKey(15),
+                    several: Some(all),
                     ..
-                })
+                }) if all.rows == [RowKey(15), RowKey(14)]
             ),
             "the waiting send"
         );

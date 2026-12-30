@@ -743,7 +743,7 @@ fn a_room_without_stickers_says_so(cx: &mut TestAppContext) {
 }
 
 /// The settings of room 1 as its actor answers them.
-fn quick_settings(list: &[&str], most: u8) -> AccountEvent {
+pub(super) fn quick_settings(list: &[&str], most: u8) -> AccountEvent {
     use kyubi_matrix::account::room_settings::RoomSettingValues;
     let values = RoomSettingValues(vec![
         (

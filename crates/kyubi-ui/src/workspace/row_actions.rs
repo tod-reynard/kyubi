@@ -30,6 +30,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SendNumber};
+use super::several_messages::MessageAct;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::accounts::Reader;
@@ -81,6 +82,8 @@ pub(super) struct TimelineUi {
     /// The `details` blocks shown open, by row and place among the row's
     /// `details` (`timeline::ToggleDetails`, D139).
     pub(super) details: std::collections::HashSet<(RowKey, usize)>,
+    /// The ticked rows (`message_ticks.rs`, D1011).
+    pub(super) ticks: super::message_ticks::MessageTicks,
 }
 
 impl TimelineUi {
@@ -171,6 +174,16 @@ pub(super) enum Act {
     OpenThread,
 }
 
+impl Pending {
+    /// The accounts whose keys decrypted what it is about.
+    pub(super) fn decrypted_by(&self) -> Vec<AcctId> {
+        std::iter::once(&self.by)
+            .chain(&self.others)
+            .copied()
+            .collect()
+    }
+}
+
 impl Act {
     fn core(&self) -> RowAction {
         match self {
@@ -203,10 +216,16 @@ impl Act {
 pub(super) struct Pending {
     pub(super) act: Act,
     pub(super) row: RowKey,
+    /// The rows of an act on several (D1011), this one among them; none for
+    /// one on this row alone.
+    pub(super) several: Vec<RowKey>,
     /// The account whose keys decrypted the row.
     pub(super) by: AcctId,
     /// The room in that account's interner.
     pub(super) by_room: RoomKey,
+    /// The other accounts whose keys decrypted messages of an act on
+    /// several, each once.
+    pub(super) others: Vec<AcctId>,
 }
 
 /// Which client decrypted a row, by the core's `row_provenance` (KS-33), and
@@ -429,6 +448,9 @@ impl Workspace {
     /// clipboard, with its spoilers masked as a quote has them, or the
     /// selected text where that takes in some of the message (D207).
     pub(super) fn copy_text(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.act_on_ticked(MessageAct::Copy, window, cx) {
+            return;
+        }
         // From a thread panel too, whose rows are the thread's.
         let focused = self.focused_message().map(|(_, row)| row.clone());
         let Some(row) = focused.or_else(|| self.chosen_row(cx)) else {
@@ -463,8 +485,10 @@ impl Workspace {
             self.timeline_ui.entry(panel).or_default().confirm = Some(Pending {
                 act: act.clone(),
                 row: row.key,
+                several: Vec::new(),
                 by,
                 by_room,
+                others: Vec::new(),
             });
         }
         true
@@ -494,6 +518,17 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if !pending.several.is_empty() {
+            self.carry_out_several(
+                (panel, account, room),
+                &pending.act,
+                &pending.several,
+                true,
+                window,
+                cx,
+            );
+            return;
+        }
         let row = self
             .accounts
             .get(account)
@@ -502,6 +537,77 @@ impl Workspace {
         if let Some(row) = row {
             self.carry_out(panel, account, room, pending.act, &row, true, window, cx);
         }
+    }
+
+    /// Has `act` done to the messages `rows` of `place`, or asks first, once
+    /// for them all, where the key pool decrypted any (D46, D56).
+    pub(super) fn act_on_several(
+        &mut self,
+        place: (u64, usize, RoomKey),
+        act: &Act,
+        rows: &[TimelineRow],
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if matches!(act, Act::React(_) | Act::Pin | Act::Unpin)
+            && self.refuse_read_only(self.layout.focused_panel(), cx)
+        {
+            return;
+        }
+        let keys: Vec<RowKey> = rows.iter().map(|row| row.key).collect();
+        for row in rows {
+            if self.asks_first(place.0, act, row) {
+                let by = rows.iter().filter_map(|row| {
+                    let (whose, by) = provenance(row);
+                    needs_confirmation(act.core(), whose).then_some(by?.0)
+                });
+                let by: Vec<AcctId> = by.collect();
+                let ui = self.timeline_ui.entry(place.0).or_default();
+                if let Some(pending) = &mut ui.confirm {
+                    pending.several = keys;
+                    for acct in by {
+                        if acct != pending.by && !pending.others.contains(&acct) {
+                            pending.others.push(acct);
+                        }
+                    }
+                }
+                self.data_revision += 1;
+                cx.notify();
+                return;
+            }
+        }
+        self.carry_out_several(place, act, &keys, false, window, cx);
+    }
+
+    /// Carries out `act` on `rows`, which the user confirmed where one of
+    /// them asks for it.
+    fn carry_out_several(
+        &mut self,
+        (panel, account, room): (u64, usize, RoomKey),
+        act: &Act,
+        rows: &[RowKey],
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match act {
+            Act::Pin | Act::Unpin => {
+                let pin = *act == Act::Pin;
+                if let Err(e) = self.send_pin(pin, account, room, rows.to_vec(), confirmed, cx) {
+                    self.status = Some(format!("Refused: {e}").into());
+                }
+            }
+            Act::React(key) => {
+                self.send_reactions((panel, account, room), key, rows, confirmed, window, cx);
+            }
+            Act::Report { .. } => {
+                self.open_several_report((panel, account, room), rows, confirmed, window, cx);
+            }
+            // Each is about one message.
+            Act::Reply | Act::Quote | Act::OpenThread => {}
+        }
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// Drops the action that waits for the user.
@@ -626,6 +732,7 @@ impl Workspace {
                     row: row.key,
                     key,
                     pooled: confirmed,
+                    several: None,
                     target: Target {
                         acct: model.acct,
                         room,
@@ -635,7 +742,7 @@ impl Workspace {
             }
             Act::Pin | Act::Unpin => {
                 let pin = act == Act::Pin;
-                if let Err(e) = self.send_pin(pin, account, room, row.key, confirmed, cx) {
+                if let Err(e) = self.send_pin(pin, account, room, vec![row.key], confirmed, cx) {
                     self.status = Some(format!("Refused: {e}").into());
                 }
             }
@@ -719,8 +826,8 @@ pub(crate) fn undecryptable_text(row: &TimelineRow) -> String {
 }
 
 /// The confirmation's text: the risk D46 names, and for a pin or a report
-/// the one D56 names.
-pub(super) fn confirm_text(act: &Act, this: &str, by: &str) -> String {
+/// the one D56 names. An act on `several` messages names how many.
+pub(super) fn confirm_text(act: &Act, several: usize, this: &str, by: &str) -> String {
     let (what, seen) = match act {
         Act::Reply => ("Reply to", None),
         Act::OpenThread => ("Open a thread to reply to", None),
@@ -747,6 +854,12 @@ pub(super) fn confirm_text(act: &Act, this: &str, by: &str) -> String {
         || format!("The room's members and servers will see {this} respond to"),
         |text| text.replace("{this}", this),
     );
+    if several > 1 {
+        return format!(
+            "{what} {several} messages, some of them decrypted with keys from {by}? {seen} \
+             messages it had no key for, which can link the accounts."
+        );
+    }
     format!(
         "{what} a message decrypted with keys from {by}? {seen} a message it had no key for, \
          which can link the two accounts."
@@ -754,6 +867,23 @@ pub(super) fn confirm_text(act: &Act, this: &str, by: &str) -> String {
 }
 
 impl Workspace {
+    /// The names of the accounts `all`, whose keys decrypted something, as
+    /// `reader` knows them.
+    pub(super) fn decrypters(&self, reader: Reader, all: &[AcctId]) -> String {
+        let mut names: Vec<String> = Vec::new();
+        for by in all {
+            let (_, name) = self.decrypter(reader, *by);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        match names.split_last() {
+            Some((last, [])) => last.clone(),
+            Some((last, first)) => format!("{} and {last}", first.join(", ")),
+            None => String::new(),
+        }
+    }
+
     /// The place on the rail (from 1) and name of the account `by`, as
     /// `reader` knows it.
     pub(super) fn decrypter(&self, reader: Reader, by: AcctId) -> (Option<usize>, String) {

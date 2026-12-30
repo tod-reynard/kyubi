@@ -48,10 +48,10 @@ const OTHER: &str = "@carol:hs.test";
 
 /// The answers of the room list's connection, in order; then nothing new.
 #[derive(Clone, Default)]
-struct Queue(Arc<Mutex<VecDeque<Value>>>);
+pub(crate) struct Queue(Arc<Mutex<VecDeque<Value>>>);
 
 impl Queue {
-    fn push(&self, answer: Value) {
+    pub(crate) fn push(&self, answer: Value) {
         self.0.lock().expect("the queue").push_back(answer);
     }
 }
@@ -166,7 +166,7 @@ fn slow() -> Options {
 }
 
 /// [`start`] with `options`.
-async fn start_with(name: &str, options: Options) -> (Account, Queue) {
+pub(crate) async fn start_with(name: &str, options: Options) -> (Account, Queue) {
     let (mut account, queue) = start_over(name, options, async |_| {}).await;
     account.open(TimelineClaims::none()).await;
     account.settle().await;
@@ -224,7 +224,7 @@ async fn start_from(
 }
 
 /// The row whose message reads `text`.
-fn row(account: &Account, text: &str) -> RowKey {
+pub(crate) fn row(account: &Account, text: &str) -> RowKey {
     account
         .rows
         .iter()
@@ -270,7 +270,7 @@ fn place(account: &Account, text: &str) -> Place {
 }
 
 /// The bodies of the requests whose path holds `part`, once `count` came.
-async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, Value)> {
+pub(crate) async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, Value)> {
     tokio::time::timeout(STEP, async {
         loop {
             let seen = seen(account, part).await;
@@ -284,7 +284,7 @@ async fn requests(account: &Account, part: &str, count: usize) -> Vec<(String, V
     .expect("the requests reach the homeserver")
 }
 
-async fn seen(account: &Account, part: &str) -> Vec<(String, Value)> {
+pub(crate) async fn seen(account: &Account, part: &str) -> Vec<(String, Value)> {
     let requests = account.server.server().received_requests().await;
     requests
         .unwrap_or_default()

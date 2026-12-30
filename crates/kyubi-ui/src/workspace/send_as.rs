@@ -47,6 +47,7 @@ use kyubi_matrix::account::send_as::{SendAs, Target};
 
 use super::drafts::ReplyTo;
 use super::long_message::{self, LongAsk};
+use super::message_tasks::{Begun, OnMessages, ReactAll};
 use super::messages_at::MessagesAt;
 use super::row_actions::{Act, Pending, TimelineUi};
 use super::staged::InPlace as _;
@@ -83,6 +84,8 @@ pub(super) enum PendingSend {
         key: String,
         /// Whether the user confirmed acting on a pooled row.
         pooled: bool,
+        /// All the rows, where it is for several: `row` is the first.
+        several: Option<ReactAll>,
         /// The row's context.
         target: Target,
     },
@@ -248,6 +251,22 @@ impl Workspace {
         }
         // Sending from a preview keeps it (D99).
         self.keep_preview(panel, cx);
+        if let PendingSend::React {
+            several: Some(ReactAll { rows, adds }),
+            key,
+            pooled,
+            ..
+        } = pending
+        {
+            let act = OnMessages::React { key, adds };
+            let begun = Begun {
+                pooled,
+                sent_from: Some((panel, confirmed)),
+                ..Begun::default()
+            };
+            self.begin_on_messages((account, room), act, &rows, begun, window, cx);
+            return;
+        }
         let Some(model) = self.accounts.get(account) else {
             return;
         };
@@ -290,6 +309,7 @@ impl Workspace {
                 key,
                 pooled,
                 target,
+                ..
             } => Command::React {
                 send_as,
                 room,
@@ -368,7 +388,7 @@ impl Workspace {
     /// send, never by its own: a layout opened meanwhile numbers its panels
     /// afresh (LT-12), and the panel may be in the previous workspace now, or
     /// be another in this one (D480).
-    fn sent(
+    pub(super) fn sent(
         &mut self,
         number: SendNumber,
         (account, room): (usize, RoomKey),
@@ -507,8 +527,10 @@ impl Workspace {
         self.timeline_ui.entry(panel).or_default().confirm = Some(Pending {
             act: Act::Reply,
             row,
+            several: Vec::new(),
             by,
             by_room,
+            others: Vec::new(),
         });
         true
     }

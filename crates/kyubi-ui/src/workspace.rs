@@ -222,6 +222,8 @@ mod members;
 mod membership_tests;
 mod membership_view;
 mod message_edit;
+mod message_tasks;
+mod message_ticks;
 mod messages_at;
 #[cfg(test)]
 mod mouse_alone_tests;
@@ -345,6 +347,7 @@ mod session_tests;
 mod settings;
 #[cfg(test)]
 mod settings_tabs_tests;
+mod several_messages;
 mod shared_rooms;
 #[cfg(test)]
 mod sidebar_tests;
@@ -392,6 +395,7 @@ mod thread_reactions;
 mod thread_rows;
 mod threads;
 mod threads_view;
+pub(crate) mod tick;
 mod timeline_list;
 mod timeline_view;
 mod topic;
@@ -460,6 +464,7 @@ pub use media::actions as media_actions;
 pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 pub use message_edit::actions as message_edit_actions;
+pub use message_ticks::actions as message_ticks_actions;
 use navigator::OpenRoom;
 pub(crate) use people::plain_name;
 pub use person::actions as person_actions;
@@ -821,6 +826,9 @@ pub struct Workspace {
     preview_asked: Option<room_preview::Asked>,
     /// The members views (`members.rs`).
     members: members::MembersUi,
+    /// The one row an act takes alone, whatever is ticked, by panel and key:
+    /// only while a menu about it is filled or its entry runs (`tick.rs`).
+    alone: Option<(u64, u64)>,
     /// The Manage views (`manage.rs`).
     manage: manage::ManageUi,
     /// The search views (`search.rs`).
@@ -1169,6 +1177,7 @@ impl Workspace {
             focused: focused::FocusedUi::default(),
             preview_asked: None,
             members: members::MembersUi::default(),
+            alone: None,
             manage: manage::ManageUi::default(),
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
@@ -3239,6 +3248,7 @@ impl Workspace {
                         .filter(|(_, r)| !matches!(r.content, RowContent::Virtual(_)))
                         .map(|(at, r)| RowSnap {
                             key: r.key.0,
+                            ticked: self.message_is_ticked(panel.raw(), r.key.0),
                             sender: r.sender.map(|s| s.0),
                             own: r.own,
                             state: match r.send_state {
@@ -3336,7 +3346,12 @@ impl Workspace {
                             action: c.act.name(),
                             row: c.row.0,
                             by,
-                            text: row_actions::confirm_text(&c.act, &model.label, &by_label),
+                            text: row_actions::confirm_text(
+                                &c.act,
+                                c.several.len(),
+                                &model.label,
+                                &by_label,
+                            ),
                         }
                     }),
                     send_as: ui
@@ -3742,6 +3757,7 @@ impl Workspace {
                     "Timeline topic_open"
                 }
                 PanelKind::Timeline(..) if self.card_open(panel.raw()) => "Timeline reactions_open",
+                PanelKind::Timeline(..) if self.messages_ticked(panel.raw()) => "Timeline ticked",
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) if self.asks_room_reset(panel.raw()) => {
                     "SettingsEditor resetting"
@@ -5445,6 +5461,7 @@ impl Render for Workspace {
                 let beside = OpenKind::Beside(Axis::Vertical, Side::After);
                 this.open_selected_room(OpenRoom::Keep(beside), w, cx);
             }))
+            .map(|root| message_ticks::on_marks(root, cx))
             .on_action(cx.listener(|this, _: &accounts::FocusComposer, w, cx| {
                 this.focus_composer(w, cx);
             }))
@@ -7197,6 +7214,10 @@ impl Workspace {
             if let Some((room, batch)) = timeline {
                 this.timeline_batch(index, room, &batch, cx);
                 this.settle_landing(cx);
+            }
+            // The bar over the messages offers to delete them by it.
+            if let Some(Some(room)) = looks {
+                this.count_messages_in(index, room);
             }
             if gates {
                 this.rows_shown_changed(index, cx);

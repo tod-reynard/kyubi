@@ -64,6 +64,7 @@ mod media_rules;
 pub mod members;
 pub mod membership;
 pub mod mentions;
+pub mod message_acts;
 pub mod message_index;
 mod missed;
 pub mod moderation;

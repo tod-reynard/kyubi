@@ -663,6 +663,9 @@ pub const ACCOUNT_MESSAGES_DELETED: &str = "account.messages_deleted";
 /// `what` says which, `accounts` whether back to the account's own,
 /// `outcome` is `done`, `same` or why nothing was changed.
 pub const ACCOUNT_OWN_MEMBER_CHANGED: &str = "account.own_member_changed";
+/// The user acted on one of several messages (D1011); `act` says how,
+/// `outcome` is `done` or why nothing was done.
+pub const ACCOUNT_MESSAGE_ACTED: &str = "account.message_acted";
 /// The user changed what a room is set to (D471); `edit` says what,
 /// `outcome` is `done` or why nothing was changed.
 pub const ACCOUNT_ROOM_EDITED: &str = "account.room_edited";
@@ -1854,6 +1857,11 @@ pub const EVENTS: &[EventDecl] = &[
             ("accounts", "boolean"),
             ("outcome", "string"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_MESSAGE_ACTED,
+        level: "info|warn",
+        fields: &[("act", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_EDITED,

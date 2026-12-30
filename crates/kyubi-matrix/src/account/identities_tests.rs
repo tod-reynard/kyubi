@@ -759,7 +759,7 @@ fn commands(acct: AcctId, room: RoomKey) -> Vec<(&'static str, bool, Command)> {
             false,
             Command::Pins(PinCommand::Pin {
                 room,
-                row,
+                rows: vec![row],
                 confirmed: true,
                 done: oneshot::channel().0,
             }),

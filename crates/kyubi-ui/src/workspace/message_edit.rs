@@ -47,6 +47,7 @@ use super::messages_at::MessagesAt;
 use super::read_only::REFUSED;
 use super::row_actions::provenance;
 use super::send_as::{PendingSend, SEND_WAITS, hold_in};
+use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::unsent::NO_ROW;
@@ -385,10 +386,14 @@ fn edit_draft_of(row: &TimelineRow, markdown: bool) -> Option<DraftText> {
 impl Workspace {
     /// What deleting `row` of `at` does (ME-8).
     fn deletion_of(&self, at: MessagesAt, row: &TimelineRow) -> Deletion {
+        self.deletion_in(at.account, at.room, row)
+    }
+
+    fn deletion_in(&self, account: usize, room: RoomKey, row: &TimelineRow) -> Deletion {
         let rights = self
             .accounts
-            .get(at.account)
-            .and_then(|model| model.redact_rights.get(&at.room))
+            .get(account)
+            .and_then(|model| model.redact_rights.get(&room))
             .copied()
             .unwrap_or_default();
         deletion(
@@ -398,6 +403,12 @@ impl Workspace {
             rights.own,
             rights.others,
         )
+    }
+
+    /// Whether account `account` may have `row` of `room`, which its
+    /// homeserver has, deleted.
+    pub(super) fn may_delete(&self, account: usize, room: RoomKey, row: &TimelineRow) -> bool {
+        matches!(self.deletion_in(account, room, row), Deletion::Redact)
     }
 
     /// Whether the message's menu offers to delete `row` of `at`.
@@ -620,8 +631,11 @@ impl Workspace {
     }
 
     /// `timeline::DeleteMessage`: asks before deleting the focused panel's
-    /// selected message.
+    /// selected message, or its ticked ones.
     pub(super) fn delete_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.act_on_ticked(MessageAct::Delete, window, cx) {
+            return;
+        }
         let Some((at, row)) = self.focused_message() else {
             return self.refuse("Refused: no message selected", cx);
         };

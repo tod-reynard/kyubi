@@ -295,6 +295,7 @@ impl Workspace {
                 (act, reason, false, false, false)
             }
             What::Messages { .. }
+            | What::OnMessages { .. }
             | What::Read
             | What::Settings(_)
             | What::Broadcast { .. }
@@ -341,7 +342,11 @@ impl Workspace {
                 kept.user.as_ref().map(id),
                 kept.name.clone(),
             ),
-            About::Message(_) | About::Setting(..) | About::Sent { .. } | About::Unnamed => {
+            About::Message(_)
+            | About::OneMessage(_)
+            | About::Setting(..)
+            | About::Sent { .. }
+            | About::Unnamed => {
                 return None;
             }
         };

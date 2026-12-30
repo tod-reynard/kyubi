@@ -31,6 +31,7 @@ use kyubi_settings::store::{Context as SettingsContext, Place};
 use super::Workspace;
 use super::custom_emoji::{ReactionKey, written};
 use super::emoji_large::Large;
+use super::message_ticks::Taken;
 use super::messages_at::MessagesAt;
 use crate::a11y::shortcut;
 use crate::accounts::{QuickReact, React};
@@ -285,13 +286,23 @@ impl Workspace {
     }
 
     /// `timeline::QuickReact`: reacts to the selected message with the `nth`
-    /// of the user's list, or takes that reaction back.
+    /// of the user's list, or takes that reaction back; with messages ticked,
+    /// to all of those (D1011).
     pub(super) fn quick_react(
         &mut self,
         nth: usize,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let panel = self.layout.focused_panel();
+        if !matches!(self.messages_taken(panel.raw()), Taken::Selected)
+            && let Some(at) = self.messages_at(panel)
+        {
+            if let Some(key) = self.nth_quick(at, nth, cx) {
+                self.react_to_ticked(panel.raw(), key, window, cx);
+            }
+            return;
+        }
         if let Some((at, row)) = self.chosen_in_focus(cx) {
             self.quick_react_to(at, nth, &row, window, cx);
         }

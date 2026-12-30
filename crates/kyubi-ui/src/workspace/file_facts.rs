@@ -48,6 +48,7 @@ use tokio::sync::mpsc;
 use super::focused_row::{MessagePanel, PanelRow};
 use super::forward::behind;
 use super::media::file_of;
+use super::message_ticks::actions::RowAlone;
 use super::page_turns::AskedBy;
 use super::saved_layouts::PanelAt;
 use super::staged::InPlace as _;
@@ -792,7 +793,7 @@ impl Workspace {
     }
 
     /// The button that asks to delete the message `row` of panel `p`, where
-    /// it may be deleted from there.
+    /// it may be deleted from there: that message alone, whatever is ticked.
     fn delete_button(&self, p: u64, row: &TimelineRow) -> Option<AnyElement> {
         let at = self.messages_at(self.panel_numbered(p)?)?;
         if !self.offers_deletion(at, row) {
@@ -804,9 +805,21 @@ impl Workspace {
         } else {
             Box::new(crate::accounts::SelectRow { row: key })
         };
+        let alone = Box::new(RowAlone { row: key });
         let delete = Box::new(super::message_edit::actions::DeleteMessage);
-        let act: Vec<Box<dyn Action>> = vec![select, delete];
-        Some(self.facts_button(p, row.key, "metadata.delete", "Delete message", act))
+        let id = format!(
+            "kyubi.panel.{}.{p}.row.{key}.metadata.delete",
+            self.preview_view(p)
+        );
+        let acts: Vec<Box<dyn Action>> = vec![alone, select, delete];
+        let button = self.text_button_for(p, id, "Delete message", false, acts);
+        Some(
+            div()
+                .flex_none()
+                .debug_selector(move || format!("metadata.delete-{p}-{key}"))
+                .child(button)
+                .into_any_element(),
+        )
     }
 
     fn details_button(&self, p: u64, key: RowKey, label: &'static str) -> AnyElement {

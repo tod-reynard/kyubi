@@ -38,7 +38,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled, Window, div,
 };
 use kyubi_core::navigator::Step;
-use kyubi_feature_api::host::HostError;
+use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 
@@ -49,6 +49,7 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::page_turns::AskedBy;
 use super::row_actions::Act;
+use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::{PanelKind, Workspace, labels, move_in};
 use crate::a11y::{self, Pressable as _};
@@ -406,6 +407,25 @@ impl Workspace {
         }
     }
 
+    /// Has `request` pin or unpin the ticked messages of timeline panel
+    /// `panel`. False where it is about one: the selected message, or the
+    /// entry selected in the panel's pinned list.
+    pub(super) fn pins_ticked(
+        &mut self,
+        request: HostRequest,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let act = match request {
+            HostRequest::PinSelected => MessageAct::Pin,
+            HostRequest::UnpinSelected => MessageAct::Unpin,
+            _ => return false,
+        };
+        let listed = self.pins.panels.get(&panel).and_then(|p| p.selected);
+        (act == MessageAct::Pin || listed.is_none()) && self.act_on_ticked(act, window, cx)
+    }
+
     /// Carries out `pins::Pin` (`pin`) or `pins::Unpin` for `panel`, a
     /// timeline of `room` through account `account`.
     pub(super) fn pin_request(
@@ -441,34 +461,35 @@ impl Workspace {
             cx.notify();
             return Ok(());
         }
-        self.send_pin(pin, account, room, row, false, cx)
+        self.send_pin(pin, account, room, vec![row], false, cx)
     }
 
-    /// Sends the pin or unpin of `row` through account `account`, and
-    /// reports its answer. `confirmed` says the user confirmed acting on a
-    /// row the key pool decrypted.
+    /// Sends the pin or unpin of `rows`, one change of the room's list,
+    /// through account `account`, and reports its answer. `confirmed` says
+    /// the user confirmed acting on a row the key pool decrypted.
     pub(super) fn send_pin(
         &mut self,
         pin: bool,
         account: usize,
         room: RoomKey,
-        row: RowKey,
+        rows: Vec<RowKey>,
         confirmed: bool,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
+        let several = (rows.len() > 1).then_some(rows.len());
         let model = self.accounts.get(account).ok_or(HostError::NotHere)?;
         let (done, answer) = pin_reply();
         let command = if pin {
             PinCommand::Pin {
                 room,
-                row,
+                rows,
                 confirmed,
                 done,
             }
         } else {
             PinCommand::Unpin {
                 room,
-                row,
+                rows,
                 confirmed,
                 done,
             }
@@ -492,7 +513,8 @@ impl Workspace {
                 match (done, outcome) {
                     (Some(text), _) => {
                         this.status = None;
-                        this.notice = Some(text.into());
+                        let several = several.map(|n| format!("{text}: {n} messages"));
+                        this.notice = Some(several.map_or_else(|| text.into(), Into::into));
                     }
                     (None, Ok(Err(e))) => this.status = Some(format!("Refused: {e}").into()),
                     (None, _) => this.status = Some("Refused: the account is not connected".into()),

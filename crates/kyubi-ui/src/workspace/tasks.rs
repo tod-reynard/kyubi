@@ -26,7 +26,7 @@
 //! have its number, its kind and its counts (D22, D54).
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::future::poll_fn;
 use std::pin::pin;
@@ -44,7 +44,7 @@ use kyubi_core::tasks::{
     spoken, summary, turns_in,
 };
 use kyubi_matrix::account::moderation::{Failure, Stopper, Way, Ways};
-use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, UserKey};
 use kyubi_matrix::reason::Reason;
 
 use super::acting::{Target, counted};
@@ -52,6 +52,7 @@ use super::command_line::sentence;
 use super::deleting::{self, Message};
 use super::inbox::Place;
 use super::labels::moment;
+use super::message_tasks::{OnMessages, OneMessage};
 use super::room_commands::{self, Which};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
@@ -257,6 +258,14 @@ pub(super) enum What {
     Read,
     /// It saves settings of this room, and of the rooms of its space.
     Settings(RoomKey),
+    /// It acts on ticked messages of this room.
+    OnMessages {
+        room: RoomKey,
+        act: OnMessages,
+        /// Whether the user confirmed acting on messages the key pool
+        /// decrypted.
+        pooled: bool,
+    },
     /// It sends a message, or a file, to several rooms.
     Broadcast { file: bool },
     /// It fetches a file to be saved.
@@ -278,7 +287,7 @@ impl What {
         match self {
             Self::People { .. } => Kind::People,
             Self::Rooms { .. } | Self::Read => Kind::Rooms,
-            Self::Messages { .. } => Kind::Messages,
+            Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
             Self::Settings(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
             Self::Save { .. } | Self::NetworkMembers => Kind::Save,
@@ -319,12 +328,14 @@ const fn phase_name(phase: Phase) -> &'static str {
 pub(super) enum About {
     /// Someone in a room.
     Person(Target),
-    /// A message.
+    /// A message to delete.
     Message(Message),
     /// A room.
     Room(Which),
     /// A setting, of this room.
     Setting(RoomKey, &'static str),
+    /// A ticked message.
+    OneMessage(OneMessage),
     /// A room or a thread that a message goes to, by its account.
     Sent {
         account: usize,
@@ -662,6 +673,23 @@ impl TasksUi {
         self.said = SharedString::default();
     }
 
+    /// Moves the steps about messages of (`account`, `room`) to the rows that
+    /// now stand for them, where `carried` names one (by the old key, the
+    /// new).
+    pub(super) fn carry(&mut self, account: usize, room: RoomKey, carried: &HashMap<u64, u64>) {
+        let of = self.list.iter_mut().filter(|t| t.account == Some(account));
+        let to = |row: RowKey| carried.get(&row.0).copied().map(RowKey);
+        for step in of.flat_map(|task| &mut task.steps) {
+            match &mut step.about {
+                About::OneMessage(one) if one.room == room => {
+                    one.row = to(one.row).unwrap_or(one.row);
+                }
+                About::Message(message) => message.which.carry(room, to),
+                _ => {}
+            }
+        }
+    }
+
     /// Whether nothing of an account is kept.
     #[cfg(test)]
     pub(super) fn holds_nothing_of(&self, account: usize) -> bool {
@@ -778,6 +806,7 @@ pub(super) const fn failed_item(failure: Failure) -> Item {
         Failure::HeldBack(_) => Item::Refused,
         Failure::UnknownRoom
         | Failure::UnknownPerson
+        | Failure::NoSuchMessage
         | Failure::Unreadable
         | Failure::NotAllowed
         | Failure::TooManyTries
@@ -1124,6 +1153,21 @@ impl Workspace {
         self.tasks_moved(cx);
     }
 
+    /// Takes task `id` off the list while its rest is asked for again.
+    pub(super) fn set_task_aside(&mut self, id: u64, cx: &mut Context<'_, Self>) -> Option<Task> {
+        let at = self.tasks.list.iter().position(|task| task.id == id)?;
+        let task = self.tasks.list.remove(at);
+        self.tasks_moved(cx);
+        Some(task)
+    }
+
+    /// Lists `task` again, whose rest was not begun.
+    pub(super) fn put_task_back(&mut self, task: Task, cx: &mut Context<'_, Self>) {
+        self.tasks.list.push(task);
+        self.tasks.list.sort_by_key(|task| task.id);
+        self.tasks_moved(cx);
+    }
+
     /// Notes the end of task `id` where it came just now, and has it said.
     fn task_moved(&mut self, id: u64, cx: &mut Context<'_, Self>) {
         let now = self.tasks_now(cx);
@@ -1336,6 +1380,7 @@ impl Workspace {
             What::People { .. }
             | What::Rooms { .. }
             | What::Messages { .. }
+            | What::OnMessages { .. }
             | What::Read
             | What::Settings(_)
             | What::Images(_) => {}
@@ -1487,6 +1532,19 @@ impl Workspace {
                     self.notice = Some("What was not saved is gone: change it again".into());
                 }
             }
+            What::OnMessages { room, act, pooled } => {
+                let left = left
+                    .filter_map(|step| match &step.about {
+                        About::OneMessage(one) => Some(one.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let (Some(account), room) = (task.account, *room) else {
+                    return;
+                };
+                let act = (act.clone(), *pooled);
+                self.messages_again(id, (account, room), act, left, window, cx);
+            }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
             What::Save { .. } | What::Images(_) | What::NetworkMembers => {}
         }
@@ -1609,13 +1667,14 @@ impl Workspace {
     /// The room a row is about, where its account has it.
     pub(super) fn task_room(&self, task: &Task, step: Option<usize>) -> Option<(usize, RoomKey)> {
         let (account, room) = match (&task.what, &task.steps.get(step.unwrap_or(0))?.about) {
-            (What::Images(room), _)
+            (What::Images(room) | What::OnMessages { room, .. }, _)
             | (_, About::Room(Which::Room(room)) | About::Setting(room, _)) => {
                 (task.account?, *room)
             }
             (_, About::Person(target)) => (task.account?, target.room),
             (_, About::Message(message)) => (task.account?, message.by.room),
             (_, About::Sent { account, room, .. }) => (*account, *room),
+            (_, About::OneMessage(one)) => (task.account?, one.room),
             (_, About::Room(Which::Link { .. }) | About::Kept(_) | About::Unnamed) => return None,
         };
         let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -1691,6 +1750,11 @@ impl Workspace {
             What::Settings(room) => format!(
                 "Save {} of {}",
                 counted(steps, "setting", "settings"),
+                self.task_room_name(task.account, *room)
+            ),
+            What::OnMessages { room, act, .. } => format!(
+                "{} in {}",
+                act.title(steps),
                 self.task_room_name(task.account, *room)
             ),
             What::Broadcast { file } => format!(
@@ -1809,6 +1873,11 @@ impl Workspace {
                     (*setting).to_owned()
                 })
             }
+            Some(About::OneMessage(one)) => StepName {
+                label: one.said(),
+                drawn: one.drawn(),
+                id: one.id.clone(),
+            },
             Some(About::Sent { name, .. }) => named(name.clone()),
             Some(About::Unnamed) | None => named("A room of a removed account".to_owned()),
         }

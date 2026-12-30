@@ -1266,6 +1266,17 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
+- [ ] Several messages in a thread's panel, and their files forwarded
+      ([D1011](docs/architecture.md#decision-records)). *Problem:* only
+      the messages of a room's timeline are ticked; a thread's panel, an
+      event's and the pinned list have no boxes. Of several messages
+      only the texts are forwarded, and the menu says how many.
+      *Intended outcome:* boxes, keys, bar and menu in a thread's panel
+      as in the room's; and the files of several messages forwarded
+      after one review, each fetched and cleaned as one is. *Done when:*
+      view tests tick, copy and react in a thread, and forward two files
+      with a text, by mouse alone and by keys alone.
+
 - [ ] The second check of the log table's selection
       ([D77](docs/architecture.md#decision-records),
       [verification.md, 59](docs/verification.md#59-the-log-tables-selection)).

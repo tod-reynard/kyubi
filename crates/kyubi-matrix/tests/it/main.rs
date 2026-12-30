@@ -209,6 +209,8 @@ mod send_as;
 mod send_queue;
 #[path = "../session_saving.rs"]
 mod session_saving;
+#[path = "../several_messages.rs"]
+mod several_messages;
 #[path = "../space_edits.rs"]
 mod space_edits;
 #[path = "../space_parent.rs"]
