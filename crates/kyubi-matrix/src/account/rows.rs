@@ -46,12 +46,12 @@ use matrix_sdk::{QueueWedgeError, Room, RoomHero};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{
-    AnyOtherStateEventContentChange, EventSendState, EventTimelineItem, InReplyToDetails,
-    MsgLikeKind, Profile, TimelineDetails, TimelineEventShieldState, TimelineItem,
-    TimelineItemContent, VirtualTimelineItem,
+    EventSendState, EventTimelineItem, InReplyToDetails, MsgLikeKind, Profile, TimelineDetails,
+    TimelineEventShieldState, TimelineItem, TimelineItemContent, VirtualTimelineItem,
 };
 
 use super::avatars::{AvatarKey, Face, seed};
+use super::changes::Change;
 use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::drawings::DrawnFor;
@@ -412,8 +412,7 @@ pub enum RowContent {
     /// An encrypted event the account could not decrypt, and that the key
     /// pool does not show.
     Undecryptable,
-    /// Any other event the core timeline draws itself: membership, profile
-    /// changes, the state types the SDK has a case for, redactions.
+    /// A message that was deleted, or one the SDK could not parse.
     Other,
     /// A day divider, the read marker or the start of the timeline.
     Virtual(Divider),
@@ -429,12 +428,8 @@ pub enum RowContent {
         /// The event type, from the wire.
         event_type: String,
     },
-    /// A state event that keeps only its type (the SDK's `OtherState` of a
-    /// type it has no case for).
-    OtherState {
-        /// The event type, from the wire.
-        event_type: String,
-    },
+    /// A change of the room: any state event (D1030).
+    Change(Arc<Change>),
     /// An `m.room.message` whose `msgtype` the SDK does not know.
     UnknownMsgType {
         /// The `msgtype`, from the wire.
@@ -450,10 +445,7 @@ impl RowContent {
     pub fn is_dispatched(&self) -> bool {
         matches!(
             self,
-            Self::Typed { .. }
-                | Self::OtherMessageLike { .. }
-                | Self::OtherState { .. }
-                | Self::UnknownMsgType { .. }
+            Self::Typed { .. } | Self::OtherMessageLike { .. } | Self::UnknownMsgType { .. }
         )
     }
 }
@@ -1626,8 +1618,11 @@ pub(super) fn sticker_content(sticker: &StickerEventContent) -> RowContent {
 
 /// What the account's own client shows of an event: its content, as the
 /// core timeline or the renderer dispatch reads it.
-fn own_content(content: &TimelineItemContent) -> RowContent {
-    match content {
+fn own_content(keys: &Keys, event: &EventTimelineItem) -> RowContent {
+    if let Some(change) = Change::of(keys, event) {
+        return RowContent::Change(Arc::new(change));
+    }
+    match event.content() {
         TimelineItemContent::MsgLike(msg) => match &msg.kind {
             // A `msgtype` the SDK does not know is ruma's `_Custom`, which
             // is hidden from ruma's docs but is the one way it says so.
@@ -1656,25 +1651,27 @@ fn own_content(content: &TimelineItemContent) -> RowContent {
             },
             MsgLikeKind::Redacted | MsgLikeKind::UnableToDecrypt(_) => RowContent::Other,
         },
-        // The SDK's catch-all for a state type it has no case for; hidden
-        // from its docs, like ruma's `_Custom`.
-        TimelineItemContent::OtherState(state) => match state.content() {
-            AnyOtherStateEventContentChange::_Custom { event_type } => RowContent::OtherState {
-                event_type: event_type.clone(),
-            },
-            _ => RowContent::Other,
-        },
         TimelineItemContent::CallInvite => RowContent::Typed {
             kind: ContentKind::CallInvite,
         },
         TimelineItemContent::RtcNotification { .. } => RowContent::Typed {
             kind: ContentKind::RtcNotification,
         },
+        // `Change::of` answers for every state event.
         TimelineItemContent::MembershipChange(_)
         | TimelineItemContent::ProfileChange(_)
+        | TimelineItemContent::OtherState(_)
         | TimelineItemContent::FailedToParseMessageLike { .. }
         | TimelineItemContent::FailedToParseState { .. } => RowContent::Other,
     }
+}
+
+/// Whether `event` was deleted, and what it said with it.
+fn redacted(event: &EventTimelineItem) -> bool {
+    matches!(
+        event.content(),
+        TimelineItemContent::MsgLike(msg) if matches!(msg.kind, MsgLikeKind::Redacted)
+    )
 }
 
 /// The JSON of a raw event, as text.
@@ -2188,7 +2185,7 @@ pub fn row(
         // it shows as the client holds it.
         (RowStanding::Own, _) if undecryptable => (RowContent::Undecryptable, None),
         (RowStanding::Own, _) if !counts(event) => (RowContent::Other, None),
-        (RowStanding::Own, _) => (own_content(event.content()), None),
+        (RowStanding::Own, _) => (own_content(keys, event), None),
         (
             RowStanding::Pooled,
             Some(PoolMark::Shown {
@@ -2226,9 +2223,14 @@ pub fn row(
     };
     // The source is the account's own client's; a pooled row's is not
     // held here.
-    let source = pool
-        .is_none()
-        .then(|| Arc::new(with_own_answer(source(keys, event), own)));
+    let source = pool.is_none().then(|| {
+        let mut source = with_own_answer(source(keys, event), own);
+        // What is left of a deleted message has nothing to vouch for.
+        if redacted(event) {
+            source.shield = Shield::None;
+        }
+        Arc::new(source)
+    });
     let fallback = pooled_text.or_else(|| {
         content
             .is_dispatched()
@@ -2257,7 +2259,7 @@ pub fn row(
         pinned: false,
         time: Some(u64::from(event.timestamp().0)),
         face,
-        mention: event.is_highlighted(),
+        mention: event.is_highlighted() && !redacted(event),
         everyone: false,
         edited: edited(event.content()),
         reply: reply(keys, room, event.content()).map(Arc::new),

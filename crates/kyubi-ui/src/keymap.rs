@@ -957,6 +957,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         crate::workspace::rich_text_actions::ToggleDetails::default(),
         MESSAGES,
     ));
+    // The run of changes of the room the selected line is in, opened or
+    // closed, as Vim's `za` does with a fold (ui-and-keyboard.md, Changes of
+    // the room, D1030).
+    rows.push(bare(
+        "z a",
+        crate::workspace::change_actions::ToggleFold::default(),
+        TL,
+    ));
     // The code of the selected message's drawings, or the drawings again
     // (ui-and-keyboard.md, Drawings, D932).
     rows.push(bare(

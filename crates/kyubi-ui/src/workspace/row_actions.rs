@@ -35,6 +35,18 @@ use super::{PanelKind, Workspace};
 use crate::accounts::Reader;
 use crate::clipboard;
 
+/// Why `row` is not answered, where it is no message (D1031) or one that was
+/// deleted (D1033).
+pub(super) fn no_message(row: &TimelineRow) -> Option<&'static str> {
+    match &row.content {
+        RowContent::Change(change) if change.is_deleted_message() => {
+            Some("Refused: that message was deleted")
+        }
+        RowContent::Change(_) => Some("Refused: that is a change of the room, not a message"),
+        _ => None,
+    }
+}
+
 /// A timeline panel's own state beside its composer.
 #[derive(Default)]
 pub(super) struct TimelineUi {
@@ -255,9 +267,24 @@ pub(super) fn row_kind(row: &TimelineRow, dispatched: Dispatched<'_>) -> RowKind
         RowContent::Undecryptable => RowKind::Undecryptable,
         RowContent::Other => RowKind::Other,
         RowContent::Virtual(_) => RowKind::Virtual,
+        // Where a change that no module draws stands is asked for the whole
+        // list, which a room's timeline does (`changes.rs`, D1030).
+        RowContent::Change(_) => match dispatched {
+            Dispatched::Chosen {
+                modules,
+                resolutions,
+                setting,
+            } if matches!(
+                modules.choose(row, resolutions, setting),
+                Some(Choice::Renderer { .. })
+            ) =>
+            {
+                RowKind::Module
+            }
+            _ => RowKind::Undrawn,
+        },
         RowContent::Typed { .. }
         | RowContent::OtherMessageLike { .. }
-        | RowContent::OtherState { .. }
         | RowContent::UnknownMsgType { .. } => match dispatched {
             Dispatched::NotDrawn => RowKind::Undrawn,
             Dispatched::Chosen {
@@ -357,6 +384,15 @@ impl Workspace {
             Act::Reply | Act::Quote | Act::React(_) | Act::Pin | Act::Unpin
         ) && self.refuse_read_only(self.layout.focused_panel(), cx)
         {
+            return;
+        }
+        // Nobody wrote it to be answered.
+        if let Some(why) = no_message(row)
+            && !matches!(act, Act::Report { .. })
+        {
+            self.status = Some(why.into());
+            self.data_revision += 1;
+            cx.notify();
             return;
         }
         if self.asks_first(panel, &act, row) {

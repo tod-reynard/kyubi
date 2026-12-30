@@ -371,7 +371,7 @@ they are protocol traffic. The classification below is from ruma-events
 | Class | Types | Handling |
 |---|---|---|
 | Shown by the SDK | `m.room.message` with a known `msgtype`, `m.sticker`, `org.matrix.msc3381.poll.start`, `m.call.invite`, `m.rtc.notification`, `m.room.encrypted` | term 1 |
-| Aggregated by the SDK | `m.reaction`, `m.room.redaction`, message edits, `org.matrix.msc3381.poll.response`/`.end`, `m.beacon`, `m.rtc.decline` | no item, whatever the filter says |
+| Aggregated by the SDK | `m.reaction`, `m.room.redaction`, message edits, `org.matrix.msc3381.poll.response`/`.end`, `m.beacon`, `m.rtc.decline` | no item, whatever the filter says. A message that was deleted keeps its item, redacted, and `timeline.show_deleted_messages` says whether it is drawn ([D1033](architecture.md#decision-records)) |
 | Protocol, denied | `m.key.verification.{ready,start,cancel,accept,key,mac,done}`, `m.call.{answer,hangup,candidates,negotiate,reject,select_answer,sdp_stream_metadata_changed}` and its `org.matrix.call.` alias, `m.call.notify` (deprecated for `m.rtc.notification`), `m.encrypted` (MSC3956), stable `m.poll.response`/`m.poll.end`, and every `EventRole::Aggregation` type a compiled module declares, active or not | never an item |
 | Fallback | stable `m.poll.start` when `polls` is inactive; extensible-event types `m.message`, `m.emote`, `m.file`, `m.image`, `m.audio`, `m.video`, `m.voice`, `m.location` and their unstable names; `m.room.message` with an unknown `msgtype`; every type ruma does not know | term 3 |
 
@@ -1525,7 +1525,7 @@ custom event (`rel_type` `m.replace`), then `body` before `m.text`.
 | Message-like with `m.text` or `org.matrix.msc1767.text`, as a string or a representations array | the `text/plain` representation if present, else the first one, sanitized like formatted messages. Same tag |
 | Message-like with neither | a one-line stub "`<sender>` sent an unsupported `<type>` event" |
 | `m.room.message` with an unknown `msgtype` | `body`, as above |
-| Unknown state event (`OtherState`) | a one-line stub "`<sender>` changed `<type>`" |
+| Unknown state event (`OtherState`) | a line "`<sender>` changed `<type>`" that opens to what changed, as every [change of the room](ui-and-keyboard.md#changes-of-the-room) (since 2026-12-26, D1030; `timeline.event_visibility` decides on it, not `timeline.unsupported_events`) |
 | Relation-only event (see [Limits](#limits-of-the-module-path)) | hidden (zero-height row) |
 
 An event of a kind some module draws, where that module is not active,

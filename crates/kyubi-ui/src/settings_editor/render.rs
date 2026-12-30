@@ -22,7 +22,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputState};
 use kyubi_settings::shape::{Choice, Shape};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::browser_list::browser_list;
 use super::choices::{ChoiceList, FIELD, press};
@@ -33,6 +33,7 @@ use super::{
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{Reader, Text};
 use crate::assets::{Icon, icon};
+use crate::change_kinds::{CHANGE_KINDS, ChangeKind};
 use crate::scroll::{Scrolled, list_scroll_bar_telling, scrolled};
 use crate::theme::{
     OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, fonts, scaled, shape::Depth as _, spaced,
@@ -112,6 +113,15 @@ pub struct TabView {
     pub account: Option<(AnyElement, StyledText)>,
 }
 
+/// The names a setting's table is offered with, and the value a name has
+/// that is not in it.
+fn known_names(key: &str) -> (&'static [ChangeKind], Option<&'static str>) {
+    match key {
+        "timeline.event_visibility" => (&CHANGE_KINDS, Some("collapsed")),
+        _ => (&[], None),
+    }
+}
+
 /// Whether a set's `values` hold `choice`.
 fn holds(values: &[Value], choice: &Choice) -> bool {
     values
@@ -134,6 +144,7 @@ fn readable(shape: &Shape, value: &str) -> String {
             let labels: Vec<&str> = chosen.map(|c| c.label.as_str()).collect();
             labels.join(", ")
         }
+        (Shape::Table(_), Value::Object(entries)) if entries.is_empty() => "none set".to_owned(),
         _ => shape.edit_text(&value),
     };
     if text.is_empty() {
@@ -625,11 +636,25 @@ impl Drawing {
         };
         state.scrolled.set(false);
         let first = at > 0 && matches!(self.items.get(at - 1), Some(Item::Heading(_)));
-        if reveal == Reveal::Row && state.list.bounds_for_item(at).is_some() {
+        let view = state.list.viewport_bounds();
+        let row = state
+            .list
+            .bounds_for_item(at)
+            .filter(|_| reveal == Reveal::Row);
+        // A row taller than the view that fills most of it stays where it is:
+        // a press on something in it leaves that under the pointer.
+        if row.is_some_and(|row| {
+            row.size.height > view.size.height
+                && row.intersect(&view).size.height * 2. > view.size.height
+        }) {
+            self.reveal_section(state);
+            return;
+        }
+        if row.is_some_and(|row| row.size.height <= view.size.height) {
             state.list.scroll_to_reveal_item(at);
         } else {
-            // A jump, or a row not measured, so not near what is shown: its
-            // place alone says where to go.
+            // A jump, a row not measured, so not near what is shown, or one
+            // that cannot be shown whole: its place alone says where to go.
             state.list.scroll_to(ListOffset {
                 item_ix: at,
                 offset_in_item: px(0.),
@@ -641,6 +666,11 @@ impl Drawing {
                 offset_in_item: px(0.),
             });
         }
+        self.reveal_section(state);
+    }
+
+    /// Shows the selected row's section in the list of sections.
+    fn reveal_section(&self, state: &EditorState) {
         if let Some(section) = self.section_selected() {
             state.sections.scroll_to_item(section);
         }
@@ -1100,6 +1130,9 @@ impl Drawing {
             Shape::Set(choices) if !self.open(i) => {
                 d.child(description).child(self.set(row, choices))
             }
+            Shape::Table(choices) if !self.open(i) => {
+                d.child(description).child(self.table(row, choices))
+            }
             // Written as JSON while its field is open.
             _ if row.key == BROWSERS && !self.open(i) => {
                 let list = browser_list(&self.browsers, self.panel, row, t);
@@ -1107,6 +1140,168 @@ impl Drawing {
             }
             shape => d.child(description).child(self.field(i, row, shape)),
         }
+    }
+
+    /// The names of a table, each with a button for every value it can have.
+    /// A press writes the name's value to the scope's own table, whose other
+    /// entries stay; the button after it takes its entry out again.
+    fn table(&self, row: &RowView, choices: &[Choice]) -> AnyElement {
+        let (p, t) = (self.panel, &self.t);
+        let locked = row.locked().is_some();
+        let merged: Map<String, Value> = serde_json::from_str(&row.value).unwrap_or_default();
+        let own = row.own_entries();
+        let (known, unset) = known_names(row.key);
+        let others = merged
+            .keys()
+            .chain(own.keys().filter(|name| !merged.contains_key(*name)))
+            .filter(|name| known.iter().all(|kind| kind.event_type != name.as_str()));
+        let names = known
+            .iter()
+            .map(|kind| (kind.event_type, Some(kind.title)))
+            .chain(others.map(|name| (name.as_str(), None)));
+        let writes = |after: Map<String, Value>| -> Vec<Box<dyn Action>> {
+            if after.is_empty() {
+                vec![self.select(row), Box::new(Reset)]
+            } else {
+                vec![Box::new(Set {
+                    key: row.key.to_owned(),
+                    value: Value::Object(after).to_string(),
+                })]
+            }
+        };
+        let id = format!("kyubi.panel.settings.{p}.setting.{}", row.key);
+        let lines = names.map(|(name, title)| {
+            let set = own.get(name).or_else(|| merged.get(name));
+            let now = set.and_then(Value::as_str).or(unset);
+            let called = title.unwrap_or(name);
+            let buttons = choices.iter().map(|choice| {
+                let on = now == Some(choice.value.as_str());
+                let mut after = own.clone();
+                after.insert(name.to_owned(), Value::String(choice.value.clone()));
+                div()
+                    .id(SharedString::from(format!(
+                        "setting-value-{p}-{}-{name}-{}",
+                        row.key, choice.value
+                    )))
+                    .role(Role::RadioButton)
+                    .aria_label(format!("{called}: {}", choice.label))
+                    .aria_description(choice.description.clone())
+                    .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                    .pressable(
+                        format!("{id}.value.{name}.{}", choice.value),
+                        press(p, writes(after)),
+                    )
+                    .cursor_pointer()
+                    .flex_none()
+                    .h(scaled(23.))
+                    .px(scaled(7.))
+                    .flex()
+                    .items_center()
+                    .rounded(RADIUS_CONTROL)
+                    .text_size(scaled(12.))
+                    .border(OUTLINE)
+                    .border_color(gpui::transparent_black())
+                    .map(|d| match (on, locked) {
+                        // What nobody set is marked, but not as set: by an
+                        // outline, since the row at hand has the colour of
+                        // the selection (B1183).
+                        (true, false) if set.is_some() => d.bg(t.link).text_color(t.background),
+                        (true, _) => d
+                            .bg(t.selection)
+                            .border_color(t.text_muted)
+                            .text_color(t.text),
+                        (false, true) => d.text_color(t.text_disabled),
+                        (false, false) => d.text_color(t.text_muted).hover(|d| d.bg(t.hover)),
+                    })
+                    .child(choice.label.clone())
+            });
+            let clear = own.contains_key(name).then(|| {
+                let mut after = own.clone();
+                after.remove(name);
+                div()
+                    .id(SharedString::from(format!(
+                        "setting-clear-{p}-{}-{name}",
+                        row.key
+                    )))
+                    .role(Role::Button)
+                    .aria_label(format!("Reset {called}"))
+                    .pressable(format!("{id}.clear.{name}"), press(p, writes(after)))
+                    .cursor_pointer()
+                    .p(scaled(3.))
+                    .rounded(RADIUS_SMALL)
+                    .hover(|d| d.bg(t.hover))
+                    .child(icon(Icon::Reset, 12.).text_color(t.text_muted))
+            });
+            div()
+                .id(SharedString::from(format!(
+                    "setting-name-{p}-{}-{name}",
+                    row.key
+                )))
+                .role(Role::RadioGroup)
+                .aria_label(called.to_owned())
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_x(scaled(8.))
+                .py(spaced(1.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(scaled(180.))
+                        .text_size(scaled(12.5))
+                        .map(|d| match title {
+                            Some(title) => d.child(title),
+                            None => d.font_family(fonts::code()).child(name.to_owned()),
+                        }),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .gap(scaled(2.))
+                        .children(buttons),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .w(scaled(18.))
+                        .children(clear.filter(|_| !locked)),
+                )
+        });
+        let other = div()
+            .id(SharedString::from(format!("setting-other-{p}-{}", row.key)))
+            .role(Role::Button)
+            .aria_label("Set another type")
+            .pressable(
+                format!("{id}.value"),
+                press(p, vec![self.select(row), Box::new(Edit)]),
+            )
+            .cursor_pointer()
+            .flex_none()
+            .h(scaled(27.))
+            .px(scaled(9.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(5.))
+            .rounded(RADIUS_CONTROL)
+            .border(OUTLINE)
+            .border_color(t.border)
+            .hover(|d| d.bg(t.hover))
+            .text_size(scaled(12.5))
+            .child(icon(Icon::Plus, 12.).text_color(t.text_muted))
+            .child("Another type");
+        div()
+            .id(SharedString::from(format!("setting-value-{p}-{}", row.key)))
+            .role(Role::Group)
+            .aria_label(row.title)
+            .flex()
+            .flex_col()
+            .children(lines)
+            .child(div().flex().flex_row().pt(spaced(4.)).child(other))
+            .into_any_element()
     }
 
     fn checkbox(&self, row: &RowView) -> AnyElement {
@@ -1317,6 +1512,10 @@ impl Drawing {
         }
         let help = match shape {
             Shape::Words | Shape::Set(_) => "Commas between the words; enter saves, escape cancels",
+            Shape::Table(_) => {
+                "Such as `com.example.type = hidden`, with commas between the types; \
+                 enter saves, escape cancels"
+            }
             _ => "Enter saves, escape cancels",
         };
         let button = |name: &'static str, label: &'static str, action: Box<dyn Action>| {

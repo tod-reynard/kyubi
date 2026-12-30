@@ -588,7 +588,7 @@ async fn who_has_read_everything_stands_at_the_last_message() {
                     let last = a.rows.iter().rposition(|row| {
                         !matches!(
                             row.content,
-                            RowContent::OtherState { .. }
+                            RowContent::Change(_)
                                 | RowContent::Other
                                 | RowContent::Virtual(_)
                                 | RowContent::Typed {

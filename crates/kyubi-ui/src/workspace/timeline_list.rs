@@ -84,6 +84,7 @@ use gpui::{
 };
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::person::Cause;
+use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::timeline_list::{
     ListCall, ListRow, Move, PageMove, PageOutcome, PageSeen, PageWatch, Screen, Selected,
     move_selection, page_selection, selection_after, selection_place,
@@ -97,7 +98,6 @@ use kyubi_matrix::account::threads::ThreadKey;
 use super::device_blocks::{Part, Parts, Why};
 use super::page_turns::AskedBy;
 use super::person::Whom;
-use super::row_actions::{Dispatched, modules_or_none, row_kind};
 use super::runs::{LastRuns, Run};
 use super::send_as::PendingSend;
 use super::shared_rooms::Act;
@@ -319,6 +319,8 @@ pub(super) struct PanelList {
     /// How its rows stood among their senders' messages when they were last
     /// drawn (D264).
     runs: LastRuns,
+    /// How the changes of its rows stood when they were last drawn.
+    places: super::changes::LastPlaces,
 }
 
 impl PanelList {
@@ -472,15 +474,18 @@ impl TimelineLists {
     }
 
     /// Has panel `panel`'s list measure again the rows that gained or lost
-    /// their head since they were last drawn (D264).
+    /// their head since they were last drawn (D264), and those whose change
+    /// stands otherwise in its run (D1030).
     pub(super) fn settle_runs(
         &self,
         panel: u64,
         rows: &eyeball_im::Vector<TimelineRow>,
         runs: &[Run],
+        stood: &[super::changes::Stood],
     ) {
         if let Some(shown) = self.panels.get(&panel) {
             shown.runs.settle(&shown.list, rows, runs);
+            shown.places.settle(&shown.list, rows, stood);
         }
     }
 
@@ -656,23 +661,28 @@ impl Workspace {
         let Some(model) = self.accounts.get(account) else {
             return Vec::new();
         };
-        let modules = modules_or_none(cx);
-        let dispatched = Dispatched::Chosen {
-            modules: &modules,
-            resolutions: self.features.resolutions(account, Some(room)),
-            setting: self.features.unsupported_events(
-                account,
-                room,
-                LookupFor::Room,
-                &model.acct.to_string(),
-                cx,
-            ),
-        };
         model.timelines.get(&room).map_or_else(Vec::new, |rows| {
             rows.iter()
-                .map(|r| of(r, row_kind(r, dispatched)))
+                .zip(self.stood_now(account, room, cx))
+                .map(|(row, stood)| of(row, stood.kind))
                 .collect()
         })
+    }
+
+    /// How (`account`, `room`) shows an event that nothing draws.
+    pub(super) fn unsupported_in(
+        &self,
+        account: usize,
+        room: RoomKey,
+        cx: &gpui::App,
+    ) -> UnsupportedEvents {
+        self.accounts
+            .get(account)
+            .map_or(UnsupportedEvents::Show, |model| {
+                let acct = model.acct.to_string();
+                self.features
+                    .unsupported_events(account, room, LookupFor::Room, &acct, cx)
+            })
     }
 
     /// The selected key of timeline panel `panel`.
@@ -731,6 +741,7 @@ impl Workspace {
                     stepped: None,
                     waiting: VecDeque::new(),
                     runs: LastRuns::default(),
+                    places: super::changes::LastPlaces::default(),
                 },
             );
         }
@@ -839,6 +850,7 @@ impl Workspace {
             .iter()
             .map(|k| batch.carried.get(k).copied().unwrap_or(*k))
             .collect();
+        self.selection_to_runs(account, room, cx);
         let rows = self.list_rows(account, room, cx);
         for (panel, anchor) in anchors {
             self.lists.restore(panel, anchor, &rows, &batch.carried);
@@ -963,6 +975,7 @@ impl Workspace {
                 .map(|(key, d)| (carried.get(&key.0).map_or(key, |to| RowKey(*to)), d))
                 .collect();
         }
+        self.changes.carry(account, room, carried);
         self.edits.carry(account, room, carried);
         self.drafts.carry(account, room, carried);
         self.carry_viewer((account, room), &moved, cx);
@@ -976,6 +989,7 @@ impl Workspace {
     /// nothing is stepped now; the rows the panels pass may have, so the
     /// layout that follows steps.
     pub(super) fn rows_shown_changed(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        self.threads.remeasure();
         let panels: Vec<(u64, RoomKey)> = self
             .timeline_panels()
             .into_iter()
@@ -984,6 +998,7 @@ impl Workspace {
             .collect();
         self.threads.rows_shown_changed(account);
         for (panel, room) in panels {
+            self.selection_to_runs(account, room, cx);
             let rows = self.list_rows(account, room, cx);
             let keys: Vec<u64> = rows.iter().map(|r| r.key).collect();
             let to = selection_after(&keys, &rows, self.selected_key(panel));
@@ -1136,6 +1151,8 @@ impl Workspace {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return false;
         };
+        // A change that is folded into a run gets its own line first.
+        self.unfold_to(account, room, key, cx);
         let rows = self.list_rows(account, room, cx);
         let Some(at) = selection_place(&rows, Some(key.0)) else {
             return false;

@@ -36,7 +36,7 @@ const START: PageOutcome = PageOutcome::Loaded {
 fn is_message(kind: RowKind) -> bool {
     match kind {
         RowKind::Message | RowKind::Undecryptable | RowKind::Module | RowKind::Fallback => true,
-        RowKind::Other | RowKind::Virtual | RowKind::Undrawn => false,
+        RowKind::Change | RowKind::Other | RowKind::Virtual | RowKind::Undrawn => false,
     }
 }
 
@@ -122,7 +122,7 @@ fn a_room_opens_at_the_first_new_message() {
     let rows = [
         theirs(1),
         theirs(2),
-        of_kind(3, RowKind::Other),
+        of_kind(3, RowKind::Change),
         ours(4),
         of_kind(5, RowKind::Virtual),
         of_kind(6, RowKind::Undrawn),
@@ -369,7 +369,7 @@ fn a_receipt_ahead_of_the_rows_and_a_mark_that_is_gone() {
 #[test]
 fn the_newest_button_counts_what_is_new_below() {
     let mut rows = all_theirs(1..11);
-    rows.push(of_kind(11, RowKind::Other));
+    rows.push(of_kind(11, RowKind::Change));
     let (mut reading, _) = Reading::opened(&rows, at(4), true);
     reading.drawn(&rows, on(4, 7));
     let shown = reading.buttons(&rows, on(4, 7));
@@ -541,7 +541,7 @@ impl RowKindName {
         match self {
             Self::Message => RowKind::Message,
             Self::Undecryptable => RowKind::Undecryptable,
-            Self::Topic => RowKind::Other,
+            Self::Topic => RowKind::Change,
             Self::Divider => RowKind::Virtual,
             Self::Poll => RowKind::Module,
             Self::Unsupported => RowKind::Fallback,
@@ -867,7 +867,11 @@ impl Reader {
     fn jumped(&mut self, rows: &[Row], screen: Screen, from: Option<Who>, to: Who) {
         self.search = None;
         let from = from.and_then(|who| place_of(rows, who)).or_else(|| {
-            (0..rows.len()).rfind(|place| shown_in(screen, *place) && rows[*place].message())
+            // From the lowest message, or change of the room (D1030).
+            (0..rows.len()).rfind(|place| {
+                let row = rows[*place];
+                shown_in(screen, *place) && (row.message() || row.kind.kind() == RowKind::Change)
+            })
         });
         if let (Some(from), Some(to)) = (from, place_of(rows, to))
             && to < from

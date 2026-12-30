@@ -9034,6 +9034,75 @@ Backfilled on 2026-12-19 (issue 2).
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, the reading model knew no way back from a change of the room, wrong check
+
+- **Check**: `kyubi-ui`'s `random_runs_agree_with_the_model` in
+  `reading_tests.rs`.
+- **Change under test**: changes of the room in the timeline (D1030).
+- **What failed**: "back" was offered where the model offered none,
+  after a jump up from a screen whose lowest line was a change of the
+  room.
+- **Cause**: such a line is a place to jump from since that change
+  (RR-9), and the test's model still took messages alone.
+- **Bug**: none.
+- **Follow-up**: the model takes a change too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on changes of the room, slip
+
+- **Check**: clippy over the workspace with all targets, before the
+  landing.
+- **Change under test**: changes of the room in the timeline (D1030).
+- **What failed**: nine findings in `kyubi-matrix` and `kyubi-ui`: an
+  argument taken by value, text formatted and then appended, a type to
+  name, two emptiness checks in tests, and the like.
+- **Cause**: clippy ran only once the tests had passed.
+- **Bug**: none.
+- **Follow-up**: all written as clippy asks; it passes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, two new view tests of deleted messages, wrong check
+
+- **Check**: `a_message_deleted_on_screen_keeps_its_place` and
+  `a_deleted_root_still_leads_to_its_thread` in `kyubi-ui`, on their
+  first run.
+- **Change under test**: the lines of deleted messages (D1033).
+- **What failed**: the first looked for the deleted message among the
+  last rows, where a message stood; the second found no button to the
+  thread, since the threads module was off in it, and then no thread,
+  since its account answers nothing.
+- **Cause**: the tests' own set-up.
+- **Bug**: none.
+- **Follow-up**: both set up what they need; both pass.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a room's answer in an older view test, wrong check
+
+- **Check**: `a_room_s_answers_count_while_a_panel_shows_it` in
+  `kyubi-ui`.
+- **Change under test**: the workspace stops when a room's answer holds
+  a setting that no watch asks for (B1186).
+- **What failed**: the test handed over a switch of its test module,
+  which has none, so no watch asks for it.
+- **Cause**: the test's answer was one that no actor gives.
+- **Bug**: none; the same rule over the deleted messages' setting is
+  B1186.
+- **Follow-up**: the test hands over no value and passes. All other view
+  tests hold to the rule.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on deleted messages, slip
+
+- **Check**: clippy over the workspace with all targets, before the
+  landing.
+- **Change under test**: the lines of deleted messages (D1033).
+- **What failed**: two findings in `kyubi-ui`: a `match` with one case
+  that does something, and a test's argument taken by value.
+- **Cause**: clippy ran only once the tests had passed.
+- **Bug**: none.
+- **Follow-up**: both written as clippy asks.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, the packer refuses the landed Windows program, wrong check
 
 - **Check**: `packages.yml`, run 51945860002, the step that makes the

@@ -81,8 +81,10 @@ use kyubi_core::timeline_list::{
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
+use super::changes::ChangeFrame;
 use super::focused_row::Shows;
 use super::rich_rows::as_said;
 use super::room_preview::PreviewPanel;
@@ -91,8 +93,10 @@ use super::timeline_list::{Ask, OnScreen, Record, RowMove, screen_of, waits};
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, row_actions};
 use crate::accounts::Reader;
+use crate::features::Looks;
 use crate::scroll::{list_scroll_bar, past_inset};
 use crate::snapshot::{ModelSnap, RowSnap};
+use kyubi_core::changes::{Look, Place};
 
 /// The view name of the event panel, for its accessibility IDs and key
 /// context.
@@ -170,6 +174,8 @@ struct FocusedPanel {
     /// How the rows stood among their senders' messages when they were last
     /// drawn (D264).
     runs: LastRuns,
+    /// How the settings have changes of the room shown (D1030).
+    looks: Looks,
 }
 
 impl FocusedPanel {
@@ -278,7 +284,7 @@ impl FocusedPanel {
             .iter()
             .map(|r| ListRow {
                 key: r.key.0,
-                kind: row_kind(r),
+                kind: self.row_kind(r),
             })
             .collect()
     }
@@ -292,21 +298,30 @@ impl FocusedPanel {
     }
 }
 
-/// What a row is to the selection, as the event panel draws it
-/// (`row_text`): a message, an undecryptable row, a membership or state
-/// row as on a timeline panel, and, for a row a timeline would dispatch to
-/// a module or the generic fallback, the fallback's stub, since this panel
-/// draws it as one line saying it does not draw it.
-fn row_kind(row: &TimelineRow) -> RowKind {
-    match row.content {
-        RowContent::Virtual(_) => RowKind::Virtual,
-        RowContent::Message { .. } => RowKind::Message,
-        RowContent::Undecryptable => RowKind::Undecryptable,
-        RowContent::Other => RowKind::Other,
-        RowContent::Typed { .. }
-        | RowContent::OtherMessageLike { .. }
-        | RowContent::OtherState { .. }
-        | RowContent::UnknownMsgType { .. } => RowKind::Fallback,
+impl FocusedPanel {
+    /// What a row is to the selection, as the event panel draws it
+    /// (`row_text`): a message, an undecryptable row, a change of the room,
+    /// and, for a row a timeline would dispatch to a module or the generic
+    /// fallback, the fallback's stub, since this panel draws it as one line
+    /// saying it does not draw it. A change the settings hide is drawn only
+    /// where it is the event the panel is opened on.
+    fn row_kind(&self, row: &TimelineRow) -> RowKind {
+        match &row.content {
+            RowContent::Virtual(_) => RowKind::Virtual,
+            RowContent::Message { .. } => RowKind::Message,
+            RowContent::Undecryptable => RowKind::Undecryptable,
+            RowContent::Other => RowKind::Other,
+            RowContent::Change(change) => {
+                if self.looks.of(row, change) == Look::Hidden && self.at != Some(row.key) {
+                    RowKind::Undrawn
+                } else {
+                    RowKind::Change
+                }
+            }
+            RowContent::Typed { .. }
+            | RowContent::OtherMessageLike { .. }
+            | RowContent::UnknownMsgType { .. } => RowKind::Fallback,
+        }
     }
 }
 
@@ -508,6 +523,9 @@ fn row_text(ws: &Workspace, p: u64, reader: Reader, row: &TimelineRow) -> Option
         }
         (RowContent::Undecryptable, _) => Some(row_actions::undecryptable_text(row)),
         (RowContent::Virtual(_), _) => None,
+        (RowContent::Change(change), _) if change.is_deleted_message() => {
+            Some(super::change_words::line(row, change).label)
+        }
         _ => Some("A message this panel does not draw".to_owned()),
     }
 }
@@ -663,6 +681,7 @@ impl Workspace {
                 watch: Rc::new(RefCell::new(PageWatch::idle())),
                 unfit: false,
                 runs: LastRuns::default(),
+                looks: Looks::default(),
             },
         );
     }
@@ -690,7 +709,7 @@ impl Workspace {
     /// Forgets the event panels no panel shows any more, and has their
     /// accounts' actors close the focused timelines. Of those shown, a
     /// timeline whose diff did not fit is asked for again.
-    pub(super) fn reconcile_focused(&mut self) {
+    pub(super) fn reconcile_focused(&mut self, cx: &App) {
         let shown: Vec<u64> = self
             .layout
             .panels()
@@ -704,6 +723,7 @@ impl Workspace {
             .filter(|(key, _)| !shown.contains(key))
             .map(|(key, f)| (*key, f.account))
             .collect();
+        self.focused_looks(cx);
         for (key, account) in closed {
             // Nothing brings back a panel of a removed account (LT-32).
             let kept = self.accounts.get(account).is_some_and(|a| !a.removed);
@@ -737,6 +757,31 @@ impl Workspace {
             match target {
                 Some(target) => self.ask_focused(key, account, room, target),
                 None => self.resend_preview(account, key),
+            }
+        }
+    }
+
+    /// Has each event panel show changes of the room as the settings say
+    /// now.
+    fn focused_looks(&mut self, cx: &App) {
+        let looks: Vec<(u64, Looks)> = self
+            .focused
+            .contexts
+            .iter()
+            .map(|(key, panel)| {
+                (
+                    *key,
+                    self.looks(panel.account, panel.room, LookupFor::Room, cx),
+                )
+            })
+            .collect();
+        for (key, looks) in looks {
+            if let Some(panel) = self.focused.contexts.get_mut(&key)
+                && panel.looks != looks
+            {
+                panel.looks = looks;
+                panel.changed();
+                panel.list.remeasure();
             }
         }
     }
@@ -883,9 +928,11 @@ impl Workspace {
             Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
             Loading::Shown => None,
         };
-        let runs = runs::runs(&focused.rows, None, |_, row| {
-            row_text(self, panel.raw(), Reader::Eye, row).is_some()
-        });
+        let drawn = |_, row: &TimelineRow| {
+            focused.row_kind(row) != RowKind::Undrawn
+                && row_text(self, panel.raw(), Reader::Eye, row).is_some()
+        };
+        let runs = runs::runs(&focused.rows, None, drawn, |_| true);
         focused.runs.settle(&focused.list, &focused.rows, &runs);
         let rows = list(
             focused.list.clone(),
@@ -957,6 +1004,26 @@ impl Workspace {
         let Some(row) = focused.rows.get(ix) else {
             return div().into_any_element();
         };
+        if let RowContent::Change(change) = &row.content
+            && (!change.is_deleted_message() || focused.row_kind(row) == RowKind::Undrawn)
+        {
+            if focused.row_kind(row) != RowKind::Change {
+                return div().into_any_element();
+            }
+            let frame = ChangeFrame {
+                view: EVENT_VIEW,
+                id: format!("event-{p}-row"),
+                role: Role::ListItem,
+                panel: p,
+                place: (focused.account, focused.room),
+                at: None,
+                selected: focused.chosen() == Some(row.key),
+                shown: self.selection_shown(p),
+                readers: None,
+                select: Box::new(actions::SelectRow { row: row.key.0 }),
+            };
+            return self.render_change(frame, &focused.rows, ix, Place::Apart);
+        }
         let (Some(text), Some(said)) = (
             row_text(self, p, Reader::Eye, row),
             row_text(self, p, Reader::Tree, row),
@@ -995,7 +1062,9 @@ impl Workspace {
         };
         // A message's formatted body is drawn as the timeline draws it, and
         // its links and spoilers act (D382).
-        let body = if matches!(row.content, RowContent::Message { .. }) {
+        let body = if let Some(line) = super::changes::deletion(row) {
+            self.render_deleted(&line)
+        } else if matches!(row.content, RowContent::Message { .. }) {
             self.render_panel_body(
                 EVENT_VIEW,
                 (p, ix),
@@ -1037,13 +1106,22 @@ impl Workspace {
                     RowContent::Message { body, .. } => {
                         Some(as_said(r, self.shown_body(panel, r, body)))
                     }
+                    RowContent::Change(change) if focused.row_kind(r) == RowKind::Change => {
+                        Some(super::change_words::line(r, change).label)
+                    }
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
                 pinned: r.pinned,
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
-                rich: Some(self.rich_snap(panel, (focused.account, focused.room), r, cx)),
+                rich: Some({
+                    let mut rich = self.rich_snap(panel, (focused.account, focused.room), r, cx);
+                    if focused.row_kind(r) == RowKind::Change {
+                        rich.details = self.change_snap(panel, r, Place::Apart);
+                    }
+                    rich
+                }),
                 readers: 0,
                 time: r.time,
             })

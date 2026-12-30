@@ -164,7 +164,7 @@ document and are **proposed**. The properties to prove belong in
 | Palette ranking | candidate titles and action names, the query, the run history | [Command palette](#command-palette) |
 | Hint labels: assignment in reading order, narrowing, completion and cancel | target IDs with integer bounds, the alphabet, the typed letters | [Hint mode](#hint-mode) |
 | Conflict findings and their severities | the matcher's results for each context stack, each binding's source layer | [Conflict detection](#conflict-detection) |
-| Timeline selection and diffs: the `ListState` splice for each `VectorDiff`, selection moves over the rows the core's `selectable` takes (KS-35: messages, undecryptable rows and the rows a feature module's renderer or the generic fallback draws, so virtual items, membership and state rows and hidden rows are skipped), re-resolving the selected stable ID, the back-pagination trigger | row IDs and kinds, the visible range, whether a request is in flight | [The timeline](#the-timeline) |
+| Timeline selection and diffs: the `ListState` splice for each `VectorDiff`, selection moves over the rows the core's `selectable` takes (KS-35: messages, undecryptable rows, the rows a feature module's renderer or the generic fallback draws and, since D1030, changes of the room, so virtual items and hidden rows are skipped), re-resolving the selected stable ID, the back-pagination trigger | row IDs and kinds, the visible range, whether a request is in flight | [The timeline](#the-timeline) |
 | Rich-text sanitizing: the allowlist, the limits, colour checks and contrast adjustment | the node tree an HTML parser library produces | [Rich text](#rich-text-formatted_body-to-kyubis-span-model) |
 | Mention ranges in the draft under edits; the order in which `escape` unwinds composer state | the draft's edits and ranges; the composer's state | [The composer](#the-composer) |
 | What `enter` does in the composer: accept the selected completion while a completion menu is open (`completing`), otherwise send; `secondary-enter` always sends | the key pressed, whether a completion menu is open and which entry is selected | [Composer](#composer), [The composer](#the-composer) |
@@ -3550,7 +3550,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g e` | show the emoji of the event large, each once with its name and short codes, or close that: a card like that of who reacted, in its place (`timeline::ShowEmoji`, D514) | yes |
 | `g k` | show what each link of the event names, or close that: a card like that of who reacted, in its place (`timeline::ShowLinks`, D713; [What a link names](#what-a-link-names)) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
-| `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
+| `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary). On a [change of the room](#changes-of-the-room), show or hide what changed (D1031); on a folded run of them, open it | yes |
+| `z a` | open the run of [changes of the room](#changes-of-the-room) the selected line is in, or fold it into one line again (`timeline::ToggleFold`, D1030; also a click on the run's line) | yes |
 | `g z` | show the code of the message's drawings, or the drawings again; also draws one that waits for a click or failed (`timeline::ToggleDrawing`, D932; [Drawings](#drawings); also a click on the words under it) | yes |
 | `g l` | load the message the selected reply answers, after that failed (`timeline::LoadReplied`, D691; also *Try again* on the quote) | yes |
 | `g shift-k` | look in the account's key backup for the key of a message that cannot be decrypted (`timeline::LookForKey`, D773); the status line says how that ended. Not offered where a key would not help | yes |
@@ -6434,9 +6435,11 @@ room's media apart from its messages, and a strip of thumbnails.
   key pool's included, rows that show as undecryptable, and, since
   2026-12-04 ([D55](architecture.md#decision-records)), the rows a
   feature module's renderer or the generic fallback draws, such as a
-  poll or an unsupported event's stub. They skip virtual items (date
-  dividers, the read marker, the timeline start), every other event,
-  such as membership and state changes, and a row the fallback hides.
+  poll or an unsupported event's stub, and, since 2026-12-26
+  ([D1030](architecture.md#decision-records)),
+  [changes of the room](#changes-of-the-room), a folded run once. They
+  skip virtual items (date dividers, the read marker, the timeline
+  start) and a row that is hidden.
 - The selected row owns a `FocusHandle` and receives GPUI focus. Its
   element pushes the `TimelineEvent` key context. Because the row was
   spliced with `splice_focusable`, the list keeps rendering it when it
@@ -6449,6 +6452,92 @@ room's media apart from its messages, and a strip of thumbnails.
 - The selected row shows what hover shows elsewhere: full timestamp,
   read receipts, reaction senders, the shield explanation and the action
   hints.
+
+### Changes of the room
+
+*Built 2026-12-26 ([D1030, D1031](architecture.md#decision-records)).*
+
+**A change is one muted line** in the timeline and in an event panel: an
+icon where a message has its avatar, what happened in plain words, and
+the time at the right. It names the old value and the new one where both
+are known: "Mei made Kenji a moderator (was member)", "Aiko changed the
+name from “Garden” to “Garden club”". A type of change Kyubi has no
+words for says "Aiko changed `<type>`". Where the homeserver did not
+send what the content was before, the line leaves the old value out.
+
+**Changes in a row fold into one line**, "Mei, Kenji and 3 others joined
+· Aiko left", with an arrow. A click on it, `g d` or `z a` shows a line
+for each, and `z a` or a click on the run's line folds them again. A
+message, a day's divider or a change that is set to stand by itself ends
+a run; roles and permissions are set so unless the settings say
+otherwise. A folded line has at most two lines of text. An opened run is
+open in every panel of the same room and account until Kyubi quits.
+Going to a change inside a folded run opens the run.
+
+**What changed.** A click on a line or `g d` opens what differs under
+it: a line for each value that was changed, added or taken away, with
+where it stands, the old value struck through in red and the new one in
+green. An added value has a `+` and a removed one a `−`, so the colours
+are not needed to read it. Values that stayed the same are left out.
+Permissions are compared by what applies, a missing level by its
+default. Past six lines a button, "Show all", has the rest. Where the
+homeserver did not send the content before, a sentence says so and the
+content as it is now is listed. The whole event is one step further, in
+"View source" (`g s`).
+
+**With the mouse** the line's right-click menu has "Show each change" or
+"Fold into one line", "Show what changed", "Copy link", "View source",
+"Show who did it" and, for somebody else's, "Report". **With the keys**
+`j` and `k` stop on each line, and what only a message can take, such as
+a reply or a reaction, is refused with a word on why.
+
+**Which are shown** is up to two settings, for everything or for a
+profile, an account, a space or a room:
+`timeline.show_membership_events` and `timeline.event_visibility`
+([configuration.md](configuration.md#the-initial-set)). Hiding a type
+moves no message: the rows above and below stay where they are.
+
+A change never counts as unread and is not announced to a screen reader
+as it arrives; its line and its differences are read as the selection
+comes to them. Labels, snapshots and logs name no user, room or server
+ID: they say "an identifier" in its place.
+
+### Deleted messages
+
+*Built 2026-12-26 ([D1033](architecture.md#decision-records)).*
+
+`timeline.show_deleted_messages` says which leave a line, for everything
+or for a profile, an account, a space or a room: every one, only one's
+own that somebody else deleted (the default), or none. The line stands
+where the message stood, under its sender's name and time, with a bin
+before it and in the muted colour. What was written is gone; Kyubi keeps
+and shows none of it.
+
+| Who deleted it | The line |
+|---|---|
+| somebody else, one's own message | "Kenji deleted your message: “off topic”", with the reason in full if one was given |
+| somebody else, another's message | "Kenji deleted this message" |
+| its writer | "Message deleted" |
+| the homeserver does not say | "Message deleted" |
+| nobody: the deletion failed | "Message not deleted" |
+
+- **Several in a row fold** into one line like other
+  [changes of the room](#changes-of-the-room), "Mei deleted 12
+  messages", which a click or `z a` opens. One's own that somebody else
+  deleted never folds.
+- **A message that began a thread** keeps its line, whatever the
+  setting, with the line about its thread under it; `t` or a click opens
+  the thread.
+- **The menu** has "Copy link", "View source", "Show sender's profile",
+  for somebody else's "Report", and on a thread's first message "Open
+  thread". A failed deletion has "Send again" and "Keep the message".
+  There are no buttons over the line, and a reply, a reaction, an edit
+  or a copy is refused with a word on why.
+- **Thread panels and event panels** follow the setting, with a line for
+  each and no folding.
+- A deletion is never new, moves no other message but by the height its
+  own row lost, and is not announced. Labels, snapshots and logs name no
+  ID.
 
 ### Opening at the first unread message
 

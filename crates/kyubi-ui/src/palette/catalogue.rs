@@ -1136,6 +1136,13 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ToggleDetails",
         "Open or close the selected message's details",
     ),
+    found_by(
+        MESSAGE,
+        IN_ROOM,
+        "timeline::ToggleFold",
+        "Open or close the selected run of changes",
+        "fold unfold joins leaves membership state events",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,

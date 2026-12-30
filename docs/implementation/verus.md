@@ -141,6 +141,8 @@ component (the table there names them), and `kyubi-socks`'s tests live
 in `kyubi-tor`. An island crate holds its own tests, including those of
 its trusted library specifications.
 
+Changes of the room (component 177) are `changes`'s.
+
 ## Pins
 
 [verification.md, Pins](../verification.md#pins) is authoritative
@@ -274,6 +276,7 @@ From
   helper lemma is private and named for what it states. Property tests
   cite the same IDs
   ([Verified components](../verification.md#verified-components)).
+- **`CG-`** is the prefix of changes of the room (component 177).
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
@@ -1372,6 +1375,17 @@ ledger entry.
   need vstd's prophetic `Take` specification. So the provers write such
   loops as `while` loops, or pass the index to a helper that reads it
   (`timeline::registers_at`).
+
+### Findings of 2026-12-26, changes of the room
+
+- **Two closures with one text are two functions.** A closure in a
+  specification that captures a variable is not equal, to the solver, to
+  the same closure written again in a lemma, so a fact about
+  `s.filter(|x| f(x, a))` proved there does not reach the code's. Give
+  the predicate a name and an argument, or state the lemma over the
+  sequence the closure made.
+- **`if let ... && ...` is refused** in verified code at the pinned
+  release. Nest the two.
 
 ### Findings of 2026-12-22
 

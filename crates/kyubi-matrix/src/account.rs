@@ -21,6 +21,7 @@ pub mod advice;
 pub mod attachments;
 pub mod avatars;
 pub mod broadcast;
+pub mod changes;
 mod counts;
 pub mod crypto;
 mod databases;

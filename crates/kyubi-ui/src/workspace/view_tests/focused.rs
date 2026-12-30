@@ -16,13 +16,14 @@ use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer};
+use kyubi_matrix::account::changes::What;
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, RowThread, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::{PanelKind, Workspace};
-use super::{feed, message_row, workspace};
+use super::{change, feed, message_row, workspace};
 use crate::snapshot::ModelSnap;
 
 /// How a fake actor answers one request for older rows.
@@ -487,7 +488,7 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     cx.run_until_parked();
     let (_, _, focus) = last_focus(&heard).expect("asked for");
     // Thirty rows, the event at place 25, a day divider before it, a
-    // membership row and an unknown state event after it: far enough from
+    // deleted message and an unknown state event after it: far enough from
     // the start that the selection asks for nothing.
     let rows = (100..130)
         .map(|k| match k {
@@ -499,9 +500,7 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
             }
             128 => {
                 let mut row = message_row(k, false);
-                row.content = RowContent::OtherState {
-                    event_type: "org.example.state".to_owned(),
-                };
+                row.content = change("org.example.state", What::Other);
                 row
             }
             _ => message_row(k, false),
@@ -552,13 +551,13 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     assert_eq!(
         selected(&workspace, cx),
         Some(128),
-        "the unknown state event, drawn as the panel's stub"
+        "the unknown state event, which is a line of its own"
     );
     cx.dispatch_action(event::SelectPrevRow);
     assert_eq!(
         selected(&workspace, cx),
         Some(126),
-        "the membership row is not selected, as on a timeline panel"
+        "the deleted message is not selected, as on a timeline panel"
     );
     assert_eq!(said(&heard), Vec::<String>::new(), "nothing near the start");
 

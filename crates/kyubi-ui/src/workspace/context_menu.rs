@@ -26,6 +26,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
+use kyubi_core::changes::Place;
 use kyubi_core::completion::GridStep;
 use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
@@ -35,12 +36,15 @@ use kyubi_core::quick_reactions::{MenuPlace, menu_start, menu_step};
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
 use kyubi_matrix::account::actor::Tab;
-use kyubi_matrix::account::rows::{FileKind, Membership, QuoteShown, RoomKey, RowContent, RowKey};
+use kyubi_matrix::account::rows::{
+    FileKind, Membership, QuoteShown, RoomKey, RowContent, RowKey, TimelineRow,
+};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_settings::groups::RoomSort;
 
 use self::actions::{At, Subject};
 use super::account_page::actions as account_actions;
+use super::changes::actions::ToggleFold;
 use super::forward::actions::Forward;
 use super::inbox::Line;
 use super::members::MemberAct;
@@ -50,6 +54,7 @@ use super::messages_at::MessagesAt;
 use super::navigator::tab_key;
 use super::pointed::pointed;
 use super::quiet::actions as quiet_actions;
+use super::rich_rows::actions::ToggleDetails;
 use super::status_bar::actions::Part;
 use super::threads::wants_reading;
 use super::timeline_view::{SHOW_THREADS, THREADS};
@@ -989,6 +994,10 @@ impl Workspace {
         let Some((at, row)) = found else {
             return;
         };
+        if matches!(row.content, RowContent::Change(_)) {
+            self.change_items(items, at, row, window, cx);
+            return;
+        }
         let edit = super::message_edit::editable(row);
         let delete = self.offers_deletion(at, row);
         let forward = super::forward::forwardable(row);
@@ -1152,6 +1161,65 @@ impl Workspace {
         if delete {
             items.line();
             items.on_chosen("delete", "Delete", edits::DeleteMessage);
+        }
+    }
+
+    /// The entries of a change of the room, or of a run of them, which is
+    /// opened and closed and looked at, and is no message to answer (D1031).
+    fn change_items(
+        &self,
+        items: &mut Items,
+        at: MessagesAt,
+        row: &TimelineRow,
+        window: &Window,
+        cx: &App,
+    ) {
+        let place = self.change_place(at.account, at.room, row.key, cx);
+        let run = match place {
+            Some(Place::Closed { .. }) => Some("Show each change"),
+            Some(Place::Opened { .. } | Place::Below { .. }) => Some("Fold into one line"),
+            _ => None,
+        };
+        if let Some(label) = run {
+            items.on_chosen("fold", label, ToggleFold::default());
+        }
+        let deleted = super::changes::deletion(row).is_some();
+        if let Some(failed) = Self::failed_of(row) {
+            items.on_chosen("send_again", "Send again", unsent::SendAgain);
+            items.on_chosen("give_up", failed, unsent::GiveUp);
+            items.line();
+        }
+        if row.thread.is_some() && at.thread.is_none() {
+            items.module("thread", "Open thread", THREAD, window, cx);
+        }
+        if !deleted && !matches!(place, Some(Place::Closed { .. })) {
+            let open = self.details_open(at.panel.raw(), row.key, 0);
+            let label = if open {
+                "Hide what changed"
+            } else {
+                "Show what changed"
+            };
+            items.on_chosen("details", label, ToggleDetails::default());
+        }
+        items.line();
+        items.on_chosen(
+            "link",
+            "Copy link",
+            super::link_opener::actions::CopyPermalink,
+        );
+        items.on_chosen("source", "View source", accounts::ViewSource);
+        items.line();
+        items.on_chosen(
+            "profile",
+            if deleted {
+                "Show sender's profile"
+            } else {
+                "Show who did it"
+            },
+            super::person::actions::Open::default(),
+        );
+        if !row.own {
+            items.module("report", "Report", REPORT_EVENT, window, cx);
         }
     }
 

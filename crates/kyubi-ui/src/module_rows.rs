@@ -48,9 +48,8 @@ pub(crate) struct DrawnRow {
 fn type_name(row: &TimelineRow) -> String {
     match &row.content {
         RowContent::UnknownMsgType { msgtype, .. } => msgtype.clone(),
-        RowContent::OtherMessageLike { event_type } | RowContent::OtherState { event_type } => {
-            event_type.clone()
-        }
+        RowContent::OtherMessageLike { event_type } => event_type.clone(),
+        RowContent::Change(change) => change.event_type.to_string(),
         RowContent::Typed { kind } => row
             .fallback
             .as_deref()

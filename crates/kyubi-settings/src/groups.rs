@@ -1869,16 +1869,29 @@ pub struct Broadcast {
     pub preselect: BroadcastPreselect,
 }
 
-/// How an event type is shown in the timeline.
+/// How changes of one type are shown in the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum EventVisibility {
-    /// Shown in full.
+    /// A line of its own.
     Shown,
-    /// Folded into a summary line.
+    /// One line together with the changes around it.
     Collapsed,
     /// Not shown.
     Hidden,
+}
+
+/// Which deleted messages leave a line in the timeline.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeletedMessages {
+    /// Every deleted message, several in a row as one line.
+    All,
+    /// Only your own messages that somebody else deleted.
+    #[default]
+    Own,
+    /// No deleted message.
+    None,
 }
 
 /// How the timeline shows an event that no feature module draws: the
@@ -1900,22 +1913,35 @@ pub enum UnsupportedEvents {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "timeline", order = 400)]
 pub struct Timeline {
-    /// # Show membership changes
-    /// Show joins, leaves, invites and other membership changes.
+    /// # Show joins, leaves and name changes
+    /// Show when people join, leave, are invited, kicked or banned, and when
+    /// they change their name or picture. Turned off, none of it is shown,
+    /// whatever is set for the type below.
+    #[setting(keywords = ["membership", "member", "invite", "kick", "ban", "nickname", "avatar"])]
     pub show_membership_events: bool,
 
-    /// # Events shown, by type
-    /// How each event type is shown, by type, such as
-    /// `"m.room.member": "collapsed"`. Entries set at different scopes are
-    /// merged; a type you do not list keeps its value from a broader scope.
-    #[setting(merge = "deep-merge")]
+    /// # Changes of the room, by type
+    /// How changes of a room are shown, by the type of state event that
+    /// makes them: each on a line of its own, several in a row collapsed
+    /// into one line, or not at all. Roles and permissions have a line of
+    /// their own; any other type that is not set is collapsed.
+    /// Messages are not changed by this. Entries set at different scopes are merged;
+    /// a type you do not list keeps its value from a broader scope.
+    #[setting(merge = "deep-merge", keywords = ["state", "event", "fold", "collapse", "hide", "topic", "roles", "power level", "permissions", "pinned"])]
     pub event_visibility: BTreeMap<String, EventVisibility>,
+
+    /// # Deleted messages
+    /// Which deleted messages leave a line where they stood, which says who
+    /// deleted them and the reason, if there is one. What they said is
+    /// gone. A message that began a thread always leaves one, so that you
+    /// can still open the thread.
+    #[setting(keywords = ["delete", "redact", "remove", "moderation", "moderator", "reason"])]
+    pub show_deleted_messages: DeletedMessages,
 
     /// # Events Kyubi cannot show
     /// How an event Kyubi cannot show is drawn: its text with an
-    /// "unsupported" tag, a one-line note, or nothing. An unknown change
-    /// of room state always gets its note, and an edit of an unknown event
-    /// is never shown.
+    /// "unsupported" tag, a one-line note, or nothing. Changes of the room
+    /// are not among them, and an edit of an unknown event is never shown.
     #[setting(keywords = ["unknown", "custom", "fallback"])]
     pub unsupported_events: UnsupportedEvents,
 
@@ -2001,7 +2027,11 @@ impl Default for Timeline {
     fn default() -> Self {
         Self {
             show_membership_events: true,
-            event_visibility: BTreeMap::new(),
+            event_visibility: BTreeMap::from([(
+                "m.room.power_levels".to_owned(),
+                EventVisibility::Shown,
+            )]),
+            show_deleted_messages: DeletedMessages::Own,
             unsupported_events: UnsupportedEvents::Show,
             quick_reactions: ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f44e}"]
                 .map(str::to_owned)

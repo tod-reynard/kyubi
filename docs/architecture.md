@@ -18509,7 +18509,9 @@ says or does not exist, and a power user wants to see what changed.
   folds together with its neighbours; `hidden`, no line. It says nothing
   of messages; what Kyubi cannot show among those is
   `timeline.unsupported_events`'s. **Proposed:** a type that is not in
-  the map is `collapsed`.
+  the map is `collapsed`, and the default map has one entry, `shown` for
+  roles and permissions, so that a change of somebody's role is never
+  folded away.
 - **Both work per room**: the room's resolved value decides, and the
   account's where none was read for the room, as with
   `timeline.unsupported_events` (RN-11). Where neither was read, the
@@ -18543,8 +18545,9 @@ says or does not exist, and a power user wants to see what changed.
   shifted list.
 - **Known types in words.** For permissions the lines compare what
   applies, not what is written: a level that is missing is its default,
-  and a changed default says so. Servers, addresses, pins and the like
-  are named as their panels name them. People are named as in the room.
+  and the line says "the default" beside it. Servers, addresses, pins
+  and the like are named as their panels name them. People are named as
+  in the room.
 - **It never claims what it does not know.** Homeservers may leave out
   the content before a change. The line then says what the value is now,
   without "was", and the difference says that the homeserver did not
@@ -18560,19 +18563,20 @@ says or does not exist, and a power user wants to see what changed.
 2026-12-26. `timeline.event_visibility` was a JSON field in the settings
 editor. It gets a list: one row for each type of change Kyubi has words
 for, by those words, with its choice, then the types the user added, and
-a field that adds one by its type. A row that is not set says what holds
-and can be set back to that. The JSON of the whole map stays where the
-editor offers the file.
+a field that adds one by its type. A row that is set can be set back.
+The same field holds the scope's whole map as `name = value, …`, so that
+it can be typed too.
 
 ### D1033. A deleted message can leave a line (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. A deleted message vanished without a trace, also one of the
 user's own that a moderator had deleted, whose reason nobody saw then.
 
-- **`timeline.deleted_messages`** says which leave a line: `all`; `own`,
-  the default, only the user's own that somebody else deleted; `none`.
-  It works per room, as the settings of D1030 do. "Own" means written by
-  the account whose timeline it is, and no other account of the user.
+- **`timeline.show_deleted_messages`** says which leave a line: `all`;
+  `own`, the default, only the user's own that somebody else deleted;
+  `none`. It works per room, as the settings of D1030 do. "Own" means
+  written by the account whose timeline it is, and no other account of
+  the user.
 - **The line stands where the message stood**, under its sender's name
   and time, muted and with an icon: "Message deleted", "Kenji deleted
   this message: off topic", "Kenji deleted your message: off topic". The

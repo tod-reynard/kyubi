@@ -105,6 +105,8 @@ mod badges;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
+mod change_words;
+mod changes;
 mod chrome;
 mod command_line;
 mod command_table;
@@ -427,6 +429,7 @@ pub use account_page::actions as account_actions;
 pub use add_account::actions as add_account_actions;
 pub use attachment_review::actions as attachment_review_actions;
 pub use broadcast::actions as broadcast_actions;
+pub use changes::actions as change_actions;
 pub use connection_form::{ConnectionSnap, actions as account_connection_actions};
 pub use context_menu::actions as context_menu_actions;
 pub use create_join::actions as create_join_actions;
@@ -453,6 +456,7 @@ pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 pub use message_edit::actions as message_edit_actions;
 use navigator::OpenRoom;
+pub(crate) use people::plain_name;
 pub use person::actions as person_actions;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
@@ -803,6 +807,8 @@ pub struct Workspace {
     pins: pins::PinsUi,
     /// Each timeline and thread panel's open edit and deletion.
     edits: message_edit::EditsUi,
+    /// Which runs of changes of the room are open (`changes.rs`, D1030).
+    changes: changes::ChangesUi,
     /// The event panels (`focused.rs`, D68).
     focused: focused::FocusedUi,
     /// The preview of a room that waits for the homeserver's word
@@ -1153,6 +1159,7 @@ impl Workspace {
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
             edits: message_edit::EditsUi::default(),
+            changes: changes::ChangesUi::default(),
             focused: focused::FocusedUi::default(),
             preview_asked: None,
             members: members::MembersUi::default(),
@@ -3217,7 +3224,8 @@ impl Workspace {
                 );
                 let resolutions = self.features.resolutions(account, Some(room));
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-                    let (places, _) = self.drawn_positions(account, room, &modules, setting);
+                    let stood = self.stood(account, room, &modules, setting, cx);
+                    let (places, _) = timeline_view::drawn_positions(&stood);
                     rows.iter()
                         .enumerate()
                         .filter(|(_, r)| !matches!(r.content, RowContent::Virtual(_)))
@@ -3240,9 +3248,25 @@ impl Workspace {
                                     let text = self.shown_body(panel.raw(), r, body);
                                     Some(rich_rows::as_said(r, text))
                                 }
+                                // The line of a change or of its run; none
+                                // for one that is folded or hidden.
+                                RowContent::Change(_)
+                                    if let Some(place) =
+                                        stood.get(at).and_then(|stood| stood.change) =>
+                                {
+                                    Self::change_line(rows, at, place).map(|line| line.label)
+                                }
+                                RowContent::Change(_)
+                                    if places.get(at).copied().flatten().is_none() =>
+                                {
+                                    None
+                                }
                                 // The renderer's label, or what the
                                 // fallback shows; none for a hidden row.
-                                content if content.is_dispatched() => {
+                                content
+                                    if content.is_dispatched()
+                                        || matches!(content, RowContent::Change(_)) =>
+                                {
                                     let revealed = self.spoilers_revealed(panel.raw(), r.key);
                                     let formatted =
                                         |html: &Arc<str>| self.fallback_formatted(html, revealed);
@@ -3258,7 +3282,13 @@ impl Workspace {
                             thread: r.thread.as_ref().map(|thread| {
                                 thread_rows::snap(thread, self.room_mentions(account, room))
                             }),
-                            rich: Some(self.rich_snap(panel.raw(), (account, room), r, cx)),
+                            rich: Some({
+                                let mut rich = self.rich_snap(panel.raw(), (account, room), r, cx);
+                                if let Some(place) = stood.get(at).and_then(|stood| stood.change) {
+                                    rich.details = self.change_snap(panel.raw(), r, place);
+                                }
+                                rich
+                            }),
                             readers: row_readers::at_row(rows, &places, at).len(),
                             time: r.time,
                         })
@@ -4426,6 +4456,8 @@ struct DrawnRows<'a> {
     setting: UnsupportedEvents,
     /// Each row's place among the rows drawn, and how many are drawn.
     positions: &'a (Vec<Option<usize>>, usize),
+    /// What draws each row, and how its change stands in its run (D1030).
+    stood: &'a [changes::Stood],
     /// How each row stands among its sender's messages (D264).
     runs: &'a [runs::Run],
 }
@@ -4498,7 +4530,7 @@ impl Render for Workspace {
         self.leave_read_only(window, cx);
         self.see_focused_put_out(window, cx);
         self.colour_composers(cx);
-        self.reconcile_focused();
+        self.reconcile_focused(cx);
         self.reconcile_members(window, cx);
         self.note_requests_seen(window);
         self.reconcile_manage(window, cx);
@@ -5671,6 +5703,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &rich_rows::actions::ToggleDetails, _, cx| {
                     this.toggle_details(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &changes::actions::ToggleFold, _, cx| {
+                    this.toggle_run(a, cx);
                 }),
             )
             .on_action(

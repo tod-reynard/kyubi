@@ -3732,12 +3732,12 @@ expression: s
           {
             "type": "string",
             "const": "shown",
-            "description": "Shown in full."
+            "description": "A line of its own."
           },
           {
             "type": "string",
             "const": "collapsed",
-            "description": "Folded into a summary line."
+            "description": "One line together with the changes around it."
           },
           {
             "type": "string",
@@ -3745,12 +3745,14 @@ expression: s
             "description": "Not shown."
           }
         ],
-        "description": "How an event type is shown in the timeline."
+        "description": "How changes of one type are shown in the timeline."
       },
-      "title": "Events shown, by type",
-      "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
-      "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
-      "default": {},
+      "title": "Changes of the room, by type",
+      "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+      "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+      "default": {
+        "m.room.power_levels": "shown"
+      },
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "deep-merge",
       "x-kyubi-sync": "never"
@@ -3787,18 +3789,43 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "timeline.show_deleted_messages": {
+      "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+      "type": "string",
+      "enum": [
+        "all",
+        "own",
+        "none"
+      ],
+      "enumDescriptions": [
+        "Every deleted message, several in a row as one line.",
+        "Only your own messages that somebody else deleted.",
+        "No deleted message."
+      ],
+      "markdownEnumDescriptions": [
+        "Every deleted message, several in a row as one line.",
+        "Only your own messages that somebody else deleted.",
+        "No deleted message."
+      ],
+      "title": "Deleted messages",
+      "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+      "default": "own",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "timeline.show_membership_events": {
       "type": "boolean",
-      "title": "Show membership changes",
-      "description": "Show joins, leaves, invites and other membership changes.",
-      "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+      "title": "Show joins, leaves and name changes",
+      "description": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
+      "markdownDescription": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
       "default": true,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
     "timeline.unsupported_events": {
-      "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+      "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
       "type": "string",
       "enum": [
         "show",
@@ -3816,7 +3843,7 @@ expression: s
         "Nothing."
       ],
       "title": "Events Kyubi cannot show",
-      "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+      "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
       "default": "show",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -10007,12 +10034,12 @@ expression: s
               {
                 "type": "string",
                 "const": "shown",
-                "description": "Shown in full."
+                "description": "A line of its own."
               },
               {
                 "type": "string",
                 "const": "collapsed",
-                "description": "Folded into a summary line."
+                "description": "One line together with the changes around it."
               },
               {
                 "type": "string",
@@ -10020,12 +10047,14 @@ expression: s
                 "description": "Not shown."
               }
             ],
-            "description": "How an event type is shown in the timeline."
+            "description": "How changes of one type are shown in the timeline."
           },
-          "title": "Events shown, by type",
-          "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
-          "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
-          "default": {},
+          "title": "Changes of the room, by type",
+          "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+          "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+          "default": {
+            "m.room.power_levels": "shown"
+          },
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
           "x-kyubi-sync": "never"
@@ -10062,18 +10091,43 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "show_deleted_messages": {
+          "description": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "type": "string",
+          "enum": [
+            "all",
+            "own",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "No deleted message."
+          ],
+          "markdownEnumDescriptions": [
+            "Every deleted message, several in a row as one line.",
+            "Only your own messages that somebody else deleted.",
+            "No deleted message."
+          ],
+          "title": "Deleted messages",
+          "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
+          "default": "own",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "show_membership_events": {
           "type": "boolean",
-          "title": "Show membership changes",
-          "description": "Show joins, leaves, invites and other membership changes.",
-          "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+          "title": "Show joins, leaves and name changes",
+          "description": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
+          "markdownDescription": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
           "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
         "unsupported_events": {
-          "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
           "type": "string",
           "enum": [
             "show",
@@ -10091,7 +10145,7 @@ expression: s
             "Nothing."
           ],
           "title": "Events Kyubi cannot show",
-          "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
           "default": "show",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",

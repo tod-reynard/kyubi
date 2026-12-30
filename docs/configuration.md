@@ -169,10 +169,10 @@ its condition hold ([the initial set](#the-initial-set)).
 - **Stored.** In the binary. Values come from each group's `Default`
   implementation. A group may also declare **conditional defaults**:
   condition blocks at the default scope.
-- **Example.** `timeline.show_membership_events` defaults to `true`,
-  with a conditional default
-  `"[public]": { "timeline.show_membership_events": false }`, so large
-  public rooms do not fill with joins and leaves unless the user asks.
+- **Example.** `timeline.show_membership_events` defaults to `true`. No
+  setting has a conditional default yet; an example would be
+  `"[public]": { "timeline.show_membership_events": false }`, which
+  keeps joins and leaves out of large public rooms.
 - `kyubi config defaults` prints the defaults as a settings file for all
   profiles, in TOML unless `--format jsonc|yaml` asks for another
   format. `--format json` prints one JSON object with flat dotted keys.
@@ -1378,8 +1378,9 @@ security-ordered, with the safe end first.
 | `notifications.room_mentions` | **`mention`**, `message` | room | replace | [D506](architecture.md#decision-records): what a message to everyone in the room (`@room`) counts as: a mention, or an ordinary message that the level decides about. One that names the user too, or holds a keyword, is a mention either way; sealed for a room or a space |
 | `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
-| `timeline.show_membership_events` | **`true`**, `false` | room | replace | |
-| `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden` | room | deep-merge | |
+| `timeline.show_membership_events` | **`true`**, `false` | room | replace | [D1030](architecture.md#decision-records): whether the timeline shows joining, leaving, invitations, removals and bans, and changes of names and pictures, which are one event type (`m.room.member`). Read since 2026-12-26 |
+| `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden`; default `m.room.power_levels` to `shown` | room | deep-merge | [D1030](architecture.md#decision-records): how each type of change of the room is drawn: a line of its own, one that folds together with its neighbours, or none. A type that is not in the map is `collapsed`. Messages are not changes. Read since 2026-12-26 |
+| `timeline.show_deleted_messages` | `all`, **`own`**, `none` | room | replace | [D1033](architecture.md#decision-records): which deleted messages leave a line where they stood: all of them, only one's own that somebody else deleted, with who did it and the reason given, or none. A message that began a thread, and one whose deletion failed, always has its line. Read since 2026-12-26 |
 | `timeline.unsupported_events` | **`show`**, `stub`, `hide` | room | replace | the generic fallback renderer of [features-and-mscs.md](features-and-mscs.md) |
 | `timeline.quick_reactions` | list of emoji or their names, default 👍 ❤️ 👎 | room | replace | [D515](architecture.md#decision-records): the reactions in a message's menu and under an image; `QuickReact` sends the nth; the first eight count |
 | `timeline.most_used_reactions` | integer, 0 to 6, default 3 | room | replace | [D515, D516](architecture.md#decision-records): how many of the most used stand behind them; 0 counts nothing, and for an account deletes its counts |
@@ -2275,10 +2276,17 @@ The widget comes from the value type's own schema
 with each choice's description for an enum, a text field for text, a
 number with its bounds, and a list of words, a toggle per value for a
 set of an enum's values, which can be typed as words too, and a field of
-JSON for a map or anything else. There is no table editor for a map yet.
-A list of more than 12 values, such as the fonts of the system, opens
-with a field: typing leaves the values that fit, the arrows choose among
-them and `enter` takes one
+JSON for a map or anything else. Since 2026-12-26 a map to an enum's
+values, `timeline.event_visibility`, has a list instead
+([D1032](architecture.md#decision-records)): a line for each entry with
+its choices as buttons, those of the changes Kyubi has words for by
+those words, and a way back for each entry the edited scope sets. A
+press writes the scope's own entries with that one changed, never what
+other scopes set. "Another type", or `enter`, opens the entries as text,
+`name = value, …`. Other maps still have no such editor. A list of more
+than 12 values, such as the fonts of the system, opens with a field:
+typing leaves the values that fit, the arrows choose among them and
+`enter` takes one
 ([D888](architecture.md#decision-records)).
 
 A row's notes name an origin by its layer or `default`, without an

@@ -1287,6 +1287,11 @@ impl Workspace {
             return;
         }
         if let Some((at, row)) = self.chosen_in_focus(cx) {
+            if let Some(why) = super::row_actions::no_message(&row) {
+                self.status = Some(why.into());
+                cx.notify();
+                return;
+            }
             self.open_emoji_picker(at, For::Reaction(row.key), window, cx);
         }
     }

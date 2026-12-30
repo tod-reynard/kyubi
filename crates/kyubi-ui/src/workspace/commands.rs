@@ -20,6 +20,7 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::AppearanceFrom;
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
+use super::changes::actions::ToggleFold;
 use super::completion;
 use super::drawings::actions::ToggleDrawing;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
@@ -549,6 +550,10 @@ impl Workspace {
         needs(
             self.find_details(&ToggleDetails::default()).is_ok(),
             &["timeline::ToggleDetails"],
+        );
+        needs(
+            self.find_fold(&ToggleFold::default(), cx).is_ok(),
+            &["timeline::ToggleFold"],
         );
         needs(
             self.find_drawings(&ToggleDrawing::default()).is_ok(),

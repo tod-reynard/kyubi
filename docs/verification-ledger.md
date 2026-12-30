@@ -75338,6 +75338,350 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   leaves behind goes on by itself, and some of them never end: kill them
   too.
 
+### 2026-12-26, Changes of the room, not verified
+
+- **Component and properties**:
+  [177. Changes of the room](verification.md#177-changes-of-the-room), a
+  new component, CG-1 to CG-14, in a new module, `kyubi-core::changes`
+  (`look`, `places`, `toggled`, `change_kind`, `told` and `difference`),
+  for [D1030 and D1031](architecture.md#decision-records); KS-35 of
+  [3. Key-pool policy](verification.md#3-key-pool-policy), for the new
+  `RowKind::Change`; and RR-1, RR-7 and RR-9 of
+  [119. Reading a room](verification.md#119-reading-a-room), for what a
+  change is to a reader. Specified and frozen with stub bodies in the
+  commit "Freeze the spec of changes of the room (component 177, CG-1 to
+  CG-14)", and frozen a second time after its audit in "Name a folded
+  change's run in the spec of changes of the room (component 177)"; not
+  proved, but for KS-35, which verifies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model. The second freeze by the same model, role
+  and setting. The audit: see *Spec review*.
+
+- **Size**: `changes.rs` 901 lines without blank and comment lines: 57
+  specification functions (two of them views), 11 lemmas with empty
+  bodies and six exec functions, all stubs. In `reading.rs` two
+  specification functions more and ten places that name one of them; in
+  `key_pool.rs` one case more in an enum, a `match` and three clauses.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. `cargo verus focus` over `changes`, `key_pool`, `reading`
+  and `renderer`: 349 verified and 17 errors. Of these, 15 are in
+  `changes`, one for each of the six stubs and for nine of the 11
+  lemmas; `lemma_cg1_cg2_looks_in_values` and
+  `lemma_cg11_orders_in_values` verify as they stand. Two are in
+  `reading`: the private `counts` and `newest_below`, whose bodies ask
+  `selectable`, which a change now meets, where they are to ask for a
+  message. No other proof of `reading` broke, among them those that rest
+  on the contracts of these two. `key_pool`, `renderer` and, in a run of
+  its own, `timeline_list` with `event_panel` (119 verified) have no
+  error. One run failed before that, on a chain of `matches` and `==>`
+  without parentheses. Clippy with warnings denied, `cargo doc` and
+  `scripts/verus-api-check.py` pass for `kyubi-core`. After the second
+  freeze `cargo verus focus` over `changes` gives 18 verified and 15
+  errors, in the same six stubs and nine lemmas; clippy and `cargo doc`
+  were not run again.
+
+- **Exec bugs a failed proof exposed**: none. No body is written, but
+  the arm for `Change` in `selectable`, which the compiler asks for.
+
+- **Second statements**: CG-1, CG-2: the literal clauses of `look`,
+  `lemma_cg1_cg2_looks_in_values`. CG-3: the clauses of `places` over
+  `spec_draws`, `lemma_cg3_to_cg5_places_in_values`. CG-4: the same,
+  with `spec_together`, `spec_runs_to` and `spec_begins_at`, and
+  `lemma_cg8_a_closed_run_is_one_row` for the place of the first. CG-5:
+  the same, with `spec_held_open`. CG-6: the clauses of `toggled` over
+  `spec_is_row_of`, `spec_together` and `spec_turns`,
+  `lemma_cg6_cg7_presses_in_values`. CG-7: the same,
+  `lemma_cg7_a_press_turns_its_run_alone`,
+  `lemma_cg7_open_and_close_again`. CG-8: the literal clauses of
+  `change_kind`, `lemma_cg8_a_closed_run_is_one_row`. CG-9: the clauses
+  of `told` over `spec_is_told`, `spec_done_before` and the filter of
+  `spec_tells`, `lemma_cg9_cg10_lines_in_values`. CG-10: `spec_tells`
+  over `spec_all_who`, the same lemma. CG-11: the clause of `difference`
+  over `spec_sorted`, `lemma_cg11_orders_in_values`. CG-12: `spec_leads`
+  and `spec_is_line`, `lemma_cg12_cg13_a_difference_in_values`,
+  `lemma_cg12_nothing_differs_in_equal_contents`,
+  `lemma_cg12_the_other_way_round`. CG-13: `spec_line_follows`, the
+  first two of these lemmas' values. CG-14: the signatures. KS-35: the
+  literal clause of `selectable` and the lemma's values. RR-1, RR-7:
+  `spec_unread` and `spec_message_below` over `spec_message`, which did
+  not change. RR-9: `spec_made_from` over `spec_message_or_change`.
+
+- **Mutants**: planned for the independent mutation pass (D84). None was
+  run under Verus. The misreadings marked with a star were run in a
+  model of the specification in Python (see *Spec review*), where each
+  failed a second statement or a lemma's statement. *Misreadings*: CG-1,
+  the account's read comes first\*, a room's map without an entry falls
+  through to the account's\*, member events are off where either scope
+  says so\*, the default is off\*; CG-2, an entry for `m.room.member`
+  wins over the switch\*, the switch hides every change\*, a type
+  without an entry is shown\*; CG-3, a change that is alone draws a
+  run's line\*; CG-4, a hidden change ends a run\*, a shown one does
+  not\*, `changes` counts the rows and not the changes\*, a later change
+  names the change just before it and not the first\*, or the first row
+  of the stretch, where nothing may be drawn\*; CG-5, only the key of
+  the first change holds a run open\*; CG-6, the last row with a key is
+  meant\*, a change alone can be opened\*, `head` is the row that was
+  pressed\*; CG-7, closing takes out only the key that was pressed\*, or
+  every key\*, and opening adds the key of the first change\*; CG-8, a
+  `Below` is a row that nothing draws; CG-9, the deeds stand by the last
+  time each was done\*, `times` counts persons\*; CG-10, "and 1 other"
+  is said\*, `most` + 1 are named beside others\*, a change of nobody
+  counts as a person\*; CG-11, entries stand before the single value\*,
+  two equal single values are allowed\*; CG-12, lists compare as sets\*,
+  a value that changed is two lines\*; CG-13, what was taken away stands
+  before all that was added\*; RR-1, a change is new; RR-7, a change
+  below shows the Newest button; RR-9, a jump starts from a message
+  alone; KS-35, a change is not selectable. *Slips* in the body: CG-1,
+  the two reads exchanged for one setting; CG-4, the walk on stops at
+  the first row that nothing draws, and `last` is the row behind the
+  run, and `head` is not set anew when the next run begins; CG-5, `open`
+  is looked through for the keys of a closed stretch without its last
+  change; CG-7, the filter's test the wrong way round; CG-10, `others`
+  counted from `most` + 1; CG-12, one index not moved on after a pair,
+  and what is left of the longer content dropped at the end; RR-9, the
+  loop stops at the first row that is a message.
+
+- **Second check**: none yet. The property tests are to be written by
+  neither Verus role (D77); `TODO.md` has the item "The tests of changes
+  of the room", and
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  has the row. The tests of "Reading a room" and "Timeline list" exist
+  and do not know the new kind: the `match` of `is_message` in
+  `kyubi-ui`'s `reading_tests` does not build without an arm for it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `a ==> b matches P ==> c` needs
+  parentheses around what follows the first arrow, unless `a` is itself
+  a `matches`.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked against D1030, D1031, D520 and D521, and
+  against the signatures the session that builds the feature had
+  planned, which are kept. Each stub fails its contract. The
+  specification functions, the literal clauses and the lemmas'
+  statements were written once more as a script in Python, outside the
+  tree: over every input of `look`; every list of up to five rows with
+  six lists of open keys, and of up to four with keys that repeat; every
+  run of up to five changes of two deeds and three persons or nobody
+  with `most` 0 to 2; and every pair of sorted contents of up to four
+  leaves over two paths and two values, unsorted ones against nothing.
+  Both ways to say each rule agreed on all of them, and every example
+  has the value its lemma names. That is no proof, and the script is the
+  specifier's own. What a change is below the view (RR-7) follows D521,
+  "a line about a membership or a topic after the newest message does
+  not count as one". The readings are listed in the section. The
+  component is not on the high-stakes list.
+
+  The verus-auditor (D89; Fable 5.2 at `high`) read the first freeze on
+  2026-12-26 and found nothing wrong, five points weak and two readings
+  in doubt. The answers are those of the session that builds the
+  feature:
+
+  1. *Weak*: a state event that is routed to the generic fallback is a
+     `StateStub`, so a `RowKind::Fallback`, and new to a reader. No
+     change to `renderer`: the shell gives no state event to
+     `fallback_row` any more. One of a type that a module's active
+     renderer draws is `Module`, and every other is a change, also where
+     the module is not active or could not read it. Section 177 and RR-1
+     say so.
+  2. *Doubt*: a module's state row ignores `event_visibility`. It obeys
+     `hidden`: the shell passes `Nothing`. Section 177 says so (reading
+     13).
+  3. *Weak*: `Within` names no first change, so the core could not say
+     where a selection goes when an older change becomes the first of a
+     closed run. The spec was changed: `Within` and `Below` carry
+     `head`, the place of the run's first change (`spec_place`,
+     `spec_begins_at` in `spec_draws`, `spec_turned`, the values, and
+     two clauses more in `lemma_cg8_a_closed_run_is_one_row`). The shell
+     moves the selection there before it asks `selection_after`.
+  4. *Weak*: `difference` is not told that the content before was not
+     sent. Kept: only the shell knows whether `prev_content` was there,
+     and then it does not ask. Documented.
+  5. *Weak*: `change_kind` answers `Change` for `Apart`, also for a
+     message. Kept: a message's kind comes from elsewhere. Documented.
+  6. *Weak, low*: the event panel's `Shown`, and which key opens what,
+     are not in the core. Kept in the shell: a constant, and what a key
+     means.
+  7. *Doubt, low*: a jump's origin may be a change. Kept (reading 20 of
+     section 119): Back may forget it early, which does no harm.
+
+  The second freeze was checked once more in Python, outside the tree:
+  over every list of up to seven rows with four sets of open keys, the
+  place that the walk names is the one that `spec_begins_at` says, and
+  the row there is `Closed` for a `Within` and `Opened` for a `Below`.
+  The auditor has not read the second freeze.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 177 lists under *Not proved*. Until
+  the proof, every change is hidden (`look` answers `Hidden`), `places`
+  answers an empty list whatever the rows are, `toggled` and
+  `difference` have no answer, and a change counts as new to a reader.
+
+- **Notes** for the prover: a spec function that walks from the front
+  (`spec_merged`) meets `Seq::filter`, which recurs from the end, in
+  `spec_leads`; `Seq::filter_distributes_over_add` and
+  `lemma_filter_prepend` of vstd are there for it. `spec_together` is
+  symmetric, and its reach is what `spec_head` and `spec_last` find: one
+  lemma that says so carries CG-3 to CG-8. `head` is known when a run
+  begins, so `places` can write it into each later change at once; only
+  whether the run is open, its last and its number need its end. In
+  `reading.rs` the two bodies need `selectable(kind)` and no change;
+  `origin` keeps `selectable`.
+
+### 2026-12-26, Changes of the room, verified
+
+- **Component and properties**:
+  [177. Changes of the room](verification.md#177-changes-of-the-room),
+  CG-1 to CG-14, in `kyubi-core::changes`, against the second freeze of
+  the entry "Changes of the room, not verified" of the same day; and the
+  two bodies of
+  [119. Reading a room](verification.md#119-reading-a-room) that RR-1
+  and RR-7 as restated there had left open. All proved. No specification
+  function, `requires` or `ensures` of the freeze was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification: see the entry it is in. The
+  proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+  session that builds the feature (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8. No switch of model and
+  no escalation to the specifier.
+
+- **Size**: `changes.rs` grew from 901 to 2,215 lines without blank and
+  comment lines, counted by a script. Of these 233 are lines of exec
+  functions (their signatures counted, their contracts, invariants and
+  hints not), 535 are specification functions, seven of them the proof's
+  own, 1,093 are lemmas with their statements, and 241 are contracts,
+  invariants and hints of the exec functions. In `reading.rs` one
+  private function more, `is_message`, and two lines changed.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The module was iterated outside the crate, with a stub for
+  `RowKind` and what the specification says of it, at 4 to 14 s a run.
+  The six bodies verified in the first run that held them: `look`,
+  `places`, `toggled` and `change_kind` in the first, `told` and
+  `difference` in the second. Six runs failed, each for want of a hint:
+  (1) `lemma_kept`, that a filter which every item passes changes
+  nothing: the condition for the shorter list; (2) the same, and
+  `lemma_copies`, where a closure written again in the lemma was not the
+  one in `spec_copies`; (3) `lemma_copies` again, a lemma called before
+  the fact it needs in `lemma_cg8_a_closed_run_is_one_row`, and
+  `lemma_cg9_cg10_lines_in_values`, for the lists written with a
+  closure; (4) the same two, the closures being the cause again; (5)
+  `lemma_copies` over the resource limit with vstd's
+  `lemma_filter_prepend` broadcast in the whole lemma, mended by two
+  small lemmas that alone use it; (6) three of the four examples of
+  `lemma_cg9_cg10_lines_in_values`, for the same reason as in (3). Then
+  83 verified, 0 errors. A script tried to take out each hint of one
+  line, and 66 were not needed. `reading` verified in the first run with
+  `is_message`. Clippy asked for three other forms; one of them,
+  `if let` joined with `&&`, Verus does not take. The gate for the whole
+  crate with `--no-cheating`: 9882 verified, 0 errors, in 9 minutes on
+  the container's four cores. The module takes 7 to 8 s of it by itself,
+  the slowest function about 2 s; no resource limit was raised.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as listed in the entry of the spec. All of them
+  are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry of the spec.
+
+- **Second check**: as in the entry of the spec: not built, and an item
+  of `TODO.md`.
+
+- **Human help**: none. The specifier's notes named the lemma that
+  carries CG-3 to CG-8 (`lemma_run`) and the lemmas of vstd for filters.
+
+- **Unsupported features met**: a `let` in a condition that is joined
+  with another (`if let Some(x) = y && z`), for which clippy's
+  `collapsible_if` asks: "Verus does not currently support `let`
+  expressions in conditions". The inner condition has a name of its own
+  now.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry of the spec. The prover noticed no
+  gap in it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 177 lists under *Not proved*.
+
+- **Notes**: a closure that captures a variable, written again in a
+  lemma with the same text, was not the one in the specification
+  function, so what is proved of `s.filter(mine)` says nothing of
+  `s.filter(theirs)`. Two ways round it held here: reveal `Seq::filter`
+  and prove the step by induction over the specification function that
+  hides the closure (`lemma_none_taken`), or let a broadcast lemma of
+  vstd find the closure by its trigger, in a lemma that does nothing
+  else (`lemma_one_line`). A list in an `ensures` whose items a closure
+  makes is best met with the same literal and `=~=` in the body.
+
+### 2026-12-26, Deleted messages in a timeline, verified
+
+- **Component and properties**:
+  [177. Changes of the room](verification.md#177-changes-of-the-room),
+  CG-15, new: `deleted_look` in `kyubi-core::changes`, for
+  [D1033](architecture.md#decision-records). Frozen with a stub body in
+  the commit "Freeze the spec of a deleted message's look (component
+  177, CG-15)", and a second time after its audit in "Tighten the spec
+  of a deleted message's look after its audit (CG-15)". Proved against
+  the second freeze, of which nothing was changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, its second freeze and the
+  body, `claude-opus-5-6`, by the session that builds the feature itself
+  and not by the two subagents for it (Claude Code harness, cloud
+  container, at a reasoning-effort setting of 8). No switch of model.
+- **Size**: 167 lines more in `changes.rs`, comments counted: three
+  types, two specification functions, one lemma with an empty body, and
+  `deleted_look`, whose body is 22 lines without a hint.
+- **Effort**: three runs of `cargo verus focus` over `changes`. With the
+  stub, 85 verified and one error, the stub, after each freeze; with the
+  body, 86 verified and 0 errors in the first run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: the literal clauses of `deleted_look`, which
+  decide each of its 256 inputs, and
+  `lemma_cg15_deleted_looks_in_values`.
+- **Mutants**: planned, not run (D84): the default as `All`; `Unsaid`
+  left out of `spec_moderated`; `Refused` folded or hidden; a thread's
+  root hidden under `Nothing`; the account's value before the room's;
+  one's own deletion counted as moderation.
+- **Second check**: the view tests of `kyubi-ui`
+  (`view_tests/changes.rs`) for the three choices, a thread's root and a
+  failed deletion. A property test by somebody else (D77) is open in
+  `TODO.md`, with that of CG-1 to CG-14.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the `verus-auditor` (Claude Fable 5.2), before the
+  proof. The rule says what D1033 says. Found: the literal clauses left
+  50 of the 256 inputs to the specification function alone; a deletion
+  that failed had no case of its own, though the message is still there
+  (D251); a thread's message was spoken of as if a timeline alone drew
+  it. All three were mended in the second freeze.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 177 lists under *Not proved*, above
+  all who is named for a deletion, which the shell reads.
+
 ### 2026-12-25, Which browser a link opens in, not verified
 
 - **Component and properties**:
@@ -77339,208 +77683,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 117 lists for NL-8 and NL-9.
 - **Notes**: none.
-
-### 2026-12-26, Changes of the room, not verified
-
-- **Component and properties**:
-  [177. Changes of the room](verification.md#177-changes-of-the-room), a
-  new component, CG-1 to CG-14, in a new module, `kyubi-core::changes`
-  (`look`, `places`, `toggled`, `change_kind`, `told` and `difference`),
-  for [D1030 and D1031](architecture.md#decision-records); KS-35 of
-  [3. Key-pool policy](verification.md#3-key-pool-policy), for the new
-  `RowKind::Change`; and RR-1, RR-7 and RR-9 of
-  [119. Reading a room](verification.md#119-reading-a-room), for what a
-  change is to a reader. Specified and frozen with stub bodies in the
-  commit "Freeze the spec of changes of the room (component 177, CG-1 to
-  CG-14)", and frozen a second time after its audit in "Name a folded
-  change's run in the spec of changes of the room (component 177)"; not
-  proved, but for KS-35, which verifies.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds the feature
-  (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model. The second freeze by the same model, role
-  and setting. The audit: see *Spec review*.
-
-- **Size**: `changes.rs` 901 lines without blank and comment lines: 57
-  specification functions (two of them views), 11 lemmas with empty
-  bodies and six exec functions, all stubs. In `reading.rs` two
-  specification functions more and ten places that name one of them; in
-  `key_pool.rs` one case more in an enum, a `match` and three clauses.
-
-- **Effort**: one session, with Verus in the session's own container and
-  not on CI. `cargo verus focus` over `changes`, `key_pool`, `reading`
-  and `renderer`: 349 verified and 17 errors. Of these, 15 are in
-  `changes`, one for each of the six stubs and for nine of the 11
-  lemmas; `lemma_cg1_cg2_looks_in_values` and
-  `lemma_cg11_orders_in_values` verify as they stand. Two are in
-  `reading`: the private `counts` and `newest_below`, whose bodies ask
-  `selectable`, which a change now meets, where they are to ask for a
-  message. No other proof of `reading` broke, among them those that rest
-  on the contracts of these two. `key_pool`, `renderer` and, in a run of
-  its own, `timeline_list` with `event_panel` (119 verified) have no
-  error. One run failed before that, on a chain of `matches` and `==>`
-  without parentheses. Clippy with warnings denied, `cargo doc` and
-  `scripts/verus-api-check.py` pass for `kyubi-core`. After the second
-  freeze `cargo verus focus` over `changes` gives 18 verified and 15
-  errors, in the same six stubs and nine lemmas; clippy and `cargo doc`
-  were not run again.
-
-- **Exec bugs a failed proof exposed**: none. No body is written, but
-  the arm for `Change` in `selectable`, which the compiler asks for.
-
-- **Second statements**: CG-1, CG-2: the literal clauses of `look`,
-  `lemma_cg1_cg2_looks_in_values`. CG-3: the clauses of `places` over
-  `spec_draws`, `lemma_cg3_to_cg5_places_in_values`. CG-4: the same,
-  with `spec_together`, `spec_runs_to` and `spec_begins_at`, and
-  `lemma_cg8_a_closed_run_is_one_row` for the place of the first. CG-5:
-  the same, with `spec_held_open`. CG-6: the clauses of `toggled` over
-  `spec_is_row_of`, `spec_together` and `spec_turns`,
-  `lemma_cg6_cg7_presses_in_values`. CG-7: the same,
-  `lemma_cg7_a_press_turns_its_run_alone`,
-  `lemma_cg7_open_and_close_again`. CG-8: the literal clauses of
-  `change_kind`, `lemma_cg8_a_closed_run_is_one_row`. CG-9: the clauses
-  of `told` over `spec_is_told`, `spec_done_before` and the filter of
-  `spec_tells`, `lemma_cg9_cg10_lines_in_values`. CG-10: `spec_tells`
-  over `spec_all_who`, the same lemma. CG-11: the clause of `difference`
-  over `spec_sorted`, `lemma_cg11_orders_in_values`. CG-12: `spec_leads`
-  and `spec_is_line`, `lemma_cg12_cg13_a_difference_in_values`,
-  `lemma_cg12_nothing_differs_in_equal_contents`,
-  `lemma_cg12_the_other_way_round`. CG-13: `spec_line_follows`, the
-  first two of these lemmas' values. CG-14: the signatures. KS-35: the
-  literal clause of `selectable` and the lemma's values. RR-1, RR-7:
-  `spec_unread` and `spec_message_below` over `spec_message`, which did
-  not change. RR-9: `spec_made_from` over `spec_message_or_change`.
-
-- **Mutants**: planned for the independent mutation pass (D84). None was
-  run under Verus. The misreadings marked with a star were run in a
-  model of the specification in Python (see *Spec review*), where each
-  failed a second statement or a lemma's statement. *Misreadings*: CG-1,
-  the account's read comes first\*, a room's map without an entry falls
-  through to the account's\*, member events are off where either scope
-  says so\*, the default is off\*; CG-2, an entry for `m.room.member`
-  wins over the switch\*, the switch hides every change\*, a type
-  without an entry is shown\*; CG-3, a change that is alone draws a
-  run's line\*; CG-4, a hidden change ends a run\*, a shown one does
-  not\*, `changes` counts the rows and not the changes\*, a later change
-  names the change just before it and not the first\*, or the first row
-  of the stretch, where nothing may be drawn\*; CG-5, only the key of
-  the first change holds a run open\*; CG-6, the last row with a key is
-  meant\*, a change alone can be opened\*, `head` is the row that was
-  pressed\*; CG-7, closing takes out only the key that was pressed\*, or
-  every key\*, and opening adds the key of the first change\*; CG-8, a
-  `Below` is a row that nothing draws; CG-9, the deeds stand by the last
-  time each was done\*, `times` counts persons\*; CG-10, "and 1 other"
-  is said\*, `most` + 1 are named beside others\*, a change of nobody
-  counts as a person\*; CG-11, entries stand before the single value\*,
-  two equal single values are allowed\*; CG-12, lists compare as sets\*,
-  a value that changed is two lines\*; CG-13, what was taken away stands
-  before all that was added\*; RR-1, a change is new; RR-7, a change
-  below shows the Newest button; RR-9, a jump starts from a message
-  alone; KS-35, a change is not selectable. *Slips* in the body: CG-1,
-  the two reads exchanged for one setting; CG-4, the walk on stops at
-  the first row that nothing draws, and `last` is the row behind the
-  run, and `head` is not set anew when the next run begins; CG-5, `open`
-  is looked through for the keys of a closed stretch without its last
-  change; CG-7, the filter's test the wrong way round; CG-10, `others`
-  counted from `most` + 1; CG-12, one index not moved on after a pair,
-  and what is left of the longer content dropped at the end; RR-9, the
-  loop stops at the first row that is a message.
-
-- **Second check**: none yet. The property tests are to be written by
-  neither Verus role (D77); `TODO.md` has the item "The tests of changes
-  of the room", and
-  [Property tests in the shell](verification.md#property-tests-in-the-shell)
-  has the row. The tests of "Reading a room" and "Timeline list" exist
-  and do not know the new kind: the `match` of `is_message` in
-  `kyubi-ui`'s `reading_tests` does not build without an arm for it.
-
-- **Human help**: none.
-
-- **Unsupported features met**: `a ==> b matches P ==> c` needs
-  parentheses around what follows the first arrow, unless `a` is itself
-  a `matches`.
-
-- **Trusted assumptions added**: none, and none is needed.
-
-- **Spec review**: checked against D1030, D1031, D520 and D521, and
-  against the signatures the session that builds the feature had
-  planned, which are kept. Each stub fails its contract. The
-  specification functions, the literal clauses and the lemmas'
-  statements were written once more as a script in Python, outside the
-  tree: over every input of `look`; every list of up to five rows with
-  six lists of open keys, and of up to four with keys that repeat; every
-  run of up to five changes of two deeds and three persons or nobody
-  with `most` 0 to 2; and every pair of sorted contents of up to four
-  leaves over two paths and two values, unsorted ones against nothing.
-  Both ways to say each rule agreed on all of them, and every example
-  has the value its lemma names. That is no proof, and the script is the
-  specifier's own. What a change is below the view (RR-7) follows D521,
-  "a line about a membership or a topic after the newest message does
-  not count as one". The readings are listed in the section. The
-  component is not on the high-stakes list.
-
-  The verus-auditor (D89; Fable 5.2 at `high`) read the first freeze on
-  2026-12-26 and found nothing wrong, five points weak and two readings
-  in doubt. The answers are those of the session that builds the
-  feature:
-
-  1. *Weak*: a state event that is routed to the generic fallback is a
-     `StateStub`, so a `RowKind::Fallback`, and new to a reader. No
-     change to `renderer`: the shell gives no state event to
-     `fallback_row` any more. One of a type that a module's active
-     renderer draws is `Module`, and every other is a change, also where
-     the module is not active or could not read it. Section 177 and RR-1
-     say so.
-  2. *Doubt*: a module's state row ignores `event_visibility`. It obeys
-     `hidden`: the shell passes `Nothing`. Section 177 says so (reading
-     13).
-  3. *Weak*: `Within` names no first change, so the core could not say
-     where a selection goes when an older change becomes the first of a
-     closed run. The spec was changed: `Within` and `Below` carry
-     `head`, the place of the run's first change (`spec_place`,
-     `spec_begins_at` in `spec_draws`, `spec_turned`, the values, and
-     two clauses more in `lemma_cg8_a_closed_run_is_one_row`). The shell
-     moves the selection there before it asks `selection_after`.
-  4. *Weak*: `difference` is not told that the content before was not
-     sent. Kept: only the shell knows whether `prev_content` was there,
-     and then it does not ask. Documented.
-  5. *Weak*: `change_kind` answers `Change` for `Apart`, also for a
-     message. Kept: a message's kind comes from elsewhere. Documented.
-  6. *Weak, low*: the event panel's `Shown`, and which key opens what,
-     are not in the core. Kept in the shell: a constant, and what a key
-     means.
-  7. *Doubt, low*: a jump's origin may be a change. Kept (reading 20 of
-     section 119): Back may forget it early, which does no harm.
-
-  The second freeze was checked once more in Python, outside the tree:
-  over every list of up to seven rows with four sets of open keys, the
-  place that the walk names is the one that `spec_begins_at` says, and
-  the row there is `Closed` for a `Within` and `Opened` for a `Below`.
-  The auditor has not read the second freeze.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: what section 177 lists under *Not proved*. Until
-  the proof, every change is hidden (`look` answers `Hidden`), `places`
-  answers an empty list whatever the rows are, `toggled` and
-  `difference` have no answer, and a change counts as new to a reader.
-
-- **Notes** for the prover: a spec function that walks from the front
-  (`spec_merged`) meets `Seq::filter`, which recurs from the end, in
-  `spec_leads`; `Seq::filter_distributes_over_add` and
-  `lemma_filter_prepend` of vstd are there for it. `spec_together` is
-  symmetric, and its reach is what `spec_head` and `spec_last` find: one
-  lemma that says so carries CG-3 to CG-8. `head` is known when a run
-  begins, so `places` can write it into each later change at once; only
-  whether the run is open, its last and its number need its end. In
-  `reading.rs` the two bodies need `selectable(kind)` and no change;
-  `origin` keeps `selectable`.
 
 ### 2026-12-26, The decoding process, answers that are files, not verified
 
