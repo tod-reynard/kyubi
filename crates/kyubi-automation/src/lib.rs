@@ -2695,7 +2695,13 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             encrypted,
             shield,
             shield_code,
+            redacted,
+            real_text,
+            my_accounts,
         } => PanelModel::Source {
+            redacted: *redacted,
+            real_text: *real_text,
+            my_accounts: *my_accounts,
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
             room: format!("room:{room}"),

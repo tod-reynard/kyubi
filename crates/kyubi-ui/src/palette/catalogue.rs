@@ -1162,6 +1162,28 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ViewSource",
         "Show or hide the selected message's source",
     ),
+    on_message(
+        "timeline::ViewRedactedSource",
+        "Show the selected message's source redacted, to copy it for others",
+    ),
+    one(
+        MESSAGE,
+        "EventSource",
+        "source::ToggleRedacted",
+        "Show the source redacted, or as it is",
+    ),
+    one(
+        MESSAGE,
+        "EventSource",
+        "source::ToggleRealText",
+        "Keep the real text in the redacted source, or replace it",
+    ),
+    one(
+        MESSAGE,
+        "EventSource",
+        "source::ToggleMyAccounts",
+        "Say in the redacted source which other people are me, or leave it out",
+    ),
     one(
         MESSAGE,
         "Timeline || EventSource",

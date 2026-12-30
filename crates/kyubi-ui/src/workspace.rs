@@ -339,6 +339,7 @@ mod sidebar_tests;
 mod slash;
 mod slide;
 mod source;
+mod source_redacted;
 mod space_browser;
 mod space_edit;
 mod space_rows;
@@ -5456,8 +5457,28 @@ impl Render for Workspace {
                 this.row_action(Act::Quote, w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::ViewSource, w, cx| {
-                this.view_source(w, cx);
+                this.view_source(false, w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &accounts::ViewRedactedSource, w, cx| {
+                    this.view_source(true, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &source::actions::ToggleRedacted, _, cx| {
+                    this.toggle_redacted(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &source::actions::ToggleRealText, _, cx| {
+                    this.toggle_redaction(source::Choice::RealText, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &source::actions::ToggleMyAccounts, _, cx| {
+                    this.toggle_redaction(source::Choice::MyAccounts, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &accounts::CopySource, _, cx| {
                 this.copy_source(cx);
             }))

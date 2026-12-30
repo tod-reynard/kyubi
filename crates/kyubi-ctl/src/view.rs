@@ -1345,6 +1345,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             encrypted,
             shield,
             shield_code,
+            redacted,
+            real_text,
+            my_accounts,
         } => panel
             .attr("account", account.clone())
             .attr("room", room.clone())
@@ -1355,7 +1358,10 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .flag("edited", *edited)
             .flag("encrypted", *encrypted)
             .attr("shield", shield.clone())
-            .attr_opt("shield_code", shield_code.clone()),
+            .attr_opt("shield_code", shield_code.clone())
+            .flag("redacted", *redacted)
+            .flag("real_text", *real_text)
+            .flag("my_accounts", *my_accounts),
         PanelModel::Inbox {
             tab,
             filter,

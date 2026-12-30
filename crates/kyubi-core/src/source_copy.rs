@@ -1450,9 +1450,11 @@ pub fn text_stays(asked: bool, all_listed: bool) -> (kept: bool)
         !all_listed ==> !kept,
         asked && all_listed ==> kept,
 {
-    let _ = (asked, all_listed);
-    false
+    asked && all_listed
 }
+
+/// 366 days in milliseconds, as `spec_farthest` has them.
+const FARTHEST: u64 = 366 * 24 * 60 * 60 * 1000;
 
 /// Tells a time from the event's own, `base`, both in milliseconds.
 ///
@@ -1475,8 +1477,26 @@ pub fn distance(base: u64, time: u64) -> (told: Distance)
         told matches Distance::Before { seconds } ==> 1 <= seconds <= 31_622_400 && seconds * 1000
             <= base - time < seconds * 1000 + 1000,
 {
-    let _ = (base, time);
-    Distance::Same
+    let earlier = time < base;
+    let apart = if earlier {
+        base - time
+    } else {
+        time - base
+    };
+    let seconds = apart / 1000;
+    if seconds == 0 {
+        Distance::Same
+    } else if apart > FARTHEST {
+        if earlier {
+            Distance::LongBefore
+        } else {
+            Distance::LongAfter
+        }
+    } else if earlier {
+        Distance::Before { seconds }
+    } else {
+        Distance::After { seconds }
+    }
 }
 
 /// What a text is cut with, for the lemmas about [`pieces`].

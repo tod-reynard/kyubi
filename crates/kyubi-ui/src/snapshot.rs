@@ -785,6 +785,14 @@ pub enum ModelSnap {
         shield: &'static str,
         /// The shield's code, as matrix-sdk-ui gives it.
         shield_code: Option<&'static str>,
+        /// Whether the panel shows the source redacted (D1120), and with
+        /// which of its two choices.
+        redacted: bool,
+        /// Whether the redacted source keeps the text people wrote.
+        real_text: bool,
+        /// Whether it says which other people in it are the user's own
+        /// accounts.
+        my_accounts: bool,
     },
     /// The log viewer (D108, D155): its query, its sort and the records it
     /// keeps by number, level and names. Never a value.

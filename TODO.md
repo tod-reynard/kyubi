@@ -3706,8 +3706,8 @@ What M6 built is under Done. What is left of the rules in
       ([D84](docs/architecture.md#decision-records)). RC-1 to RC-10 are
       specified and proved since 2026-12-26. RC-11, how a time is told
       from the event's own (`distance`), and RC-12, whether the real
-      text stays (`text_stays`), are specified since that day and not
-      proved yet. Left: the test that the row "Redacted source" of
+      text stays (`text_stays`), are specified since that day and proved
+      since 2026-12-27. Left: the test that the row "Redacted source" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, by neither Verus role and by somebody who has not read
       the specification functions (D77), and the mutants that the ledger

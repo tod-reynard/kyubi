@@ -576,6 +576,9 @@ impl Workspace {
         needs(told, &["timeline::AcceptIdentity"]);
         needs(about_one, &["timeline::VerifyIdentity"]);
         needs(self.source_to_copy().is_some(), &["timeline::CopySource"]);
+        let (redacted, others) = self.redaction_offered();
+        needs(redacted, &["source::ToggleRealText"]);
+        needs(others, &["source::ToggleMyAccounts"]);
 
         needs(self.log_account().is_some(), &["log::FilterFocusedAccount"]);
         needs(

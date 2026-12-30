@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 88,
+  "protocol_version": 89,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3261,6 +3261,18 @@ expression: schema
                   "string",
                   "null"
                 ]
+              },
+              "redacted": {
+                "description": "Whether the panel shows the source redacted (D1120; protocol 84).",
+                "type": "boolean"
+              },
+              "real_text": {
+                "description": "Whether the redacted source keeps the text people wrote.",
+                "type": "boolean"
+              },
+              "my_accounts": {
+                "description": "Whether it says which other people in it are the user's own\naccounts.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -3275,7 +3287,10 @@ expression: schema
               "local_echo",
               "edited",
               "encrypted",
-              "shield"
+              "shield",
+              "redacted",
+              "real_text",
+              "my_accounts"
             ]
           },
           {

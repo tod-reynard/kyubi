@@ -4419,6 +4419,18 @@ first
 Nothing of it is written beside the text on the clipboard, where every
 other program could read it.
 
+*A redacted source, built 2026-12-26
+([D1120](architecture.md#decision-records)).* The source panel copies a
+message's source with stand-ins for names, IDs, servers, files and
+words. It is a plain copy, made to be handed on, and it is not
+anonymous: its shape is the message's, so somebody who was in the room
+may recognise it, and with the real text it holds whatever people wrote
+that Kyubi can't tell for a name. The panel draws the whole copy and
+says so before it is made. It names another account of the user's as
+theirs only when asked to, since that links the two
+([Linkage between local accounts](#linkage-between-local-accounts)), and
+never one of another profile.
+
 *Vim's registers, designed 2026-12-23
 ([D562](architecture.md#decision-records)).* In the `vim` keymap preset
 the composers of one account share registers, which hold message text.

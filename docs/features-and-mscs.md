@@ -1598,6 +1598,50 @@ matrix-sdk keeps no ciphertext once it has decrypted an event. Until the
 answer is in, or when there is none, the panel says so in that place.
 `g c` copies what the panel shows, each part under its heading.
 
+**The redacted source** (*built 2026-12-26*,
+[D1120](architecture.md#decision-records)) is the same panel with
+stand-ins for what names somebody, made to be handed to whoever looks
+into a fault. `g shift-s` (`timeline::ViewRedactedSource`, "View source
+redacted" in a message's menu) opens it, and `r`
+(`source::ToggleRedacted`) or the box "Redacted" goes from one form to
+the other. `t` (`source::ToggleRealText`, "Keep the real text") keeps
+the words of what people wrote, and `m` (`source::ToggleMyAccounts`,
+"Say which other people are me") says which of the message's other
+people are accounts of the user's in the same profile; that box is there
+only where the message names one. Both are off each time the redacted
+source is opened. The copy is the text the panel draws, with the
+sentences above the events. A reply to an account of the user's, seen by
+another with the same localpart, reads:
+
+```text
+The source of a message. Names, IDs, servers, files and words have stand-ins, each the same one throughout.
+Seen as @user1:server3.example.
+
+{
+  "content": {
+    "body": "> <@user1:server1.example> word1'word2 word3\n\nword4 word5",
+    "msgtype": "m.text",
+    "m.relates_to": { "m.in_reply_to": { "event_id": "$event1" } }
+  },
+  "sender": "@user2:server2.example",
+  "type": "m.room.message"
+}
+```
+
+The core decides how a field is treated, what is shown of a value and
+which pieces of a text stay (`kyubi-core::source_copy`, component 188 in
+[verification.md](verification.md#188-redacted-source)). `kyubi-ui`
+(`workspace/source_redacted.rs`) holds the lists of known fields and
+constants and collects the names to hide: those in the event, the people
+whose messages the timeline holds, and the room. The names of the user's
+other accounts in the profile are looked for only with the real text:
+without it a stand-in of its own kind would say that the word means
+something to the user. A text with more names than are looked for (2,000
+spellings) does not stay, and the copy says so. The texts beside a
+location are removed with it. A field or type that is missing from the
+lists is shown as `field1` or `custom1`: adding it there is a safe
+change only where its values name nobody.
+
 ## Limits of the module path
 
 The filter-and-renderer path adds *items*. It cannot add new

@@ -136,6 +136,10 @@ actions!(
         /// sent it, its latest edit's, and how it was encrypted. Nothing of
         /// it is written to a log.
         ViewSource,
+        /// Show the selected row's source with stand-ins for names, IDs and
+        /// words, to look over before it is copied for somebody else
+        /// (D1120).
+        ViewRedactedSource,
         /// Copy the shown source to the clipboard.
         CopySource,
         /// Copy the selected message's text to the clipboard.

@@ -9362,6 +9362,20 @@ Backfilled on 2026-12-19 (issue 2).
   fails if none comes: 400 runs with forty at a time pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, clippy on `source_copy::distance`, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --locked` with
+  `-D warnings`, in a cloud container.
+- **Change under test**: the bodies of `distance` and `text_stays`
+  (component 188, RC-11 and RC-12), before their commit.
+- **What failed**: `unfulfilled_lint_expectations`, on an `#[expect]` of
+  `clippy::manual_abs_diff` copied from `theme.rs`.
+- **Cause**: the lint asks for `abs_diff` only where the comparison
+  stands in the `if` itself, and here a variable holds it.
+- **Bug**: none.
+- **Follow-up**: the attribute is gone, in the same commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, the walk through the settings takes 20 minutes, wrong test
 
 - **Check**: `test-ui (ubuntu-26.04, 1/2)` of the landing run

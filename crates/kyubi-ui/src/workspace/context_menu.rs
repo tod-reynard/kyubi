@@ -1110,6 +1110,11 @@ impl Workspace {
             super::link_opener::actions::CopyPermalink,
         );
         items.on_chosen("source", "View source", accounts::ViewSource);
+        items.on_chosen(
+            "source_redacted",
+            "View source redacted",
+            accounts::ViewRedactedSource,
+        );
         items.on_chosen("why", "Did this notify?", quiet_actions::Why::default());
         items.line();
         items.on_chosen(

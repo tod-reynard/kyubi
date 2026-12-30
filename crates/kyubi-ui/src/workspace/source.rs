@@ -26,6 +26,13 @@
 //! button) copies it, from the source panel or, on a timeline panel, the
 //! selected row's.
 //!
+//! `timeline::ViewRedactedSource` (`g shift-s`) opens the same panel with
+//! the source redacted ([`super::source_redacted`], D1120), and
+//! `source::ToggleRedacted` (`r`) goes from one form to the other. The panel
+//! draws the whole redacted text, and the copy is that text.
+//! `source::ToggleRealText` (`t`) and `source::ToggleMyAccounts` (`m`) change
+//! what of it is redacted; no view starts with either.
+//!
 //! The JSON holds Matrix identifiers, so it is drawn as text with no role
 //! or label: the accessibility tree, the snapshot and the logs never hold
 //! it. The snapshot says which row it is, by its interned key, and how it
@@ -37,7 +44,9 @@
 //! clamped to what the panel drew (EX-1). The paging keys are not bound
 //! here, as on a timeline ([Q272](../../../../docs/open-questions.md#for-the-user)).
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -53,6 +62,7 @@ use kyubi_matrix::account::actor::{Command, SentEvent};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRow};
 use tokio::sync::oneshot;
 
+use super::source_redacted::{Choices, Known, others_named, redacted};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, trust_mark};
 use crate::a11y::Pressable as _;
@@ -82,6 +92,14 @@ pub mod actions {
             ScrollToTop,
             /// Scroll the focused source or room info view to its end.
             ScrollToBottom,
+            /// Show the focused source panel's source redacted, or as it is.
+            ToggleRedacted,
+            /// Keep the real text in the focused panel's redacted source, or
+            /// replace its words again.
+            ToggleRealText,
+            /// Say in the focused panel's redacted source which other people
+            /// in it are the user's own accounts, or leave that out again.
+            ToggleMyAccounts,
         ]
     );
 }
@@ -110,6 +128,38 @@ struct Shown {
     /// The event as it was sent, asked of the homeserver for an encrypted
     /// row: `None` until it is asked for.
     sent: Option<Sent>,
+    /// What the user chose for the redacted form; `None` while the panel
+    /// shows the source as it is.
+    redacted: Option<Choices>,
+}
+
+/// One of the redacted source's choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Choice {
+    /// Whether the real text stays.
+    RealText,
+    /// Whether the user's other accounts are said to be theirs.
+    MyAccounts,
+}
+
+/// The redacted form of a source as it was drawn last, with what it was
+/// made from: it is made again only when one of these changes.
+struct Drawn {
+    source: Arc<RowSource>,
+    sent: Option<Arc<str>>,
+    /// What it said in place of the event as it was sent.
+    unsent: Option<&'static str>,
+    choices: Choices,
+    /// The people and accounts it was made with.
+    known: Known,
+    view: Rc<RedactedView>,
+}
+
+/// What a panel draws of a redacted source.
+struct RedactedView {
+    sections: Vec<Section>,
+    /// Whether it names another account of the user's.
+    others: bool,
 }
 
 /// Where the event as it was sent stands, for an encrypted row.
@@ -129,6 +179,8 @@ pub(super) struct SourceUi {
     /// a panel number a loaded workspace gives another source starts at
     /// the top.
     scrolls: HashMap<(u64, u64), ScrollHandle>,
+    /// The redacted sources drawn last, by context key.
+    drawn: RefCell<HashMap<u64, Drawn>>,
 }
 
 impl SourceUi {
@@ -163,6 +215,7 @@ impl SourceUi {
     /// Drops what the source panels of a removed account took: they then
     /// show that the account holds no source.
     pub(super) fn forget_account(&mut self, account: usize) {
+        self.drawn.borrow_mut().clear();
         for shown in self.contexts.values_mut() {
             if shown.account == account {
                 shown.taken = None;
@@ -178,6 +231,9 @@ fn pretty(json: &str) -> (String, Vec<(Range<usize>, Syntax)>) {
         .map_or_else(|_| (json.to_owned(), Vec::new()), |v| pretty_json(&v))
 }
 
+/// The heading of the event as it was sent.
+const SENT_HEADING: &str = "Encrypted event, as the homeserver holds it";
+
 /// One part of what a source panel shows: a heading, when the panel shows
 /// more than one, and a JSON text with its highlighting, or a sentence
 /// with none.
@@ -185,6 +241,8 @@ struct Section {
     heading: Option<&'static str>,
     text: String,
     syntax: Vec<(Range<usize>, Syntax)>,
+    /// Whether it is a sentence and no JSON.
+    note: bool,
 }
 
 /// What the panel says of the event as it was sent, for an encrypted row,
@@ -217,25 +275,22 @@ fn sections(source: &RowSource, sent: Option<&Sent>) -> Vec<Section> {
             heading,
             text,
             syntax,
+            note: false,
         }
     };
     let note = |heading, text: &str| Section {
         heading,
         text: text.to_owned(),
         syntax: Vec::new(),
+        note: true,
     };
     let mut out = Vec::new();
     match source.original.as_deref() {
         Some(original) if source.encrypted => {
             out.push(json(Some("Decrypted event"), original));
             out.push(match sent {
-                Some(Sent::Answered(SentEvent::Fetched(raw))) => {
-                    json(Some("Encrypted event, as the homeserver holds it"), raw)
-                }
-                _ => note(
-                    Some("Encrypted event, as the homeserver holds it"),
-                    sent_text(sent).unwrap_or_default(),
-                ),
+                Some(Sent::Answered(SentEvent::Fetched(raw))) => json(Some(SENT_HEADING), raw),
+                _ => note(Some(SENT_HEADING), sent_text(sent).unwrap_or_default()),
             });
         }
         Some(original) => out.push(json(None, original)),
@@ -273,9 +328,58 @@ fn sections_text(sections: &[Section]) -> String {
 pub(super) fn source_text(source: &RowSource) -> String {
     let shown: Vec<Section> = sections(source, None)
         .into_iter()
-        .filter(|s| s.heading != Some("Encrypted event, as the homeserver holds it"))
+        .filter(|s| s.heading != Some(SENT_HEADING))
         .collect();
     sections_text(&shown)
+}
+
+/// What a source panel shows of `source` redacted: what the copy says first,
+/// and the same parts as [`sections`], with one set of stand-ins.
+fn redacted_view(
+    source: &RowSource,
+    sent: Option<&Sent>,
+    known: &Known,
+    choices: Choices,
+) -> RedactedView {
+    let raw = match sent {
+        Some(Sent::Answered(SentEvent::Fetched(raw))) if source.encrypted => Some(&**raw),
+        _ => None,
+    };
+    // In the order the sections have them.
+    let events: Vec<&str> = [
+        source.original.as_deref(),
+        source.original.as_deref().and(raw),
+        source.latest_edit.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let copy = redacted(&events, known, choices);
+    let mut shown = copy.events.into_iter();
+    let mut out = vec![Section {
+        heading: None,
+        text: copy.intro,
+        syntax: Vec::new(),
+        note: true,
+    }];
+    out.extend(sections(source, sent).into_iter().map(|section| {
+        if section.note {
+            return section;
+        }
+        let (text, syntax) = shown.next().flatten().map_or_else(
+            || ("(not shown: this is no JSON)".to_owned(), Vec::new()),
+            |event| pretty_json(&event),
+        );
+        Section {
+            text,
+            syntax,
+            ..section
+        }
+    }));
+    RedactedView {
+        sections: out,
+        others: !others_named(&events, known).is_empty(),
+    }
 }
 
 /// How a row was encrypted, as the panel says it: with the words of its
@@ -325,6 +429,7 @@ impl Workspace {
                 row,
                 taken,
                 sent: None,
+                redacted: None,
             },
         );
         ContextKey::new(key)
@@ -372,6 +477,10 @@ impl Workspace {
             })
             .collect();
         self.source.scrolls.retain(|key, _| open.contains(key));
+        self.source
+            .drawn
+            .borrow_mut()
+            .retain(|context, _| open.iter().any(|(_, shown)| shown == context));
         for key in open {
             self.source.scrolls.entry(key).or_default();
         }
@@ -425,10 +534,16 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `timeline::ViewSource`: opens the source panel of the focused
-    /// timeline panel's selected row where the layout core's open rules
-    /// place it, or focuses the one that is open.
-    pub(super) fn view_source(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// `timeline::ViewSource` and `timeline::ViewRedactedSource`: opens the
+    /// source panel of the focused timeline panel's selected row where the
+    /// layout core's open rules place it, or focuses the one that is open.
+    /// It shows the source as it is, or `redacted` with neither choice made.
+    pub(super) fn view_source(
+        &mut self,
+        redacted: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let from = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(from) else {
             self.refuse("Refused: view the source from a room's timeline", cx);
@@ -448,6 +563,9 @@ impl Workspace {
             .as_deref()
             .is_some_and(|s| s.encrypted && s.original.is_some());
         let context = self.source_context((account, room, row), taken);
+        if let Some(shown) = self.source.contexts.get_mut(&context.raw()) {
+            shown.redacted = redacted.then(Choices::default);
+        }
         let facts = PanelFacts {
             context,
             role: PanelRole::Other,
@@ -515,11 +633,154 @@ impl Workspace {
         .detach();
     }
 
+    /// The context key of the focused source panel, or a refusal.
+    fn focused_source(&mut self, cx: &mut Context<'_, Self>) -> Option<u64> {
+        if let PanelKind::Source(_, _, context) = self.panel_kind(self.layout.focused_panel()) {
+            return Some(context);
+        }
+        self.refuse("Refused: the focused panel shows no source", cx);
+        None
+    }
+
+    /// `source::ToggleRedacted`: shows the focused source panel's source
+    /// redacted, with neither choice made, or as it is.
+    pub(super) fn toggle_redacted(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(context) = self.focused_source(cx) else {
+            return;
+        };
+        if let Some(shown) = self.source.contexts.get_mut(&context) {
+            shown.redacted = match shown.redacted {
+                Some(_) => None,
+                None => Some(Choices::default()),
+            };
+        }
+        self.redaction_changed(cx);
+    }
+
+    /// `source::ToggleRealText` and `source::ToggleMyAccounts`.
+    pub(super) fn toggle_redaction(&mut self, choice: Choice, cx: &mut Context<'_, Self>) {
+        let Some(context) = self.focused_source(cx) else {
+            return;
+        };
+        if choice == Choice::MyAccounts
+            && self
+                .redacted_source(context)
+                .is_some_and(|view| !view.others)
+        {
+            self.refuse(
+                "Refused: this message names no other account of yours in this profile",
+                cx,
+            );
+            return;
+        }
+        let Some(choices) = self
+            .source
+            .contexts
+            .get_mut(&context)
+            .and_then(|shown| shown.redacted.as_mut())
+        else {
+            self.refuse("Refused: the source is shown as it is", cx);
+            return;
+        };
+        match choice {
+            Choice::RealText => choices.real_text = !choices.real_text,
+            Choice::MyAccounts => choices.my_accounts = !choices.my_accounts,
+        }
+        self.redaction_changed(cx);
+    }
+
+    fn redaction_changed(&mut self, cx: &mut Context<'_, Self>) {
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Whom the app knows that the source of a row of (`account`, `room`)
+    /// may name: the account itself, the others of the window's profile and
+    /// of no other (D134), the people whose messages the room's timeline
+    /// holds, and the room.
+    pub(super) fn known_around(&self, account: usize, room: RoomKey) -> Known {
+        let Some(model) = self.accounts.get(account) else {
+            return Known::default();
+        };
+        let id = |m: &crate::accounts::AccountModel| m.drawn_id().map(str::to_owned);
+        let others: Vec<&crate::accounts::AccountModel> = self
+            .accounts
+            .iter()
+            .enumerate()
+            .filter(|(at, m)| *at != account && !m.removed && m.profile == model.profile)
+            .map(|(_, m)| m)
+            .collect();
+        let rows = model.timelines.get(&room).into_iter().flatten();
+        let mut names: BTreeSet<String> = rows
+            .flat_map(|row| {
+                let replied = row
+                    .reply
+                    .as_deref()
+                    .filter(|reply| !reply.named_by_id)
+                    .map(|reply| reply.sender_name.as_str());
+                [row.display_name(), replied]
+            })
+            .flatten()
+            .map(str::to_owned)
+            .collect();
+        let named =
+            |m: &crate::accounts::AccountModel| m.own_profile.as_ref()?.display_name.clone();
+        names.extend(named(model));
+        names.insert(model.room_name(room));
+        Known {
+            seen_by: id(model),
+            others: others.iter().copied().filter_map(id).collect(),
+            others_names: others.iter().copied().filter_map(named).collect(),
+            names: names.into_iter().collect(),
+        }
+    }
+
+    /// The redacted form of what source panel `context` shows, if it is
+    /// chosen and the panel holds a source.
+    fn redacted_source(&self, context: u64) -> Option<Rc<RedactedView>> {
+        let shown = self.source.contexts.get(&context)?;
+        let choices = shown.redacted?;
+        let source = self.shown_source(context)?;
+        let sent = match &shown.sent {
+            Some(Sent::Answered(SentEvent::Fetched(raw))) => Some(Arc::clone(raw)),
+            _ => None,
+        };
+        let unsent = sent_text(shown.sent.as_ref());
+        let known = self.known_around(shown.account, shown.room);
+        let mut drawn = self.source.drawn.borrow_mut();
+        if let Some(last) = drawn.get(&context)
+            && Arc::ptr_eq(&last.source, &source)
+            && last.sent == sent
+            && last.unsent == unsent
+            && last.choices == choices
+            && last.known == known
+        {
+            return Some(Rc::clone(&last.view));
+        }
+        let view = Rc::new(redacted_view(&source, shown.sent.as_ref(), &known, choices));
+        drawn.insert(
+            context,
+            Drawn {
+                source,
+                sent,
+                unsent,
+                choices,
+                known,
+                view: Rc::clone(&view),
+            },
+        );
+        Some(view)
+    }
+
     /// The source `timeline::CopySource` copies: the focused source panel's,
-    /// or on a timeline panel its selected row's.
+    /// as it is drawn, or on a timeline panel its selected row's.
     pub(super) fn source_to_copy(&self) -> Option<String> {
         let panel = self.layout.focused_panel();
         match self.panel_kind(panel) {
+            PanelKind::Source(_, _, context) if self.is_redacted(context) => self
+                .redacted_source(context)
+                .map(|view| sections_text(&view.sections)),
             PanelKind::Source(_, _, context) => self.shown_source(context).map(|source| {
                 let sent = self
                     .source
@@ -547,8 +808,31 @@ impl Workspace {
         };
         let from = self.focused_origin();
         let copied = clipboard::copy(&text, from.as_ref(), cx);
-        self.status = Some(StatusLine::copied("Source", copied));
+        let what = match self.panel_kind(self.layout.focused_panel()) {
+            PanelKind::Source(_, _, context) if self.is_redacted(context) => "Redacted source",
+            _ => "Source",
+        };
+        self.status = Some(StatusLine::copied(what, copied));
         cx.notify();
+    }
+
+    /// Whether the focused panel shows a redacted source, and whether that
+    /// names another account of the user's.
+    pub(super) fn redaction_offered(&self) -> (bool, bool) {
+        match self.panel_kind(self.layout.focused_panel()) {
+            PanelKind::Source(_, _, context) => self
+                .redacted_source(context)
+                .map_or((false, false), |view| (true, view.others)),
+            _ => (false, false),
+        }
+    }
+
+    /// Whether source panel `context` shows its source redacted.
+    fn is_redacted(&self, context: u64) -> bool {
+        self.source
+            .contexts
+            .get(&context)
+            .is_some_and(|shown| shown.redacted.is_some())
     }
 
     /// The tab title and accessible label of a source panel of (`account`,
@@ -586,6 +870,9 @@ impl Workspace {
             encrypted: source.as_deref().is_some_and(|s| s.encrypted),
             shield,
             shield_code,
+            redacted: shown.redacted.is_some(),
+            real_text: shown.redacted.is_some_and(|c| c.real_text),
+            my_accounts: shown.redacted.is_some_and(|c| c.my_accounts),
         })
     }
 
@@ -632,6 +919,77 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// The boxes under a source panel's first line: whether the source is
+    /// redacted, and with what, and what to think of before it is passed on.
+    fn render_redaction(&self, p: u64, context: u64, redacted: Option<&RedactedView>) -> gpui::Div {
+        let base = format!("kyubi.panel.{SOURCE_VIEW}.{p}");
+        let choices = self
+            .source
+            .contexts
+            .get(&context)
+            .and_then(|shown| shown.redacted);
+        let tick = |name: &str, label: &'static str, on: bool, action: Box<dyn gpui::Action>| {
+            self.check_box(format!("{base}.{name}"), label.into(), on, Some(p), action)
+        };
+        let caution = choices.map(|choices| {
+            if choices.real_text {
+                "A copy takes exactly this. The text is real: only names, IDs, servers and files \
+                 Kyubi recognises are replaced. Read it before you pass it on."
+            } else {
+                "A copy takes exactly this. Read it before you pass it on: who was in the room \
+                 may still recognise the message."
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(scaled(6.))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(scaled(16.))
+                    .child(tick(
+                        "redacted",
+                        "Redacted",
+                        choices.is_some(),
+                        Box::new(actions::ToggleRedacted),
+                    ))
+                    .when_some(choices, |d, choices| {
+                        d.child(tick(
+                            "real_text",
+                            "Keep the real text",
+                            choices.real_text,
+                            Box::new(actions::ToggleRealText),
+                        ))
+                        .when(
+                            redacted.is_some_and(|view| view.others),
+                            |d| {
+                                d.child(tick(
+                                    "my_accounts",
+                                    "Say which other people are me",
+                                    choices.my_accounts,
+                                    Box::new(actions::ToggleMyAccounts),
+                                ))
+                            },
+                        )
+                    }),
+            )
+            .children(caution.map(|caution| {
+                div()
+                    .id(SharedString::from(format!("source-caution-{p}")))
+                    .role(Role::Paragraph)
+                    .aria_label(caution)
+                    .accessibility_id(format!("{base}.caution"))
+                    .text_size(scaled(12.))
+                    .text_color(self.tokens.text_muted)
+                    .child(caution)
+            }))
+    }
+
     /// Draws source panel `p` of context `context`: how the row was
     /// encrypted, its JSON as text that carries no role or label, and the
     /// copy button.
@@ -642,9 +1000,19 @@ impl Workspace {
             .contexts
             .get(&context)
             .and_then(|s| s.sent.as_ref());
-        let (encryption, shown) = match self.shown_source(context).as_deref() {
-            Some(source) => (encryption_text(source), sections(source, sent)),
-            None => (NOT_HELD.to_owned(), Vec::new()),
+        let source = self.shown_source(context);
+        let encryption = source
+            .as_deref()
+            .map_or_else(|| NOT_HELD.to_owned(), encryption_text);
+        let redacted = self.redacted_source(context);
+        let plain;
+        let shown: &[Section] = match (&redacted, source.as_deref()) {
+            (Some(view), _) => &view.sections,
+            (None, Some(source)) => {
+                plain = sections(source, sent);
+                &plain
+            }
+            (None, None) => &[],
         };
         past_inset(div())
             .flex()
@@ -674,6 +1042,9 @@ impl Workspace {
                     )
                     .child(self.source_copy_button(p)),
             )
+            .when(source.is_some(), |d| {
+                d.child(self.render_redaction(p, context, redacted.as_deref()))
+            })
             // The JSON itself: text with no role or label, so neither the
             // accessibility tree nor a snapshot holds it, in a column that
             // scrolls by key, in the monospace face and highlighted.
@@ -684,7 +1055,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .children(shown.into_iter().map(|section| {
+                    .children(shown.iter().map(|section| {
                         let highlights: Vec<_> = section
                             .syntax
                             .iter()
@@ -692,7 +1063,7 @@ impl Workspace {
                                 (r.clone(), super::rich_rows::syntax_style(*class, t))
                             })
                             .collect();
-                        let plain = highlights.is_empty() && section.heading.is_some();
+                        let plain = section.note;
                         div()
                             .flex()
                             .flex_col()
@@ -712,7 +1083,7 @@ impl Workspace {
                                     .when(!plain, |d| d.font_family(crate::theme::fonts::code()))
                                     .when(plain, |d| d.text_color(t.text_muted))
                                     .child(crate::emoji::styled(
-                                        SharedString::from(section.text),
+                                        SharedString::from(section.text.clone()),
                                         highlights,
                                         Vec::new(),
                                     )),

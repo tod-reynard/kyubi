@@ -77629,6 +77629,527 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the shell does with the answers, listed in
   the sections.
 
+### 2026-12-26, Redacted source, not verified
+
+- **Component and properties**:
+  [188. Redacted source](verification.md#188-redacted-source), RC-1 to
+  RC-10, the new module `kyubi-core::source_copy`: `treat_field`,
+  `show_value`, `pieces` and `stays`. Specified from
+  [D1120](architecture.md#decision-records) and frozen, then audited and
+  amended the same day, and frozen again. Not proved: the four bodies
+  are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), at a reasoning-effort setting of 8; the agent
+  definition names Opus 5.5 at `high`. The amendment after the audit is
+  by the same model, role and setting, in a second run. No switch of
+  model; no subagent was started.
+
+- **Size**: 1495 lines: 47 specification functions, 15 lemmas with empty
+  bodies, six types, two ghost ones, and four exec functions with stubs
+  of two lines; and 78 lines of `Debug` in `fmt.rs`. Before the audit it
+  was 1122, 38 and ten.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI, and a second one for the amendment. Focused on the
+  module, before the audit: well formed, 14 verified and 13 errors,
+  which are the four stubs and nine lemmas without a proof. After it: 16
+  verified and 18 errors, the four stubs and 14 lemmas.
+  `lemma_rc4_bytes_in_values` verified with an empty body.
+
+  Before the freeze everything but the body of `pieces` was proved on a
+  copy outside the tree, by the standalone binary in under ten seconds a
+  run: its clauses follow from its first one, the equality with
+  `spec_pieces`, and every lemma holds, 43 verified and 0 errors after
+  five runs. So no statement is false or beyond the prover. The proofs
+  were thrown away. The first run found a clause of `treat_field` that
+  was false, for any known field that is no number; it was written anew.
+
+  A script outside the tree wrote the rule and the clauses of `pieces`
+  in Python: they agree on 200,000 random texts of up to ten pieces with
+  random lists. Of 3,000 texts of up to four characters every way to cut
+  them was tried: in plain text only the rule's meets the clauses, in
+  HTML seven others did, which differ in where `Markup` stands.
+
+  The same was done for the amended spec, with new proofs for what a
+  name crosses and for the words in a tag: 58 verified and 0 errors
+  after four runs, and no statement was false. The script found the
+  amended rule and the clauses of `pieces` to agree on 200,000 random
+  texts, and of 3,000 short ones, cut in every way, again only the
+  rule's cut met the clauses in plain text; in HTML 62 others did, which
+  differ in where `Markup` or `InTag` stands. These proofs too were
+  thrown away.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  RC-1: the three clauses of `treat_field` by the answer,
+  `lemma_rc1_removed_at_any_depth`, `lemma_rc1_unknown_at_any_depth` and
+  `lemma_rc1_fields_in_values`. RC-2: the seven clauses of `show_value`
+  by the answer, and `lemma_rc2_containers_in_values`. RC-3: four
+  literal clauses of `pieces`, and `lemma_rc3_a_reply_in_values`. RC-4:
+  the clause on what each piece is, `lemma_rc4_bytes_in_values` and
+  `lemma_rc4_names_in_values`. RC-5: the clause through `spec_covered`,
+  the one through `spec_caught`, those through `spec_crossed`, the three
+  on which entry is taken, `lemma_rc5_the_order_in_values`,
+  `lemma_rc5_a_name_across_in_values` and
+  `lemma_rc5_a_tag_before_a_name_in_values`. RC-6: the clauses on
+  `Shape`, `Word` and `InTag`, and the values of RC-3 to RC-5. RC-7: the
+  three clauses on what stands before `Markup`, `InTag` and `Word`,
+  `lemma_rc7_no_name_in_a_quoted_value`, `lemma_rc7_names_in_a_tag`,
+  `lemma_rc7_a_link_in_values`, `lemma_rc7_an_address_in_values` and
+  `lemma_rc7_places_in_values`. RC-8: the clauses of `stays`, and the
+  clause of `pieces` on what stays. RC-9: its clause, apart from the
+  rule. RC-10: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84), and
+  numbered anew after the audit. The specifier applied each misreading
+  to the rule on the scratch copy, and Verus rejected all of them; what
+  is named is what failed there. Misreadings of RC-1: (1) a known or
+  unlisted key in what is removed treated for itself; (2) a text in an
+  unknown field known again, which is what was frozen first; (3) a text
+  there taken for any other known field; (4) a removed field in an
+  unknown one as removed; (5) an ID as a key taken for one that nobody
+  knows: the fields in values. Of RC-2: (6) `null` shown in what is
+  removed; (7) an object looked into there; (8) an object in an unknown
+  field as a kind: the containers in values; (9) `true` and `false`
+  shown in an unknown field; (10) an unknown constant shown; (11) a time
+  shown as a number; (12) a known field that is no text as one stand-in:
+  the clauses of `show_value`. Of RC-8: (13) words of any field kept
+  with the real text; (14) names kept with it; (15) words kept without
+  it: the clauses of `stays`; (16) words in a tag kept with it: the
+  address in values. Of RC-4: (17) `_`, and (18) a digit, as no part of
+  a word at an entry's edge; (19) a letter outside ASCII as one; (20)
+  capitals told from small letters; (21) no escape known; (22) only
+  escapes in capitals; (23) any two letters behind a `%` as one; (24)
+  the start, and (25) the end of an entry not asked about; (26) a word
+  that goes on over a name: the names in values; (27) the byte 0x80 as
+  no part of a word, and (28) a tab as no white space: the bytes in
+  values. Of RC-5: (29) the shortest name, and (30) the shortest public
+  text; (31) the last of equal names; (32) names before fixed texts;
+  (33) names before tags, which is what was frozen first; (34) tags
+  before fixed texts; (35) nothing crosses a public text, which is what
+  was frozen first; (36) no name does that starts with it; (37) only one
+  that starts with it does; (38) one does that ends where it ends; (39)
+  every name in it does; (40) one does that starts right behind it; (41)
+  where the longest entry is crossed, none counts; (42) crossing not
+  asked about for tags; (43) a fixed text that is crossed ends a word
+  all the same: the order, a name across, a tag before a name, or the
+  names or the reply in values. Of RC-7: (44) a tag's name wherever HTML
+  stands; (45) one in plain text; (46) no attributes; (47) no end tags;
+  (48) a digit that starts a tag; (49) white space behind an `=` ending
+  the value; (50) a `>` ending a quoted value; (51) either quotation
+  mark ending it; (52) `'` as no quotation mark; (53) a value without
+  one going on over white space, and (54) over `>`; (55) a `>` right
+  behind an `=` as a value; (56) a value's closing mark that needs a
+  space behind it; (57) a second `<` as text; (58) a `<` before a space
+  starting a tag; (59) `<//` as an end tag; (60) `InTag` only in values,
+  (61) only in names, (62) not in a value without quotation marks, (63)
+  from the `<` on, also where it starts no tag, and (64) in plain text:
+  the places, the address, or a tag before a name in values. That the
+  last of equal public texts is taken changes no answer, so it is none.
+  Slips, the body of `pieces` alone, not run, since it is a stub: (65)
+  the place in HTML not followed inside a piece of several bytes; (66)
+  an entry read past the text's end; (67) the last word dropped where
+  the text ends with it; (68) the word's end looked for from its own
+  start, where a name can't stand; (69) an empty entry taken, so that
+  the loop doesn't end; (70) the place in the list counted without the
+  empty entries; (71) crossing asked only up to the byte before the
+  entry's last; (72) the place in HTML taken from before a word's first
+  byte, so that a tag's name is a `Word`.
+
+- **Second check**: missing. The test is described in the row "Redacted
+  source" of verification.md's *Property tests in the shell*, for
+  neither Verus role (D77), and is an open item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `forall` can't be computed by
+  `compute_only`, so the rule compares an entry with the text by a
+  recursive function (`spec_same`), and the examples can be computed.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1120, sentence by
+  sentence, and against the caller's design, which its author gave with
+  the task; the caller is being written at the same time and was not
+  read. One rule was changed against that design: a percent escape is no
+  part of the word behind it, since the names in a link such as
+  `%23den%3Aone.example` would else be cut as words, and D1120 wants the
+  same stand-in in a link. The other readings are in verification.md.
+  Not on the high-stakes list, as the task has it: nothing is sent, and
+  the user sees the copy before it is made. It does decide what of a
+  message reaches the clipboard, so the owner may want it there.
+  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor
+  on Claude Fable 5.2 at `high`: two findings of a wrong rule, one of a
+  weak one and four doubts. D1120 was amended for them, and the answers
+  came with the task of the amendment. (a) *Wrong:* a known key in an
+  unknown field was known again, so with the real text a `body` two
+  levels down was copied, where D1120 shows only kinds. Accepted: under
+  `Unknown` everything is `Unknown` (RC-1). (b) *Wrong:* where `@room`
+  stays and `room-bot` is a name, `@room-bot` showed `@room` and cut the
+  rest as a word. Accepted: a public text does not count where a name
+  starts in it and ends behind it, and the longest that counts is taken
+  (RC-5); what can still cover a name is said in the clause. (c) *Weak:*
+  nothing said what is shown of an object or an array, so that the keys
+  in a removed one hung on the caller. Accepted: `Value::Container` and
+  `Shown::Inside` (RC-2). (d) *Doubt:* with the real text, words in an
+  attribute's value were copied, media IDs and rooms among them.
+  Accepted, and for the names of tags and attributes on no list too:
+  `What::InTag`, which never stays (RC-7, RC-8). (e) *Doubt:* `_` at a
+  name's edge, so that `_ann_` hides no name. The rule stays as frozen,
+  since push rules count `_` so; the shell gives those spellings as
+  names (reading 2). With it the order changed: a tag's name comes
+  before a name to hide, so that `<b>` stays a tag where somebody is
+  called `b` (reading 6). (f) *Doubt:* the comment on `Treat::Count`
+  named a picture's width, which tells which file it is. Accepted: it
+  names a power level alone, and widths are for the shell's list to
+  leave out. (g) *Doubt:* control characters stay. No change: the panel
+  and the copy write JSON's escapes (reading 15). The amended spec was
+  not audited again. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: RC-1 to RC-10, until the prover has done its
+  part, and what section 188's *Not proved* says.
+
+- **Notes**: for the prover. Prove the clauses of `pieces` from the
+  rule, apart from the loop, with one lemma for a piece and one
+  induction over `spec_pieces_from`; in `pieces` itself hide
+  `spec_occurs`, `spec_pieces_from`, `valid_utf8` and
+  `is_char_boundary`, or it runs out of its resource limit. An entry
+  stands exactly where it occurs, by one induction over `spec_same`. For
+  RC-5, first show that `spec_name_leaves`, which asks the longest name
+  at each byte, is `spec_crossed`; a public text that starts a piece
+  then holds every name that begins in it. Put `spec_caught` and
+  `spec_covered` in a lemma each, and RC-9 in one with a solver of its
+  own. That no `Word` stands behind an open tag is an induction from the
+  `<`: only a `>` leads out. For RC-7, `spec_place` keeps that a tag was
+  started before any place but text, and that a value's mark is `"` or
+  `'`. For RC-9: two texts that are alike have first characters of one
+  length, so the end of an entry is a boundary by induction over the
+  entry; a word ends before a byte that is no continuation byte. The
+  examples go through by `compute_only`, each `assert` by itself. The
+  loop keeps the place in HTML from byte to byte, over all bytes of a
+  piece.
+
+### 2026-12-26, Redacted source, verified
+
+- **Component and properties**:
+  [188. Redacted source](verification.md#188-redacted-source), RC-1 to
+  RC-10, in `kyubi-core::source_copy`, against the amended spec frozen
+  in `5de5d37` (the entry above). Proved: the whole contracts of
+  `treat_field`, `show_value`, `pieces` and `stays`, and the 15 lemmas.
+  `lemma_rc4_bytes_in_values` had verified with an empty body before.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness), at a
+    reasoning-effort setting of 8; the agent definition names Opus 5.5
+    at `high`. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: 1,792 lines added without blank and comment lines, counted
+  from the diff. About 270 are exec, in the four bodies and 14 private
+  functions. The rest is proof: 31 private lemmas and the bodies of 14
+  of the 15 named ones, whose examples say their values again, once for
+  each of 53 computed assertions. Ratio of proof to exec 5.6 to 1.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. The standalone binary on the module alone takes 8 to 15
+  seconds. Failed runs, with their cause:
+  - the lemmas that recur had no `decreases` (a line each, no change to
+    what they say);
+  - 75 verified, 8 errors: a place plus an entry's length could
+    overflow, since the loop knew the length of the view and not of the
+    slice; two lemmas named no byte that a word's clause is triggered
+    on; the lemma on the place in HTML was false as I had written it,
+    for a `<` in a tag that already goes on; the two lemmas on tags and
+    quoted values needed one each that says the place exactly; and
+    `pieces` ran out of its resource limit, until its clauses moved to a
+    lemma each;
+  - 86 verified, 2 errors, and 87 with 1: hints for the clauses on which
+    entry is taken, and one lemma that failed although each of its parts
+    held.
+
+  Then 160 hints were taken out one at a time, in 15 runs of the module;
+  50 went, and six came back where the branch or the name that a removal
+  left behind had been the hint. The first gate on the whole crate
+  failed: 11,014 verified, 1 error, in `lemma_a_piece`, which had passed
+  every run of the module by itself. It was written anew, one case for
+  each kind of piece and with nearly every specification function hidden
+  that it does not unfold. After that the module passed in the crate and
+  with eight random seeds; the largest function takes 1.8 million rlimit
+  units, and no limit is raised.
+
+  The gate on the final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  11,015 verified, 0 errors, in 6 min 47 s with the crates it needs.
+  `scripts/verus-api-check.py`: 0 findings. The plain
+  `cargo build -p kyubi-core --locked`,
+  `cargo clippy -p kyubi-core --all-targets --locked` and
+  `verusfmt --check` passed.
+
+- **Exec bugs a failed proof exposed**: none. The overflow above can't
+  happen: a slice's length bounds the sum.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: the task asked for the planned slips, so they were run
+  here once, on copies of the module; the independent pass (D84) is
+  still open. Slips of the body: Verus refused (65), (66), (67), (69),
+  (70), (71) and (72). It accepted (68), the word's end looked for from
+  the word's own start, and rightly: no fixed text that counts and no
+  name stands there, or the piece would be no word, so the answer is the
+  same. It is no mutant and no gap. Misreadings (1) to (15), which stand
+  in `treat_field`, `show_value` and `stays`, were put into the rule and
+  the body together, and Verus refused all of them: (1) to (5) by the
+  fields in values, (6) to (8) by the containers in values, (9) to (12)
+  by the clauses of `show_value`, and (13) to (15) by those of `stays`.
+  The misreadings (16) to (64) were not run again: they fail in lemmas
+  about the rule alone, whatever the body is, as the specifier found.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none. The plan of the proof is the one in the
+  specifier's notes.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, compared by script with the
+  frozen file, and found no statement false or unprovable. Not reviewed
+  by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 188's *Not proved* says.
+
+- **Notes**: `spec_is` says of one piece all that the clauses ask,
+  through `spec_occurs` and without the rule; `lemma_a_piece` proves it
+  of the rule's piece, one induction (`lemma_cut_from`) carries it over
+  the text, and each clause of `pieces` follows from it. A place in the
+  middle of an ASCII word is left at once, since nothing stands there;
+  elsewhere each entry is compared from its first byte on. Measured in a
+  release build on 65,000 bytes of HTML with 400 names and 38 public
+  texts: prose and links 30 ms, a text of hyphens or of `<` alone 67 ms;
+  unoptimised 200 to 430 ms. The worst found is a text of one repeated
+  sign with 400 names of 100 to 150 of the same sign and another one at
+  the end, 2.7 s. That grows with the names' bytes and not with the
+  square of the text.
+
+### 2026-12-26, Redacted source, times and the real text, not verified
+
+- **Component and properties**:
+  [188. Redacted source](verification.md#188-redacted-source), RC-11 and
+  RC-12, new in `kyubi-core::source_copy`: `distance`, with the type
+  `Distance`, and `text_stays`. Specified from
+  [D1120](architecture.md#decision-records) as amended the same day, and
+  frozen. RC-1 to RC-10, their functions and their proofs are untouched.
+  Not proved: the two bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), at a reasoning-effort setting of 8; the agent
+  definition names Opus 5.5 at `high`. No switch of model; no subagent
+  was started.
+
+- **Size**: 180 lines: three specification functions, four lemmas with
+  empty bodies, one type, and two exec functions with stubs of two
+  lines; and 12 lines of `Debug` in `fmt.rs`.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. The first run failed on a constant that Verus takes for
+  a `nat`. After that the module is well formed, 93 verified and 2
+  errors, the two stubs, each at the clause that names its rule and at
+  one of the second statement. The four lemmas verify with an empty
+  body. The gate on the crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  11,020 verified and the same 2 errors, in 8 min 13 s.
+  `scripts/verus-api-check.py`: 0 findings. Clippy on `kyubi-core`
+  passed.
+
+  Before the freeze both bodies were written on a copy outside the tree:
+  95 verified, 0 errors, without a hint. They were thrown away.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RC-11: the seven clauses of `distance` by the
+  answer, which hold no division and determine it without the rule,
+  `lemma_rc11_only_the_difference_counts`,
+  `lemma_rc11_the_other_way_round` and `lemma_rc11_times_in_values`.
+  RC-12: the three clauses of `text_stays` by cases and
+  `lemma_rc12_what_it_keeps`, which says it through RC-8.
+
+- **Mutants**: planned for the independent mutation pass (D84), and
+  numbered on from the entry "Redacted source, not verified". The
+  specifier put each into the rule and the body together on the copy,
+  and Verus refused all of them. Misreadings of RC-11: (73) a year of
+  365 days; (74) the limit asked of the rounded seconds; (75) exactly
+  366 days as long; (76) no limit; (77) before and after exchanged; (78)
+  the same of the two long ones; (79) rounded up; (80) rounded to the
+  nearest second; (81) rounded downwards before the event's time, as a
+  division of the signed difference does; (82) the difference of the
+  seconds by the clock; (83) `Same` only for equal times; (84) the limit
+  taken for seconds; (85) milliseconds told as seconds; (86) the limit
+  asked only of times before; (87) the largest number told beyond the
+  limit: each refused by the clauses of `distance` and the times in
+  values, (81) and (86) by the lemma on the other way round too, and
+  (82) by the one on the difference. Of RC-12: (88) one of the two is
+  enough; (89) the names not asked about; (90) the user not asked; (91)
+  the text kept only where a name is missing: each refused by the
+  clauses of `text_stays` and by `lemma_rc12_what_it_keeps`. Slips of
+  the body alone, refused by the clauses of `distance`: (92) a
+  difference that wraps around; (93) a limit that is 999 ms too large;
+  (94) the direction wrong beyond the limit.
+
+- **Second check**: missing. The row "Redacted source" of
+  verification.md's *Property tests in the shell* describes it for both
+  functions, for neither Verus role (D77), and the open item of
+  `TODO.md` names RC-11 and RC-12.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `u64::abs_diff` has no specification in
+  `vstd`, and clippy's `manual_abs_diff` asks for it.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D1120, "Times are
+  relative" and "The real text is a choice". The readings are 16 to 19
+  in verification.md. The caller, `source_redacted.rs` in `kyubi-ui`,
+  was read after the properties were written, as it stood in `4d736b7a`.
+  It differs in what the amendment changed: it gives every distance a
+  number, however large, and keeps the text whenever it is asked to. It
+  tells the times of all events of an edited message from the first
+  one's. What it passes as a number of JSON is a `u64` or nothing. Not
+  audited yet (D89). Not on the high-stakes list, as the component is
+  not. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: RC-11 and RC-12, until the prover has done its
+  part, and what section 188's *Not proved* says.
+
+- **Notes**: for the prover. Take the difference by an `if` and expect
+  `clippy::manual_abs_diff` with the reason, as `theme.rs` does. The
+  body needs no hint.
+
+### 2026-12-27, Redacted source, times and the real text, verified
+
+- **Component and properties**:
+  [188. Redacted source](verification.md#188-redacted-source), RC-11 and
+  RC-12, in `kyubi-core::source_copy`, against the spec frozen in
+  `a6ae2d1a` (the entry above). Proved: the whole contracts of
+  `distance` and `text_stays`. The four lemmas had verified with an
+  empty body before. Not proved: none. RC-1 to RC-10 are untouched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness), at a
+    reasoning-effort setting of 8; the agent definition names Opus 5.5
+    at `high`. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: 22 exec lines without blank and comment lines, counted from
+  the diff: the two bodies and a constant. No line of proof.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. No run failed. The module alone, by the standalone
+  binary: 96 verified, 0 errors on the first run, and the same with
+  three random seeds. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  11,023 verified, 0 errors, in 7 min 7 s. It was run twice, since
+  Clippy refused an attribute after the first run
+  ([check-ledger.md](check-ledger.md)); the result was the same.
+  `scripts/verus-api-check.py`: 0 findings. The plain
+  `cargo build -p kyubi-core --locked`,
+  `cargo clippy -p kyubi-core --all-targets --locked -- -D warnings` and
+  `verusfmt --check` passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, (73) to (94) of the entry above, not run by the
+  prover (D84).
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none. The plan of the proof is the one in the
+  specifier's notes.
+
+- **Unsupported features met**: `u64::abs_diff`, as in the entry above.
+  With the comparison in a variable of its own Clippy does not ask for
+  it, so no lint is excepted.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: *audited* before this proof (D89), by the
+  verus-auditor on Claude Fable 5.2: the amended spec as frozen in
+  `a6ae2d1a`, RC-1 to RC-12. The findings (a) to (d) of the first audit
+  were found closed, and RC-11 had no finding. There were eight others:
+  three wrong, one of them rare, two weak and three doubts. The answers
+  came with the task of the proof, and none changes the spec. (1)
+  *Wrong:* RC-12 alone would keep the text of a location, which holds
+  the place. Answered in the shell: its list looks a text field up by
+  the object it stands in, and in one with the `msgtype` `m.location`,
+  or with a place, lists it as `Removed`, as it already lists `key` by
+  its parent. (2) *Wrong:* somebody called `room` kept that localpart,
+  since `@room` is a fixed text. Answered in the shell: it leaves
+  `@room` out of the fixed texts when `room` is among the names. (3)
+  *Weak:* names of the user's other accounts that the message does not
+  name. Answered in the shell: it lists them only where the text stays,
+  and collects the names again without them when `text_stays` says no.
+  (4) *Wrong, but rare:* of two names that overlap the later one's tail
+  stays with the real text, as in "Mary Ann Lee" with the names "Mary
+  Ann" and "Ann Lee". Kept, as reading 4 has it: the panel's caution
+  over a real text covers it. (5) *Weak:* counting against the cap is
+  the shell's. Kept: the flag is set where an entry is refused, and
+  tested there (`too_many_names_take_the_text_away`). (6) *Doubt:* names
+  counted that the source does not hold. Answered in the shell, which
+  lists only names that stand in the source's texts; section 188 and its
+  reading 19 are corrected. (7) *Doubt:* a time that is no `u64`. The
+  shell writes `[number]` for it. (8) *Doubt:* words in a tag that is
+  never closed. Kept: the names of attributes are public. The shell's
+  answers are under *What the shell supplies* in verification.md; they
+  are not proved, and the shell's code was being written beside this
+  proof. The prover changed no specification function, `requires`,
+  `ensures` or signature, compared by script with the frozen file. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 188's *Not proved* says.
+
+- **Notes**: none.
+
 ### 2026-12-25, Which form of a room's topic is shown, not verified
 
 - **Component and properties**:
@@ -79217,429 +79738,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   so its time grows with the length of the body. That is no clause of
   the contract. Tried outside the tree with ten hostile texts, 64 KiB
   took at most 0.4 ms and 4 MiB at most 31 ms, in a release build.
-
-### 2026-12-26, Redacted source, not verified
-
-- **Component and properties**:
-  [188. Redacted source](verification.md#188-redacted-source), RC-1 to
-  RC-10, the new module `kyubi-core::source_copy`: `treat_field`,
-  `show_value`, `pieces` and `stays`. Specified from
-  [D1120](architecture.md#decision-records) and frozen, then audited and
-  amended the same day, and frozen again. Not proved: the four bodies
-  are stubs.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds the feature
-  (Claude Code harness), at a reasoning-effort setting of 8; the agent
-  definition names Opus 5.5 at `high`. The amendment after the audit is
-  by the same model, role and setting, in a second run. No switch of
-  model; no subagent was started.
-
-- **Size**: 1495 lines: 47 specification functions, 15 lemmas with empty
-  bodies, six types, two ghost ones, and four exec functions with stubs
-  of two lines; and 78 lines of `Debug` in `fmt.rs`. Before the audit it
-  was 1122, 38 and ten.
-
-- **Effort**: one session, in a cloud container, with Verus run there
-  and not on CI, and a second one for the amendment. Focused on the
-  module, before the audit: well formed, 14 verified and 13 errors,
-  which are the four stubs and nine lemmas without a proof. After it: 16
-  verified and 18 errors, the four stubs and 14 lemmas.
-  `lemma_rc4_bytes_in_values` verified with an empty body.
-
-  Before the freeze everything but the body of `pieces` was proved on a
-  copy outside the tree, by the standalone binary in under ten seconds a
-  run: its clauses follow from its first one, the equality with
-  `spec_pieces`, and every lemma holds, 43 verified and 0 errors after
-  five runs. So no statement is false or beyond the prover. The proofs
-  were thrown away. The first run found a clause of `treat_field` that
-  was false, for any known field that is no number; it was written anew.
-
-  A script outside the tree wrote the rule and the clauses of `pieces`
-  in Python: they agree on 200,000 random texts of up to ten pieces with
-  random lists. Of 3,000 texts of up to four characters every way to cut
-  them was tried: in plain text only the rule's meets the clauses, in
-  HTML seven others did, which differ in where `Markup` stands.
-
-  The same was done for the amended spec, with new proofs for what a
-  name crosses and for the words in a tag: 58 verified and 0 errors
-  after four runs, and no statement was false. The script found the
-  amended rule and the clauses of `pieces` to agree on 200,000 random
-  texts, and of 3,000 short ones, cut in every way, again only the
-  rule's cut met the clauses in plain text; in HTML 62 others did, which
-  differ in where `Markup` or `InTag` stands. These proofs too were
-  thrown away.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: named under each property in verification.md.
-  RC-1: the three clauses of `treat_field` by the answer,
-  `lemma_rc1_removed_at_any_depth`, `lemma_rc1_unknown_at_any_depth` and
-  `lemma_rc1_fields_in_values`. RC-2: the seven clauses of `show_value`
-  by the answer, and `lemma_rc2_containers_in_values`. RC-3: four
-  literal clauses of `pieces`, and `lemma_rc3_a_reply_in_values`. RC-4:
-  the clause on what each piece is, `lemma_rc4_bytes_in_values` and
-  `lemma_rc4_names_in_values`. RC-5: the clause through `spec_covered`,
-  the one through `spec_caught`, those through `spec_crossed`, the three
-  on which entry is taken, `lemma_rc5_the_order_in_values`,
-  `lemma_rc5_a_name_across_in_values` and
-  `lemma_rc5_a_tag_before_a_name_in_values`. RC-6: the clauses on
-  `Shape`, `Word` and `InTag`, and the values of RC-3 to RC-5. RC-7: the
-  three clauses on what stands before `Markup`, `InTag` and `Word`,
-  `lemma_rc7_no_name_in_a_quoted_value`, `lemma_rc7_names_in_a_tag`,
-  `lemma_rc7_a_link_in_values`, `lemma_rc7_an_address_in_values` and
-  `lemma_rc7_places_in_values`. RC-8: the clauses of `stays`, and the
-  clause of `pieces` on what stays. RC-9: its clause, apart from the
-  rule. RC-10: the signatures.
-
-- **Mutants**: planned for the independent mutation pass (D84), and
-  numbered anew after the audit. The specifier applied each misreading
-  to the rule on the scratch copy, and Verus rejected all of them; what
-  is named is what failed there. Misreadings of RC-1: (1) a known or
-  unlisted key in what is removed treated for itself; (2) a text in an
-  unknown field known again, which is what was frozen first; (3) a text
-  there taken for any other known field; (4) a removed field in an
-  unknown one as removed; (5) an ID as a key taken for one that nobody
-  knows: the fields in values. Of RC-2: (6) `null` shown in what is
-  removed; (7) an object looked into there; (8) an object in an unknown
-  field as a kind: the containers in values; (9) `true` and `false`
-  shown in an unknown field; (10) an unknown constant shown; (11) a time
-  shown as a number; (12) a known field that is no text as one stand-in:
-  the clauses of `show_value`. Of RC-8: (13) words of any field kept
-  with the real text; (14) names kept with it; (15) words kept without
-  it: the clauses of `stays`; (16) words in a tag kept with it: the
-  address in values. Of RC-4: (17) `_`, and (18) a digit, as no part of
-  a word at an entry's edge; (19) a letter outside ASCII as one; (20)
-  capitals told from small letters; (21) no escape known; (22) only
-  escapes in capitals; (23) any two letters behind a `%` as one; (24)
-  the start, and (25) the end of an entry not asked about; (26) a word
-  that goes on over a name: the names in values; (27) the byte 0x80 as
-  no part of a word, and (28) a tab as no white space: the bytes in
-  values. Of RC-5: (29) the shortest name, and (30) the shortest public
-  text; (31) the last of equal names; (32) names before fixed texts;
-  (33) names before tags, which is what was frozen first; (34) tags
-  before fixed texts; (35) nothing crosses a public text, which is what
-  was frozen first; (36) no name does that starts with it; (37) only one
-  that starts with it does; (38) one does that ends where it ends; (39)
-  every name in it does; (40) one does that starts right behind it; (41)
-  where the longest entry is crossed, none counts; (42) crossing not
-  asked about for tags; (43) a fixed text that is crossed ends a word
-  all the same: the order, a name across, a tag before a name, or the
-  names or the reply in values. Of RC-7: (44) a tag's name wherever HTML
-  stands; (45) one in plain text; (46) no attributes; (47) no end tags;
-  (48) a digit that starts a tag; (49) white space behind an `=` ending
-  the value; (50) a `>` ending a quoted value; (51) either quotation
-  mark ending it; (52) `'` as no quotation mark; (53) a value without
-  one going on over white space, and (54) over `>`; (55) a `>` right
-  behind an `=` as a value; (56) a value's closing mark that needs a
-  space behind it; (57) a second `<` as text; (58) a `<` before a space
-  starting a tag; (59) `<//` as an end tag; (60) `InTag` only in values,
-  (61) only in names, (62) not in a value without quotation marks, (63)
-  from the `<` on, also where it starts no tag, and (64) in plain text:
-  the places, the address, or a tag before a name in values. That the
-  last of equal public texts is taken changes no answer, so it is none.
-  Slips, the body of `pieces` alone, not run, since it is a stub: (65)
-  the place in HTML not followed inside a piece of several bytes; (66)
-  an entry read past the text's end; (67) the last word dropped where
-  the text ends with it; (68) the word's end looked for from its own
-  start, where a name can't stand; (69) an empty entry taken, so that
-  the loop doesn't end; (70) the place in the list counted without the
-  empty entries; (71) crossing asked only up to the byte before the
-  entry's last; (72) the place in HTML taken from before a word's first
-  byte, so that a tag's name is a `Word`.
-
-- **Second check**: missing. The test is described in the row "Redacted
-  source" of verification.md's *Property tests in the shell*, for
-  neither Verus role (D77), and is an open item of `TODO.md`.
-
-- **Human help**: none.
-
-- **Unsupported features met**: a `forall` can't be computed by
-  `compute_only`, so the rule compares an entry with the text by a
-  recursive function (`spec_same`), and the examples can be computed.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against D1120, sentence by
-  sentence, and against the caller's design, which its author gave with
-  the task; the caller is being written at the same time and was not
-  read. One rule was changed against that design: a percent escape is no
-  part of the word behind it, since the names in a link such as
-  `%23den%3Aone.example` would else be cut as words, and D1120 wants the
-  same stand-in in a link. The other readings are in verification.md.
-  Not on the high-stakes list, as the task has it: nothing is sent, and
-  the user sees the copy before it is made. It does decide what of a
-  message reaches the clipboard, so the owner may want it there.
-  *Audited* on 2026-12-26 before its proof (D89), by the verus-auditor
-  on Claude Fable 5.2 at `high`: two findings of a wrong rule, one of a
-  weak one and four doubts. D1120 was amended for them, and the answers
-  came with the task of the amendment. (a) *Wrong:* a known key in an
-  unknown field was known again, so with the real text a `body` two
-  levels down was copied, where D1120 shows only kinds. Accepted: under
-  `Unknown` everything is `Unknown` (RC-1). (b) *Wrong:* where `@room`
-  stays and `room-bot` is a name, `@room-bot` showed `@room` and cut the
-  rest as a word. Accepted: a public text does not count where a name
-  starts in it and ends behind it, and the longest that counts is taken
-  (RC-5); what can still cover a name is said in the clause. (c) *Weak:*
-  nothing said what is shown of an object or an array, so that the keys
-  in a removed one hung on the caller. Accepted: `Value::Container` and
-  `Shown::Inside` (RC-2). (d) *Doubt:* with the real text, words in an
-  attribute's value were copied, media IDs and rooms among them.
-  Accepted, and for the names of tags and attributes on no list too:
-  `What::InTag`, which never stays (RC-7, RC-8). (e) *Doubt:* `_` at a
-  name's edge, so that `_ann_` hides no name. The rule stays as frozen,
-  since push rules count `_` so; the shell gives those spellings as
-  names (reading 2). With it the order changed: a tag's name comes
-  before a name to hide, so that `<b>` stays a tag where somebody is
-  called `b` (reading 6). (f) *Doubt:* the comment on `Treat::Count`
-  named a picture's width, which tells which file it is. Accepted: it
-  names a power level alone, and widths are for the shell's list to
-  leave out. (g) *Doubt:* control characters stay. No change: the panel
-  and the copy write JSON's escapes (reading 15). The amended spec was
-  not audited again. Not reviewed by a person.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: RC-1 to RC-10, until the prover has done its
-  part, and what section 188's *Not proved* says.
-
-- **Notes**: for the prover. Prove the clauses of `pieces` from the
-  rule, apart from the loop, with one lemma for a piece and one
-  induction over `spec_pieces_from`; in `pieces` itself hide
-  `spec_occurs`, `spec_pieces_from`, `valid_utf8` and
-  `is_char_boundary`, or it runs out of its resource limit. An entry
-  stands exactly where it occurs, by one induction over `spec_same`. For
-  RC-5, first show that `spec_name_leaves`, which asks the longest name
-  at each byte, is `spec_crossed`; a public text that starts a piece
-  then holds every name that begins in it. Put `spec_caught` and
-  `spec_covered` in a lemma each, and RC-9 in one with a solver of its
-  own. That no `Word` stands behind an open tag is an induction from the
-  `<`: only a `>` leads out. For RC-7, `spec_place` keeps that a tag was
-  started before any place but text, and that a value's mark is `"` or
-  `'`. For RC-9: two texts that are alike have first characters of one
-  length, so the end of an entry is a boundary by induction over the
-  entry; a word ends before a byte that is no continuation byte. The
-  examples go through by `compute_only`, each `assert` by itself. The
-  loop keeps the place in HTML from byte to byte, over all bytes of a
-  piece.
-
-### 2026-12-26, Redacted source, verified
-
-- **Component and properties**:
-  [188. Redacted source](verification.md#188-redacted-source), RC-1 to
-  RC-10, in `kyubi-core::source_copy`, against the amended spec frozen
-  in `5de5d37` (the entry above). Proved: the whole contracts of
-  `treat_field`, `show_value`, `pieces` and `stays`, and the 15 lemmas.
-  `lemma_rc4_bytes_in_values` had verified with an empty body before.
-  Not proved: none.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**:
-  - Specification: `claude-opus-5-6`, as in the entry above.
-  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
-    session that builds the feature (Claude Code harness), at a
-    reasoning-effort setting of 8; the agent definition names Opus 5.5
-    at `high`. No switch of model; no subagent was started; no
-    escalation to the specifier.
-
-- **Size**: 1,792 lines added without blank and comment lines, counted
-  from the diff. About 270 are exec, in the four bodies and 14 private
-  functions. The rest is proof: 31 private lemmas and the bodies of 14
-  of the 15 named ones, whose examples say their values again, once for
-  each of 53 computed assertions. Ratio of proof to exec 5.6 to 1.
-
-- **Effort**: one session, in a cloud container, with Verus run there
-  and not on CI. The standalone binary on the module alone takes 8 to 15
-  seconds. Failed runs, with their cause:
-  - the lemmas that recur had no `decreases` (a line each, no change to
-    what they say);
-  - 75 verified, 8 errors: a place plus an entry's length could
-    overflow, since the loop knew the length of the view and not of the
-    slice; two lemmas named no byte that a word's clause is triggered
-    on; the lemma on the place in HTML was false as I had written it,
-    for a `<` in a tag that already goes on; the two lemmas on tags and
-    quoted values needed one each that says the place exactly; and
-    `pieces` ran out of its resource limit, until its clauses moved to a
-    lemma each;
-  - 86 verified, 2 errors, and 87 with 1: hints for the clauses on which
-    entry is taken, and one lemma that failed although each of its parts
-    held.
-
-  Then 160 hints were taken out one at a time, in 15 runs of the module;
-  50 went, and six came back where the branch or the name that a removal
-  left behind had been the hint. The first gate on the whole crate
-  failed: 11,014 verified, 1 error, in `lemma_a_piece`, which had passed
-  every run of the module by itself. It was written anew, one case for
-  each kind of piece and with nearly every specification function hidden
-  that it does not unfold. After that the module passed in the crate and
-  with eight random seeds; the largest function takes 1.8 million rlimit
-  units, and no limit is raised.
-
-  The gate on the final text,
-  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
-  11,015 verified, 0 errors, in 6 min 47 s with the crates it needs.
-  `scripts/verus-api-check.py`: 0 findings. The plain
-  `cargo build -p kyubi-core --locked`,
-  `cargo clippy -p kyubi-core --all-targets --locked` and
-  `verusfmt --check` passed.
-
-- **Exec bugs a failed proof exposed**: none. The overflow above can't
-  happen: a slice's length bounds the sum.
-
-- **Second statements**: as in the entry above; all proved.
-
-- **Mutants**: the task asked for the planned slips, so they were run
-  here once, on copies of the module; the independent pass (D84) is
-  still open. Slips of the body: Verus refused (65), (66), (67), (69),
-  (70), (71) and (72). It accepted (68), the word's end looked for from
-  the word's own start, and rightly: no fixed text that counts and no
-  name stands there, or the piece would be no word, so the answer is the
-  same. It is no mutant and no gap. Misreadings (1) to (15), which stand
-  in `treat_field`, `show_value` and `stays`, were put into the rule and
-  the body together, and Verus refused all of them: (1) to (5) by the
-  fields in values, (6) to (8) by the containers in values, (9) to (12)
-  by the clauses of `show_value`, and (13) to (15) by those of `stays`.
-  The misreadings (16) to (64) were not run again: they fail in lemmas
-  about the rule alone, whatever the body is, as the specifier found.
-
-- **Second check**: missing, as in the entry above.
-
-- **Human help**: none. The plan of the proof is the one in the
-  specifier's notes.
-
-- **Unsupported features met**: none new.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: the prover changed no specification function,
-  `requires`, `ensures` or public signature, compared by script with the
-  frozen file, and found no statement false or unprovable. Not reviewed
-  by a person.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: what section 188's *Not proved* says.
-
-- **Notes**: `spec_is` says of one piece all that the clauses ask,
-  through `spec_occurs` and without the rule; `lemma_a_piece` proves it
-  of the rule's piece, one induction (`lemma_cut_from`) carries it over
-  the text, and each clause of `pieces` follows from it. A place in the
-  middle of an ASCII word is left at once, since nothing stands there;
-  elsewhere each entry is compared from its first byte on. Measured in a
-  release build on 65,000 bytes of HTML with 400 names and 38 public
-  texts: prose and links 30 ms, a text of hyphens or of `<` alone 67 ms;
-  unoptimised 200 to 430 ms. The worst found is a text of one repeated
-  sign with 400 names of 100 to 150 of the same sign and another one at
-  the end, 2.7 s. That grows with the names' bytes and not with the
-  square of the text.
-
-### 2026-12-26, Redacted source, times and the real text, not verified
-
-- **Component and properties**:
-  [188. Redacted source](verification.md#188-redacted-source), RC-11 and
-  RC-12, new in `kyubi-core::source_copy`: `distance`, with the type
-  `Distance`, and `text_stays`. Specified from
-  [D1120](architecture.md#decision-records) as amended the same day, and
-  frozen. RC-1 to RC-10, their functions and their proofs are untouched.
-  Not proved: the two bodies are stubs.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds the feature
-  (Claude Code harness), at a reasoning-effort setting of 8; the agent
-  definition names Opus 5.5 at `high`. No switch of model; no subagent
-  was started.
-
-- **Size**: 180 lines: three specification functions, four lemmas with
-  empty bodies, one type, and two exec functions with stubs of two
-  lines; and 12 lines of `Debug` in `fmt.rs`.
-
-- **Effort**: one session, in a cloud container, with Verus run there
-  and not on CI. The first run failed on a constant that Verus takes for
-  a `nat`. After that the module is well formed, 93 verified and 2
-  errors, the two stubs, each at the clause that names its rule and at
-  one of the second statement. The four lemmas verify with an empty
-  body. The gate on the crate,
-  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
-  11,020 verified and the same 2 errors, in 8 min 13 s.
-  `scripts/verus-api-check.py`: 0 findings. Clippy on `kyubi-core`
-  passed.
-
-  Before the freeze both bodies were written on a copy outside the tree:
-  95 verified, 0 errors, without a hint. They were thrown away.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: RC-11: the seven clauses of `distance` by the
-  answer, which hold no division and determine it without the rule,
-  `lemma_rc11_only_the_difference_counts`,
-  `lemma_rc11_the_other_way_round` and `lemma_rc11_times_in_values`.
-  RC-12: the three clauses of `text_stays` by cases and
-  `lemma_rc12_what_it_keeps`, which says it through RC-8.
-
-- **Mutants**: planned for the independent mutation pass (D84), and
-  numbered on from the entry "Redacted source, not verified". The
-  specifier put each into the rule and the body together on the copy,
-  and Verus refused all of them. Misreadings of RC-11: (73) a year of
-  365 days; (74) the limit asked of the rounded seconds; (75) exactly
-  366 days as long; (76) no limit; (77) before and after exchanged; (78)
-  the same of the two long ones; (79) rounded up; (80) rounded to the
-  nearest second; (81) rounded downwards before the event's time, as a
-  division of the signed difference does; (82) the difference of the
-  seconds by the clock; (83) `Same` only for equal times; (84) the limit
-  taken for seconds; (85) milliseconds told as seconds; (86) the limit
-  asked only of times before; (87) the largest number told beyond the
-  limit: each refused by the clauses of `distance` and the times in
-  values, (81) and (86) by the lemma on the other way round too, and
-  (82) by the one on the difference. Of RC-12: (88) one of the two is
-  enough; (89) the names not asked about; (90) the user not asked; (91)
-  the text kept only where a name is missing: each refused by the
-  clauses of `text_stays` and by `lemma_rc12_what_it_keeps`. Slips of
-  the body alone, refused by the clauses of `distance`: (92) a
-  difference that wraps around; (93) a limit that is 999 ms too large;
-  (94) the direction wrong beyond the limit.
-
-- **Second check**: missing. The row "Redacted source" of
-  verification.md's *Property tests in the shell* describes it for both
-  functions, for neither Verus role (D77), and the open item of
-  `TODO.md` names RC-11 and RC-12.
-
-- **Human help**: none.
-
-- **Unsupported features met**: `u64::abs_diff` has no specification in
-  `vstd`, and clippy's `manual_abs_diff` asks for it.
-
-- **Trusted assumptions added**: none, and none is needed.
-
-- **Spec review**: checked by the specifier against D1120, "Times are
-  relative" and "The real text is a choice". The readings are 16 to 19
-  in verification.md. The caller, `source_redacted.rs` in `kyubi-ui`,
-  was read after the properties were written, as it stood in `4d736b7a`.
-  It differs in what the amendment changed: it gives every distance a
-  number, however large, and keeps the text whenever it is asked to. It
-  tells the times of all events of an edited message from the first
-  one's. What it passes as a number of JSON is a `u64` or nothing. Not
-  audited yet (D89). Not on the high-stakes list, as the component is
-  not. Not reviewed by a person.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: RC-11 and RC-12, until the prover has done its
-  part, and what section 188's *Not proved* says.
-
-- **Notes**: for the prover. Take the difference by an `if` and expect
-  `clippy::manual_abs_diff` with the reason, as `theme.rs` does. The
-  body needs no hint.

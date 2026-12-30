@@ -329,7 +329,7 @@ attempt, successful or not, is recorded in
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
-| 188 | Redacted source | `kyubi-core::source_copy` | RC-1 to RC-12 | In a redacted copy of an event nothing comes back out of a field that is removed, not even that it is an object, and in a field that nobody knows only the kinds of values are shown, at any depth; a text is cut whole, and without the real text every byte of a word that is copied lies in an entry of the public texts or, in HTML, of the names of tags and attributes; wherever a name to hide stands, it is hidden, or one public text holds all of it, or a name that starts before takes its first byte, and a name never stays, also not with the real text, which keeps words only in what people write and none in a tag, and stays only if the user asked for it and every name to hide was listed; no piece cuts a character; and a time is told by the whole seconds between it and the event's own, or, more than 366 days away, only as long before or long after ([D1120](architecture.md#decision-records)); RC-1 to RC-10 specified and proved 2026-12-26, RC-11 and RC-12 specified that day and not proved yet |
+| 188 | Redacted source | `kyubi-core::source_copy` | RC-1 to RC-12 | In a redacted copy of an event nothing comes back out of a field that is removed, not even that it is an object, and in a field that nobody knows only the kinds of values are shown, at any depth; a text is cut whole, and without the real text every byte of a word that is copied lies in an entry of the public texts or, in HTML, of the names of tags and attributes; wherever a name to hide stands, it is hidden, or one public text holds all of it, or a name that starts before takes its first byte, and a name never stays, also not with the real text, which keeps words only in what people write and none in a tag, and stays only if the user asked for it and every name to hide was listed; no piece cuts a character; and a time is told by the whole seconds between it and the event's own, or, more than 366 days away, only as long before or long after ([D1120](architecture.md#decision-records)); RC-1 to RC-10 specified and proved 2026-12-26, RC-11 and RC-12 specified that day and proved 2026-12-27 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -48567,10 +48567,11 @@ texts, or belongs to no word, stays.
 verified"), audited the same day (D89), amended for it, and verified
 against the amended spec, RC-1 to RC-10 (ledger entry "Redacted source,
 verified"). RC-11 and RC-12 were added the same day, when the review of
-the shell (D90) found their two decisions there and D1120 was amended.
-They are specified and neither proved nor audited yet (ledger entry
-"Redacted source, times and the real text, not verified"). The
-independent property test and mutation pass are open.
+the shell (D90) found their two decisions there and D1120 was amended
+(ledger entry "Redacted source, times and the real text, not verified").
+They were audited, and verified as frozen on 2026-12-27 (ledger entry
+"Redacted source, times and the real text, verified"). The independent
+property test and mutation pass are open.
 
 *Sketch (as frozen; each function also has the clauses below):*
 
@@ -48594,17 +48595,22 @@ pub fn text_stays(asked: bool, all_listed: bool) -> bool;
 pub fn distance(base: u64, time: u64) -> Distance;
 ```
 
-**What the shell supplies.** The one caller is planned for the same
-feature: the source panel of `kyubi-ui`. It parses the event (EX-5) and
-walks it from `Other`, asking `treat_field` for each key; the items of
-an array are treated as the array is, without a call. For an object or
-an array it asks `show_value` too, before it looks inside. The core
+**What the shell supplies.** The one caller is the source panel of
+`kyubi-ui` (`workspace/source_redacted.rs`). It parses the event (EX-5)
+and walks it from `Other`, asking `treat_field` for each key; the items
+of an array are treated as the array is, without a call. For an object
+or an array it asks `show_value` too, before it looks inside. The core
 assumes, and does not prove:
 
 - `Known` and `known: true` are said only of names on the shell's list,
   and `Id` only of a key that is a Matrix ID. A key on no list is shown
   as a numbered field, one that is an ID in pieces, with `Other` as its
   treatment.
+- How a known field is treated can depend on the object that it stands
+  in. A text field of an object whose `msgtype` is `m.location`, or that
+  has a field with a place, is looked up as `Removed`, since a client
+  writes the place into the text beside it; `key` is looked up by its
+  parent in the same way. The core sees only the answer.
 - `names` holds every name to hide in each spelling that a text may use:
   as HTML writes it (`&amp;`), and, where it matters, with percent
   escapes inside it. Several places in the list may have one stand-in.
@@ -48612,19 +48618,28 @@ assumes, and does not prove:
   stand-ins keep the underscores, so that Markdown's emphasis hides it.
 - `fixed` and `markup` hold public texts alone. For links, `fixed` needs
   the escapes that they write for a sigil or a colon (`%40`, `%23`,
-  `%21`, `%24`, `%3A`), or each of them counts as a word.
+  `%21`, `%24`, `%3A`), or each of them counts as a word. `@room` is
+  left out of `fixed` where `room` is among the names, or it would hold
+  that name (reading 5).
 - For each piece that does not stay the shell writes the stand-in of the
   name, or of the word without the case of its letters.
-- `all_listed` is false if any name that the shell came upon and had to
-  hide is not in `names`, be it for their number or for its own length.
-  What `text_stays` answers is the `real_text` of every call of `stays`
-  for one copy. Where the user asked and it says no, the copy says so.
+- `all_listed` is false if any name to hide that stands in the source's
+  texts is not in `names`, be it for their number or for its own length.
+  The shell lists only names that stand there, and sets the flag where
+  it refuses an entry. What `text_stays` answers is the `real_text` of
+  every call of `stays` for one copy. Where the user asked and it says
+  no, the copy says so.
+- The names of the user's other accounts that the message does not name
+  are in `names` only where the real text stays. Elsewhere such a word
+  would get a name's stand-in and not a word's, which tells that it
+  means something to the user. So where the user asked and `text_stays`
+  says no, the shell collects the names again without them.
 - `base` is the event's `origin_server_ts` and `time` the number of a
   field that `show_value` answers `Elapsed` for, both as they stand in
   the JSON. A homeserver passes them on as the sender wrote them, so any
   number can come. `distance` is not called where the source has no
   `base`, or where either is no whole number from 0 to 2^64 - 1; the
-  copy then gives no distance. No answer holds `base` or `time`.
+  copy then says `[number]`. No answer holds `base` or `time`.
 
 **Places.** A byte *belongs to a word* if it is an ASCII letter or
 digit, `_`, or no ASCII. An entry of a list *stands* at a place if it is
@@ -48772,19 +48787,22 @@ and RC-12.
    other spellings of a name such as `Émile` itself.
 4. **A name that starts inside another one is not found by itself.** Of
    the names `ann lee` and `lee smith`, `ann lee smith` gives the first
-   and the word `smith`, which stays with the real text.
+   and the word `smith`, which stays with the real text. The panel says
+   over a real text that it has to be read before it is passed on.
 5. **A name goes before a public text that it crosses**, and else the
    public text goes first. So `@room-bot` hides `room-bot`, also where
-   `@room` stays. Where somebody is called `room`, `@room` still stays:
-   it is a mention of everybody, and holds the whole name. Where
-   somebody is called `room me`, `@room me` hides the mention.
+   `@room` stays. Where somebody is called `room`, an entry `@room`
+   still stays, since it holds the whole name; so the shell leaves that
+   entry out there. Where somebody is called `room me`, `@room me` hides
+   the mention.
 6. **A tag's name comes before a name.** Where somebody is called `b`,
    `<b>` stays a tag, and the `b` in it tells nothing of them. In a
    value, and in the text, `b` is hidden.
 7. **A tag starts only with an ASCII letter**, as in browsers. So
    `I <3 b` is text, and its `b` is a word. A tag that never ends, or a
-   value whose quotation mark is missing, goes on to the text's end,
-   which hides more.
+   value whose quotation mark is missing, goes on to the text's end.
+   That hides more, but for the words that are the name of an attribute
+   on the list, which are public.
 8. **White space behind an `=` belongs to no value yet**, as in HTML:
    the `b` of `<x = b>` is a value and no attribute.
 9. **HTML comments, `<script>` and the like are not known.** What stands
@@ -48814,8 +48832,9 @@ and RC-12.
     difference of their seconds by the clock: 999 and 1,000 ms are
     `Same`. The remainder is dropped before the event's time as after
     it, so nothing is told of the milliseconds but that they round so.
-19. **One name that was not listed takes the whole text**, also where it
-    stands in none of the texts of the copy.
+19. **One name that was not listed takes the whole text**, wherever in
+    the source it stands. The core can't tell whether it stands there at
+    all: the shell counts only names that do.
 
 **Not proved.** Everything under *What the shell supplies*; that the
 shell writes exactly the pieces that stay, and a stand-in for each other

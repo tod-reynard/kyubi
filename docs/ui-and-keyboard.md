@@ -3702,7 +3702,15 @@ longer than the panel scrolls, in the `EventSource` context: `j` or
 to its end (`source::ScrollToTop`, `source::ScrollToBottom`). Each panel
 keeps its own scroll position. The paging keys are not bound there
 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
-Rows a feature module's renderer or the generic fallback draws are
+*Built (2026-12-26):* the panel also shows the source redacted
+([D1120](architecture.md#decision-records)): `g shift-s`
+(`timeline::ViewRedactedSource`) opens it so, and in the panel `r`
+(`source::ToggleRedacted`), `t` (`source::ToggleRealText`) and `m`
+(`source::ToggleMyAccounts`) are the check boxes
+`kyubi.panel.source.<p>.redacted`, `.real_text` and `.my_accounts`, over
+a `Paragraph` (`.caution`) that says what to think of before the copy is
+passed on. The snapshot says which of them are on (automation protocol
+83). Rows a feature module's renderer or the generic fallback draws are
 `Article`s of the feed too, and the widget kit names a module's controls
 under their row (`kyubi.panel.timeline.<p>.row.<k>.<id>`).
 
@@ -5259,7 +5267,7 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
+| A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source, view source redacted; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
 | A room where people ask to join, if the account may answer | who asks to join, besides |

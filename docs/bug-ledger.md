@@ -61,8 +61,8 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 229: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B742, B746, B748, B757, B780, B782, B801, B820, B821, B920, B930, B931, B934, B935, B936, B961, B962, B963, B964, B965, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1071, B1073, B1100, B1116, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 55: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B512, B740, B747, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 230: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B742, B746, B748, B757, B780, B782, B801, B820, B821, B920, B930, B931, B934, B935, B936, B961, B962, B963, B964, B965, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1071, B1073, B1100, B1116, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1272 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 63: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B512, B740, B747, B1011, B1017, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 23: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 8: B1, B91, B251, B457, B759, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 27: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B745, B863, B901, B903, B1023, B1026, B1072 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
@@ -70,7 +70,7 @@ found is answered under I or V, which would have come before it.
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 7: B11, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 7: B810, B811, B812, B813, B814, B932, B966 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 12: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 23: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 24: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 10: B40, B41, B44, B45, B48, B142, B271, B326, B482, B1214 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
@@ -14599,3 +14599,178 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: raised the workspace `zbus`
   requirement to `5.19.2` and updated `Cargo.lock` to `zbus` `5.19.2`
   and `6.10.0` with `zvariant` `5.15.2`.
+
+### B1270. 2026-12-27, a redacted source implies another account of the user's
+
+- **Found by**: the `shell-reviewer` (D90), before the landing of D1120;
+  it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: a word that is the name or the server of another
+  account of the profile got a stand-in of a name or a server, where any
+  other word got that of a word.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: the same event redacted for two users,
+  whose other accounts differ: the copies are equal unless the choice
+  says otherwise ([I](#checks-the-entries-call-for)); not built.
+- **Regression test**: `another_account_is_not_implied`.
+- **Fixed by**: this entry's commit: those names are looked for only
+  where the text stays.
+
+### B1271. 2026-12-27, a redacted source tells the time of the event
+
+- **Found by**: the `shell-reviewer` (D90), before the landing of D1120;
+  it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: a time field with 0, or with seconds for
+  milliseconds, was told by its distance from the event's own time,
+  which gives that time back.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: an event moved in time as a whole, and
+  one whose fields hold small numbers: the copy holds nothing from which
+  the event's time follows ([I](#checks-the-entries-call-for)); not
+  built.
+- **Regression test**: `far_times_have_no_number`.
+- **Fixed by**: this entry's commit: the core gives no number beyond a
+  year (`source_copy::distance`, RC-11).
+
+### B1272. 2026-12-27, a redacted source goes on saying that it asks the homeserver
+
+- **Found by**: the `shell-reviewer` (D90), before the landing of D1120;
+  it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source.rs`, unverified shell.
+- **What goes wrong**: the view kept for drawing was made again when an
+  event came, and not when the answer brought none.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: the workspace walk, extended to the
+  redacted source: after each step a panel shows what it would show if
+  it were made anew ([W](#checks-the-entries-call-for)); it does not
+  open that panel yet.
+- **Regression test**: `a_redacted_source_follows_a_failed_answer`.
+- **Fixed by**: this entry's commit: the view is kept together with the
+  sentence it says.
+
+### B1273. 2026-12-27, identifiers stay in the real text of a redacted source
+
+- **Found by**: the `shell-reviewer` (D90), before the landing of D1120;
+  it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: IDs in `matrix:` links, before a mark that is not
+  ASCII, behind a colon, in media addresses over HTTP, with an escaped
+  `/`, and short room IDs were not found.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: random events with invented names in
+  every spelling and place, redacted: no byte of a planted name comes
+  out ([I](#checks-the-entries-call-for)). The test there had only the
+  form without the real text; `no_name_stays_in_random_real_texts` is
+  the other half now.
+- **Regression test**: `no_identifier_stays_in_the_real_text`.
+- **Fixed by**: this entry's commit: identifiers are found by where they
+  start and by what can be in one, whatever stands around them.
+
+### B1274. 2026-12-27, past a number of names a redacted source hides none of the rest, and doesn't say so
+
+- **Found by**: the `shell-reviewer` (D90), before the landing of D1120;
+  it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: the list of names to hide stopped at 2,000
+  spellings, so a long list of people in a message left the names behind
+  it in the real text.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: random events as above, some with
+  thousands of names ([I](#checks-the-entries-call-for)); not built
+  beyond the regression test.
+- **Regression test**: `too_many_names_take_the_text_away`.
+- **Fixed by**: this entry's commit: the text does not stay then, and
+  the copy says it (`source_copy::text_stays`, RC-12); only names the
+  source holds count.
+
+### B1275. 2026-12-27, a redacted source keeps the place of a location in its text
+
+- **Found by**: the `shell-reviewer` (D90), before the landing of D1120;
+  it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: the place was removed from its own field, and
+  stood in the text a client writes beside it.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: random events of every type a client
+  sends, as real clients write them, with the removed fields' values
+  looked for in the whole copy ([I](#checks-the-entries-call-for)); not
+  built.
+- **Regression test**: `a_location_s_texts_are_removed`, and
+  `a_topic_in_html_keeps_no_attribute` for a text that says it is HTML.
+- **Fixed by**: this entry's commit: the texts of an object that holds a
+  place are removed.
+
+### B1276. 2026-12-27, names with quotation marks stay in the HTML of a redacted source
+
+- **Found by**: the `shell-reviewer` (D90), before the landing of D1120;
+  it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: HTML writes an apostrophe and a quotation mark in
+  several ways, and only `&`, `<` and `>` were thought of.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: random events with invented names in
+  every spelling and place, redacted: no byte of a planted name comes
+  out ([I](#checks-the-entries-call-for)). The test there had only the
+  form without the real text; `no_name_stays_in_random_real_texts` is
+  the other half now.
+- **Regression test**: `names_with_quotes_are_found_in_html`.
+- **Fixed by**: this entry's commit: a name is looked for in each of
+  these spellings.
+
+### B1277. 2026-12-27, keys that differ in case alone make a redacted source grow with their square
+
+- **Found by**: the `shell-reviewer` (D90), before the landing of D1120;
+  it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: each such key got one more apostrophe than the
+  one before, so 54 KB became 3.4 MB.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: fuzzed events with a limit on the size
+  of the copy against that of the source
+  ([F](#checks-the-entries-call-for)); not built.
+- **Regression test**: `keys_that_look_alike_are_counted`.
+- **Fixed by**: this entry's commit: they are numbered.
+
+### B1278. 2026-12-27, a user called `room` keeps the name in a redacted source
+
+- **Found by**: the `verus-auditor`, on RC-11 and RC-12 of component
+  188; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: `@room` is a public text, and it stood in that
+  user's ID.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: random events with invented names in
+  every spelling and place, redacted: no byte of a planted name comes
+  out ([I](#checks-the-entries-call-for)). The test there had only the
+  form without the real text; `no_name_stays_in_random_real_texts` is
+  the other half now.
+- **Regression test**: `somebody_is_called_room`.
+- **Fixed by**: this entry's commit: the mention is no public text where
+  somebody is called that.
+
+### B1279. 2026-12-27, a redacted source hides which part of an ID two people share
+
+- **Found by**: an agent looking at the panel in the running app, before
+  the landing of D1120; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/source_redacted.rs`, unverified
+  shell.
+- **What goes wrong**: replies show a person without a display name by
+  their ID, and that whole ID then counted as one name, so
+  `@user1:server1.example` became `@name1` everywhere. The case the
+  feature was built for could not be seen in it.
+- **Since**: the change itself, the day before.
+- **Would have caught it first**: messages as real clients write them,
+  redacted: every user ID of the source is one of two parts in the copy
+  ([I](#checks-the-entries-call-for)); not built.
+- **Regression test**: `an_id_as_a_name_stays_two_names`.
+- **Fixed by**: this entry's commit: a name that is an ID is listed by
+  its parts.

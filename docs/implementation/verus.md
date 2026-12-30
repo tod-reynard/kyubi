@@ -91,8 +91,9 @@ message a reply answers (component 139) is `replied`'s. Vim keys
 `sums`'s. Long messages (component 135) are `long_message`'s. Deleting
 many messages (component 176) is `sweep`'s. The account's own name and
 picture in one room (component 182) are `own_member`'s. The profile
-network map (component 183) is `network_map`'s. The message index
-(component 157) is `message_index`'s. Beyond the two crates,
+network map (component 183) is `network_map`'s. The redacted source
+(component 188) is `source_copy`'s. The message index (component 157) is
+`message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -328,6 +329,7 @@ From
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
+- **`RC-`** is the prefix of the redacted source (component 188).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before

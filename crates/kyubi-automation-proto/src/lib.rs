@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 88;
+pub const PROTOCOL_VERSION: u32 = 89;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1582,6 +1582,13 @@ pub enum PanelModel {
         shield: String,
         /// The shield's code, as matrix-sdk-ui gives it.
         shield_code: Option<String>,
+        /// Whether the panel shows the source redacted (D1120; protocol 84).
+        redacted: bool,
+        /// Whether the redacted source keeps the text people wrote.
+        real_text: bool,
+        /// Whether it says which other people in it are the user's own
+        /// accounts.
+        my_accounts: bool,
     },
     /// The log viewer (D108, D155): its query, its sort and the records it
     /// keeps by number, level and names; never a value (protocol 35).
