@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 89,
+  "protocol_version": 90,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3632,6 +3632,13 @@ expression: schema
               "null"
             ]
           },
+          "sign": {
+            "description": "The icon it shows for that: `all`, `mentions` or `quiet` where the\nlevel is set for the room, `silent` where nothing notifies (protocol\n79, D507).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "membership": {
             "description": "The account's membership where it is not joined: `invited`, or\n`asked` for its request to join (protocol 39).",
             "type": [
@@ -6208,6 +6215,11 @@ expression: schema
             "description": "Whether it mentions the account, or a room's unread messages do.",
             "type": "boolean"
           },
+          "everyone": {
+            "description": "Whether the message is to everyone in the room, and to the account\nonly so (protocol 77, D506).",
+            "type": "boolean",
+            "default": false
+          },
           "thread": {
             "description": "Whether the message is a reply in a thread.",
             "type": "boolean"
@@ -6750,6 +6762,13 @@ expression: schema
               "string",
               "null"
             ]
+          },
+          "ticked": {
+            "description": "Its checkboxes that are ticked, by ID (protocol 77, D506).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "selected": {
             "description": "Which button is selected, from 0.",

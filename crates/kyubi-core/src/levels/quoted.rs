@@ -10,9 +10,9 @@
 //!   rules are asked about;
 //! - [`counted_as`] and [`less_quoted`]: how many of the mentions matrix-sdk
 //!   counts are there for such lines alone.
-use super::everyone::Verdict;
 #[cfg(verus_only)]
-use super::{Matched, everyone::spec_counted_for_everyone};
+use super::everyone::spec_counted_for_everyone;
+use super::everyone::{Verdict, counted_for_everyone};
 use vstd::prelude::*;
 
 verus! {
@@ -196,7 +196,233 @@ pub fn asked_from(body: &[char], reply: Option<Reply>, own: &[char]) -> (from: u
         reply matches Some(r) && (r.named || r.to_own == Some(false)) && spec_opens(body@)
             && body@.contains('\n') ==> from > 0,
 {
-    0
+    let Some(reply) = reply else {
+        return 0;
+    };
+    if !leaves_out(body, reply, own) {
+        return 0;
+    }
+    let end = quote_end(body);
+    proof {
+        lemma_quote_end(body@);
+    }
+    end
+}
+
+/// Whether the body begins as an older client's quote does.
+fn opens(body: &[char]) -> (r: bool)
+    ensures
+        r == spec_opens(body@),
+{
+    (body.len() >= 3 && body[0] == '>' && body[1] == ' ' && body[2] == '<') || (body.len() >= 5
+        && body[0] == '>' && body[1] == ' ' && body[2] == '*' && body[3] == ' ' && body[4] == '<')
+}
+
+/// Whether the quoted lines are left out.
+fn leaves_out(body: &[char], reply: Reply, own: &[char]) -> (r: bool)
+    ensures
+        r == spec_leaves_out(body@, reply, own@),
+{
+    if reply.named {
+        return true;
+    }
+    match reply.to_own {
+        Some(to_own) => !to_own,
+        None => names_another(body, own),
+    }
+}
+
+/// Whether the quote gives the user ID of somebody else.
+fn names_another(body: &[char], own: &[char]) -> (r: bool)
+    ensures
+        r == spec_names_another(body@, own@),
+{
+    if !opens(body) {
+        return false;
+    }
+    let from: usize = if body[2] == '<' {
+        3
+    } else {
+        5
+    };
+    let mut to = from;
+    while to < body.len() && body[to] != '>'
+        invariant
+            from <= to <= body.len(),
+            spec_name_to(body@, from as int) == spec_name_to(body@, to as int),
+        decreases body.len() - to,
+    {
+        to += 1;
+    }
+    if to >= body.len() || from >= to || body[from] != '@' {
+        return false;
+    }
+    let ghost name = body@.subrange(from as int, to as int);
+    assert(spec_names_another(body@, own@) == (name != own@));
+    if to - from != own.len() {
+        assert(name.len() != own@.len());
+        return true;
+    }
+    for i in 0..own.len()
+        invariant
+            from < to < body.len(),
+            to - from == own.len(),
+            name == body@.subrange(from as int, to as int),
+            spec_names_another(body@, own@) == (name != own@),
+            forall|j: int| 0 <= j < i ==> name[j] == own@[j],
+    {
+        if body[from + i] != own[i] {
+            assert(name[i as int] != own@[i as int]);
+            return true;
+        }
+    }
+    assert(name =~= own@);
+    false
+}
+
+/// Finds where the reply's own text begins.
+fn quote_end(body: &[char]) -> (from: usize)
+    ensures
+        from == spec_quote_end(body@),
+{
+    if !opens(body) || !has_newline(body) {
+        return 0;
+    }
+    let mut end: usize = 0;
+    while end < body.len() && end + 1 < body.len() && body[end] == '>' && body[end + 1] == ' '
+        invariant
+            end <= body.len(),
+            spec_lines_end(body@, 0) == spec_lines_end(body@, end as int),
+        decreases body.len() - end,
+    {
+        proof {
+            lemma_next_line(body@, end as int);
+        }
+        end = next_line(body, end);
+    }
+    if end < body.len() && body[end] == '\n' {
+        end + 1
+    } else {
+        end
+    }
+}
+
+/// Finds where the line after the one of `at` begins.
+fn next_line(body: &[char], at: usize) -> (next: usize)
+    requires
+        at < body@.len(),
+    ensures
+        next == spec_next_line(body@, at as int),
+{
+    let mut i = at;
+    while i < body.len() && body[i] != '\n'
+        invariant
+            at <= i <= body.len(),
+            spec_next_line(body@, at as int) == spec_next_line(body@, i as int),
+        decreases body.len() - i,
+    {
+        i += 1;
+    }
+    if i < body.len() {
+        i + 1
+    } else {
+        i
+    }
+}
+
+fn has_newline(body: &[char]) -> (r: bool)
+    ensures
+        r == body@.contains('\n'),
+{
+    let mut i = 0;
+    while i < body.len()
+        invariant
+            i <= body.len(),
+            forall|j: int| 0 <= j < i ==> body@[j] != '\n',
+        decreases body.len() - i,
+    {
+        if body[i] == '\n' {
+            assert(body@[i as int] == '\n');
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The next line begins later, and nothing before it is a line's end but the
+/// character it follows.
+proof fn lemma_next_line(body: Seq<char>, at: int)
+    requires
+        0 <= at < body.len(),
+    ensures
+        at < spec_next_line(body, at) <= body.len(),
+        spec_line_starts(body, spec_next_line(body, at)) || spec_next_line(body, at) == body.len(),
+        forall|i: int| at < i < spec_next_line(body, at) ==> !#[trigger] spec_line_starts(body, i),
+    decreases body.len() - at,
+{
+    reveal_with_fuel(spec_next_line, 2);
+    if body[at] != '\n' && at + 1 < body.len() {
+        lemma_next_line(body, at + 1);
+    }
+}
+
+/// From a line's start on, the lines up to the end are quoted and the next one
+/// is not.
+proof fn lemma_lines_end(body: Seq<char>, at: int)
+    requires
+        0 <= at <= body.len(),
+        spec_line_starts(body, at) || at == body.len(),
+    ensures
+        ({
+            let end = spec_lines_end(body, at);
+            &&& at <= end <= body.len()
+            &&& spec_quotes(body, at) ==> at < end
+            &&& spec_line_starts(body, end) || end == body.len()
+            &&& !spec_quotes(body, end)
+            &&& forall|i: int|
+                at <= i < end && #[trigger] spec_line_starts(body, i) ==> spec_quotes(body, i)
+        }),
+    decreases body.len() - at,
+{
+    if spec_quotes(body, at) {
+        lemma_next_line(body, at);
+        lemma_lines_end(body, spec_next_line(body, at));
+    }
+}
+
+/// What [`spec_quote_end`] leaves out is a quote, and one empty line.
+proof fn lemma_quote_end(body: Seq<char>)
+    ensures
+        0 <= spec_quote_end(body) <= body.len(),
+        spec_opens(body) && body.contains('\n') ==> {
+            let end = spec_lines_end(body, 0);
+            &&& spec_is_quote(body, end)
+            &&& spec_quote_end(body) == if end < body.len() && body[end] == '\n' {
+                end + 1
+            } else {
+                end
+            }
+        },
+{
+    if spec_opens(body) {
+        lemma_lines_end(body, 0);
+    }
+}
+
+/// A quote ends in one place.
+proof fn lemma_one_end(body: Seq<char>, a: int, b: int)
+    requires
+        spec_is_quote(body, a),
+        spec_is_quote(body, b),
+    ensures
+        a == b,
+{
+    if a < b {
+        assert(spec_line_starts(body, a));
+    } else if b < a {
+        assert(spec_line_starts(body, b));
+    }
 }
 
 /// Whether the body up to `end` is quoted lines, and what follows is none:
@@ -232,7 +458,15 @@ pub fn counted_as(
         r is Quote <==> counted && cut && !all.highlight,
         r is Everyone <==> counted && !(cut && !all.highlight) && to_everyone && !without.highlight,
 {
-    Counted::Not
+    if !counted {
+        Counted::Not
+    } else if cut && !all.highlight {
+        Counted::Quote
+    } else if counted_for_everyone(counted, to_everyone, without) {
+        Counted::Everyone
+    } else {
+        Counted::Own
+    }
 }
 
 /// Decides how many mentions a room has without those counted for a quote
@@ -247,7 +481,7 @@ pub fn less_quoted(mentions: u64, quoted: u64) -> (left: u64)
         quoted <= mentions ==> left + quoted == mentions,
         quoted >= mentions ==> left == 0,
 {
-    0
+    mentions.saturating_sub(quoted)
 }
 
 /// NL-13 in values, on the specification's own example (1.12, "Fallback for
@@ -281,6 +515,31 @@ pub proof fn lemma_nl13_an_answer_in_values()
             &&& spec_asked_from(body, None, "@bo:b"@) == 0
         }),
 {
+    reveal_strlit("> <@bo:a> hi\n> bo\n\nbo?\n> bo");
+    reveal_strlit("> <@bo:a> hi");
+    reveal_strlit("> bo said\n\nno");
+    reveal_strlit("@bo:a");
+    reveal_strlit("@bo:b");
+    let body = "> <@bo:a> hi\n> bo\n\nbo?\n> bo"@;
+    assert(body[12] == '\n');
+    assert(body.contains('\n'));
+    lemma_quote_end(body);
+    assert forall|i: int| 0 <= i < 18 && #[trigger] spec_line_starts(body, i) implies spec_quotes(
+        body,
+        i,
+    ) by {
+        assert(i == 0 || i == 13);
+    }
+    assert(spec_line_starts(body, 18));
+    assert(spec_is_quote(body, 18));
+    lemma_one_end(body, 18, spec_lines_end(body, 0));
+    assert(spec_quote_end(body) == 19);
+    assert(spec_name_to(body, 3) == 8) by {
+        reveal_with_fuel(spec_name_to, 7);
+    }
+    let name = body.subrange(3, 8);
+    assert(name =~= "@bo:a"@);
+    assert(name[4] != "@bo:b"@[4]);
 }
 
 /// NL-13. What the reply says itself is always asked about, whatever it is:
@@ -293,6 +552,23 @@ pub proof fn lemma_nl13_the_own_text_stays(quote: Seq<char>, text: Seq<char>)
     ensures
         spec_quote_end(quote + seq!['\n'] + text) == quote.len() + 1,
 {
+    let body = quote + seq!['\n'] + text;
+    let end = quote.len() as int;
+    assert(quote[end - 1] == '\n');
+    assert(body[end - 1] == '\n');
+    assert(body[end] == '\n');
+    assert(body.contains('\n'));
+    lemma_quote_end(body);
+    assert forall|i: int| 0 <= i < end && #[trigger] spec_line_starts(body, i) implies spec_quotes(
+        body,
+        i,
+    ) by {
+        assert(spec_line_starts(quote, i));
+        assert(spec_quotes(quote, i));
+    }
+    assert(spec_line_starts(body, end));
+    assert(spec_is_quote(body, end));
+    lemma_one_end(body, end, spec_lines_end(body, 0));
 }
 
 /// NL-14 with NL-11. Over the messages matrix-sdk counted, what is left without
@@ -302,7 +578,12 @@ pub proof fn lemma_nl14_the_number_is_of_what_is_said(asked: Seq<(bool, Verdict)
         asked.filter(
             |a: (bool, Verdict)| spec_counted_as(true, a.0, a.1, false, a.1) is Quote,
         ).len() + asked.filter(|a: (bool, Verdict)| !a.0 || a.1.highlight).len() == asked.len(),
+    decreases asked.len(),
 {
+    reveal(Seq::filter);
+    if asked.len() > 0 {
+        lemma_nl14_the_number_is_of_what_is_said(asked.drop_last());
+    }
 }
 
 } // verus!

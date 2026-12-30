@@ -14,18 +14,21 @@
 //! made for its room alone and with the default rules for ordinary messages
 //! turned on, since the level says what those would.
 //!
-//! `LevelWatch` keeps the level of every joined room up to date and tells
-//! the UI with [`AccountEvent::Levels`]. Everything is read from local
+//! `LevelWatch` keeps the level of every joined room up to date, and in
+//! which of them a message to everyone is an ordinary one (D506,
+//! [`super::everyone`]), and tells the UI with [`AccountEvent::Levels`] and
+//! [`AccountEvent::RoomMentions`]. Everything is read from local
 //! state: no request is made, and nothing is written to the homeserver.
 //!
 //! Room IDs and rule IDs never leave this file, and none is logged.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kyubi_core::gate::SettingsMemo;
-use kyubi_core::levels::{Level, LevelFacts, Matched, RoomLevel, matched, room_level};
-use kyubi_core::quiet::{RoomMode, RuleFacts};
+use kyubi_core::levels::everyone::RoomMentions;
+use kyubi_core::levels::{Level, LevelFacts, RoomLevel, room_level};
+use kyubi_core::quiet::RoomMode;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::events::direct::DirectEvent;
 use matrix_sdk::ruma::events::push_rules::PushRulesEvent;
@@ -42,7 +45,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
-use super::quiet;
+use super::everyone::{Asking, Matches, ROOM_MENTIONS, room_mentions_named};
 use super::room_settings::{ManyInputs, RoomSettingsLookups, RoomsOwn, read_inputs};
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -82,6 +85,8 @@ fn direct_level(value: Option<&Value>) -> Option<DirectLevel> {
 struct Answer {
     /// `notifications.level` in each room, and whether the room sets it.
     rooms: Vec<Option<RoomsOwn>>,
+    /// What `@room` counts as in each room.
+    mentions: Vec<RoomMentions>,
     /// `notifications.direct_level`.
     direct: Option<Level>,
     /// Whether `notifications.level` is `mute` in the account as a whole.
@@ -107,14 +112,29 @@ fn level_of(
     }))
 }
 
+/// What `@room` counts as by the store's answer for a room: a mention where
+/// it could not be read.
+fn mentions_of(own: Option<&RoomsOwn>) -> RoomMentions {
+    own.and_then(|own| room_mentions_named(own.value.as_str()?))
+        .unwrap_or(RoomMentions::Mention)
+}
+
+/// What is known of a room.
+#[derive(Clone, Copy)]
+struct Known {
+    level: RoomLevel,
+    mentions: RoomMentions,
+}
+
 /// The levels of an account's rooms. Clones share what the watch reported.
 #[derive(Clone)]
 pub struct Levels {
     client: Client,
     acct: AcctId,
     lookups: Option<RoomSettingsLookups>,
-    /// Each joined room's level, as the watch reported it last.
-    known: Arc<Mutex<HashMap<OwnedRoomId, RoomLevel>>>,
+    /// Each joined room's level and what `@room` counts as there, as the
+    /// watch reported them last.
+    known: Arc<Mutex<HashMap<OwnedRoomId, Known>>>,
 }
 
 impl Levels {
@@ -130,29 +150,44 @@ impl Levels {
         }
     }
 
-    fn all_known(&self) -> MutexGuard<'_, HashMap<OwnedRoomId, RoomLevel>> {
+    fn all_known(&self) -> MutexGuard<'_, HashMap<OwnedRoomId, Known>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The level last reported for `room`.
     #[must_use]
     pub fn known(&self, room: &RoomId) -> Option<RoomLevel> {
-        self.all_known().get(room).copied()
+        self.all_known().get(room).map(|known| known.level)
     }
 
     /// The level of `room`: the one last reported, or for a room that was in
     /// no report yet what the settings say now. `None` where they could not
     /// be read.
     pub async fn of(&self, room: &Room) -> Option<RoomLevel> {
-        if let Some(level) = self.known(room.room_id()) {
-            return Some(level);
+        Some(self.read(room).await?.level)
+    }
+
+    /// What `@room` counts as in `room`, read as [`Self::of`] is: a mention
+    /// where the settings could not be read.
+    pub async fn mentions(&self, room: &Room) -> RoomMentions {
+        let read = self.read(room).await;
+        read.map_or(RoomMentions::Mention, |known| known.mentions)
+    }
+
+    async fn read(&self, room: &Room) -> Option<Known> {
+        let known = self.all_known().get(room.room_id()).copied();
+        if known.is_some() {
+            return known;
         }
         let inputs = ManyInputs::from(read_inputs(&self.client, room).await);
         let answer = self.ask(&inputs).await?;
         let rules = self.client.account().push_rules().await.ok()?;
         let rule = room_modes(&rules).get(room.room_id()).copied();
         let direct = room.is_direct().await.unwrap_or(false);
-        level_of(&answer, answer.rooms.first()?.as_ref()?, rule, direct)
+        Some(Known {
+            level: level_of(&answer, answer.rooms.first()?.as_ref()?, rule, direct)?,
+            mentions: *answer.mentions.first()?,
+        })
     }
 
     /// What the settings say for the rooms of `inputs`; `None` where nothing
@@ -167,18 +202,24 @@ impl Levels {
             };
             return Some(Answer {
                 rooms: vec![Some(default); inputs.len()],
+                mentions: vec![RoomMentions::Mention; inputs.len()],
                 direct: Some(Level::All),
                 muted: false,
             });
         };
         let account = self.acct.to_string();
         let rooms = lookups.ask_rooms(&account, inputs, LEVEL).await?;
+        let mentions = lookups.ask_rooms(&account, inputs, ROOM_MENTIONS).await?;
         let whole = lookups
             .ask_account(&account, &[DIRECT_LEVEL.to_owned(), LEVEL.to_owned()])
             .await?;
         let level = level_named(whole.get(1)?.as_ref()?.as_str()?)?;
         Some(Answer {
             rooms,
+            mentions: mentions
+                .iter()
+                .map(|own| mentions_of(own.as_ref()))
+                .collect(),
             direct: direct_level(whole.first()?.as_ref())?.0,
             muted: level == Level::Mute,
         })
@@ -247,50 +288,12 @@ pub(super) fn without_modes(mut rules: Ruleset) -> Ruleset {
     rules
 }
 
-/// What the account's push rules make of a message, apart from its room's
-/// level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Matches {
-    /// The rule that matches it, if one does.
-    pub rule: Option<RuleFacts>,
-    /// Whether that is one of the specification's default rules.
-    pub predefined: bool,
-    /// Whether it highlights the message.
-    pub highlight: bool,
-}
-
-impl Matches {
-    /// What the message is by that rule (NL-2).
-    #[must_use]
-    pub fn matched(self) -> Matched {
-        matched(self.rule, self.predefined)
-    }
-}
-
-/// Asks the account's push rules about `event`, in clear. `None` where the
-/// rules or the account's own member of the room cannot be read, and for a
-/// rule of a kind that kyubi does not know. A deleted message matches none:
-/// the rules look at an event's type in part, and that is left of it.
+/// Asks the account's push rules about `event`, in clear, with their rules
+/// for `@room` and without. `None` where the rules or the account's own
+/// member of the room cannot be read, and for a rule of a kind that kyubi
+/// does not know.
 pub async fn matches(room: &Room, event: &Raw<AnySyncTimelineEvent>) -> Option<Matches> {
-    const NONE: Matches = Matches {
-        rule: None,
-        predefined: false,
-        highlight: false,
-    };
-    let unsigned = event.get_field::<Value>("unsigned").ok().flatten();
-    if unsigned.is_some_and(|unsigned| unsigned.get("redacted_because").is_some()) {
-        return Some(NONE);
-    }
-    let context = quiet::push_context(room).await?;
-    let rules = without_modes(room.client().account().push_rules().await.ok()?);
-    let Some(rule) = rules.get_match(event, &context).await else {
-        return Some(NONE);
-    };
-    Some(Matches {
-        predefined: rule.is_server_default(),
-        highlight: rule.triggers_highlight(),
-        rule: Some(quiet::rule_facts(rule, room.room_id())?),
-    })
+    Asking::read(room).await?.about(event).await
 }
 
 /// The watch of every joined room's level, and the task that keeps it up to
@@ -326,6 +329,9 @@ struct State {
     memo: SettingsMemo,
     /// What was told last; `None` before the first report.
     told: Option<BTreeMap<OwnedRoomId, RoomLevel>>,
+    /// The rooms told last as those where `@room` is an ordinary message;
+    /// `None` before the first report.
+    told_ordinary: Option<BTreeSet<OwnedRoomId>>,
     /// What was told last of whether the account's own level mutes it;
     /// `None` before the first report, since the UI may still know the last
     /// session's.
@@ -379,6 +385,12 @@ impl Reporter {
                 return false;
             }
         }
+        let ordinary: BTreeSet<OwnedRoomId> = asked
+            .rooms()
+            .zip(&answer.mentions)
+            .filter(|(_, mentions)| **mentions == RoomMentions::Ordinary)
+            .map(|((room, _), _)| room.to_owned())
+            .collect();
         let levels: BTreeMap<OwnedRoomId, RoomLevel> = asked
             .rooms()
             .zip(&answer.rooms)
@@ -388,13 +400,28 @@ impl Reporter {
                 Some((room.to_owned(), level))
             })
             .collect();
+        *self.levels.all_known() = levels
+            .iter()
+            .map(|(room, level)| {
+                let mentions = if ordinary.contains(room) {
+                    RoomMentions::Ordinary
+                } else {
+                    RoomMentions::Mention
+                };
+                let level = *level;
+                (room.clone(), Known { level, mentions })
+            })
+            .collect();
+        if state.told_ordinary.as_ref() != Some(&ordinary) {
+            let rooms = ordinary.iter().map(|room| self.keys.room(room)).collect();
+            state.told_ordinary = Some(ordinary);
+            if self.events.send(AccountEvent::RoomMentions(rooms)).is_err() {
+                return false;
+            }
+        }
         if state.told.as_ref() == Some(&levels) {
             return !self.events.is_closed();
         }
-        *self.levels.all_known() = levels
-            .iter()
-            .map(|(room, level)| (room.clone(), *level))
-            .collect();
         let told: Vec<(RoomKey, RoomLevel)> = levels
             .iter()
             .map(|(room, level)| (self.keys.room(room), *level))
@@ -448,6 +475,7 @@ impl LevelWatch {
                 asked: None,
                 memo: SettingsMemo::unasked(),
                 told: None,
+                told_ordinary: None,
                 told_muted: None,
             }),
         });
@@ -625,12 +653,27 @@ mod tests {
         }
     }
 
+    /// The rooms where `@room` is an ordinary message, as the watch says next;
+    /// `None` if that is something else or nothing.
+    async fn ordinary(
+        rx: &mut mpsc::UnboundedReceiver<AccountEvent>,
+        keys: &Keys,
+    ) -> Option<Vec<OwnedRoomId>> {
+        match tokio::time::timeout(Duration::from_secs(2), rx.recv()).await {
+            Ok(Some(AccountEvent::RoomMentions(rooms))) => {
+                rooms.into_iter().map(|room| keys.room_id(room)).collect()
+            }
+            _ => None,
+        }
+    }
+
     /// The watch of a client's levels reports them when it starts, after a
     /// change of the settings and before that is answered, and when a sync
     /// brings a room, a rule for one, a direct room or a space above one. It
     /// says nothing where no level changed, and whether the account itself is
     /// muted only when that changes. The store here gives a room the
-    /// level of `outer`, and "Mute" to one with a parent that counts.
+    /// level of `outer`, and "Mute" to one with a parent that counts. It says
+    /// where `@room` is an ordinary message likewise, only when that changes.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_watch_reports_the_levels_as_they_change() {
         let server = MatrixMockServer::new().await;
@@ -643,11 +686,29 @@ mod tests {
 
         let outer = Arc::new(Mutex::new("mentions"));
         let now = Arc::clone(&outer);
+        let everyone = Arc::new(Mutex::new("mention"));
+        let counts = Arc::clone(&everyone);
         let (route, mut asked) = RoomSettingsLookups::channel();
         tokio::spawn(async move {
             while let Some(request) = asked.recv().await {
                 match request {
+                    RoomRequest::Rooms(lookup) if lookup.key == ROOM_MENTIONS => {
+                        let answer = lookup.rooms.iter().map(|(id, _)| {
+                            let value = if id == room_id!("!one:hs.test") {
+                                *counts.lock().unwrap()
+                            } else {
+                                "mention"
+                            };
+                            Some(RoomsOwn {
+                                value: Value::from(value),
+                                own: false,
+                                locked: false,
+                            })
+                        });
+                        let _gone = lookup.reply.send(answer.collect());
+                    }
                     RoomRequest::Rooms(lookup) => {
+                        assert_eq!(lookup.key, LEVEL);
                         let above = |id: &RoomId| {
                             let mut rooms = lookup.graph.rooms.iter();
                             rooms.any(|facts| {
@@ -687,6 +748,7 @@ mod tests {
         let all = at(Level::All, LevelFrom::Outer);
         // The UI may still know what a session before this one said.
         assert_eq!(account_muted(&mut rx).await, Some(false));
+        assert_eq!(ordinary(&mut rx, &keys).await, Some(vec![]));
         assert_eq!(
             told(&mut rx, &keys).await,
             Some(vec![(one.to_owned(), mentions)])
@@ -699,6 +761,19 @@ mod tests {
         assert!(matches!(rx.try_recv(), Ok(AccountEvent::Levels(_))));
         assert_eq!(levels.known(one), Some(all));
         assert_eq!(told(&mut rx, &keys).await, None, "once");
+
+        // What `@room` counts as changes alone, and by itself.
+        for (counts, rooms) in [("message", vec![one.to_owned()]), ("mention", vec![])] {
+            *everyone.lock().unwrap() = counts;
+            generation.send_modify(|at| *at += 1);
+            assert_eq!(ordinary(&mut rx, &keys).await, Some(rooms));
+            let room = client.get_room(one).expect("the room");
+            assert_eq!(
+                Some(levels.mentions(&room).await),
+                room_mentions_named(counts)
+            );
+        }
+        assert_eq!(told(&mut rx, &keys).await, None, "the levels stay");
 
         // A room joined, one that says it is in a space the account is not in.
         let parent = Raw::<AnySyncStateEvent>::from_json_string(

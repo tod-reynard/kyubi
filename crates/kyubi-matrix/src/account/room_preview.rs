@@ -825,6 +825,7 @@ impl Held {
             time: Some(event.time),
             face,
             mention: false,
+            everyone: false,
             edited,
             reply: event
                 .answers

@@ -30,6 +30,8 @@ use eyeball_im::VectorDiff;
 use futures_util::{FutureExt as _, StreamExt as _};
 use kyubi_core::attachment::AttachmentPermit;
 use kyubi_core::key_pool::{RowAction, needs_confirmation};
+use kyubi_core::levels::everyone::{RoomMentions, own_mentions};
+use kyubi_core::levels::quoted::less_quoted;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::{ReceiptGoes, SendPermit};
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
@@ -47,6 +49,7 @@ use matrix_sdk::ruma::events::{
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
+use matrix_sdk_base::read_receipts::ReadReceipts;
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
 use matrix_sdk_ui::timeline::thread_list_service::{
     ThreadListItem, ThreadListItemEvent, ThreadListPaginationState, ThreadListService,
@@ -63,6 +66,8 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy, BusyGuard, PAGE, PageAnswer, SendError, goes_first};
 use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
+use super::everyone::{self, MentionMarks, Part};
+use super::levels::Levels;
 use super::long_messages::Composed;
 use super::mentions::DraftText;
 use super::own_reads;
@@ -115,17 +120,49 @@ pub struct ThreadInfo {
     /// Whether someone mentioned the user in it, at any time (D53).
     pub mentioned: bool,
     /// Its unread counts (MSC3773).
-    pub counts: UnreadCounts,
+    pub counts: Counts,
+}
+
+/// The unread counts of a room outside its threads, or of a thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counts {
+    /// As matrix-sdk has them, every mention of the room (`@room`) counted, but
+    /// for the mentions that a message only quotes (D509).
+    pub unread: UnreadCounts,
+    /// How many of the mentions are to everyone in the room alone (D506).
+    pub everyone: u64,
+}
+
+impl Counts {
+    /// Nothing unread.
+    pub const NONE: Self = Self {
+        unread: UnreadCounts {
+            messages: 0,
+            notifications: 0,
+            mentions: 0,
+        },
+        everyone: 0,
+    };
+
+    /// The counts where `@room` counts as `setting` (NL-11).
+    #[must_use]
+    pub fn by(self, setting: RoomMentions) -> UnreadCounts {
+        UnreadCounts {
+            mentions: own_mentions(setting, self.unread.mentions, self.everyone),
+            ..self.unread
+        }
+    }
 }
 
 impl ThreadInfo {
-    /// The core's facts of the thread.
-    pub fn facts(&self) -> ThreadFacts {
+    /// The core's facts of the thread, in a room where `@room` counts as
+    /// `setting`.
+    pub fn facts(&self, setting: RoomMentions) -> ThreadFacts {
         ThreadFacts {
             subscription: self.subscription,
             participated: self.participated,
             mentioned: self.mentioned,
-            counts: self.counts,
+            counts: self.counts.by(setting),
         }
     }
 }
@@ -136,9 +173,10 @@ impl std::fmt::Debug for ThreadInfo {
             .field("subscription", &subscription_name(self.subscription))
             .field("participated", &self.participated)
             .field("mentioned", &self.mentioned)
-            .field("unread", &self.counts.messages)
-            .field("notifications", &self.counts.notifications)
-            .field("mentions", &self.counts.mentions)
+            .field("unread", &self.counts.unread.messages)
+            .field("notifications", &self.counts.unread.notifications)
+            .field("mentions", &self.counts.unread.mentions)
+            .field("everyone", &self.counts.everyone)
             .finish()
     }
 }
@@ -209,7 +247,7 @@ pub enum ListUpdate {
     Paging(Paging),
     /// The room's main timeline's unread counts, read again: the room
     /// badge's other input (TH-6).
-    Main(UnreadCounts),
+    Main(Counts),
     /// A page could not be loaded.
     Failed,
 }
@@ -578,6 +616,11 @@ pub(crate) struct ThreadMemory {
     /// custom values unencrypted.
     key: Arc<StoreKey>,
     memory: Arc<Mutex<Option<Memory>>>,
+    /// What `@room` counts as in each room (D506); `None` for a mention
+    /// everywhere.
+    levels: Option<Levels>,
+    /// Whether the client counts threads apart from their room.
+    threaded: bool,
 }
 
 impl ThreadMemory {
@@ -586,6 +629,38 @@ impl ThreadMemory {
             client,
             key,
             memory: Arc::new(Mutex::new(None)),
+            levels: None,
+            threaded: true,
+        }
+    }
+
+    /// The unread counts that `receipts` holds of a part of `room`, and how
+    /// many of the mentions are to everyone alone (D506).
+    async fn counts(&self, room: &Room, part: Part<'_>, receipts: &ReadReceipts) -> Counts {
+        let not_own = everyone::count(room, part, receipts).await;
+        Counts {
+            unread: UnreadCounts {
+                messages: receipts.num_unread,
+                notifications: receipts.num_notifications,
+                mentions: less_quoted(receipts.num_mentions, not_own.quoted),
+            },
+            everyone: not_own.everyone,
+        }
+    }
+
+    /// Those of `room` outside its threads.
+    async fn main_counts(&self, room: &Room) -> Counts {
+        let part = Part::Room {
+            threaded: self.threaded,
+        };
+        self.counts(room, part, &room.read_receipts()).await
+    }
+
+    /// What `@room` counts as in `room`.
+    async fn room_mentions(&self, room: &Room) -> RoomMentions {
+        match &self.levels {
+            Some(levels) => levels.mentions(room).await,
+            None => RoomMentions::Mention,
         }
     }
 
@@ -743,6 +818,15 @@ impl Threads {
     #[must_use]
     pub fn with_settings(mut self, acct: AcctId, lookups: Option<RoomSettingsLookups>) -> Self {
         self.settings = lookups.map(|l| (acct.to_string(), l));
+        self
+    }
+
+    /// Reads what `@room` counts as in each room from `levels` (D506).
+    /// `threaded` says whether the client counts threads apart.
+    #[must_use]
+    pub(crate) fn with_levels(mut self, levels: Levels, threaded: bool) -> Self {
+        self.memory.levels = Some(levels);
+        self.memory.threaded = threaded;
         self
     }
 
@@ -1010,6 +1094,7 @@ impl Threads {
             memory: self.memory.clone(),
             events: self.events.clone(),
             read_by: ReadBy::new(self.keys.clone(), None),
+            mention_marks: MentionMarks::default(),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
         self.timelines.insert(
@@ -1746,23 +1831,16 @@ async fn read_info(
     let counts = match client.event_cache() {
         Some(cache) => match cache.thread_info(&room_id, root).await {
             Ok(Some(info)) => {
-                let read = info.read_receipts;
-                let known = read.latest_active.as_ref().map(|known| &*known.event_id);
-                own_reads::thread_counts(room, root, known)
-                    .await
-                    .unwrap_or(UnreadCounts {
-                        messages: read.num_unread,
-                        notifications: read.num_notifications,
-                        mentions: read.num_mentions,
-                    })
+                let read = own_reads::thread_record(room, root, info.read_receipts).await;
+                memory.counts(room, Part::Thread(root), &read).await
             }
-            Ok(None) | Err(_) => no_counts(),
+            Ok(None) | Err(_) => Counts::NONE,
         },
-        None => no_counts(),
+        None => Counts::NONE,
     };
     let seen = Remembered {
         participated: own_root || own_reply,
-        mentioned: counts.mentions > 0,
+        mentioned: counts.by(memory.room_mentions(room).await).mentions > 0,
     };
     let held = if seen == Remembered::default() {
         memory.get(&room_id, root).await
@@ -1813,23 +1891,6 @@ fn reply_text(reply: &AnySyncTimelineEvent) -> String {
             SyncMessageLikeEvent::Original(sticker),
         )) => sticker.content.body.clone(),
         _ => String::new(),
-    }
-}
-
-fn no_counts() -> UnreadCounts {
-    UnreadCounts {
-        messages: 0,
-        notifications: 0,
-        mentions: 0,
-    }
-}
-
-/// A room's main-timeline unread counts.
-fn main_counts(room: &Room) -> UnreadCounts {
-    UnreadCounts {
-        messages: room.num_unread_messages(),
-        notifications: room.num_unread_notifications(),
-        mentions: room.num_unread_mentions(),
     }
 }
 
@@ -1971,8 +2032,9 @@ impl ForwardList {
         }
         if !self.send(ListUpdate::Entries(vec![VectorDiff::Reset {
             values: shown.clone(),
-        }])) || !self.send(ListUpdate::Main(main_counts(&self.sdk_room)))
-        {
+        }])) || !self.send(ListUpdate::Main(
+            self.memory.main_counts(&self.sdk_room).await,
+        )) {
             return;
         }
         let mut stream = std::pin::pin!(stream);
@@ -2031,7 +2093,9 @@ impl ForwardList {
                 if !out.is_empty() && !self.send(ListUpdate::Entries(out)) {
                     break;
                 }
-                if !self.send(ListUpdate::Main(main_counts(&self.sdk_room))) {
+                if !self.send(ListUpdate::Main(
+                    self.memory.main_counts(&self.sdk_room).await,
+                )) {
                     break;
                 }
             }
@@ -2118,6 +2182,8 @@ struct ForwardThread {
     events: mpsc::UnboundedSender<AccountEvent>,
     /// The rows' readers (D185).
     read_by: ReadBy,
+    /// Which rows are to everyone in the room (D506).
+    mention_marks: MentionMarks,
 }
 
 impl ForwardThread {
@@ -2134,6 +2200,7 @@ impl ForwardThread {
             polls.attach(&self.room_id, item, &mut row);
         }
         self.read_by.attach(item, &mut row);
+        self.mention_marks.attach(item, &mut row);
         row
     }
 
@@ -2261,6 +2328,9 @@ impl ForwardThread {
                 .await;
         }
         let mut mirror = items;
+        self.mention_marks
+            .learn(&self.sdk_room, mirror.iter())
+            .await;
         let mut shown: eyeball_im::Vector<TimelineRow> =
             mirror.iter().map(|i| self.convert(i)).collect();
         for item in &mirror {
@@ -2289,6 +2359,8 @@ impl ForwardThread {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
+                    let items = diffs.iter().flat_map(|diff| super::actor::diff_values(diff));
+                    self.mention_marks.learn(&self.sdk_room, items).await;
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in super::actor::diff_values(&diff) {
@@ -2444,6 +2516,7 @@ mod tests {
             seat: Some(seat.clone()),
             sdk_room: fixture.room.clone(),
             read_by: ReadBy::new(keys.clone(), None),
+            mention_marks: crate::account::everyone::MentionMarks::default(),
             keys,
             memory: ThreadMemory::new(fixture.client.clone(), key),
             events,

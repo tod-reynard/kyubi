@@ -1090,7 +1090,7 @@ impl Workspace {
         let itself = SpaceItself {
             space: space.0,
             level: model.map_or(Level::Mentions, |m| labels::level_of(m, space)),
-            badge: labels::counted(entry),
+            badge: labels::counted(model.zip(entry)),
             written: entry
                 .and_then(|e| e.latest.as_ref())
                 .is_some_and(|latest| latest.kind.written()),

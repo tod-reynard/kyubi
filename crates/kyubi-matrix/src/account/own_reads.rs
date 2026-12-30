@@ -285,6 +285,27 @@ fn counted(
     now
 }
 
+/// The SDK's record `read` of the thread `root` of `room`, once the event
+/// kept as read there is read ([`thread_counts`]).
+pub(super) async fn thread_record(
+    room: &Room,
+    root: &EventId,
+    mut read: ReadReceipts,
+) -> ReadReceipts {
+    let known = read.latest_active.as_ref().map(|known| &*known.event_id);
+    let Some(after) = thread_counts(room, root, known).await else {
+        return read;
+    };
+    let thread = ReceiptThread::Thread(root.to_owned());
+    if let Ok(Some(event_id)) = kept(room, &thread).await {
+        read.latest_active = Some(LatestReadReceipt { event_id });
+    }
+    read.num_unread = after.messages;
+    read.num_notifications = after.notifications;
+    read.num_mentions = after.mentions;
+    read
+}
+
 /// What is unread in the thread `root` of `room` after the event kept as
 /// read there, among the events the cache holds, also where the kept one is
 /// not among them any more; `None` where the SDK's own counts hold, since

@@ -1191,6 +1191,27 @@ value in kyubi, and a direct room without either has
 - **What is marked.** A number counts mentions and keywords, a dot says
   that something else is unread; "no unread dot" leaves the dot out and
   "Mute" both. A space sums up the rooms in it, each once.
+- **Messages to everyone** ([D506][dr]). Where a rule for `@room`
+  decided about a message, the actor asks the push rules a second time
+  without the two for `@room`, and the core says which answer counts by
+  `notifications.room_mentions`. matrix-sdk counts `@room` and personal
+  mentions in one number, so `account/everyone.rs` goes over the same
+  events of the event cache as the SDK did, from the newest back to
+  where its count starts, and finds those to everyone alone. Each room
+  and thread reports both numbers, and the core takes one off the other
+  in the window, so a change of the setting shows at once. Like the
+  SDK's number, this one is over the events that are loaded: right after
+  a start that may be the newest few.
+- **Replies of older clients** ([D509][dr]). Before the push rules are
+  asked about a message, the core says where in its `body` the reply's
+  own text begins, and they are asked about a copy that begins there.
+  Whether the reply answers the account is read from the event cache and
+  its store by the answered event's sender; nothing is requested. The
+  same walk that finds the messages to everyone finds those matrix-sdk
+  counted for their quote alone, and the number a room or a thread
+  reports is without them. The row of such a message is no mention. A
+  homeserver goes on counting it in a room without encryption, which the
+  inbox allows for when it compares the two.
 - **What is sent.** Nothing. The level is a setting of this computer,
   sealed for a room or a space (D146), and the push rules are read from
   the local store.
@@ -1214,6 +1235,13 @@ actions and keys are in
 - **The total.** The highlights of a muted room are left out of the
   badge total, and so are those of an account whose timed mute holds.
   Quiet hours take nothing out.
+- **On screen already** ([D508][dr], built 2026-12-26). What would be
+  shown of a message that the user can see is held back last, after the
+  mutes and quiet hours: `kyubi_core::quiet::on_screen` reads which
+  panels the window shows, whether each stands at its newest message,
+  and when the window was last touched. A message is on screen for every
+  account of the profile where one shows it. Dots, numbers and the inbox
+  do not change by it.
 - **"Does this notify?"** answers for a message with what was decided
   when it came, and with the room's level or the push rule that leaves
   it out where nothing was decided; for a room, with what would happen

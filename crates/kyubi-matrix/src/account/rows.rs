@@ -26,6 +26,7 @@ use eyeball_im::VectorDiff;
 use futures_util::{StreamExt as _, stream};
 use kyubi_core::decoding::drawing::declares_drawing;
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
+use kyubi_core::levels::quoted::less_quoted;
 pub use kyubi_core::replied::{QuoteShown, Quoted};
 use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
@@ -54,6 +55,7 @@ use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::drawings::DrawnFor;
 use super::edits::{Replaces, Unsent};
+use super::everyone::{self, NotOwn};
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
@@ -91,8 +93,13 @@ pub struct RoomEntry {
     pub direct: bool,
     /// The room's unread highlights as the account's client counts them
     /// from its read receipts (the SDK's `num_unread_mentions`), which,
-    /// unlike the server's count, covers encrypted rooms.
+    /// unlike the server's count, covers encrypted rooms. Mentions that a
+    /// message only quotes are left out (D509).
     pub highlights: u64,
+    /// How many of `highlights` are messages to everyone in the room that
+    /// name neither the user nor a keyword (D506). What they count as is the
+    /// setting's to say, so they are in both numbers.
+    pub everyone: u64,
     /// The room's unread messages, counted the same way
     /// (`num_unread_messages`).
     pub messages: u64,
@@ -853,6 +860,9 @@ pub struct TimelineRow {
     /// Whether the account's push rules highlight the event: a mention of
     /// the user, the room or one of their words.
     pub mention: bool,
+    /// Whether that is for a mention of the room (`@room`) alone, which may
+    /// count as no mention (D506).
+    pub everyone: bool,
     /// Whether the message was edited.
     pub edited: bool,
     /// The message it replies to, if it is a reply.
@@ -1474,16 +1484,22 @@ const NAMED_AT_ONCE: usize = 16;
 /// (D452), and nothing is asked of the homeserver.
 pub(super) async fn entries(
     keys: &Keys,
+    threaded: bool,
     diffs: Vec<VectorDiff<RoomListItem>>,
 ) -> Vec<VectorDiff<RoomEntry>> {
     let mut items = Vec::new();
     for diff in &diffs {
         diff.clone().map(|item| items.push(item));
     }
-    let mut named: VecDeque<Option<Latest>> = stream::iter(items)
+    let mut read: VecDeque<(Option<Latest>, NotOwn)> = stream::iter(items)
         .map(|item| {
             let keys = keys.clone();
-            async move { latest(&keys, &item).await }
+            async move {
+                let receipts = item.read_receipts();
+                let part = everyone::Part::Room { threaded };
+                let not_own = everyone::count(&item, part, &receipts).await;
+                (latest(&keys, &item).await, not_own)
+            }
         })
         .buffered(NAMED_AT_ONCE)
         .collect()
@@ -1491,14 +1507,20 @@ pub(super) async fn entries(
     // The same changes are gone through in the same order as above.
     diffs
         .into_iter()
-        .map(|diff| diff.map(|item| entry(keys, &item, named.pop_front().flatten())))
+        .map(|diff| {
+            diff.map(|item| {
+                let (latest, not_own) = read.pop_front().unwrap_or_default();
+                entry(keys, &item, latest, not_own)
+            })
+        })
         .collect()
 }
 
-/// Converts a room-list item, with its `latest` message. A direct room with
+/// Converts a room-list item, with its `latest` message and how many of its
+/// mentions are not the user's own. A direct room with
 /// one other person and no avatar of its own has theirs, as its name is
 /// theirs.
-fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry {
+fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>, not_own: NotOwn) -> RoomEntry {
     let avatar = item
         .avatar_url()
         .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
@@ -1512,7 +1534,8 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry 
             .cached_display_name()
             .map_or_else(String::new, |name| name.to_string()),
         direct,
-        highlights: item.num_unread_mentions(),
+        highlights: less_quoted(item.num_unread_mentions(), not_own.quoted),
+        everyone: not_own.everyone,
         messages: item.num_unread_messages(),
         notifications: item.num_unread_notifications(),
         membership,
@@ -1531,7 +1554,7 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry 
 /// The entry of a room the account is out of, which the room list has no
 /// more, as the client's store has the room (D438).
 pub(super) fn out_entry(keys: &Keys, room: Room) -> RoomEntry {
-    entry(keys, &RoomListItem::from(room), None)
+    entry(keys, &RoomListItem::from(room), None, NotOwn::default())
 }
 
 /// A room-list item's [`RoomActivity`], with the room's key.
@@ -2119,6 +2142,7 @@ pub fn row(
             time: None,
             face: Face::default(),
             mention: false,
+            everyone: false,
             edited: false,
             reply: None,
             reactions: Vec::new(),
@@ -2216,6 +2240,7 @@ pub fn row(
         time: Some(u64::from(event.timestamp().0)),
         face,
         mention: event.is_highlighted(),
+        everyone: false,
         edited: edited(event.content()),
         reply: reply(keys, room, event.content()).map(Arc::new),
         reactions: reactions(keys, event),

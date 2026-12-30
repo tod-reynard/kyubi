@@ -105,7 +105,7 @@ fn it_locks_when_nobody_is_there(cx: &mut TestAppContext) {
     // machine's, which is told to have gone on.
     let pass = |secs: u64, cx: &mut VisualTestContext| {
         stage.update(cx, |stage, _| {
-            stage.idle.touched.set(Some(Touched {
+            stage.idle.touched.0.set(Some(Touched {
                 at: Instant::now(),
                 clock: SystemTime::now() - Duration::from_secs(secs),
             }));
@@ -130,7 +130,7 @@ fn it_locks_when_nobody_is_there(cx: &mut TestAppContext) {
 fn it_waits_for_ever_unless_told(cx: &mut TestAppContext) {
     let (stage, asked, cx) = kept_in(SecretStore::Passphrase, "{}", true, cx);
     stage.update(cx, |stage, _| {
-        stage.idle.touched.set(Some(Touched {
+        stage.idle.touched.0.set(Some(Touched {
             at: Instant::now(),
             clock: SystemTime::UNIX_EPOCH,
         }));

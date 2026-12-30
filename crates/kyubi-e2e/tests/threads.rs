@@ -17,6 +17,7 @@
 
 use std::time::Duration;
 
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::thread_rules::{self, Subscription};
 use kyubi_e2e_peer::Peer;
 
@@ -321,12 +322,12 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
     // remembered once seen (D53), so it counts in the badge.
     kyubi
         .until("the thread's unread facts", |k| {
-            thread_info(k, thread).is_some_and(|i| i.counts.messages > 0 && i.mentioned)
+            thread_info(k, thread).is_some_and(|i| i.counts.unread.messages > 0 && i.mentioned)
         })
         .await;
     let info = thread_info(&kyubi, thread).expect("facts");
-    let badge = thread_rules::thread_badge(info.facts());
-    assert!(badge.count >= info.counts.mentions);
+    let badge = thread_rules::thread_badge(info.facts(RoomMentions::Mention));
+    assert!(badge.count >= info.counts.unread.mentions);
 
     // Reply in the thread: the SDK adds the `m.thread` relation.
     let own_body = format!("kyubi's reply {}", fixture.run_id);
@@ -398,7 +399,7 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
     assert!(found.is_some(), "kyubi-a's receipt carries the thread's ID");
     kyubi
         .until("the thread read", |k| {
-            thread_info(k, thread).is_some_and(|i| i.counts.messages == 0)
+            thread_info(k, thread).is_some_and(|i| i.counts.unread.messages == 0)
         })
         .await;
 

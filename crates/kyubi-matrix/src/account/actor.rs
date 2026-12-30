@@ -86,6 +86,7 @@ use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
+use super::everyone::MentionMarks;
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::file_facts::{FileAnswer, FileLooks, FileWant, OlderPhotos, OlderPhotosAsk};
@@ -1383,6 +1384,10 @@ pub enum AccountEvent {
     /// comes before the change's answer. An account started without a lookup
     /// route reports none.
     Levels(Vec<(RoomKey, RoomLevel)>),
+    /// The joined rooms where a message to everyone (`@room`) is an ordinary
+    /// one (D506), when the account starts and when that changed; in any
+    /// other it is a mention. It comes as [`Self::Levels`] does.
+    RoomMentions(Vec<RoomKey>),
     /// Whether the account's own level is `mute` (D504), when that changed;
     /// it is not until this says so. [`Self::Levels`] has what it does to
     /// the joined rooms; this is for what has no level, an invitation.
@@ -1627,6 +1632,13 @@ pub trait AccountHandle: Send + Sync {
     fn shared_room(&self, _room: RoomKey) -> Option<u64> {
         None
     }
+
+    /// The number the root of thread `thread` of this account has as an event
+    /// for every account of its profile (D508). None before its actor runs
+    /// and for a thread it does not know.
+    fn shared_root(&self, _thread: ThreadKey) -> Option<u64> {
+        None
+    }
 }
 
 /// What an actor's keys name: its rooms, people, threads, files and devices.
@@ -1746,6 +1758,12 @@ impl AccountHandle for ActorHandle {
     fn shared_room(&self, room: RoomKey) -> Option<u64> {
         let ids = self.numbers.0.get()?;
         self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
+
+    fn shared_root(&self, thread: ThreadKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        let (room, root) = self.table.threads.root(thread)?;
+        Some(ids.event(&room, &root).id)
     }
 }
 
@@ -2220,6 +2238,8 @@ pub async fn start_prepared(
         }
         .instrument(span.clone()),
     ));
+    // Whether the client counts a room without its threads.
+    let threaded = !matches!(options.threading, Threading::Off);
     // The room list: every room not left, in the SDK's order.
     let list_events = events.clone();
     let list_keys = keys.clone();
@@ -2234,7 +2254,7 @@ pub async fn start_prepared(
                     diff.clone()
                         .map(|item| activity.push(rows::activity(&list_keys, &item)));
                 }
-                let diffs = rows::entries(&list_keys, diffs).await;
+                let diffs = rows::entries(&list_keys, threaded, diffs).await;
                 let _sent = list_events.send(AccountEvent::Activity(activity));
                 if list_events.send(AccountEvent::Rooms(diffs)).is_err() {
                     break;
@@ -2284,6 +2304,7 @@ pub async fn start_prepared(
             client.clone(),
             Arc::clone(&spaces),
             keys.clone(),
+            threaded,
             events.clone(),
             tab_choices,
         )
@@ -2591,7 +2612,8 @@ pub async fn start_prepared(
     .with_seat(seat.clone())
     .with_numbers(options.notify.clone())
     .with_kept(Some(kept.clone()))
-    .with_settings(acct, options.room_settings.clone());
+    .with_settings(acct, options.room_settings.clone())
+    .with_levels(levels.clone(), threaded);
     let drafts = DraftStore::new(
         client.clone(),
         keys.clone(),
@@ -3020,12 +3042,13 @@ fn permitted_user(
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
 /// the tab changes and when the space graph does, since the rooms outside
 /// any space and a space's children both depend on it. Starts on
-/// [`Tab::Outside`].
+/// [`Tab::Outside`]. `threaded` says whether the client counts threads apart.
 async fn browse_tabs(
     list: matrix_sdk_ui::room_list_service::RoomList,
     client: Client,
     spaces: Arc<SpaceService>,
     keys: Keys,
+    threaded: bool,
     events: mpsc::UnboundedSender<AccountEvent>,
     mut choices: mpsc::UnboundedReceiver<Tab>,
 ) {
@@ -3053,7 +3076,7 @@ async fn browse_tabs(
         tokio::select! {
             diffs = stream.next() => {
                 let Some(diffs) = diffs else { break };
-                let diffs = rows::entries(&keys, diffs).await;
+                let diffs = rows::entries(&keys, threaded, diffs).await;
                 if events.send(AccountEvent::TabRooms { tab, diffs }).is_err() {
                     break;
                 }
@@ -5481,6 +5504,7 @@ impl Actor {
             seat: self.seat.clone(),
             polls: self.polls.watch(),
             read_by: ReadBy::new(self.keys.clone(), Some(roots.clone())),
+            mention_marks: MentionMarks::default(),
             roots,
             typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
@@ -6798,6 +6822,8 @@ struct Forward {
     roots: Roots,
     /// The rows' readers (D185).
     read_by: ReadBy,
+    /// Which rows are to everyone in the room (D506).
+    mention_marks: MentionMarks,
     /// Says who types in the room (D186).
     typists: Arc<Typists>,
     /// The room's pinned events, which mark their rows; kept up to date
@@ -6949,6 +6975,7 @@ impl Forward {
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
         self.read_by.attach(item, &mut row);
+        self.mention_marks.attach(item, &mut row);
         if let Some(id) = item.as_event().and_then(|e| e.event_id()) {
             if let Some(earlier) = self.keys.carry(self.room, id, row.key) {
                 self.carried
@@ -7074,6 +7101,9 @@ impl Forward {
         // And what the account may redact, which the power levels say.
         let mut rights = RightsWatch::new(self.sdk_room.clone(), self.room, self.events.clone());
         let mut mirror = items;
+        self.mention_marks
+            .learn(&self.sdk_room, mirror.iter())
+            .await;
         let mut shown: eyeball_im::Vector<TimelineRow> =
             mirror.iter().map(|i| self.convert(i)).collect();
         for item in &mirror {
@@ -7114,6 +7144,8 @@ impl Forward {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
                     let reset = resets_list(&diffs);
+                    let items = diffs.iter().flat_map(|diff| diff_values(diff));
+                    self.mention_marks.learn(&self.sdk_room, items).await;
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in diff_values(&diff) {

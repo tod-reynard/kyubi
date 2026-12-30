@@ -149,6 +149,11 @@ impl Rests {
         self.window_active = active;
     }
 
+    /// Whether the window is the one the user is in.
+    pub(super) const fn is_active(&self) -> bool {
+        self.window_active
+    }
+
     /// The profile is being disconnected: nothing connects any more.
     pub(super) fn leave(&mut self) {
         self.left = true;

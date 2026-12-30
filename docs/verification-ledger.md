@@ -56175,25 +56175,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Effort**: one session, with Verus in its own container. One run of
   the module by itself, of 128 seconds with the dependencies' build: 5
   verified and 3 errors, all postconditions of the two stubs and of
-  `lemma_nl11_the_number_is_of_the_messages`. As frozen again: 5 verified
-  and 4 errors, all postconditions of the three stubs and of the same
-  lemma, in 98 seconds.
+  `lemma_nl11_the_number_is_of_the_messages`. As frozen again: 5
+  verified and 4 errors, all postconditions of the three stubs and of
+  the same lemma, in 98 seconds.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
 - **Second statements**: NL-10: the literal clauses of `weigh` and
-  `lemma_nl10_a_message_to_everyone_in_values`. NL-11: the literal clauses
-  of `counted_for_everyone` and `own_mentions`,
+  `lemma_nl10_a_message_to_everyone_in_values`. NL-11: the literal
+  clauses of `counted_for_everyone` and `own_mentions`,
   `lemma_nl11_only_what_was_counted_is_taken_off` and
   `lemma_nl11_the_number_is_of_the_messages`.
 
 - **Mutants** (planned, each to be put into the body and the
   specification function together): NL-10, the setting not looked at; a
   message with a keyword as well taken as one to everyone alone; the
-  answer without `@room` taken for a message no such rule matched. NL-11,
-  the messages to everyone taken off while `@room` is a mention. Slips
-  in the body alone: `everyone` true only where `@room` is ordinary; a
-  difference that wraps.
+  answer without `@room` taken for a message no such rule matched.
+  NL-11, the messages to everyone taken off while `@room` is a mention.
+  Slips in the body alone: `everyone` true only where `@room` is
+  ordinary; a difference that wraps.
 
 - **Second check**: missing: an open item of `TODO.md` ("The property
   test of the notification levels").
@@ -56224,6 +56224,64 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: for the prover: the lemma of NL-11 needs an induction over
   the messages, with `drop_last` and the filter of a `push`.
+
+### 2026-12-26, Messages to everyone in a room, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-10 and NL-11, in `kyubi-core::levels::everyone`, against the spec
+  frozen in the entry above. Proved: the whole contracts of the three
+  exec functions and the three lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audit, as in the entry
+  above. The proof: `claude-opus-5-6`, in the verus-prover's role, by
+  the session that wrote the specification and builds the setting, at a
+  reasoning-effort setting of 8. Specifier and prover are one here.
+
+- **Size**: three exec bodies of 13 lines without a proof hint, an
+  induction of 14 lines for `lemma_nl11_the_number_is_of_the_messages`,
+  and one new private lemma, `lemma_nl11_within`.
+
+- **Effort**: one session. 10 of the module verified by itself, with 0
+  errors, in about two minutes, the dependencies' build included.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: all that the entry above plans were run, and one more:
+  `counted_for_everyone` without asking whether matrix-sdk had counted
+  the message. The wrong rules were put into the body and the
+  specification function together, the two slips into the body alone,
+  and those in different functions shared a run. Verus rejected every
+  one, by a literal clause of the function; `weigh`'s wrong settings
+  also by the lemma of NL-10 in values, and the one more also by both
+  lemmas of NL-11. None survived.
+
+- **Second check**: missing, as in the entry above. Beside it, a test of
+  `kyubi-matrix` compares the counted messages with matrix-sdk's own
+  number, message by message.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement changed with the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 117's *Not proved* lists.
+
+- **Notes**: `filter` is not unfolded by default: the induction needs
+  `reveal(Seq::filter)`.
 
 ### 2026-12-26, What a reply quotes, not verified
 
@@ -56297,6 +56355,68 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `remove_plain_reply_fallback` (ruma-events 0.36.0), which the timeline
   shows a reply without.
 
+### 2026-12-26, What a reply quotes, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-13 and NL-14, in `kyubi-core::levels::quoted`, against the spec
+  frozen in the entry above. Proved: the whole contracts of the three
+  exec functions and the three lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audit, as in the entry
+  above. The proof: `claude-opus-5-6`, in the verus-prover's role, by
+  the session that wrote the specification and builds the change, at a
+  reasoning-effort setting of 8. Specifier and prover are one here.
+
+- **Size**: nine exec functions, six of them private, with five loops,
+  and four private lemmas beside the three of the specification.
+
+- **Effort**: one session, three runs of the module by itself. The first
+  left two errors: a loop that had lost what the quoted name is, and the
+  recursion of `spec_next_line` at the last character. The last: 26
+  verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: all that the entry above plans were run, each wrong rule
+  in the body and the specification function together, and those in
+  different functions sharing a run. Verus rejected every one. Literal
+  clauses rejected seven of them: the quoted ID alone, a reply that
+  names whom it mentions, the empty line kept, a quote without a cut,
+  `@room` first, a message that is no reply, and the difference that
+  wraps. Only `lemma_nl13_an_answer_in_values` rejected the two about an
+  answered message that is not known. The first line alone was rejected
+  by a private lemma of the proof, and by a literal clause once that
+  lemma was bent to match.
+
+- **Second check**: missing for the core functions by themselves, as in
+  the entry above. Beside it, a test of `kyubi-matrix` puts fifteen
+  kinds of message through matrix-sdk and its push rules and compares
+  the numbers, the rows and what notifies with what each message is.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement changed with the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 117's *Not proved* lists.
+
+- **Notes**: the lemma in values needs `reveal_strlit` for each text,
+  and `lemma_one_end`, by which any end that fits is the end.
+
 ### 2026-12-26, The icon of a room's level, not verified
 
 - **Component and properties**:
@@ -56360,6 +56480,48 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-26, The icon of a room's level, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-12, `room_sign` of `kyubi-core::levels::sign`
+  ([D507](architecture.md#decision-records)), against the spec of the
+  entry above, which the proof did not change.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit of the spec, `claude-fable-5-2`, in
+  the verus-auditor's role: nothing wrong, and two gaps in the second
+  statement closed before the freeze. The body, `claude-opus-5-6`, by
+  the session that draws the icons (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8.
+
+- **Size**: one exec function of 15 lines, no proof hints.
+
+- **Effort**: one run, about two minutes: `levels::sign` 3 verified, 0
+  errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: all six rejected. In the body and the specification
+  function together: a level from another client not shown; the default
+  of direct messages shown; a room silenced from outside without an
+  icon; a timed mute that leaves the level's icon; quiet drawn as
+  mentions. In the body alone: none for a room whose level is not known,
+  though a timed mute holds.
+
+- **Second check**: `a_row_shows_the_level_its_room_sets`
+  (`quiet_tests.rs`) names the icon of each level from the rule's words,
+  through the room list. The property test of the whole component is
+  still an open item of `TODO.md`.
+
+- **Human help**: none with the proof.
+
+- **Unsupported features met**: none.
+
 ### 2026-12-26, Messages that are on screen already, not verified
 
 - **Component and properties**:
@@ -56412,6 +56574,45 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Human help**: the owner's words behind D508; none with the
   specification.
+
+- **Unsupported features met**: none.
+
+### 2026-12-26, Messages that are on screen already, verified
+
+- **Component and properties**:
+  [101. Quiet and its reasons](verification.md#101-quiet-and-its-reasons),
+  QT-13 and QT-14, `on_screen` and `unless_seen` of
+  `kyubi-core::quiet::on_screen`
+  ([D508](architecture.md#decision-records)), against the spec of the
+  entry above, which the proof did not change.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, by the session that builds
+  the change (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. The audit of the spec is told in the
+  entry above.
+
+- **Size**: two exec functions and two helpers of theirs, one loop.
+
+- **Effort**: failed runs before the last: the loop's invariant did not
+  carry that somebody is at the window, and the found panel had to be
+  named as an element of the window's panels, as in the lemmas. Then
+  `quiet::on_screen` 10 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: all nine of the entry above rejected.
+
+- **Second check**: the tests of `view_tests/sight.rs` name what is told
+  and what is not from the rule's words, through the notifier, with a
+  room in front, tabs, a thread, a dialog, another program in front and
+  time without a key.
+
+- **Human help**: none with the proof.
 
 - **Unsupported features met**: none.
 

@@ -1240,6 +1240,7 @@ pub(crate) mod facts {
             ("notifications.quiet_days", json!(["monday"])),
             ("notifications.quiet_whole_days", json!([])),
             ("notifications.level", json!("mentions")),
+            ("notifications.room_mentions", json!("mention")),
             ("notifications.direct_level", json!("all")),
             ("notifications.show_encrypted_text", json!(true)),
             ("notifications.show_room", json!(false)),
@@ -1254,7 +1255,7 @@ pub(crate) mod facts {
         let request = match request {
             RoomRequest::Rooms(lookup) => {
                 let level = RoomsOwn {
-                    value: values["notifications.level"].clone(),
+                    value: values[lookup.key.as_str()].clone(),
                     own: false,
                     locked: false,
                 };
@@ -1696,6 +1697,123 @@ pub(crate) mod facts {
             }
             assert_eq!(heard, expected, "{level}, {more}");
         }
+    }
+
+    /// D506: a message to everyone is reported as a mention or as an ordinary
+    /// message, as the setting says, and as one to everyone alone. One that
+    /// names the account too is a mention either way.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_to_everyone_counts_as_the_setting_says() {
+        let said = |name: &str, mentions: Value| -> Raw<AnySyncTimelineEvent> {
+            serde_json::from_value(json!({
+                "type": "m.room.message", "event_id": format!("${name}:hs.test"),
+                "sender": SENDER, "origin_server_ts": 1_000,
+                "content": { "msgtype": "m.text", "body": name, "m.mentions": mentions },
+            }))
+            .expect("a raw event")
+        };
+        let plain = ("plain", false, false);
+        let both = ("both", true, false);
+        for (level, setting, expected) in [
+            ("mentions", "mention", vec![("all", true, true), both]),
+            ("mentions", "message", vec![both]),
+            ("all", "message", vec![plain, ("all", false, true), both]),
+            ("mute", "mention", vec![]),
+        ] {
+            let server = Server::new().await;
+            let ids = ProfileIds::default();
+            let mut values = values_at(level);
+            values.insert("notifications.room_mentions", json!(setting));
+            let (client, mut rx) = account(&server, &ids, Some(lookups(values)), synced()).await;
+            // Without it the SDK takes nobody to have the power to do so.
+            let create = state(json!({
+                "type": "m.room.create", "state_key": "", "event_id": "$create:hs.test",
+                "sender": SENDER, "origin_server_ts": 0,
+                "content": { "creator": SENDER, "room_version": "10" },
+            }));
+            let power = state(json!({
+                "type": "m.room.power_levels", "state_key": "", "event_id": "$power:hs.test",
+                "sender": SENDER, "origin_server_ts": 0, "content": { "users": { SENDER: 100 } },
+            }));
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_state_event(create)
+                        .add_state_event(power)
+                        .add_timeline_event(said("plain", json!({})))
+                        .add_timeline_event(said("all", json!({ "room": true })))
+                        .add_timeline_event(said(
+                            "both",
+                            json!({ "room": true, "user_ids": [OWN] }),
+                        )),
+                )
+                .await;
+            let mut heard = Vec::new();
+            while let Some(facts) = next(&mut rx).await {
+                assert_eq!(facts.loud, facts.push_highlight);
+                heard.push((facts.body, facts.push_highlight, facts.everyone));
+            }
+            let heard: Vec<_> = heard.iter().map(|(b, h, e)| (b.as_str(), *h, *e)).collect();
+            assert_eq!(heard, expected, "{level} {setting}");
+        }
+    }
+
+    /// D509 (B505): a reply from a client that quotes the answered message in
+    /// the text, and does not say whom it mentions, notifies as a mention
+    /// where it answers the account, and not where it answers somebody whose
+    /// user ID holds the account's name.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reply_to_a_namesake_is_no_mention() {
+        let server = Server::new().await;
+        let ids = ProfileIds::default();
+        let route = Some(at_level("mentions"));
+        let (client, mut rx) = account(&server, &ids, route, synced()).await;
+        let own = client.user_id().expect("logged in");
+        let mut rules = serde_json::to_value(Ruleset::server_default(own)).expect("the defaults");
+        rules["content"] = json!([{
+            "rule_id": ".m.rule.contains_user_name", "default": true, "enabled": true,
+            "pattern": own.localpart(), "actions": ["notify", { "set_tweak": "highlight" }],
+        }]);
+        let rules = json!({ "type": "m.push_rules", "content": { "global": rules } });
+        server
+            .mock_sync()
+            .ok_and_run(&client, |builder| {
+                builder.add_custom_global_account_data(rules);
+            })
+            .await;
+        let namesake = format!("@{}:other.test", own.localpart());
+        let event = |sender: &str, name: &str, content: Value| -> Raw<AnySyncTimelineEvent> {
+            serde_json::from_value(json!({
+                "type": "m.room.message", "event_id": format!("${name}:hs.test"),
+                "sender": sender, "origin_server_ts": 1_000, "content": content,
+            }))
+            .expect("a raw event")
+        };
+        let text = |body: &str| json!({ "msgtype": "m.text", "body": body });
+        let reply = |to: &str, author: &str, body: &str| {
+            let mut content = text(&format!("> <{author}> tea?\n\n{body}"));
+            content["m.relates_to"] =
+                json!({ "m.in_reply_to": { "event_id": format!("${to}:hs.test") } });
+            content
+        };
+        let to_namesake = reply("theirs", &namesake, "to the namesake");
+        let to_own = reply("mine", own.as_str(), "to the account");
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_timeline_event(event(own.as_str(), "mine", text("tea?")))
+                    .add_timeline_event(event(&namesake, "theirs", text("tea?")))
+                    .add_timeline_event(event(SENDER, "first", to_namesake))
+                    .add_timeline_event(event(SENDER, "second", to_own)),
+            )
+            .await;
+        let told = next(&mut rx).await.expect("the answer notifies");
+        assert!(told.push_highlight && told.body.contains("to the account"));
+        assert!(next(&mut rx).await.is_none(), "the other does not");
     }
 
     /// The states of a room list whose first sync has completed, and
@@ -2300,8 +2418,9 @@ pub(crate) mod facts {
         let root = ids.event(room(), event_id!("$root:hs.test"));
         let first = next(&mut rx).await.expect("the root is reported");
         assert_eq!((first.event, first.at, first.root), (root, 1_000, None));
+        assert_eq!(first.in_thread, None);
         let reply = next(&mut rx).await.expect("the reply is reported");
-        assert_eq!(reply.root, Some(root));
+        assert_eq!((reply.root, reply.in_thread), (Some(root), Some(root)));
 
         let receipts = EventFactory::new()
             .read_receipts()

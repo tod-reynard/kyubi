@@ -71,6 +71,7 @@ fn room(key: u64, name: &str, address: &str) -> RoomEntry {
         name: name.to_owned(),
         direct: false,
         highlights: 0,
+        everyone: 0,
         space: false,
         encrypted: true,
         topic: None,

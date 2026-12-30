@@ -30,6 +30,8 @@ use kyubi_core::inbox::look::{
     trusted_count, unread_events,
 };
 use kyubi_core::layout::AcctRef;
+use kyubi_core::levels::everyone::RoomMentions;
+use kyubi_core::levels::quoted::Counted;
 use kyubi_core::notify::{EventFacts, RoomEncryption, counts_as_encrypted, thread_rules_apply};
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::event_cache::RoomEventCache;
@@ -45,7 +47,9 @@ use tokio::time::Instant;
 use super::Threading;
 use super::actor::AccountEvent;
 use super::counts::{self, Rules};
+use super::everyone::Matches;
 use super::late_keys::is_encrypted;
+use super::levels;
 use super::mark_read::thread_root;
 use super::missed::flagged;
 use super::notify::{self, NotifyFacts, ReadPart, Told, Watch, event_time};
@@ -208,6 +212,9 @@ struct Met {
     listed: bool,
     /// Whether the push rules highlight it.
     highlight: bool,
+    /// Whether it is a message to everyone that the homeserver counts as a
+    /// mention though it is an ordinary one here (D506).
+    called: bool,
 }
 
 impl Met {
@@ -244,6 +251,7 @@ impl Met {
             event: Some(event),
             listed: false,
             highlight: false,
+            called: false,
         })
     }
 }
@@ -365,6 +373,18 @@ async fn settled(cache: &RoomEventCache, event: &EventId, until: Instant) -> boo
             return false;
         }
         tokio::time::sleep(LOOK_AGAIN).await;
+    }
+}
+
+/// Whether `event` is a message that the homeserver counts as a mention and
+/// kyubi does not: one to everyone that is an ordinary one in `room` (D506),
+/// or one that only quotes the user's name (D509).
+async fn called(watch: &Watch, room: &Room, event: &Raw<AnySyncTimelineEvent>) -> bool {
+    let matches = levels::matches(room, event).await;
+    match matches.map(Matches::counted_by_the_server) {
+        Some(Counted::Quote) => true,
+        Some(Counted::Everyone) => watch.levels.mentions(room).await == RoomMentions::Ordinary,
+        Some(Counted::Own | Counted::Not) | None => false,
     }
 }
 
@@ -570,6 +590,7 @@ impl Walk {
                 let Some(arrived) = flagged(&self.room, &event).await else {
                     continue;
                 };
+                met.called = called(watch, &self.room, &arrived.event).await;
                 let sent = event_time(&arrived.event);
                 let facts = notify::facts(watch, &arrived, &self.room, sent).await;
                 if is_encrypted(&arrived.event) && !matches!(facts, Err(Told::Done)) {
@@ -609,14 +630,15 @@ impl Walk {
             }
         }
         let since = self.since();
-        let found = || {
+        let found = |counts: fn(&Met) -> bool| {
             let later = unread.events.iter().filter(|at| **at >= since);
-            later
-                .filter_map(|at| self.met.get(*at))
-                .filter(|met| met.listed)
+            let met = later.filter_map(|at| self.met.get(*at));
+            met.filter(|met| counts(met)).count() as u64
         };
-        self.look.found = found().count() as u64;
-        self.look.mentions = found().filter(|met| met.highlight).count() as u64;
+        self.look.found = found(|met| met.listed);
+        // The homeserver's count of mentions holds those to everyone too, and
+        // those that only quote the user's name.
+        self.look.mentions = found(|met| met.listed && met.highlight || met.called);
         self.look.main_read = unread.main_read;
         self.look.whole_read = unread.whole_read;
         // The homeserver counted before the user read on: what they read

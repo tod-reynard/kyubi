@@ -1371,6 +1371,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                     text: d.text.clone(),
                     choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
                     current: d.current.map(str::to_owned),
+                    ticked: d.ticked.iter().map(|&id| id.to_owned()).collect(),
                     selected: d.selected,
                 }),
         },
@@ -1600,6 +1601,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     mentions: e.mentions,
                     muted: e.muted,
                     level: e.level.map(str::to_owned),
+                    sign: e.sign.map(str::to_owned),
                     membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
@@ -2548,6 +2550,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     text: row.text.as_ref().map(|text| shown(text, clear)),
                     unread: row.unread,
                     mention: row.mention,
+                    everyone: row.everyone,
                     thread: row.thread,
                     read: row.read,
                 })
@@ -3817,6 +3820,7 @@ mod reveal {
                 mentions: 0,
                 muted: false,
                 level: Some("mentions"),
+                sign: Some("mentions"),
                 membership: "joined",
                 latest: Some("hello".to_owned()),
             }],

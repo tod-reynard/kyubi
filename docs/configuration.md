@@ -1360,6 +1360,7 @@ security-ordered, with the safe end first.
 | `notifications.images` | **`false`**, `true` | room | replace | ordered |
 | `notifications.show_account` | **`true`**, `false` | account | replace | |
 | `notifications.from_own_accounts` | **`false`**, `true` | room | replace | |
+| `notifications.when_on_screen` | **`false`**, `true` | account | replace | [D508](architecture.md#decision-records): whether a message that is on screen already notifies all the same |
 | `notifications.quiet_hours` | **`false`**, `true` | room | replace | [D341](architecture.md#decision-records): no desktop notification during the quiet hours that the four settings below give |
 | `notifications.quiet_from` | time of day, default `22:00` | room | replace | when a quiet span begins, by this machine's local time |
 | `notifications.quiet_to` | time of day, default `08:00` | room | replace | when it ends; not after `quiet_from`, it ends the next day; equal to it, there is no span |
@@ -1370,6 +1371,7 @@ security-ordered, with the safe end first.
 | `notifications.flash` | **`brief`**, `until-opened`, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
+| `notifications.room_mentions` | **`mention`**, `message` | room | replace | [D506](architecture.md#decision-records): what a message to everyone in the room (`@room`) counts as: a mention, or an ordinary message that the level decides about. One that names the user too, or holds a keyword, is a mention either way; sealed for a room or a space |
 | `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
 | `timeline.show_membership_events` | **`true`**, `false` | room | replace | |

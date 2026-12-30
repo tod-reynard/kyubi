@@ -579,6 +579,7 @@ fn window_change_isolates_stale_counts_and_fallback_skips_invited(cx: &mut TestA
             name: name.to_owned(),
             direct: false,
             highlights: 0,
+            everyone: 0,
             messages: 0,
             notifications: 0,
             membership,

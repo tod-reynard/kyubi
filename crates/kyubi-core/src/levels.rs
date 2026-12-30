@@ -5,7 +5,7 @@
 //! is in show under it.
 //!
 //! Component 117 of [verification.md](../../../docs/verification.md),
-//! properties NL-1 to NL-9. A mute that ends by itself is no level: it is
+//! properties NL-1 to NL-14. A mute that ends by itself is no level: it is
 //! [`crate::quiet`]'s.
 //!
 //! - [`room_level`]: the level that applies, and where it comes from;
@@ -14,11 +14,11 @@
 //!   message and of a room;
 //! - [`level_marks`] and [`total_marks`]: a room's dot and number, and a
 //!   space's;
-//! - [`space_row`]: what a space's own row says of the messages in it; -
-//! [`notifying`]: how many of a room's unread messages notify; - [`everyone`]:
-//! what a message to everyone in the room counts as; - [`quoted`]: what of a
-//! reply the push rules are asked about; - [`sign`]: which icon the room list
-//! shows for a room's level.
+//! - [`space_row`]: what a space's own row says of the messages in it;
+//! - [`notifying`]: how many of a room's unread messages notify;
+//! - [`everyone`]: what a message to everyone in the room counts as;
+//! - [`quoted`]: what of a reply the push rules are asked about;
+//! - [`sign`]: which icon the room list shows for a room's level.
 #[cfg(verus_only)]
 use crate::quiet::{KnownRule, spec_classify_rule};
 use crate::quiet::{PushRule, RoomMode, RoomPush, RuleFacts, RuleKind, classify_rule};

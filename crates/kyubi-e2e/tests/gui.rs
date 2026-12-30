@@ -1211,6 +1211,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
 
     // Of a room's ordinary messages none notifies by default (D500).
     ctl.act("notifications::SetLevel", Some(json!({ "level": "all" })));
+    notify_of_what_is_on_screen(&ctl);
 
     // A scripted peer reads each message with its own sender.
     let read_a = ctl.run(&[
@@ -1554,6 +1555,29 @@ fn pressing_a_member_selects_it(ctl: &Ctl, selected: &str) {
         Duration::from_secs(10),
         |s| (members_of(s, "acct:1", "hall")?["selected"] == other.as_str()).then_some(()),
     );
+}
+
+/// Turns `notifications.when_on_screen` on in the application file. Both
+/// panels show the peer's reply, and where the window is active, as a press
+/// through the OS tree makes it on Windows, such a message notifies only
+/// with this setting (D508).
+fn notify_of_what_is_on_screen(ctl: &Ctl) {
+    const KEY: &str = "notifications.when_on_screen";
+    ctl.act("workspace::OpenSettings", None);
+    ctl.until("the settings editor", Duration::from_secs(10), |s| {
+        model(s, "settings").map(|_| ())
+    });
+    ctl.act(
+        "settings_editor::SetTarget",
+        Some(json!({ "scope": "application" })),
+    );
+    let editor = set_in_editor(ctl, KEY, "true");
+    assert_eq!(editor["error"], false, "{editor}");
+    assert_eq!(setting(&editor, KEY).expect("a row")["value"], "true");
+    ctl.act("tab_group::Close", None);
+    ctl.until("account 1's panel again", Duration::from_secs(10), |s| {
+        (focused_model(s)?["account"] == "acct:1").then_some(())
+    });
 }
 
 /// An automation session posts no desktop notification (`kyubi_ui::notify`,

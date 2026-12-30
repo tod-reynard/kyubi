@@ -103,6 +103,7 @@ pub(super) fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
         name: name.to_owned(),
         direct: false,
         highlights: 0,
+        everyone: 0,
         space,
         encrypted: true,
         topic: None,

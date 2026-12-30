@@ -416,8 +416,10 @@ pub struct Look {
     /// How many messages the whole walk found that are unread and that
     /// [`super::listed`] lists. Compared with [`RoomCount::Notifying`].
     pub found: u64,
-    /// How many of these the push rules highlight. Compared with
-    /// [`RoomCount::Mentions`], which holds nothing else: no reply in a thread
+    /// How many of these the push rules highlight, and of the unread messages
+    /// to everyone that are ordinary ones here (D506) and highlighted by the
+    /// homeserver. Compared with [`RoomCount::Mentions`], which holds nothing
+    /// else: no reply in a thread
     /// that the user follows, and no keyword whose rule does not highlight.
     pub mentions: u64,
 }

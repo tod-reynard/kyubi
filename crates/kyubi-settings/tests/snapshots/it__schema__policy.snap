@@ -2989,6 +2989,28 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "notifications.room_mentions": {
+      "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+      "type": "string",
+      "enum": [
+        "mention",
+        "message"
+      ],
+      "enumDescriptions": [
+        "A mention of you.",
+        "A message like any other."
+      ],
+      "markdownEnumDescriptions": [
+        "A mention of you.",
+        "A message like any other."
+      ],
+      "title": "What `@room` counts as",
+      "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+      "default": "mention",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.show_account": {
       "type": "boolean",
       "title": "Name the account",
@@ -3030,6 +3052,16 @@ expression: s
       "x-kyubi-safe-order": {
         "safe": false
       }
+    },
+    "notifications.when_on_screen": {
+      "type": "boolean",
+      "title": "Notify for messages on screen",
+      "description": "Notify also for a message that you can see already: its room or thread\nis open at the newest message in the window you are in, and you used\nKyubi in the last five minutes.",
+      "markdownDescription": "Notify also for a message that you can see already: its room or thread\nis open at the newest message in the window you are in, and you used\nKyubi in the last five minutes.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "privacy.at_rest.auto_lock_minutes": {
       "type": "integer",
@@ -8518,6 +8550,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "room_mentions": {
+          "description": "What a message with @room, which addresses everyone in the room,\ncounts as: a mention, or a message like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "type": "string",
+          "enum": [
+            "mention",
+            "message"
+          ],
+          "enumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "markdownEnumDescriptions": [
+            "A mention of you.",
+            "A message like any other."
+          ],
+          "title": "What `@room` counts as",
+          "markdownDescription": "What a message with `@room`, which addresses everyone in the room,\ncounts as: a `mention`, or a `message` like any other, which notifies\nonly where all messages do. A message that mentions you as well, or\nhas one of your keywords, counts as a mention either way.",
+          "default": "mention",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "show_account": {
           "type": "boolean",
           "title": "Name the account",
@@ -8559,6 +8613,16 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "when_on_screen": {
+          "type": "boolean",
+          "title": "Notify for messages on screen",
+          "description": "Notify also for a message that you can see already: its room or thread\nis open at the newest message in the window you are in, and you used\nKyubi in the last five minutes.",
+          "markdownDescription": "Notify also for a message that you can see already: its room or thread\nis open at the newest message in the window you are in, and you used\nKyubi in the last five minutes.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false

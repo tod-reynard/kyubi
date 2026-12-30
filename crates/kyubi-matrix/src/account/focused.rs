@@ -30,8 +30,8 @@ use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use futures_util::StreamExt as _;
-use matrix_sdk::Client;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
+use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::{
     Timeline, TimelineBuilder, TimelineEventFocusThreadMode, TimelineFocus, TimelineItem,
     TimelineReadReceiptTracking,
@@ -41,6 +41,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
+use super::everyone::MentionMarks;
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
 use super::threads::ThreadKey;
 use crate::fault::{self, Cause};
@@ -224,6 +225,8 @@ impl Focused {
             target,
             keys: self.keys.clone(),
             seat: self.seat.clone(),
+            sdk_room,
+            mention_marks: MentionMarks::default(),
             events: self.events.clone(),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
@@ -311,6 +314,10 @@ struct Forward {
     keys: Keys,
     /// The account's seat in the key pool (D46).
     seat: Option<Seat>,
+    /// The room, to ask the push rules about its messages.
+    sdk_room: Room,
+    /// Which rows are to everyone in the room (D506).
+    mention_marks: MentionMarks,
     events: mpsc::UnboundedSender<AccountEvent>,
 }
 
@@ -322,7 +329,9 @@ impl Forward {
             .seat
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
-        rows::row(&self.keys, self.room, self.generation, item, pool)
+        let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
+        self.mention_marks.attach(item, &mut row);
+        row
     }
 
     /// Tells the pool's asker how an event stands in the account's own
@@ -398,6 +407,9 @@ impl Forward {
         // And a change to a message that a row answers (D690).
         let mut quotes = Some(self.keys.quotes().changes());
         let mut mirror = items;
+        self.mention_marks
+            .learn(&self.sdk_room, mirror.iter())
+            .await;
         let mut shown: Vector<TimelineRow> = mirror.iter().map(|i| self.convert(i)).collect();
         for item in &mirror {
             self.report(item);
@@ -415,6 +427,8 @@ impl Forward {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
+                    let items = diffs.iter().flat_map(|diff| super::actor::diff_values(diff));
+                    self.mention_marks.learn(&self.sdk_room, items).await;
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in super::actor::diff_values(&diff) {

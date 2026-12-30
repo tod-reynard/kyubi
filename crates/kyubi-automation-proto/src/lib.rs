@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 89;
+pub const PROTOCOL_VERSION: u32 = 90;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -658,6 +658,9 @@ pub struct QuietDialogSnapshot {
     /// (protocol 63, D500).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
+    /// Its checkboxes that are ticked, by ID (protocol 77, D506).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ticked: Vec<String>,
     /// Which button is selected, from 0.
     pub selected: usize,
 }
@@ -1815,6 +1818,10 @@ pub struct InboxRowSnapshot {
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,
+    /// Whether the message is to everyone in the room, and to the account
+    /// only so (protocol 77, D506).
+    #[serde(default)]
+    pub everyone: bool,
     /// Whether the message is a reply in a thread.
     pub thread: bool,
     /// Whether it counts as read.
@@ -2481,6 +2488,11 @@ pub struct EntrySnapshot {
     /// for a space, and before the account has said (protocol 63, D500).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<String>,
+    /// The icon it shows for that: `all`, `mentions` or `quiet` where the
+    /// level is set for the room, `silent` where nothing notifies (protocol
+    /// 79, D507).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign: Option<String>,
     /// The account's membership where it is not joined: `invited`, or
     /// `asked` for its request to join (protocol 39).
     #[serde(default, skip_serializing_if = "Option::is_none")]

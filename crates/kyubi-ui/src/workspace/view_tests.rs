@@ -39,6 +39,7 @@ use kyubi_matrix::storage::AcctId;
 use super::account_manager::RenameSnap;
 use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SEND_WAITS};
+use super::sight::UNSEEN;
 use super::space_browser::BrowserUi;
 use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker, send_as};
@@ -149,6 +150,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
         levels: std::collections::HashMap::new(),
+        ordinary_everyone: std::collections::HashSet::new(),
         muted_by_level: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
@@ -178,6 +180,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         name: "general".to_owned(),
         direct: false,
         highlights: 0,
+        everyone: 0,
         space: false,
         encrypted: true,
         topic: None,
@@ -504,6 +507,7 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
         pinned,
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
+        everyone: false,
         edited: false,
         reply: None,
         reactions: Vec::new(),
@@ -777,6 +781,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
                     name: name.to_owned(),
                     direct: false,
                     highlights: 0,
+                    everyone: 0,
                     space: false,
                     encrypted: true,
                     topic: None,
@@ -1159,12 +1164,14 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         event: SharedEvent { room: 1, id: event },
         at: 0,
         root: None,
+        in_thread: None,
         read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
         loud: false,
         push_highlight: false,
+        everyone: false,
         thread: None,
         sender_name: "a sender".to_owned(),
         sender_named: true,
@@ -1192,7 +1199,9 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         workspace.update(cx, |ws, cx| {
             let facts = facts(event);
             let quiet = ws.quiet_facts(0, facts.room, facts.hours, cx);
-            let posted = ws.notifier.post((1, 0), 0, &facts, &quiet, &label, cx);
+            let posted = ws
+                .notifier
+                .post((1, 0), 0, &facts, (&quiet, UNSEEN), &label, cx);
             posted.is_some_and(|posted| posted.is_ok())
         })
     };
@@ -1983,6 +1992,9 @@ mod new_tab;
 mod settings;
 /// The status bar (`view_tests/status_bar.rs`, D420).
 mod status_bar;
+
+/// What notifies of messages on screen (`view_tests/sight.rs`, D508).
+mod sight;
 
 /// A space's own room order (`view_tests/space_order.rs`, D450).
 mod space_order;

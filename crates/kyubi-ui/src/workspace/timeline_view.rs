@@ -1547,7 +1547,10 @@ impl Workspace {
         };
         if let Some(thread) = &r.thread {
             label.push_str(", ");
-            label.push_str(&thread_rows::label_part(thread));
+            label.push_str(&thread_rows::label_part(
+                thread,
+                self.room_mentions(account, room),
+            ));
         }
         if r.pinned {
             label.push_str(", pinned");
@@ -1960,16 +1963,17 @@ impl Workspace {
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's. The message being edited has the edge
         // the bar above the composer has (D250).
+        let mentions = self.row_mentions(account, room, r);
         let edge = if marked || edited {
             Some((t.link, 2.))
-        } else if r.mention {
+        } else if mentions {
             Some((t.accent, 2.5))
         } else {
             None
         };
         let back = if marked {
             Some(Token::Selection)
-        } else if r.mention {
+        } else if mentions {
             Some(Token::MentionHighlight)
         } else if r.own {
             Some(Token::OwnMessage)
