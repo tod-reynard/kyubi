@@ -79,13 +79,15 @@ checks (D25), are in
   on [AGENTS.md](../AGENTS.md).
 - `just lint` (D83) runs what builds nothing: `md-check`,
   `skills-check`, `agents-check`, `reuse`, `upstream-lint`,
-  `fmt-check-changed` (the format check narrowed to the Rust files
-  changed since the merge base with `origin/master`: `cargo fmt --check`
-  on each changed crate formatted as Rust, verusfmt on each changed file
-  of `kyubi-core` and `kyubi-socks`; the whole `fmt-check` when a
-  formatter setting, the toolchain, a workspace manifest or the justfile
-  changed) and `api-check` (`scripts/verus-api-check.py`, D75). Use it
-  while iterating.
+  `locks-check` (the `Cargo.lock` of each of the four workspaces, which
+  asks the index and downloads no crate), `fmt-check-changed` (the
+  format check narrowed to the Rust files changed since the merge base
+  with `origin/master`: `cargo fmt --check` on each changed crate
+  formatted as Rust, verusfmt on each changed file of `kyubi-core` and
+  `kyubi-socks`; the whole `fmt-check` when a formatter setting, the
+  toolchain, a workspace manifest or the justfile changed) and
+  `api-check` (`scripts/verus-api-check.py`, D75). Use it while
+  iterating.
 - `just check` (D83; on CI since D93) runs `just lint`, then only the
   cargo stages that the branch's changes can affect, as
   `scripts/check-plan.py` chooses them against the merge base of `HEAD`
@@ -137,13 +139,13 @@ checks (D25), are in
 - `just ci` runs, in order: `sweep` (deletes build output in `target/`,
   `tor/target/` and every worktree's `target/check/` unused for 72
   hours, under cargo's own lock), `md-check`, `skills-check`,
-  `agents-check`, `reuse`, `fmt-check`, `clippy` (the lint canary, then
-  clippy and rustdoc on both workspaces with warnings denied), `deny`
-  (cargo-deny on both), `test` (nextest, with insta snapshots checked
-  through `cargo insta test`, and doctests, on both), `verify` and
-  `erasure`. Each recipe also runs alone (`just clippy`, etc.). A cold
-  run builds GPUI, matrix-sdk and arti, taking tens of minutes and about
-  10 GB of disk.
+  `agents-check`, `reuse`, `locks-check`, `fmt-check`, `clippy` (the
+  lint canary, then clippy and rustdoc on both workspaces with warnings
+  denied), `deny` (cargo-deny on both), `test` (nextest, with insta
+  snapshots checked through `cargo insta test`, and doctests, on both),
+  `verify` and `erasure`. Each recipe also runs alone (`just clippy`,
+  etc.). A cold run builds GPUI, matrix-sdk and arti, taking tens of
+  minutes and about 10 GB of disk.
 - `just e2e` runs the end-to-end tiers outside `just ci`: T0 (mock
   server), T1a (throwaway tuwunel on loopback), T1b (automation binaries
   built as `just automation-build` does, driving the real window

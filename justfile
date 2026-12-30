@@ -60,15 +60,16 @@ fmt:
 # Committing); this runs CI's clippy, test and verify jobs here, to reproduce a
 # CI failure locally.
 [doc("Run CI's clippy, test and verify jobs here, to reproduce a failure (slow)")]
-ci: sweep md-check skills-check agents-check reuse upstream-lint fmt-check clippy deny test verify erasure
+ci: sweep md-check skills-check agents-check reuse upstream-lint locks-check fmt-check clippy deny test verify erasure
 
 # The checks that build nothing, for while you iterate (D83): Markdown, the
-# skill and agent mirrors, REUSE, the list of what waits on other projects,
-# the Rust format check of what changed (`fmt-check-changed`) and the scan of
-# what shells can reach in verified code. `just check` runs them first;
-# `just lint all` checks the format of every file.
+# skill and agent mirrors, REUSE, the list of what waits on other projects, the lock file
+# of each workspace, the Rust format check of what changed
+# (`fmt-check-changed`) and the scan of what shells can reach in verified code.
+# `just check` runs them first; `just lint all` checks the format of every
+# file.
 [doc("Check formatting, Markdown, licences and the Verus API; builds nothing")]
-lint scope="changed": md-check skills-check agents-check reuse upstream-lint (fmt-check-changed scope) api-check
+lint scope="changed": md-check skills-check agents-check reuse upstream-lint locks-check (fmt-check-changed scope) api-check
 
 # `just lint`, then the cargo stages the branch's changes can affect, and only
 # those (every stage with the scope `all`): clippy on the root workspace and
@@ -185,6 +186,16 @@ sweep hours="72" *args:
 md-check:
     {{ rumdl }} check .
     @bytes=$(wc -c < AGENTS.md | tr -d '[:space:]'); [ "$bytes" -le 22000 ] || { echo "AGENTS.md is $bytes bytes; cap is 22000 bytes (move reference detail to docs/development.md)" >&2; exit 1; }
+
+# Each workspace has a lock file of its own, and a new dependency of a crate
+# that several of them use belongs in each. Resolving asks the index alone: it
+# downloads and builds no crate.
+[doc("Fail if a workspace's Cargo.lock is out of date")]
+locks-check:
+    cargo update --quiet --workspace --locked
+    cargo update --quiet --workspace --locked --manifest-path tor/Cargo.toml
+    cargo update --quiet --workspace --locked --manifest-path fuzz/Cargo.toml
+    cargo update --quiet --workspace --locked --manifest-path lint-canary/Cargo.toml
 
 # Regenerate .claude/skills from the canonical copy in .agents/skills.
 [doc("Copy .agents/skills to its mirror, .claude/skills")]

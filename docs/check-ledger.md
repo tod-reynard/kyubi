@@ -9473,6 +9473,26 @@ Backfilled on 2026-12-19 (issue 2).
   keeps its name as before; the tests of long messages pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-27, the lock file of the fuzz workspace, slip
+
+- **Check**: `cargo check --locked` in `fuzz/`, run by the author of
+  another change during the landing.
+- **Change under test**: the choice of a browser for links (D900 to
+  D904), in its landing.
+- **What failed**: "cannot update the lock file because --locked was
+  passed".
+- **Cause**: `kyubi-platform` got `windows-registry`, and `fuzz/` has a
+  lock file of its own. The same slip was found in `tor/` the day
+  before, and only that file was repaired. `check.yml` checks the fuzz
+  targets only when a file they include changed, and no job of a landing
+  reads this lock file.
+- **Bug**: none in the app; the fuzzing run after the landing could not
+  start.
+- **Follow-up**: that one package was added. The new `just locks-check`
+  asks for all four lock files, in `just lint` and in CI's `fmt` job; it
+  fails on the file as it was, and builds nothing.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-28, broken link fragment in tor-confinement plan, slip
 
 - **Check**: `just md-check` (`rumdl` MD051), locally before committing.

@@ -92,7 +92,7 @@ jobs:
         if: needs.plan.outputs.run == 'all'
         run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       - if: needs.plan.outputs.run == 'all'
-        run: just fmt-check
+        run: just locks-check fmt-check
       # Fast Python/shell script tests (always run even when Verus is skipped).
       - if: needs.plan.outputs.run == 'all'
         run: just check-target-test check-plan-test land-test
