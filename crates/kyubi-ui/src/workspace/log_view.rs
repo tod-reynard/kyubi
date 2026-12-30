@@ -1718,7 +1718,7 @@ impl Workspace {
                     format!("{id}.{name}"),
                     input.read(cx).focus_handle(cx),
                 ))
-                .child(crate::a11y::field_border(input, t.divider))
+                .child(crate::a11y::field_border(input, t))
                 .flex_1()
                 .min_w(scaled(120.))
                 .h(scaled(26.))

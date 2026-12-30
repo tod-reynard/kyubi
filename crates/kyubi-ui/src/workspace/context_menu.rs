@@ -2498,7 +2498,7 @@ impl ContextMenu {
                 .h(scaled(28.))
                 .px(scaled(3.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(gpui::transparent_black())
                 .when(cell.own, |d| {
                     d.border_color(t.accent).bg(t.mention_highlight)

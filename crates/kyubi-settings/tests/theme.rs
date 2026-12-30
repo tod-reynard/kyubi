@@ -409,6 +409,8 @@ fn a_themes_value_takes_the_place_of_the_default() {
         ("appearance.shape.corners", json!(12)),
         ("appearance.shape.spacing", json!(140)),
         ("appearance.shape.lines", json!(9)),
+        ("appearance.shape.focus_line", json!(0)),
+        ("appearance.window.overlays_opacity", json!(70)),
         ("appearance.zoom", json!(300)),
     ];
     settings.set_theme_values("default", values.into_iter().collect());
@@ -421,6 +423,13 @@ fn a_themes_value_takes_the_place_of_the_default() {
     assert_eq!((corners.value, themed), (json!(12), true));
     let (spacing, _) = get(&settings, "default", "appearance.shape.spacing");
     assert_eq!((spacing.value, spacing.default), (json!(90), json!(140)));
+    for (key, given) in [
+        ("appearance.shape.focus_line", json!(0)),
+        ("appearance.window.overlays_opacity", json!(70)),
+    ] {
+        let (found, themed) = get(&settings, "default", key);
+        assert_eq!((found.value, themed), (given, true));
+    }
     // Out of bounds, and not a theme's to give.
     let (lines, themed) = get(&settings, "default", "appearance.shape.lines");
     assert_eq!((lines.value, themed), (json!(1), false));

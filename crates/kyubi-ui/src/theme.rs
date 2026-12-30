@@ -43,8 +43,8 @@ pub(crate) mod window;
 use draft::Draft;
 use library::{Colours, Fault, KYUBI, Wish};
 pub(crate) use shape::{
-    BarGround, Corner, InCorner, OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL, RADIUS_OVERLAY,
-    RADIUS_PANEL, RADIUS_SMALL, row_height, spaced,
+    BarGround, Corner, FOCUS, FRAME, InCorner, MARK, OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL,
+    RADIUS_OVERLAY, RADIUS_PANEL, RADIUS_SMALL, field_frame, line_colour, row_height, spaced,
 };
 pub(crate) use window::Place;
 use window::{Made, Making};
@@ -126,6 +126,8 @@ pub(crate) struct Wanted {
     /// Whether `appearance.window.effect` is the user's own, a session's or a
     /// policy's, and not the theme's or the default (D1008).
     own_effect: bool,
+    /// The same of `appearance.window.overlays_opacity` (D1133).
+    own_overlays: bool,
     /// What the theme editor changed, which is in all of the above but the
     /// colours (D889).
     draft: Draft,
@@ -153,6 +155,7 @@ impl Wanted {
             fonts: changed(&stack, draft),
             window: changed(&stack, draft),
             own_effect: draft.setting(EFFECT).is_none() && is_set(&stack, EFFECT),
+            own_overlays: draft.setting(OVERLAYS).is_none() && is_set(&stack, OVERLAYS),
             draft: draft.clone(),
         }
     }
@@ -242,6 +245,7 @@ impl Wanted {
         let tokens = Tokens::of(&colours, look, growing).made_as(&Making {
             wanted: &self.window,
             own_effect: self.own_effect,
+            own_overlays: self.own_overlays,
             own_accent,
             system: os_window::now(cx),
             picture,
@@ -310,6 +314,8 @@ impl Wanted {
 
 /// `appearance.window.effect`.
 const EFFECT: &str = "appearance.window.effect";
+/// `appearance.window.overlays_opacity`.
+const OVERLAYS: &str = "appearance.window.overlays_opacity";
 
 /// Whether a file, the session or a policy sets `key` here, and not only a
 /// theme or the default.
@@ -566,6 +572,16 @@ impl Tokens {
         match self.read_over(to_rgb(ink), backs, self.need()) {
             Some(ink) => (drawn(ink), None),
             None => (ink, Some(Hsla { a: 1., ..first })),
+        }
+    }
+
+    /// The outline of the field that has the keys: `marked` in the focus's own
+    /// colour, unless that has no line (D1133), and else as any outline is.
+    pub(crate) fn ring(&self, marked: bool) -> Hsla {
+        if marked && FOCUS.thick() > px(0.) {
+            self.focus_ring
+        } else {
+            line_colour(self.border)
         }
     }
 
@@ -833,9 +849,9 @@ pub fn apply_to_components(
         c.background = t.surface;
         c.foreground = t.text;
         c.border = t.divider;
-        c.input = t.divider;
+        c.input = line_colour(t.divider);
         c.caret = t.accent;
-        c.ring = t.focus_ring;
+        c.ring = t.ring(true);
         c.selection = t.selection;
         c.muted = t.surface_raised;
         c.muted_foreground = t.text_muted;
@@ -865,7 +881,7 @@ pub fn apply_to_components(
         c.list_active = t.selection;
         c.list_active_border = t.link;
         c.title_bar = t.background;
-        c.title_bar_border = t.divider;
+        c.title_bar_border = line_colour(t.divider);
         c.scrollbar_thumb = t.faint(t.border, 0.45);
         c.scrollbar_thumb_hover = t.faint(t.border, 0.8);
         c.window_border = t.divider;

@@ -456,7 +456,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_none()
-                    .w(gpui::px(1.))
+                    .w(OUTLINE.thick())
                     .h(scaled(BAR_FIELD_HIGH - 2.))
                     .bg(t.divider),
             )
@@ -1471,10 +1471,14 @@ impl Workspace {
         let t = &self.tokens;
         match self.group_look(id, room) {
             // A card needs an edge.
-            Frame::Clear | Frame::Dimmed if shape::gap().is_some() => t.divider,
+            Frame::Clear | Frame::Dimmed
+                if shape::gap().is_some() && OUTLINE.thick() > gpui::px(0.) =>
+            {
+                t.divider
+            }
             // Nothing else is painted under a frame, and here what lies behind
             // the window would show there bare (B914).
-            Frame::Clear | Frame::Dimmed if t.made.is_through() => {
+            Frame::Clear | Frame::Dimmed if self.shows_through(id) => {
                 self.ground_in(id, active, t.surface)
             }
             Frame::Clear | Frame::Dimmed => transparent_black(),
@@ -1482,6 +1486,17 @@ impl Workspace {
             Frame::Neutral => quiet_frame(t, t.text),
             Frame::Identity(seed) => quiet_frame(t, t.hashed(seed)),
         }
+    }
+
+    /// Whether the focused panel can have a frame: the centre is split, and
+    /// `appearance.focus_mark` draws one there.
+    pub(super) fn can_frame(&self) -> bool {
+        use kyubi_settings::groups::FocusMark as Mark;
+        let draws = match self.focus_mark {
+            Mark::Off | Mark::Dim => false,
+            Mark::Room | Mark::Accent | Mark::Neutral => true,
+        };
+        draws && self.layout.reading_order(Region::Centre).len() > 1
     }
 
     /// How the core has tab group `id` drawn, whose active tab shows the

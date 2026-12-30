@@ -21,7 +21,7 @@ use super::questions::Answer as Button;
 use super::{Workspace, id_draw};
 use crate::accounts::Reader;
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, fonts, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled};
 
 /// How high one line of the list of people is, in design pixels.
 const LINE: f32 = 24.;
@@ -152,7 +152,7 @@ impl Workspace {
                 .px(scaled(12.))
                 .py(scaled(10.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()

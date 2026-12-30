@@ -42,7 +42,9 @@ use zeroize::Zeroizing;
 
 use crate::a11y::Pressable as _;
 use crate::os_contrast::SystemContrast;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, scaled, shape::Depth as _, spaced};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, Tokens, Wanted, field_frame, scaled, shape::Depth as _, spaced,
+};
 
 /// The window's actions.
 pub mod actions {
@@ -954,9 +956,12 @@ impl Unlock {
                     .flex()
                     .items_center()
                     .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
-                    .border_color(if focused { t.accent } else { t.border })
+                    .relative()
                     .bg(t.background)
+                    .child(field_frame(
+                        focused,
+                        if focused { t.accent } else { t.border },
+                    ))
                     .child(
                         div()
                             .flex_1()

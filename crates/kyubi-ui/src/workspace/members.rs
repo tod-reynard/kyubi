@@ -2460,7 +2460,7 @@ impl Workspace {
                         .key_context("MembersFilter")
                         .relative()
                         .child(crate::a11y::field_target(format!("{id}.filter"), focus))
-                        .child(crate::a11y::field_border(&filter.input, t.divider))
+                        .child(crate::a11y::field_border(&filter.input, t))
                         .flex_none()
                         .mx(scaled(8.))
                         .mt(scaled(7.))

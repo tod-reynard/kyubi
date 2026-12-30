@@ -1088,7 +1088,13 @@ pub fn panel_opacity(parts: Parts, navigator: bool, over_centre: bool, overlays:
         !over_centre && navigator ==> r == parts.navigator,
         !over_centre && !navigator ==> r == parts.messages,
 {
-    100
+    if over_centre {
+        at_most_100(overlays)
+    } else if navigator {
+        parts.navigator
+    } else {
+        parts.messages
+    }
 }
 
 /// Settles how opaque menus, dialogs, tooltips and a dock that lies over the
@@ -1118,7 +1124,13 @@ pub fn overlays(wanted: Overlays, high_contrast: bool, transparency: Transparenc
             || transparency is Unknown || wanted.own) ==> (wanted.opacity matches Some(given) ==> r
             == given || (given > 100 && r == 100)),
 {
-    100
+    let hidden = high_contrast && !wanted.in_high_contrast;
+    let off = matches!(transparency, Transparency::Off) && !wanted.own;
+    if hidden || off {
+        100
+    } else {
+        given_or(wanted.opacity, 100)
+    }
 }
 
 /// Finds how opaque a colour has to be, in percent, where it is laid over

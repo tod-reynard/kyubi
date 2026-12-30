@@ -36,7 +36,8 @@ use crate::assets::{Icon, icon};
 use crate::change_kinds::{CHANGE_KINDS, ChangeKind};
 use crate::scroll::{Scrolled, list_scroll_bar_telling, scrolled};
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, fonts, scaled, shape::Depth as _, spaced,
+    FOCUS, OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, field_frame, fonts, scaled,
+    shape::Depth as _, spaced,
 };
 use crate::workspace::Arranged;
 use crate::workspace::link_settings::BROWSERS;
@@ -396,9 +397,11 @@ fn header(
         .items_center()
         .gap(scaled(7.))
         .rounded(RADIUS_CONTROL)
-        .border(OUTLINE)
-        .border_color(if asked.searching { t.accent } else { t.border })
         .bg(t.background)
+        .child(field_frame(
+            asked.searching,
+            if asked.searching { t.accent } else { t.border },
+        ))
         .child(icon(Icon::Search, 13.).text_color(t.text_muted))
         .child(
             div()
@@ -1642,7 +1645,7 @@ impl Drawing {
                             .flex()
                             .items_center()
                             .rounded(RADIUS_CONTROL)
-                            .border(OUTLINE)
+                            .border(FOCUS)
                             .border_color(t.accent)
                             .bg(t.background)
                             .text_size(scaled(13.))

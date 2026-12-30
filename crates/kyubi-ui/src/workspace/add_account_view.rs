@@ -257,7 +257,7 @@ impl Workspace {
                 div()
                     .key_context(context)
                     .relative()
-                    .child(crate::a11y::field_border(field, t.divider))
+                    .child(crate::a11y::field_border(field, t))
                     .h(scaled(30.))
                     .px(scaled(8.))
                     .flex()

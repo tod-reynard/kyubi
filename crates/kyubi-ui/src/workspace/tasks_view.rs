@@ -34,7 +34,7 @@ use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, fonts, scaled, spaced};
+use crate::theme::{FOCUS, OUTLINE, PILL, RADIUS_CONTROL, fonts, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
@@ -249,7 +249,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border(FOCUS)
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {

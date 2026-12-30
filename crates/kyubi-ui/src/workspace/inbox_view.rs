@@ -41,7 +41,7 @@ use crate::notify::actions::{
     SetFilter, SetTab, SplitArg, SplitSelected, TabArg, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, row_height, scaled, spaced};
+use crate::theme::{FOCUS, OUTLINE, RADIUS_CONTROL, fonts, row_height, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
@@ -549,7 +549,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border(FOCUS)
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {

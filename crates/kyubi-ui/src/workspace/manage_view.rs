@@ -34,7 +34,7 @@ use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
+use crate::theme::{MARK, OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 
 /// How wide the lines get, in design pixels: a value is found beside its
 /// label, however wide the panel is.
@@ -891,7 +891,7 @@ impl Workspace {
                             .items_center()
                             .justify_center()
                             .rounded_full()
-                            .border(OUTLINE)
+                            .border(MARK)
                             .border_color(if chosen { t.accent } else { t.border })
                             .when(chosen, |d| {
                                 d.child(div().size(scaled(7.)).rounded_full().bg(t.accent))

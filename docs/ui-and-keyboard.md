@@ -8558,10 +8558,10 @@ bundled theme is used in its place. The file has:
 | `[palette]` | Colours by name, which the schemes may use |
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
-| `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `appearance.focus_mark` have them |
+| `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `appearance.focus_mark` have them |
 | `[fonts]` | `interface` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
-| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
 | `fonts/<name>/`, beside the file | One font: a file for each weight and slant, each `.ttf`, `.otf`, `.woff` or `.woff2` |
 | `images/`, beside the file | The picture that `window.picture` names: PNG, JPEG, WebP or GIF, up to 32 MiB |
@@ -8613,11 +8613,21 @@ What decides whether anything shows through:
   without `ext-background-effect-v1` or KDE's older protocol. `clear`
   needs a compositor on X11, and nothing elsewhere.
 
-- Menus, dialogs and a dock over the centre are always solid, since GPUI
-  can't blur what Kyubi draws itself.
-
-  Text is drawn without subpixel smoothing in such a window, which
+- Text is drawn without subpixel smoothing in such a window, which
   `gpui` 0.3.0 decides.
+
+**Menus over the messages (D1133).** `overlays_opacity` is that of
+menus, dialogs, tooltips and a dock that lies over the centre. They are
+solid until the theme or the user gives a number, and then something
+shows through them in a solid window too: Kyubi's own messages. GPUI
+can't blur those, so text under a menu stays sharp. A theme's number
+gives way to high contrast and to the system's setting as its effect
+does, and `keep_readable` covers more where text needs it.
+
+**Without outlines (D1133).** `lines = 0` draws no outlines and no lines
+between panels. The field that has the keys keeps an outline of at least
+one pixel until `focus_line` is 0 as well; then its caret alone tells. A
+tick box and the mark of the chosen one of several always have a line.
 
 **A picture behind the window (D1004).** `picture` lies behind
 everything, the messages too, and the window is solid with it. Kyubi
@@ -8625,8 +8635,8 @@ covers it by the `opacity`, and by more where text or a name would not
 be read on the darkest or the lightest shade the picture has: a faint
 pattern near the theme's own surface stays as it was made, and a photo
 is toned down. Fields, cards, code and marked rows are solid until
-`cards_opacity` says otherwise, and all that opens over the window
-always is. In high contrast there is a picture only with
+`cards_opacity` says otherwise, and all that opens over the window until
+`overlays_opacity` does. In high contrast there is a picture only with
 `in_high_contrast`. In the gaps between panels it is bare. Only the
 locked-down process looks into the file (D850), and the status bar says
 why one can't be shown. The theme editor chooses the picture in the
@@ -8687,8 +8697,10 @@ with other colours.
 **Shape for new views.** Take corners from `RADIUS_CONTROL`,
 `RADIUS_PANEL` (a panel, a tab, a card in one), `RADIUS_OVERLAY`,
 `RADIUS_SMALL`, `PILL` or `Corner::Small(n)`, outlines from `OUTLINE`,
-the padding above and below a row's text from `spaced(n)`, the shadow of
-what lies over the window from `.floats()`, a button's raised edge from
+or from `FOCUS` for the field or row that has the keys, and from `MARK`
+for a line that has to be there, as a tick box's, the padding above and
+below a row's text from `spaced(n)`, the shadow of what lies over the
+window from `.floats()`, a button's raised edge from
 `.stands_out(false)`, and the sunken one of what is typed in from
 `.sinks_in()` (`a11y::field_border` has it), all in `kyubi_ui::theme`. A
 number of pixels in a view stays as it is in every theme. A ground that

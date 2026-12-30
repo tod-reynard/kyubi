@@ -48,7 +48,7 @@ use super::switcher::{Destination, How};
 use super::timeline_list::Ask;
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{MARK, RADIUS_CONTROL, scaled, spaced};
 
 /// The side of an account's badge, in design pixels.
 const BADGE: f32 = 18.;
@@ -891,7 +891,7 @@ impl Workspace {
                         .cursor_pointer()
                         .p(scaled(1.))
                         .rounded(crate::theme::shape::Corner::Small(6.))
-                        .border(OUTLINE)
+                        .border(MARK)
                         .border_color(if account == as_account {
                             t.border
                         } else {

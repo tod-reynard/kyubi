@@ -50,7 +50,7 @@ use crate::assets::{Icon, icon};
 use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
 use crate::theme::{
-    BarGround as _, InCorner as _, Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, fonts,
+    BarGround as _, FOCUS, InCorner as _, Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, fonts,
     row_height, scaled, spaced,
 };
 use crate::views::ViewKind;
@@ -1043,7 +1043,7 @@ impl Workspace {
                     format!("kyubi.panel.navigator.{p}.filter"),
                     focus,
                 ))
-                .child(a11y::field_border(&filter.input, t.divider))
+                .child(a11y::field_border(&filter.input, t))
                 .flex_none()
                 .mx(scaled(8.))
                 .mt(scaled(8.))
@@ -1496,7 +1496,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border(FOCUS)
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {

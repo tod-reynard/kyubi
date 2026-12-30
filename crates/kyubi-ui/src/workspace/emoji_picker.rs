@@ -50,7 +50,7 @@ use crate::emoji_table::{self, TONES};
 use crate::live_region;
 use crate::snapshot::EmojiPickerSnap;
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
+    FOCUS, OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
 };
 
 /// The picker's actions.
@@ -849,7 +849,7 @@ impl EmojiPicker {
             .items_center()
             .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border(FOCUS)
             .border_color(t.accent)
             .child(icon(Icon::Search, 14.).text_color(t.text_muted))
             .child(div().flex_1().child(Input::new(&self.filter)))

@@ -90,6 +90,7 @@ impl Given {
         ),
         given(Part::Shape, "message_gaps", "appearance.shape.message_gaps"),
         given(Part::Shape, "lines", "appearance.shape.lines"),
+        given(Part::Shape, "focus_line", "appearance.shape.focus_line"),
         given(Part::Shape, "shadows", "appearance.shape.shadows"),
         given(
             Part::Shape,
@@ -118,6 +119,11 @@ impl Given {
             Part::Window,
             "cards_opacity",
             "appearance.window.cards_opacity",
+        ),
+        given(
+            Part::Window,
+            "overlays_opacity",
+            "appearance.window.overlays_opacity",
         ),
         given(
             Part::Window,

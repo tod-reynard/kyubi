@@ -25,16 +25,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AbsoluteLength, Action, App, BorderStyle, Bounds, ClickEvent, Entity, FocusHandle,
-    Focusable as _, Global, Hsla, IntoElement, KeybindingKeystroke, OperatingSystem, ParentElement,
-    Pixels, SharedString, StatefulInteractiveElement, Styled, Window, WindowId, canvas, outline,
-    px,
+    Action, App, BorderStyle, Bounds, ClickEvent, Entity, FocusHandle, Focusable as _, Global,
+    IntoElement, KeybindingKeystroke, OperatingSystem, ParentElement, Pixels, SharedString,
+    StatefulInteractiveElement, Styled, Window, WindowId, canvas, outline, px,
 };
 use gpui_base::input::InputState;
 
 use crate::actions::ActivatePanel;
 use crate::theme::shape::sunken_edges;
-use crate::theme::{OUTLINE, RADIUS_CONTROL};
+use crate::theme::{FOCUS, OUTLINE, RADIUS_CONTROL, Tokens};
 
 /// What pressing an element does: what its click handler does.
 pub type Press = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -149,11 +148,12 @@ pub fn field_target(id: impl Into<SharedString>, focus: FocusHandle) -> impl Int
 /// The border of a text field, with the edges of one that is sunk in where
 /// the theme raises those of buttons: while the field has the keys the theme's
 /// `ring`, as every other field has it, which is quiet where the mouse put
-/// the focus there (D495), else `idle`. Its parent is the field's own box,
+/// the focus there (D495), else a quiet line. Its parent is the field's own box,
 /// which draws no border itself, since GPUI would draw that one over it.
 /// It is painted by where the focus is then, so the box needs no state.
-pub fn field_border(field: &Entity<InputState>, idle: Hsla) -> impl IntoElement {
+pub fn field_border(field: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
     let field = field.clone();
+    let (idle, focus) = (t.divider, t.focus_ring);
     canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
@@ -163,7 +163,7 @@ pub fn field_border(field: &Entity<InputState>, idle: Hsla) -> impl IntoElement 
             // No rounder than the field is high, as GPUI holds an element's own.
             let corners = gpui::Corners::all(RADIUS_CONTROL.to_pixels(window.rem_size()))
                 .clamp_radii_for_quad_size(bounds.size);
-            let line = AbsoluteLength::from(OUTLINE).to_pixels(window.rem_size());
+            let line = if color == focus { FOCUS } else { OUTLINE }.thick();
             window.paint_inset_shadows(bounds, corners, &sunken_edges());
             window.paint_quad(
                 outline(bounds, color, BorderStyle::Solid)

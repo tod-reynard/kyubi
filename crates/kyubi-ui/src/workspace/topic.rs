@@ -35,7 +35,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _};
 
 /// The actions about a room's topic (D25).
 pub mod actions {
@@ -495,10 +495,10 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(6.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
-                .bg(t.surface_raised)
-                .shadow_md()
+                .bg(t.overlay)
+                .floats()
                 .child(head)
                 .child(scrolled(scroll, div().min_h_0(), body).track(&card.scroll))
                 .child(crate::paint::overlay_mark())

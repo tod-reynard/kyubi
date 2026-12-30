@@ -19,8 +19,8 @@ use gpui::{
 use image::{Frame, RgbaImage};
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::see_through::{
-    ANYTHING, Behind, Drawn, Effect, Ground, Opacities, Wanted, cover, grain, panel_opacity, parts,
-    readable_through, seen, window_effect,
+    ANYTHING, Behind, Drawn, Effect, Ground, Opacities, Overlays, Wanted, cover, grain, overlays,
+    panel_opacity, parts, readable_through, seen, window_effect,
 };
 use kyubi_core::theme_lookup::{Contrast, readable};
 use kyubi_settings::groups::{AppearanceWindow, WindowEffect};
@@ -80,7 +80,7 @@ pub(crate) struct Made {
     navigator: Cover,
     /// Every other panel beside the centre's.
     panel: Cover,
-    /// A panel in a dock over the centre.
+    /// A panel in a dock over the centre, behind which is Kyubi itself.
     over: Cover,
     /// What can be seen where [`Tokens::surface`] is painted, in any part.
     on_surface: Behind,
@@ -128,7 +128,10 @@ impl Made {
     /// Whether every part is one solid colour, without a grain.
     fn is_plain(self) -> bool {
         let parts = [self.navigator, self.panel, self.over];
-        !self.is_through() && parts.iter().all(|part| part.grain == 0)
+        !self.is_through()
+            && parts
+                .iter()
+                .all(|part| part.grain == 0 && part.surface == 100)
     }
 
     /// Whether nothing shows through `place`.
@@ -214,6 +217,9 @@ mod backdrop {
 pub(super) struct Making<'a> {
     /// `appearance.window`.
     pub(super) wanted: &'a AppearanceWindow,
+    /// Whether the opacity of menus is the user's own and not the theme's
+    /// (D1133).
+    pub(super) own_overlays: bool,
     /// Whether the effect is the user's own and not the theme's (D1008).
     pub(super) own_effect: bool,
     /// Whether the user chose an accent colour themselves, which the system's
@@ -275,8 +281,16 @@ impl Tokens {
         };
         let grounds = [self.background, self.surface].map(to_rgb);
         let parts = parts(made.wanted, made.has_picture(), made.is_through());
-        let behind = made.behind();
-        let covered = |opacity: u8| {
+        let menus = overlays(
+            Overlays {
+                opacity: wanted.overlays_opacity.get().map(percent),
+                own: making.own_overlays,
+                in_high_contrast: wanted.in_high_contrast,
+            },
+            self.high_contrast,
+            making.system.transparency,
+        );
+        let covered = |opacity: u8, behind: Behind| {
             let [background, surface] =
                 grounds.map(|colour| reading.cover(colour, opacity, behind));
             let ground = Ground {
@@ -290,10 +304,13 @@ impl Tokens {
                 grain: reading.grain(ground, strength),
             }
         };
-        made.bars = covered(parts.bars);
-        made.navigator = covered(panel_opacity(parts, true, false));
-        made.panel = covered(panel_opacity(parts, false, false));
-        made.over = covered(panel_opacity(parts, false, true));
+        let behind = made.behind();
+        made.bars = covered(parts.bars, behind);
+        made.navigator = covered(panel_opacity(parts, true, false, menus), behind);
+        made.panel = covered(panel_opacity(parts, false, false, menus), behind);
+        // Any message or picture can lie under these two.
+        made.over = covered(panel_opacity(parts, false, true, menus), ANYTHING);
+        self.overlay.a = f32::from(reading.cover(to_rgb(self.overlay), menus, ANYTHING)) / 100.;
         self.made = made.seen_with(grounds);
         self.cover_cards(parts.cards, &reading);
         self
@@ -342,7 +359,12 @@ impl Tokens {
             }
         };
         let mut under = both(self.made.on_surface, self.made.on_background);
-        under = both(under, solid(self.overlay));
+        let sheet = Ground {
+            colour: to_rgb(self.overlay),
+            cover: percent_of(self.overlay),
+            behind: ANYTHING,
+        };
+        under = both(under, seen(sheet, 0));
         for card in &cards {
             under = both(under, solid(**card));
         }
@@ -423,7 +445,7 @@ impl Tokens {
     /// `ink`, or the nearest colour that is read on each of `backs` however
     /// the window is made: whatever shows through one of them, and with the
     /// grain on it. `None` where no colour is.
-    pub(super) fn read_over(&self, ink: Rgb, backs: &[Hsla], need: Contrast) -> Option<Rgb> {
+    pub(crate) fn read_over(&self, ink: Rgb, backs: &[Hsla], need: Contrast) -> Option<Rgb> {
         let over = |colour: &Hsla, cover: u8, behind: Behind| Ground {
             colour: to_rgb(*colour),
             cover,
@@ -431,7 +453,9 @@ impl Tokens {
         };
         let mut grounds = Vec::with_capacity(backs.len());
         for back in backs {
-            if self.made.is_plain() {
+            // A menu can let through what a dock in the surface's colour
+            // may not, where a colour reads worse on one of the two.
+            if self.made.is_plain() && *back != self.overlay {
                 grounds.push(over(back, 100, ANYTHING));
                 continue;
             }
@@ -441,7 +465,10 @@ impl Tokens {
             if *back == self.background {
                 grounds.push(over(back, 0, self.made.on_background));
             }
-            if ![self.surface, self.background].contains(back) {
+            if *back == self.overlay {
+                grounds.push(over(back, percent_of(*back), ANYTHING));
+            }
+            if ![self.surface, self.background, self.overlay].contains(back) {
                 grounds.push(over(back, percent_of(*back), self.made.under_cards));
             }
         }
@@ -531,8 +558,8 @@ impl Made {
     /// are painted, over all parts of the window. A panel has a grain on its
     /// surface alone.
     fn seen_with(mut self, [background, surface]: [Rgb; 2]) -> Self {
-        let behind = self.behind();
-        let on = |colour: Rgb, cover: u8, strength: u8| {
+        let beside = self.behind();
+        let on = |colour: Rgb, cover: u8, behind: Behind, strength: u8| {
             let ground = Ground {
                 colour,
                 cover,
@@ -540,16 +567,20 @@ impl Made {
             };
             seen(ground, strength)
         };
-        let panels = [self.navigator, self.panel, self.over];
+        let panels = [
+            (self.navigator, beside),
+            (self.panel, beside),
+            (self.over, ANYTHING),
+        ];
         self.on_surface = panels
             .iter()
-            .map(|part| on(surface, part.surface, part.grain))
+            .map(|(part, behind)| on(surface, part.surface, *behind, part.grain))
             .reduce(both)
             .unwrap_or(ANYTHING);
         self.on_background = panels
             .iter()
-            .chain([&self.bars])
-            .map(|part| on(background, part.background, 0))
+            .chain([&(self.bars, beside)])
+            .map(|(part, behind)| on(background, part.background, *behind, 0))
             .reduce(both)
             .unwrap_or(ANYTHING);
         self

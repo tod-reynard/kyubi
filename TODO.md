@@ -3957,16 +3957,15 @@ What M6 built is under Done. What is left of the rules in
       [D883, D884, D1000, D1002, D1004, D1008, D1133](docs/architecture.md#decision-records)),
       and its independent mutation pass
       ([D84](docs/architecture.md#decision-records)). TW-1 to TW-14 are
-      verified since 2026-12-26, with what D1008 changed; TW-15 as D1133
-      changed it and TW-16 are specified since 2026-12-27 and not
-      proved. Left: the audit of those two (D89), the test that the row
-      "See-through surfaces" of
+      verified since 2026-12-26, with what D1008 changed, and TW-15 as
+      D1133 changed it and TW-16 since 2026-12-27. Left: the audit of
+      those two (D89), the test that the row "See-through surfaces" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, by neither Verus role and by somebody who has not read
       the specification functions (D77), and the mutants its ledger
-      entries plan. Done when the test fails on the stubs of `d484f439`
-      and `a92921d7` and passes on the proved bodies, and each surviving
-      mutant is fixed or explained.
+      entries plan. Done when the two are audited, the test fails on the
+      stubs of `d484f439`, `a92921d7` and `dea3ac06` and passes on the
+      proved bodies, and each surviving mutant is fixed or explained.
 
 - [ ] The property test of the fonts a theme brings, component 173 (FT-1
       to FT-6;
@@ -6029,7 +6028,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and a11y tests pin `en`.
 
 - [ ] Themes ([plan](docs/plans/runtime-theming.md),
-      [D880 to D889, D1000 to D1009](docs/architecture.md#decision-records)).
+      [D880 to D889, D1000 to D1009, D1133](docs/architecture.md#decision-records)).
       *Problem:* Kyubi has one look, its four colour schemes are
       constants, and corners, spacing and fonts are too.
       *Intended outcome:* theme directories with colours, shape, fonts,
@@ -6055,13 +6054,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Built 2026-12-26:* the other thirteen themes, and high-contrast
       schemes made from ordinary ones (D1003); a theme's own pictures
       and fonts (D1004 to D1006); and what was fixed as defaults, with
-      cards for panels and messages (D1008). Left over from the mockup
-      of Iron 98: the focused panel's header in the accent colour, a
-      second step in the raised edge, and a button that moves by a pixel
-      when pressed. Also left: the height of the inbox's rows, which is
-      a constant, and the dot on the first account's picture, which a
-      panel's corner covers in part when it is about as round as it can
-      be.
+      cards for panels and messages (D1008). *Built 2026-12-27:*
+      see-through menus and no outlines (D1133). Left over from the
+      mockup of Iron 98: the focused panel's header in the accent
+      colour, a second step in the raised edge, and a button that moves
+      by a pixel when pressed. Also left: the height of the inbox's
+      rows, which is a constant, and the dot on the first account's
+      picture, which a panel's corner covers in part when it is about as
+      round as it can be.
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),

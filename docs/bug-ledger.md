@@ -14107,6 +14107,23 @@ found is answered under I or V, which would have come before it.
   rounder than the field is high, which `a11y::field_border` now holds
   to it.
 
+### B1326. 2026-12-27, a security mark on a see-through menu is not made readable
+
+- **Found by**: the verus-auditor, reading the caller of `overlays`
+  (component 171), before the change landed.
+- **Where**: `kyubi-ui`, `Made::is_plain` in `theme/window.rs`.
+- **What goes wrong**: menus and a dock over the centre are covered as
+  much as their own colour needs. Where the dock comes out solid and the
+  menu does not, the window counts as plain, and a mark is made readable
+  on the menu's colour alone, not on what shows through it.
+- **Since**: see-through menus (D1133); never on master.
+- **Would have caught it first**: a property test that every mark has
+  its contrast on every ground it is asked for, over random themes and
+  opacities, with black and white behind.
+- **Regression test**: `window_tests::marks_stay_readable_on_menus`.
+- **Fixed by**: this entry's commit: a menu's ground is never taken for
+  plain.
+
 ### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
 
 - **Found by**: the fuzzer `attachment`

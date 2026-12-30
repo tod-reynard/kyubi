@@ -76246,6 +76246,51 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: until the shell passes the fourth argument of
   `panel_opacity`, `kyubi-ui` does not compile against this.
 
+### 2026-12-27, See-through menus and docks over the centre, verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`: TW-15 and TW-16 against the
+  specification frozen in the entry before this one (`dea3ac06`), which
+  wasn't changed. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, at a reasoning-effort setting
+  of 8, the same agent that specified it, as the session that ordered
+  the work asked for functions this small. So the specification and the
+  bodies come from one agent, and D71's separation of the two is not
+  kept here.
+- **Size**: the bodies of `panel_opacity` in 7 lines and of `overlays`
+  in 7, on the helpers `at_most_100` and `given_or`, which were there;
+  no proof line.
+- **Effort**: one run of the module, in the container and without
+  `--no-cheating` (3 min 51 s): 140 verified, 0 errors, at the first
+  attempt. The module has no `assume`, `admit` or `external_body`. The
+  whole crate then passed with
+  `cargo verus focus -p kyubi-core --locked`: 10,986 verified, 0 errors.
+  Clippy on the crate with warnings denied, rustdoc, `verusfmt --check`
+  and the API scan passed.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements, mutants and the second check**: as in the entry
+  before this one.
+- **Spec review**: the verus-auditor, `claude-fable-5-2`, audited both
+  properties after the proof, on 2026-12-27, against D1133, D1008 and
+  the caller, and found nothing wrong or weak in them. What it doubted
+  is in the shell: a mark on a menu was not made readable where the
+  surface needs no more cover than it is given and the menu does
+  (B1326).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: as in the entry before this one. The verus-auditor's
+  audit (D89) was not done before the proof and is still due.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the shell passes the opacity's own `own`,
+  and paints menus at the answer; and what section 171 lists under "Not
+  proved".
+- **Notes**: none.
+
 ### 2026-12-26, Strengthened colour schemes, not verified
 
 - **Component and properties**:

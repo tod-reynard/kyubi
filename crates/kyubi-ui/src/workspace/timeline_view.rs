@@ -69,7 +69,8 @@ use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT}
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
 use crate::theme::{
-    Corner, Mark, OUTLINE, PILL, RADIUS_CONTROL, RADIUS_PANEL, RADIUS_SMALL, TEXT, fonts, scaled,
+    Corner, FOCUS, Mark, OUTLINE, PILL, RADIUS_CONTROL, RADIUS_PANEL, RADIUS_SMALL, TEXT, fonts,
+    scaled,
     shape::{self, Depth as _},
     spaced, tinted,
 };
@@ -2669,7 +2670,7 @@ pub(super) fn account_edge(
     let (line, radius) = match edge.line {
         EdgeLine::None => (px(0.), edge.corner.radius()),
         EdgeLine::Drawn => (px(0.), edge.corner.inside_outline()),
-        EdgeLine::Clear => (shape::outline(), edge.corner.radius()),
+        EdgeLine::Clear => (FOCUS.thick(), edge.corner.radius()),
     };
     let wide = rems(radius.0 * 2.);
     div()

@@ -1159,6 +1159,25 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.shape.focus_line": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        {
+          "const": "auto"
+        }
+      ],
+      "title": "Outline of the focus",
+      "description": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. auto is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
+      "markdownDescription": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. `auto` is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
+      "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.shape.gaps": {
       "type": "integer",
       "minimum": 0,
@@ -1173,11 +1192,11 @@ expression: s
     },
     "appearance.shape.lines": {
       "type": "integer",
-      "minimum": 1,
+      "minimum": 0,
       "maximum": 6,
       "title": "Thickness of lines",
-      "description": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
-      "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
+      "description": "How thick the outlines of buttons, fields and panels are, and the\nlines between panels, from 0 for none to 6. A tick box and what marks\nthe chosen one of several always have a line.",
+      "markdownDescription": "How thick the outlines of buttons, fields and panels are, and the\nlines between panels, from 0 for none to 6. A tick box and what marks\nthe chosen one of several always have a line.",
       "default": 1,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1426,8 +1445,8 @@ expression: s
     "appearance.window.in_high_contrast": {
       "type": "boolean",
       "title": "Also in high contrast",
-      "description": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
-      "markdownDescription": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+      "description": "Whether the effect, the picture, the grain, see-through menus and the\nsystem's accent colour are there in high contrast too. The window is\nsolid and plain there otherwise.",
+      "markdownDescription": "Whether the effect, the picture, the grain, see-through menus and the\nsystem's accent colour are there in high contrast too. The window is\nsolid and plain there otherwise.",
       "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -1489,6 +1508,25 @@ expression: s
       "description": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say auto.",
       "markdownDescription": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say `auto`.",
       "default": 80,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.overlays_opacity": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "const": "auto"
+        }
+      ],
+      "title": "Opacity of menus",
+      "description": "In percent, for menus, dialogs, tooltips and a dock that lies over\nthe messages. auto is solid. What is under a menu is never blurred,\nso its text stays sharp there. Your own number counts even where your\nsystem's transparency is off, and a theme's doesn't.",
+      "markdownDescription": "In percent, for menus, dialogs, tooltips and a dock that lies over\nthe messages. `auto` is solid. What is under a menu is never blurred,\nso its text stays sharp there. Your own number counts even where your\nsystem's transparency is off, and a theme's doesn't.",
+      "default": "auto",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -5197,6 +5235,25 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "shape.focus_line": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "title": "Outline of the focus",
+          "description": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. auto is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
+          "markdownDescription": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. `auto` is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
+          "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "shape.gaps": {
           "type": "integer",
           "minimum": 0,
@@ -5211,11 +5268,11 @@ expression: s
         },
         "shape.lines": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 6,
           "title": "Thickness of lines",
-          "description": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
-          "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
+          "description": "How thick the outlines of buttons, fields and panels are, and the\nlines between panels, from 0 for none to 6. A tick box and what marks\nthe chosen one of several always have a line.",
+          "markdownDescription": "How thick the outlines of buttons, fields and panels are, and the\nlines between panels, from 0 for none to 6. A tick box and what marks\nthe chosen one of several always have a line.",
           "default": 1,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -5464,8 +5521,8 @@ expression: s
         "window.in_high_contrast": {
           "type": "boolean",
           "title": "Also in high contrast",
-          "description": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
-          "markdownDescription": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+          "description": "Whether the effect, the picture, the grain, see-through menus and the\nsystem's accent colour are there in high contrast too. The window is\nsolid and plain there otherwise.",
+          "markdownDescription": "Whether the effect, the picture, the grain, see-through menus and the\nsystem's accent colour are there in high contrast too. The window is\nsolid and plain there otherwise.",
           "default": false,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -5527,6 +5584,25 @@ expression: s
           "description": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say auto.",
           "markdownDescription": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say `auto`.",
           "default": 80,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.overlays_opacity": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "title": "Opacity of menus",
+          "description": "In percent, for menus, dialogs, tooltips and a dock that lies over\nthe messages. auto is solid. What is under a menu is never blurred,\nso its text stays sharp there. Your own number counts even where your\nsystem's transparency is off, and a theme's doesn't.",
+          "markdownDescription": "In percent, for menus, dialogs, tooltips and a dock that lies over\nthe messages. `auto` is solid. What is under a menu is never blurred,\nso its text stays sharp there. Your own number counts even where your\nsystem's transparency is off, and a theme's doesn't.",
+          "default": "auto",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -6549,6 +6625,25 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "focus_line": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                {
+                  "const": "auto"
+                }
+              ],
+              "title": "Outline of the focus",
+              "description": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. auto is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
+              "markdownDescription": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. `auto` is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
+              "default": "auto",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "gaps": {
               "type": "integer",
               "minimum": 0,
@@ -6563,11 +6658,11 @@ expression: s
             },
             "lines": {
               "type": "integer",
-              "minimum": 1,
+              "minimum": 0,
               "maximum": 6,
               "title": "Thickness of lines",
-              "description": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
-              "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 6.\nA field that has the keys is marked by its outline, so there is\nalways one.",
+              "description": "How thick the outlines of buttons, fields and panels are, and the\nlines between panels, from 0 for none to 6. A tick box and what marks\nthe chosen one of several always have a line.",
+              "markdownDescription": "How thick the outlines of buttons, fields and panels are, and the\nlines between panels, from 0 for none to 6. A tick box and what marks\nthe chosen one of several always have a line.",
               "default": 1,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -6807,8 +6902,8 @@ expression: s
             "in_high_contrast": {
               "type": "boolean",
               "title": "Also in high contrast",
-              "description": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
-              "markdownDescription": "Whether the effect, the picture, the grain and the system's accent\ncolour are there in high contrast too. The window is solid and plain\nthere otherwise.",
+              "description": "Whether the effect, the picture, the grain, see-through menus and the\nsystem's accent colour are there in high contrast too. The window is\nsolid and plain there otherwise.",
+              "markdownDescription": "Whether the effect, the picture, the grain, see-through menus and the\nsystem's accent colour are there in high contrast too. The window is\nsolid and plain there otherwise.",
               "default": false,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -6870,6 +6965,25 @@ expression: s
               "description": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say auto.",
               "markdownDescription": "How much of the theme's colour covers what shows through, in percent.\nThis is for the window bar and the status bar, and for the parts\nbelow that say `auto`.",
               "default": 80,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "overlays_opacity": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                {
+                  "const": "auto"
+                }
+              ],
+              "title": "Opacity of menus",
+              "description": "In percent, for menus, dialogs, tooltips and a dock that lies over\nthe messages. auto is solid. What is under a menu is never blurred,\nso its text stays sharp there. Your own number counts even where your\nsystem's transparency is off, and a theme's doesn't.",
+              "markdownDescription": "In percent, for menus, dialogs, tooltips and a dock that lies over\nthe messages. `auto` is solid. What is under a menu is never blurred,\nso its text stays sharp there. Your own number counts even where your\nsystem's transparency is off, and a theme's doesn't.",
+              "default": "auto",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"

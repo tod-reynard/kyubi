@@ -54,7 +54,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::scroll::scrolled;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
+use crate::theme::{MARK, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
 
 /// The module that sends polls.
 const MODULE: &str = "polls";
@@ -921,7 +921,7 @@ impl Workspace {
             .relative()
             .w_full()
             .min_w_0()
-            .child(crate::a11y::field_border(input, t.divider))
+            .child(crate::a11y::field_border(input, t))
             .child(crate::a11y::field_target(
                 field.named.id.clone(),
                 handle.clone(),
@@ -961,7 +961,7 @@ impl Workspace {
                     d.rounded_full()
                 }
             })
-            .border(OUTLINE)
+            .border(MARK)
             .border_color(if filled { t.text_muted } else { t.border })
     }
 

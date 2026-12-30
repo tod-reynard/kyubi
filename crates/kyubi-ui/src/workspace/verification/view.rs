@@ -29,7 +29,9 @@ use super::{AccountCrypto, CryptoMark, FLOW_ACTIONS, FlowRow, VERIFICATION_VIEW,
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::scroll::scrolled;
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced, tinted};
+use crate::theme::{
+    MARK, Mark, OUTLINE, RADIUS_CONTROL, fonts, line_colour, mark_icon, scaled, spaced, tinted,
+};
 use crate::workspace::Workspace;
 use crate::workspace::navigator_view::tip;
 
@@ -457,8 +459,12 @@ impl Workspace {
                     .px(scaled(12.))
                     .py(spaced(10.))
                     .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
-                    .border_color(if selected { t.link } else { t.divider })
+                    .border(MARK)
+                    .border_color(if selected {
+                        t.link
+                    } else {
+                        line_colour(t.divider)
+                    })
                     .when(row.live(), |d| d.bg(t.surface_raised))
                     .when(!row.live(), |d| d.text_color(t.text_muted))
                     .child(row.describe())

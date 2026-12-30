@@ -29,7 +29,7 @@ use kyubi_matrix::account::rows::RoomKey;
 
 use super::timeline_view::THREADS;
 use super::{PanelKind, Workspace};
-use crate::theme::{OUTLINE, scaled, shape::Depth as _};
+use crate::theme::{MARK, Place, line_colour, scaled, shape::Depth as _};
 
 /// How wide the member list is, in [`scaled`]'s pixels.
 pub(super) const MEMBERS: f32 = 204.;
@@ -318,7 +318,7 @@ impl Workspace {
             held: self.held_sidebar(panel),
             fits: Rc::clone(&self.sidebars.fits),
             workspace: cx.weak_entity(),
-            back: self.tokens.background,
+            back: self.tokens.through(Place::Over, self.tokens.background),
         }
     }
 
@@ -562,7 +562,11 @@ impl Workspace {
             .h_full()
             .flex()
             .flex_col()
-            .border_l(OUTLINE)
-            .border_color(if active { t.accent } else { t.divider })
+            .border_l(MARK)
+            .border_color(if active {
+                t.accent
+            } else {
+                line_colour(t.divider)
+            })
     }
 }

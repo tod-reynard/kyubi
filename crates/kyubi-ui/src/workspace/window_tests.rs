@@ -20,6 +20,7 @@ use super::Workspace;
 use super::session_tests::quiet;
 use super::stage_tests::{Config, show, staged};
 use super::view_tests::model;
+use crate::actions;
 use crate::os_window::{SystemWindow, report};
 use crate::settings::SettingsGlobal;
 use crate::theme::{Mark, Place, Tokens, tinted, to_rgb};
@@ -228,6 +229,160 @@ fn messages_and_cards_let_through_what_is_asked(cx: &mut TestAppContext) {
             }
         }
     }
+}
+
+/// Menus and dialogs are solid until a theme or the user says otherwise, and
+/// then also in a window that nothing shows through. A theme's gives way to
+/// the system's setting and to high contrast, as its effect does (D1133).
+#[gpui::test]
+fn menus_let_through_what_is_asked(cx: &mut TestAppContext) {
+    let opacity = |ws: &Entity<Workspace>, cx: &VisualTestContext| tokens(ws, cx).overlay.a;
+    let near = |a: f32, b: f32| (a - b).abs() < 0.001;
+    let off = SystemWindow {
+        transparency: Transparency::Off,
+        ..system()
+    };
+    let (ws, cx) = window("{}", system(), cx);
+    assert!(near(opacity(&ws, cx), 1.));
+
+    let theme = "name = \"Sample\"\n[window]\noverlays_opacity = 40\nkeep_readable = false\n";
+    let light = r#""appearance.mode": "light""#;
+    // What the user says, how opaque a menu then is, and how opaque with the
+    // system's own transparency off.
+    let own = format!(r#"{light}, "appearance.window.overlays_opacity": 30"#);
+    let high = r#""appearance.contrast": "high""#;
+    let there = format!(r#"{high}, "appearance.window.in_high_contrast": true"#);
+    for (more, on, without) in [
+        (light, 0.4, 1.),
+        (&own, 0.3, 0.3),
+        (high, 1., 1.),
+        (&there, 0.4, 1.),
+    ] {
+        let (_config, ws, cx) = themed(theme, more, system(), cx);
+        assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
+        assert!(near(opacity(&ws, cx), on), "{more}");
+        cx.update(|_, cx| report(off, cx));
+        cx.run_until_parked();
+        assert!(near(opacity(&ws, cx), without), "{more}, off");
+    }
+
+    // Kept readable over whatever a message may show under the menu.
+    let (_config, ws, cx) = themed(
+        theme,
+        &format!(r#"{light}, "appearance.window.keep_readable": true"#),
+        system(),
+        cx,
+    );
+    let t = tokens(&ws, cx);
+    assert!(t.overlay.a > 0.4 && t.overlay.a < 1., "{}", t.overlay.a);
+    let mark = t.mark(Mark::Careful, t.overlay);
+    for behind in [gpui::black(), gpui::white()] {
+        let seen = to_rgb(tinted(behind, t.overlay, t.overlay.a));
+        for ink in [t.text, t.text_muted, t.link, t.danger, mark] {
+            assert!(meets(to_rgb(ink), seen, Need::Text));
+        }
+    }
+}
+
+/// A mark on a menu can be read over whatever shows through it, also where
+/// menus let more through than a dock in the surface's colour (B1326).
+#[gpui::test]
+fn marks_stay_readable_on_menus(cx: &mut TestAppContext) {
+    // The muted text can just be read on the surface, and with room to spare
+    // on the menu.
+    let theme = "name = \"Sample\"\n[light]\nsurface = \"#e0e0e0\"\n\
+        overlay = \"#ffffff\"\ntext_muted = \"#636363\"\n";
+    let more = r#""appearance.mode": "light", "appearance.window.overlays_opacity": 0"#;
+    let (_config, ws, cx) = themed(theme, more, system(), cx);
+    let t = tokens(&ws, cx);
+    assert!(t.made.is_solid(Place::Over));
+    assert!(t.overlay.a < 1., "{}", t.overlay.a);
+    // One that can just be read on the menu's own colour, and the marks.
+    let grey = Rgb {
+        red: 0x76,
+        green: 0x76,
+        blue: 0x76,
+    };
+    assert!(meets(grey, to_rgb(t.overlay), Need::Text));
+    let read = t.read_over(grey, &[t.overlay], Contrast::FourAndAHalf);
+    let marks = [Mark::Safe, Mark::Careful, Mark::Broken];
+    let marks = marks.map(|mark| to_rgb(t.mark(mark, t.overlay)));
+    for ink in marks.into_iter().chain(read) {
+        for behind in [gpui::black(), gpui::white()] {
+            let seen = to_rgb(tinted(behind, t.overlay, t.overlay.a));
+            assert!(meets(ink, seen, Need::Text), "{ink:?}");
+        }
+    }
+    assert!(read.is_some());
+}
+
+/// A dock over the centre is as see-through as menus are, with one ground
+/// under what is in it, in a window that is solid otherwise (D1133).
+#[gpui::test]
+fn a_dock_over_the_centre_lets_through_what_menus_do(cx: &mut TestAppContext) {
+    let grounds = |more: &str, cx: &mut TestAppContext| {
+        let profile = format!(
+            r#"{{ "appearance.mode": "light", "appearance.window.keep_readable": false {more} }}"#
+        );
+        let (_, cx) = window(&profile, system(), cx);
+        let side = actions::Side::Left;
+        cx.dispatch_action(actions::ToggleDockAutoHide { side });
+        cx.dispatch_action(actions::FocusDock { side });
+        cx.run_until_parked();
+        let dock = cx.debug_bounds("region-left").expect("it is drawn");
+        let (quads, _, scale) = crate::paint::redraw(cx);
+        let at = point(dock.center().x, dock.bottom() - px(20.)).scale(scale);
+        let fills: Vec<f32> = quads
+            .iter()
+            .filter(|q| crate::paint::lies_on(q, at).0)
+            // What is under the dock reaches further than it does.
+            .filter(|q| q.bounds.right() <= dock.right().scale(scale) + px(1.).scale(scale))
+            .filter_map(|q| q.background.as_solid())
+            .map(|fill| fill.a)
+            .filter(|a| *a > 0.)
+            .collect();
+        1. - fills.iter().map(|a| 1. - a).product::<f32>()
+    };
+    assert!((grounds("", cx) - 1.).abs() < 0.001);
+    let see_through = r#", "appearance.window.overlays_opacity": 40"#;
+    for gaps in ["", r#", "appearance.shape.gaps": 10"#] {
+        let covered = grounds(&format!("{see_through}{gaps}"), cx);
+        assert!((covered - 0.4).abs() < 0.001, "{covered}");
+    }
+}
+
+/// With lines of nothing no outline is painted, and the focus keeps its own
+/// until that is nothing too (D1133).
+#[gpui::test]
+fn outlines_can_go(cx: &mut TestAppContext) {
+    let outlines = |more: &str, cx: &mut TestAppContext| {
+        let (ws, cx) = window(
+            &format!(r#"{{ "appearance.mode": "light" {more} }}"#),
+            system(),
+            cx,
+        );
+        cx.dispatch_action(actions::OpenNavigator);
+        cx.run_until_parked();
+        let (quads, _, _) = crate::paint::redraw(cx);
+        let drawn = quads.iter().filter(|q| {
+            let w = q.border_widths;
+            let wide = [w.top, w.right, w.bottom, w.left].iter().any(|w| w.0 > 0.);
+            wide && q.border_color.a > 0.
+        });
+        let t = tokens(&ws, cx);
+        // The seam between two panels is no outline, but as thick as one.
+        let seams = quads.iter().filter(|q| {
+            let thin = q.bounds.size.width.min(q.bounds.size.height);
+            thin.0 > 0. && thin.0 < 4. && q.background.as_solid() == Some(t.divider)
+        });
+        (drawn.count() + seams.count(), t.ring(true).a > 0.)
+    };
+    let (usual, ring) = outlines("", cx);
+    assert!(usual > 0 && ring);
+    let none = r#", "appearance.shape.lines": 0"#;
+    assert_eq!(outlines(none, cx), (0, true));
+    let focus = r#", "appearance.shape.focus_line": 0"#;
+    assert_eq!(outlines(&format!("{none}{focus}"), cx), (0, false));
 }
 
 /// How see-through a part is doesn't depend on the shape things are drawn in:

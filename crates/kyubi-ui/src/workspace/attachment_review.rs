@@ -84,7 +84,7 @@ use crate::a11y::Pressable as _;
 use crate::accounts::{AccountModel, Text};
 use crate::device_px::preview_size;
 use crate::picture::{Cut, Picture, pictured_later};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
+use crate::theme::{MARK, OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
 
 /// The longest side the picture is drawn at, in design pixels.
 const PICTURE_MOST: f32 = 160.;
@@ -1333,7 +1333,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .rounded(RADIUS_SMALL)
-            .border(OUTLINE)
+            .border(MARK)
             .border_color(if on { t.accent } else { t.border })
             .when(on, |d| {
                 d.child(

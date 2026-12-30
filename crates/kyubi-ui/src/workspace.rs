@@ -72,7 +72,9 @@ use crate::snapshot::{
 use crate::theme::brought::AssetsLooked;
 use crate::theme::live::ThemesRead;
 use crate::theme::shape::{self, Depth as _, InCorner as _};
-use crate::theme::{OUTLINE, Place, RADIUS_PANEL, RADIUS_SMALL, Tokens, Wanted, scaled, spaced};
+use crate::theme::{
+    FRAME, OUTLINE, Place, RADIUS_PANEL, RADIUS_SMALL, Tokens, Wanted, scaled, spaced,
+};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 use chrome::TAB_BAR;
@@ -1527,8 +1529,8 @@ impl Workspace {
         let mut missing = fonts.faults;
         self.brought_fonts = fonts.brought;
         crate::theme::brought::start(fonts.work, cx);
-        let reshaped = shape::set(&wanted.shape) || fonts.changed;
         let look = crate::theme::Look::wanted(&wanted.appearance, window, cx);
+        let reshaped = shape::set(&wanted.shape) || fonts.changed;
         let ground = wanted.colour(look, Token::Background, cx);
         let picture = (!look.high_contrast || wanted.window.in_high_contrast)
             .then_some((&wanted.window, ground.into()));
@@ -3682,11 +3684,12 @@ impl Workspace {
         if shape::gap().is_none() {
             return group;
         }
-        // Beside other panels the corners are as the gaps are.
-        let behind = if self.tokens.made.is_through() && self.lies_beside(id) {
-            self.in_gaps()
-        } else {
-            Some(self.tokens.background)
+        // Beside other panels the corners are as the gaps are, and in a dock
+        // over the centre bare where that shows through.
+        let behind = match (self.shows_through(id), self.lies_beside(id)) {
+            (true, true) => self.in_gaps(),
+            (true, false) => None,
+            (false, _) => Some(self.tokens.background),
         };
         div()
             .relative()
@@ -3729,7 +3732,7 @@ impl Workspace {
             // quiet colour (D141): on the group's own edge, where the
             // navigator's target beacon of the mockup stands inside it,
             // dashed, wider and in another colour.
-            .border(OUTLINE)
+            .border(FRAME)
             .border_color(self.group_frame(id, panels.get(active).copied()))
             .when(shape::gap().is_some(), |d| d.rounded(RADIUS_PANEL))
             .debug_selector(|| format!("group-{}", node_name(id)))
@@ -4479,6 +4482,23 @@ impl Workspace {
         }
     }
 
+    /// Whether something shows through group `group`: what is behind the
+    /// window, or the centre under a dock that lies over it (D1133). Each
+    /// panel in it then paints its own ground, and nothing lies under them.
+    fn shows_through(&self, group: NodeId) -> bool {
+        self.shows_through_dock(!self.lies_beside(group))
+    }
+
+    /// The same for a dock that lies `over` the centre, or beside it.
+    fn shows_through_dock(&self, over: bool) -> bool {
+        let made = self.tokens.made;
+        if over {
+            !made.is_solid(Place::Over)
+        } else {
+            made.is_through()
+        }
+    }
+
     /// `ground`, the background or the surface, as the tabs of group `group`,
     /// which shows `active`, and the line in their place have it.
     fn ground_in(&self, group: NodeId, active: Option<PanelId>, ground: gpui::Hsla) -> gpui::Hsla {
@@ -4517,7 +4537,7 @@ impl Workspace {
             .accessibility_id(format!("kyubi.dock.{}", region_name(r)))
             .flex()
             .flex_shrink_0()
-            .when(extent.overlay || !self.tokens.made.is_through(), |d| {
+            .when(!self.shows_through_dock(extent.overlay), |d| {
                 let gaps = shape::gap().is_some() && !extent.overlay;
                 d.bg(if gaps {
                     self.tokens.background
@@ -4644,7 +4664,9 @@ impl Render for Workspace {
         self.cards.borrow_mut().clear();
         self.rem = window.rem_size();
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(self.rem));
-        self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(self.rem).into());
+        self.seam = shape::gap()
+            .map_or(OUTLINE.thick(), |gap| scaled(gap).to_pixels(self.rem))
+            .into();
         self.settle_drag(cx);
         self.settle_rail_drag(cx);
         self.reconcile_viewer(window, cx);
@@ -4691,6 +4713,7 @@ impl Render for Workspace {
         self.list_keys = self.read_list_keys(window);
         let win = self.window_units;
         let t = self.tokens.clone();
+        shape::set_framed(self.can_frame());
         let left = self.render_dock(Region::Left, win, cx);
         let right = self.render_dock(Region::Right, win, cx);
         let bottom = self.render_dock(Region::Bottom, win, cx);

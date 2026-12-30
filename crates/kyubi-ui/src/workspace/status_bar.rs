@@ -766,7 +766,7 @@ impl Workspace {
                 "Ask again which browser opens links here",
                 a11y::click_handler(None, action),
             )
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .text_color(t.text)
             .child("Ask again")

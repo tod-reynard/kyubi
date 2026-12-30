@@ -634,11 +634,19 @@ pub struct AppearanceShape {
     pub message_gaps: Within<0, 24, 6>,
 
     /// # Thickness of lines
-    /// How thick the outlines of buttons, fields and panels are, from 1 to 6.
-    /// A field that has the keys is marked by its outline, so there is
-    /// always one.
+    /// How thick the outlines of buttons, fields and panels are, and the
+    /// lines between panels, from 0 for none to 6. A tick box and what marks
+    /// the chosen one of several always have a line.
     #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line"])]
-    pub lines: Within<1, 6, 1>,
+    pub lines: Within<0, 6, 1>,
+
+    /// # Outline of the focus
+    /// How thick the outline is that marks the field with the keys, and in
+    /// high contrast the row, from 0 for none to 6. `auto` is as thick as
+    /// the other lines, and at least 1. With 0 only the caret tells you
+    /// which field you type in.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line", "focus", "ring", "field"])]
+    pub focus_line: OrAuto<0, 6>,
 
     /// # Shadows
     /// How far the shadow of a menu or a dialog reaches, from 0 for none to
@@ -670,6 +678,7 @@ impl Default for AppearanceShape {
             message_cards: false,
             message_gaps: Within::default(),
             lines: Within::default(),
+            focus_line: OrAuto::Auto,
             shadows: Within::default(),
             panel_shadows: Within::default(),
             raised: false,
@@ -743,6 +752,14 @@ pub struct AppearanceWindow {
     #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "field", "code"])]
     pub cards_opacity: OrAuto<0, 100>,
 
+    /// # Opacity of menus
+    /// In percent, for menus, dialogs, tooltips and a dock that lies over
+    /// the messages. `auto` is solid. What is under a menu is never blurred,
+    /// so its text stays sharp there. Your own number counts even where your
+    /// system's transparency is off, and a theme's doesn't.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha", "menu", "dialog", "popup", "overlay", "tooltip"])]
+    pub overlays_opacity: OrAuto<0, 100>,
+
     /// # Keep text readable
     /// Covers more than the opacity says where text could be lost on what is
     /// behind the window, and draws less grain. On a see-through panel that
@@ -752,9 +769,9 @@ pub struct AppearanceWindow {
     pub keep_readable: bool,
 
     /// # Also in high contrast
-    /// Whether the effect, the picture, the grain and the system's accent
-    /// colour are there in high contrast too. The window is solid and plain
-    /// there otherwise.
+    /// Whether the effect, the picture, the grain, see-through menus and the
+    /// system's accent colour are there in high contrast too. The window is
+    /// solid and plain there otherwise.
     #[setting(max_scope = "profile", keywords = ["theme", "transparency", "contrast", "accessibility", "picture", "grain"])]
     pub in_high_contrast: bool,
 
@@ -792,6 +809,7 @@ impl Default for AppearanceWindow {
             navigator_opacity: OrAuto::Auto,
             messages_opacity: OrAuto::Auto,
             cards_opacity: OrAuto::Auto,
+            overlays_opacity: OrAuto::Auto,
             keep_readable: true,
             in_high_contrast: false,
             system_accent: false,

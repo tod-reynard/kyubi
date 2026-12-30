@@ -34,6 +34,10 @@ struct Shape {
     /// The gap between message cards, or `None` where messages have none.
     cards: Option<f32>,
     lines: f32,
+    /// `None` is `auto`.
+    focus_line: Option<f32>,
+    /// Whether the focused panel may have a frame of its own.
+    framed: bool,
     shadows: f32,
     panel_shadows: f32,
     raised: bool,
@@ -49,6 +53,8 @@ const USUAL: Shape = Shape {
     gaps: 0.,
     cards: None,
     lines: 1.,
+    focus_line: None,
+    framed: false,
     shadows: 15.,
     panel_shadows: 0.,
     raised: false,
@@ -79,11 +85,19 @@ pub(crate) fn set(wanted: &AppearanceShape) -> bool {
             .message_cards
             .then(|| number(wanted.message_gaps.get())),
         lines: number(wanted.lines.get()),
+        focus_line: wanted.focus_line.get().map(number),
+        framed: shape().framed,
         shadows: number(wanted.shadows.get()),
         panel_shadows: number(wanted.panel_shadows.get()),
         raised: wanted.raised,
     };
     SHAPE.replace(wanted) != wanted
+}
+
+/// Says before a window is drawn whether its focused panel can have a frame
+/// of its own there, for which there is then always a line.
+pub(crate) fn set_framed(framed: bool) {
+    SHAPE.set(Shape { framed, ..shape() });
 }
 
 /// Raises edges for a dark or a light look from now on.
@@ -133,7 +147,7 @@ impl Corner {
             Self::Panel => shape()
                 .panel_corners
                 .unwrap_or_else(|| RADIUS_OVERLAY.design()),
-            Self::InPanel => (Self::Panel.design() - shape().lines).max(0.),
+            Self::InPanel => (Self::Panel.design() - FRAME.design()).max(0.),
             _ if corners <= 0. => 0.,
             Self::Rounder(more) => corners + more,
             Self::Picture(more, size) => {
@@ -152,7 +166,7 @@ impl Corner {
 
     /// The radius just inside the outline of what has these corners.
     pub fn inside_outline(self) -> Rems {
-        scaled((self.design() - shape().lines).max(0.))
+        scaled((self.design() - OUTLINE.design()).max(0.))
     }
 
     /// The radius in a window whose text size is `rem`.
@@ -167,17 +181,79 @@ impl From<Corner> for AbsoluteLength {
     }
 }
 
-/// The thickness of an outline.
-#[derive(Clone, Copy, Debug)]
-pub struct Line;
+/// The thickness of an outline (D1133).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// `appearance.shape.lines`, which can be nothing.
+    Outline,
+    /// `appearance.shape.focus_line`, which can be nothing too.
+    Focus,
+    /// The same as an outline, and never nothing.
+    Mark,
+    /// The frame of a panel: an outline, and never nothing where it can show
+    /// which panel has the focus.
+    Frame,
+}
 
-/// The outline of a control or a panel.
-pub const OUTLINE: Line = Line;
+/// The outline of a control, or a line between two panels.
+pub const OUTLINE: Line = Line::Outline;
+/// The outline of the field or the row that has the keys.
+pub const FOCUS: Line = Line::Focus;
+/// A line that is itself what it tells: the square of a tick box, or what
+/// marks the chosen one of several. Where it only tells something at times,
+/// its colour at others is [`line_colour`].
+pub const MARK: Line = Line::Mark;
+/// The frame of a panel.
+pub const FRAME: Line = Line::Frame;
+
+impl Line {
+    /// The thickness in pixels.
+    fn design(self) -> f32 {
+        let Shape {
+            lines,
+            focus_line,
+            framed,
+            ..
+        } = shape();
+        match self {
+            Self::Frame if framed => lines.max(1.),
+            Self::Outline | Self::Frame => lines,
+            Self::Focus => focus_line.unwrap_or(lines.max(1.)),
+            Self::Mark => lines.max(1.),
+        }
+    }
+
+    /// The thickness.
+    pub fn thick(self) -> Pixels {
+        px(self.design())
+    }
+}
 
 impl From<Line> for AbsoluteLength {
-    fn from(_: Line) -> Self {
-        px(shape().lines).into()
+    fn from(line: Line) -> Self {
+        line.thick().into()
     }
+}
+
+/// `colour` for a line that is an outline and nothing more: none where there
+/// are no outlines, for one drawn in [`MARK`] or by a widget of a library.
+pub fn line_colour(colour: Hsla) -> Hsla {
+    if OUTLINE.design() > 0. {
+        colour
+    } else {
+        gpui::transparent_black()
+    }
+}
+
+/// The outline of a field, which is laid over it so that nothing in it moves
+/// where the one of the focus is thicker. The field's box is `relative()`.
+pub fn field_frame(focused: bool, colour: Hsla) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(RADIUS_CONTROL)
+        .border(if focused { FOCUS } else { OUTLINE })
+        .border_color(colour)
 }
 
 /// The room above or below something that is `pixels` at the usual spacing.
@@ -216,11 +292,6 @@ pub fn round_people() -> bool {
 /// Whether controls have raised edges.
 pub fn is_raised() -> bool {
     shape().raised
-}
-
-/// How thick outlines are.
-pub fn outline() -> Pixels {
-    px(shape().lines)
 }
 
 /// All four corners of a panel, round where there are gaps around panels.
@@ -290,7 +361,7 @@ pub trait BarGround: Styled + ParentElement + Sized {
         );
         let two = (at.top_left && at.top_right) || (at.bottom_left && at.bottom_right);
         let ground = ground.absolute().inset_0();
-        let line = -outline();
+        let line = -OUTLINE.thick();
         self.child(match (two, above) {
             (false, _) => ground.right(line),
             (true, true) => ground.bottom(line),
@@ -407,10 +478,7 @@ pub(crate) fn marks_card(cards: &Cards) -> impl IntoElement + use<> {
 
 /// The raised edges of a panel, inside its frame.
 fn raised_frame() -> Div {
-    let mut frame = div()
-        .absolute()
-        .inset(px(shape().lines))
-        .rounded(RADIUS_PANEL);
+    let mut frame = div().absolute().inset(FRAME.thick()).rounded(RADIUS_PANEL);
     frame.style().box_shadow = Some(edges(0., false));
     frame
 }
@@ -499,6 +567,8 @@ fn edges(outline: f32, held: bool) -> Vec<BoxShadow> {
 
 #[cfg(test)]
 mod tests {
+    use kyubi_settings::groups::OrAuto;
+
     use super::*;
 
     /// The defaults of the settings are Kyubi's own shape.
@@ -521,6 +591,33 @@ mod tests {
         assert_eq!(of(0), [0.; 4]);
         assert_eq!(of(5), [5., 8., 3., 9999.]);
         assert_eq!(of(16), [16., 19., 4.8, 9999.]);
+        set(&AppearanceShape::default());
+    }
+
+    /// The focus keeps a line where the others are taken away, until it is
+    /// taken away itself, and what is a line always has one (D1133).
+    #[test]
+    fn lines_can_go() {
+        let of = |lines: u32, focus_line| {
+            set(&AppearanceShape {
+                lines: lines.try_into().unwrap_or_default(),
+                focus_line,
+                ..AppearanceShape::default()
+            });
+            assert_eq!(FRAME.design(), OUTLINE.design());
+            [OUTLINE, FOCUS, MARK].map(Line::design)
+        };
+        let given = |n: u32| OrAuto::try_from(n).unwrap_or(OrAuto::Auto);
+        assert_eq!(of(1, OrAuto::Auto), [1.; 3]);
+        assert_eq!(of(3, OrAuto::Auto), [3.; 3]);
+        assert_eq!(of(0, OrAuto::Auto), [0., 1., 1.]);
+        assert_eq!(of(0, given(0)), [0., 0., 1.]);
+        assert_eq!(of(2, given(0)), [2., 0., 2.]);
+        assert_eq!(of(1, given(4)), [1., 4., 1.]);
+        of(0, OrAuto::Auto);
+        set_framed(true);
+        assert_eq!([OUTLINE, FRAME].map(Line::design), [0., 1.]);
+        set_framed(false);
         set(&AppearanceShape::default());
     }
 }

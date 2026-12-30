@@ -46,7 +46,7 @@ use crate::settings_editor::{SHORT, fitting};
 use crate::theme::library::{self, Wish, scheme_of};
 use crate::theme::shape::{Corner, Depth as _};
 use crate::theme::verdict::{self, Verdict};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, fonts, scaled, spaced};
+use crate::theme::{FOCUS, MARK, OUTLINE, RADIUS_CONTROL, Tokens, Wanted, fonts, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The widest the editor's lines are drawn, in design pixels.
@@ -409,7 +409,7 @@ impl Workspace {
             .w_full()
             .max_w(scaled(WIDTH))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border(FOCUS)
             .border_color(if selected && focused {
                 t.focus_ring
             } else {
@@ -742,7 +742,7 @@ impl Workspace {
             .min_w(scaled(60.))
             .h(scaled(20.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border(FOCUS)
             .border_color(if keyed {
                 t.focus_ring
             } else {
@@ -947,7 +947,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .rounded(Corner::Small(4.))
-            .border(OUTLINE)
+            .border(MARK)
             .map(|d| {
                 if on {
                     d.border_color(t.link).bg(t.link)
@@ -1061,7 +1061,7 @@ impl Workspace {
              whatever it says about where and when it was made."
         } else if made.is_through() {
             "Kyubi covers more than the opacity says where text could be lost on what is behind \
-             the window, while text is kept readable. Menus and dialogs are always solid."
+             the window, while text is kept readable."
         } else if self.tokens.high_contrast {
             "In high contrast the window is solid, without grain and in the theme's own accent \
              colour, until you allow them there."
@@ -1126,7 +1126,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
+                    .border(FOCUS)
                     .border_color(t.focus_ring)
                     .bg(t.background)
                     .text_size(scaled(13.))

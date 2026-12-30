@@ -27,7 +27,7 @@ use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 use crate::a11y::Pressable as _;
 use crate::picture::{self, Shown};
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, fonts, scaled, shape::Depth as _, spaced,
+    MARK, OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, fonts, scaled, shape::Depth as _, spaced,
 };
 
 /// The kit for one row: what its elements are named under.
@@ -221,7 +221,7 @@ impl WidgetKit for RowKit {
                     d.rounded_full()
                 }
             })
-            .border(OUTLINE)
+            .border(MARK)
             .border_color(if chosen { t.accent } else { t.border })
             .when(chosen, |d| {
                 d.flex().items_center().justify_center().child(

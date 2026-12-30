@@ -27,7 +27,7 @@ use super::timeline_view::HEADER;
 use crate::a11y::{self, Pressable as _};
 use crate::actions::ActivatePanel;
 use crate::assets::Icon;
-use crate::theme::{OUTLINE, RADIUS_SMALL, Tokens, scaled, spaced};
+use crate::theme::{MARK, OUTLINE, RADIUS_SMALL, Tokens, scaled, spaced};
 
 /// How wide the margin of a row is that its box stands in, in design
 /// pixels.
@@ -74,7 +74,7 @@ pub(crate) fn tick_box(t: &Tokens, checks: Checks, muted: bool) -> Div {
         .items_center()
         .justify_center()
         .rounded(RADIUS_SMALL)
-        .border(OUTLINE)
+        .border(MARK)
         .border_color(match (ticked, muted) {
             (true, _) => fill,
             (false, true) => t.divider,

@@ -15,7 +15,7 @@ use gpui::{
     size,
 };
 
-use crate::theme::Tokens;
+use crate::theme::{OUTLINE, Tokens};
 
 /// How long the tip is, from the box's edge to the place it points at.
 const LENGTH: f32 = 8.;
@@ -303,7 +303,8 @@ impl Element for Pointed {
         };
         let half = window.rem_size() / 16. * HALF;
         let end = tip_end(self.thing, edge);
-        // The tip lies over the box's border, one pixel wide, and opens it:
+        let line = OUTLINE.thick();
+        // The tip lies over the box's border, if it has one, and opens it:
         // its fill reaches the border's inner side, and its own lines start
         // in the border's middle.
         let from = |depth: Pixels| match edge {
@@ -325,10 +326,11 @@ impl Element for Pointed {
             ]
         };
         let mut inner = PathBuilder::fill();
-        inner.add_polygon(&corners(px(1.)), true);
-        let mut lines = PathBuilder::stroke(px(1.));
-        lines.add_polygon(&corners(px(0.5)), false);
-        for (path, colour) in [(inner, self.fill), (lines, self.line)] {
+        inner.add_polygon(&corners(line), true);
+        let mut lines = PathBuilder::stroke(line);
+        lines.add_polygon(&corners(line / 2.), false);
+        let stroked = (line > px(0.)).then_some((lines, self.line));
+        for (path, colour) in [(inner, self.fill)].into_iter().chain(stroked) {
             if let Ok(path) = path.build() {
                 window.paint_path(path, colour);
             }

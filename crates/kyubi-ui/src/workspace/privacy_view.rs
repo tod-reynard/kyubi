@@ -33,7 +33,7 @@ use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
+use crate::theme::{FOCUS, Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The widest the dashboard's lines are drawn, in design pixels.
@@ -301,7 +301,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border(FOCUS)
             .border_color(if selected && focused {
                 t.focus_ring
             } else {
