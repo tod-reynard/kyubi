@@ -20111,6 +20111,16 @@ hash after the branch is gone, so the project was made anew.
 - Python's compiled files are ignored by git, and recipes no longer have
   it write any.
 
+### D1143. What started hint mode ends it (accepted)
+
+The user asked for it on 2026-12-30. This amends D122: `secondary-j`
+while its labels show used to label everything anew, which looked as if
+nothing had happened. It takes the labels away now, as `escape` does:
+nothing is pressed, and the keys go back where they were. The same holds
+for each way to start it, by its action and not by its key. A start of
+another kind, such as `link::SetTarget`, still takes the place of the
+labels that show.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

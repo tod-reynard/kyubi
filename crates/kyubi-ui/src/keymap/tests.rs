@@ -796,7 +796,7 @@ fn a_tab_opens_and_closes_as_in_a_browser() {
 
 /// `secondary-j` starts hint mode in every preset, in text too, with
 /// gpui-base's and gpui-component's bindings in place, and in hint mode's
-/// own overlay, where it starts again; the bare `f` and `shift-f` are the
+/// own overlay, which it ends; the bare `f` and `shift-f` are the
 /// Vim keys' alone (D122).
 #[gpui::test]
 fn secondary_j_starts_hint_mode_in_every_preset(cx: &mut TestAppContext) {

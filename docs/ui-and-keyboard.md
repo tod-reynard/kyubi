@@ -5155,7 +5155,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
 | `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`); refused in a dock, which `P-n`, `P-r` and `P-b` hide (D160) |
 | `secondary-=`, `secondary-+` / `secondary--` / `secondary-0` | everywhere, text too | draw everything larger / smaller / at its usual size (`app::ZoomIn`, `ZoomOut`, `ResetZoom`; [Interface zoom](#interface-zoom)) |
-| `secondary-j` | everywhere, text too, and in hint mode, which starts again | hint mode over every element that can be pressed (`hint::Start`, [D122](architecture.md#decision-records)); a label finished with `shift` opens its target in a split where it can be |
+| `secondary-j` | everywhere, text too, and in hint mode, which it ends as `escape` does (D1143) | hint mode over every element that can be pressed (`hint::Start`, [D122](architecture.md#decision-records)); a label finished with `shift` opens its target in a split where it can be |
 | `ctrl-tab` / `ctrl-shift-tab`, `secondary-pagedown` / `secondary-pageup` | in a group, text too, in every preset | the next / previous tab |
 | `ctrl-down` / `ctrl-up`; on macOS `P-down` / `P-up` | a timeline, a thread or an event panel, and their composers, in every preset | the next / previous message; from the composer the newest message, wherever the messages are scrolled to, while a reply or an edit begun there waits (`composer::LeaveDown`, `LeaveUp`, D860, D863) |
 | `alt-left` / `alt-right`; on macOS `cmd-[` / `cmd-]` | everywhere, text too, in every preset ([D494](architecture.md#decision-records)); on macOS the `alt` keys too, outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
@@ -5681,19 +5681,21 @@ text too, so it starts from the composer; Vim keys have `f` and
 - **Input.** The overlay takes focus with key context `HintMode` and
   handles raw key-down events. Typing narrows the labels, `backspace`
   removes a letter, and `escape` or a letter that matches nothing
-  cancels. So does a press of the mouse, which then does what it does
-  without the labels (B569). A letter matches without regard to case,
-  and a chord with `ctrl`, `alt`, `cmd` or `fn` is no letter. Completing
-  a label does what a click on its target does: a target inside a panel
-  first focuses that panel, as a press there does, and then its click
-  handler runs. A label whose last letter is typed with `shift` runs the
-  target's "open in a split" variant where it has one (a navigator room
-  opens in a group right of the target, as `v` does) and otherwise
-  presses it; `hint::StartSplit` (`shift-f` with Vim keys) does so
-  whatever the last letter. The narrowing state (typed letters in, the
-  remaining labels or a completed or cancelled result out) is part of
-  the same core function. `kyubi-ui` only forwards key-down events and
-  runs the result.
+  cancels. So does what started it, `secondary-j` again
+  ([D1143](architecture.md#decision-records)), and a press of the mouse,
+  which then does what it does without the labels (B569). Another start,
+  such as `link::SetTarget`, labels anew. A letter matches without
+  regard to case, and a chord with `ctrl`, `alt`, `cmd` or `fn` is no
+  letter. Completing a label does what a click on its target does: a
+  target inside a panel first focuses that panel, as a press there does,
+  and then its click handler runs. A label whose last letter is typed
+  with `shift` runs the target's "open in a split" variant where it has
+  one (a navigator room opens in a group right of the target, as `v`
+  does) and otherwise presses it; `hint::StartSplit` (`shift-f` with Vim
+  keys) does so whatever the last letter. The narrowing state (typed
+  letters in, the remaining labels or a completed or cancelled result
+  out) is part of the same core function. `kyubi-ui` only forwards
+  key-down events and runs the result.
 - **Focus.** On cancel, focus returns to where it was. On success, it
   goes back there before the target acts, and then wherever the action
   puts it.

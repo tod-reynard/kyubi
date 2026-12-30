@@ -967,7 +967,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     ]);
     // Hint mode (ui-and-keyboard.md, Hint mode; D122): `secondary-j` in
     // every preset, from anywhere, text included, and from hint mode itself,
-    // which starts again. Vim's keys have `f` and `shift-f`, not
+    // which it ends (D1143). Vim's keys have `f` and `shift-f`, not
     // inside hint mode's overlay, where `f` is a letter of the default
     // alphabet. Without them, `standard` and `kyubi` reach `hint::StartSplit` and the
     // link modes from the palette.

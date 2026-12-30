@@ -15,8 +15,8 @@
 //! inside a panel focuses that panel first, as the panel's own press does,
 //! and then the target's click handler runs. A label whose last letter was
 //! typed with `shift` runs the target's split instead, where it has one. A
-//! cancel, or a press of the mouse, puts focus back where it was. No shell code assigns or narrows a
-//! label.
+//! cancel, the same start again (D1143) or a press of the mouse puts focus
+//! back where it was. No shell code assigns or narrows a label.
 //!
 //! The labels are drawn from `keyboard.hint_alphabet` as the focused
 //! panel's scope resolves it: the profile of the account the panel is
@@ -51,7 +51,8 @@ pub mod actions {
         [
             /// Label every visible element that can be pressed; typing a
             /// label does what a click on it does, and finishing the label
-            /// with `shift` opens it in a split where it can be.
+            /// with `shift` opens it in a split where it can be. Run again
+            /// while the labels show, it takes them away.
             Start,
             /// Show hints that open their target in a split: as
             /// `hint::Start`, but running a target's "open in a split"
@@ -348,8 +349,13 @@ impl Workspace {
     }
 
     /// `hint::Start`, `hint::StartSplit`, `link::SetTarget` and
-    /// `link::ToggleFilter`: labels the last frame's targets.
+    /// `link::ToggleFilter`: labels the last frame's targets, or where the
+    /// same start already did, ends that as `escape` does (D1143).
     fn start_hints(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let running = self.hints.active.as_ref();
+        if running.is_some_and(|running| running.mode == mode) {
+            return self.cancel_hints(window, cx);
+        }
         // Over the media viewer the labels are its own elements', and there
         // is no group to choose.
         let in_viewer = self.viewer.is_some();
@@ -387,7 +393,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        // Started again while it runs, hint mode goes back where the first
+        // Started another way while it runs, hint mode goes back where the first
         // start came from, not to its own element, which an end stops
         // drawing (B68).
         let back = match self.hints.active.as_ref() {
@@ -453,13 +459,16 @@ impl Workspace {
                 }
                 cx.notify();
             }
-            HintState::Cancelled => {
-                if let Some(back) = self.hints.active.take().and_then(|a| a.back) {
-                    self.leave_hints(&back, window, cx);
-                }
-                cx.notify();
-            }
+            HintState::Cancelled => self.cancel_hints(window, cx),
         }
+    }
+
+    /// Ends hint mode with nothing pressed, and gives the keys back.
+    fn cancel_hints(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(back) = self.hints.active.take().and_then(|a| a.back) {
+            self.leave_hints(&back, window, cx);
+        }
+        cx.notify();
     }
 
     /// Gives the keys back to `back`, which had them when hint mode began.

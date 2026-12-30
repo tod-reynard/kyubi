@@ -1592,12 +1592,13 @@ fn a_press_in_a_new_tab_panel_leaves_the_keys_with_its_filter() {
 
 /// B68, as the walk found it: hint mode started while it ran took its own
 /// element as where to go back, so a key that ended it left the keys with
-/// an element no frame draws.
+/// an element no frame draws. The same start ends it since (D1143), and
+/// another one still starts over.
 #[test]
 fn hint_mode_started_twice_goes_back_where_it_began() {
     let mut running = Running::start(KeymapPreset::Vim, 0);
     act(&mut running, Box::new(super::hints::actions::Start));
-    act(&mut running, Box::new(super::hints::actions::Start));
+    act(&mut running, Box::new(super::hints::actions::StartSplit));
     take(&mut running, &Step::Key("j"));
     end(running);
 }
