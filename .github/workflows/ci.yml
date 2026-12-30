@@ -197,6 +197,23 @@ jobs:
           WAYLAND_DISPLAY=$socket wayland-info | grep -i data_control || true
           DISPLAY= WAYLAND_DISPLAY=$socket read_back
 
+  # What plays a received video, with FFmpeg in it and real files (D851). Every
+  # other job builds `kyubi-player` without, since a check of the workspace
+  # needs no C library. ci-windows.yml runs it on Windows after a landing.
+  player:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
+    runs-on: ubuntu-26.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ffmpeg
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-nextest@0.9.152
+      - run: cargo nextest run --locked -p kyubi-player
+
   # Verus with --no-cheating and plain-cargo erasure on Linux, path-gated by
   # `plan` so UI-only changes do not wait ~18 minutes for unchanged proofs.
   verify:
@@ -221,7 +238,7 @@ jobs:
   # `verify=false` (no verified crate, island, manifest or build file changed).
   gate:
     if: always()
-    needs: [plan, fmt, clippy, test, test-ui, verify]
+    needs: [plan, fmt, clippy, test, player, test-ui, verify]
     runs-on: ubuntu-26.04
     steps:
       - name: Every job this run needs passed
@@ -232,14 +249,15 @@ jobs:
           FMT: ${{ needs.fmt.result }}
           CLIPPY: ${{ needs.clippy.result }}
           TEST: ${{ needs.test.result }}
+          PLAYER: ${{ needs.player.result }}
           TEST_UI: ${{ needs.test-ui.result }}
           VERIFY: ${{ needs.verify.result }}
         run: |
-          echo "run=$RUN need_verify=$NEED_VERIFY plan=$PLAN fmt=$FMT clippy=$CLIPPY test=$TEST test_ui=$TEST_UI verify=$VERIFY"
+          echo "run=$RUN need_verify=$NEED_VERIFY plan=$PLAN fmt=$FMT clippy=$CLIPPY test=$TEST player=$PLAYER test_ui=$TEST_UI verify=$VERIFY"
           [ "$PLAN" = success ] || exit 1
           case "$RUN" in
             all)
-              for r in "$FMT" "$CLIPPY" "$TEST" "$TEST_UI"; do
+              for r in "$FMT" "$CLIPPY" "$TEST" "$PLAYER" "$TEST_UI"; do
                 [ "$r" = success ] || exit 1
               done
               if [ "$NEED_VERIFY" = true ]; then
@@ -250,12 +268,12 @@ jobs:
               ;;
             docs)
               [ "$FMT" = success ] || exit 1
-              for r in "$CLIPPY" "$TEST" "$TEST_UI" "$VERIFY"; do
+              for r in "$CLIPPY" "$TEST" "$PLAYER" "$TEST_UI" "$VERIFY"; do
                 case "$r" in success | skipped) ;; *) exit 1 ;; esac
               done
               ;;
             none | caches)
-              for r in "$FMT" "$CLIPPY" "$TEST" "$TEST_UI" "$VERIFY"; do
+              for r in "$FMT" "$CLIPPY" "$TEST" "$PLAYER" "$TEST_UI" "$VERIFY"; do
                 case "$r" in success | skipped) ;; *) exit 1 ;; esac
               done
               ;;

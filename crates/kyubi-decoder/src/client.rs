@@ -23,21 +23,20 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "in-process")]
+use image::RgbaImage;
+#[cfg(feature = "in-process")]
 use kyubi_core::decoding::drawing::MOST_DRAWING_BYTES;
 use kyubi_core::decoding::drawing::request_drawing;
 use kyubi_core::decoding::{
-    DecodePermit, MOST_IN_HAND, NextStep, ProcessReport, Request, Starts, Unanswered, Unfit,
-    after_unanswered, request, request_again, started, wait_ms,
+    DecodePermit, MOST_IN_HAND, NextStep, Request, Starts, Unanswered, Unfit, after_unanswered,
+    request, request_again, started, wait_ms,
 };
-use kyubi_platform::{Confined, spawn_confined};
 
 use crate::drawing::Drawing;
+use crate::process::Process;
 use crate::theme::Palette;
-use crate::wire::{Head, Hello, Kind, Question, Wanted, read_file, read_pixels};
+use crate::wire::{Head, Kind, Question, Wanted, read_file, read_pixels};
 use crate::{Decoded, FILM, FILM_MEMORY, MEMORY, log_events};
-
-/// How long a process may take from its start to its report.
-const TO_REPORT: Duration = Duration::from_secs(10);
 
 /// How long processes wait ready after the last question.
 const READY_FOR: Duration = Duration::from_secs(20);
@@ -62,6 +61,9 @@ pub struct Program {
     args: Vec<OsString>,
     /// Instead of [`Kind::limit`] and a drawing's own.
     pub(crate) limit: Option<Duration>,
+    /// How much memory a process of it may take, in bytes, but for one that
+    /// plays an animation.
+    memory: u64,
 }
 
 impl Program {
@@ -84,10 +86,18 @@ impl Program {
             path,
             args: Vec::new(),
             limit: None,
+            memory: MEMORY,
         }
     }
 
-    /// The same with one more argument, for a test's stand-in.
+    /// The same whose processes may take `memory` bytes.
+    #[must_use]
+    pub const fn with_memory(mut self, memory: u64) -> Self {
+        self.memory = memory;
+        self
+    }
+
+    /// The same with one more argument.
     #[must_use]
     pub fn with_arg(mut self, arg: &str) -> Self {
         self.args.push(arg.into());
@@ -116,14 +126,22 @@ pub(crate) enum Way {
     #[default]
     Absent,
     /// Processes of a program.
-    Processes(Arc<Shared>),
+    Processes {
+        own: Arc<Shared>,
+        /// Those of the one for HEIC and AVIF pictures.
+        stills: Option<Arc<Shared>>,
+    },
     /// This process itself, in tests that are not about the processes.
     #[cfg(feature = "in-process")]
-    InProcess,
+    InProcess(Stills),
     /// A program of another version, in tests of what is said of one.
     #[cfg(feature = "in-process")]
     OtherVersion,
 }
+
+/// What stands in for the program that decodes HEIC and AVIF, in a test.
+#[cfg(feature = "in-process")]
+pub type Stills = fn(&[u8]) -> Option<RgbaImage>;
 
 impl fmt::Debug for Decoder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -138,19 +156,38 @@ impl Decoder {
     #[must_use]
     pub fn new(program: Program) -> Self {
         Self {
-            way: Way::Processes(Arc::new(Shared {
-                program,
-                since: Instant::now(),
-                in_hand: Mutex::new(0),
-                one_less: Condvar::new(),
-                state: Mutex::new(State {
-                    starts: Starts::none(),
-                    ready: Vec::new(),
-                    keeper: None,
-                    other_version: false,
-                }),
-            })),
+            way: Way::Processes {
+                own: Shared::of(program, Arc::default()),
+                stills: None,
+            },
         }
+    }
+
+    /// The same, which hands HEIC and AVIF pictures to `program` (D856).
+    /// As many files as before are decoded at once, of both kinds together.
+    /// One without a program stays without.
+    #[must_use]
+    pub fn with_stills(self, program: Program) -> Self {
+        let Way::Processes { own, .. } = &self.way else {
+            return self;
+        };
+        let stills = Some(Shared::of(program, Arc::clone(&own.hands)));
+        let own = Arc::clone(own);
+        Self {
+            way: Way::Processes { own, stills },
+        }
+    }
+
+    /// Whether it decodes HEIC and AVIF pictures.
+    #[must_use]
+    pub const fn has_stills(&self) -> bool {
+        matches!(
+            self.way,
+            Way::Processes {
+                stills: Some(_),
+                ..
+            }
+        )
     }
 
     /// Decodes in this process, for tests that are not about the decoding
@@ -158,8 +195,15 @@ impl Decoder {
     #[cfg(feature = "in-process")]
     #[must_use]
     pub const fn in_process() -> Self {
+        Self::in_process_with(|_| None)
+    }
+
+    /// The same with `stills` for a HEIC or AVIF file.
+    #[cfg(feature = "in-process")]
+    #[must_use]
+    pub const fn in_process_with(stills: Stills) -> Self {
         Self {
-            way: Way::InProcess,
+            way: Way::InProcess(stills),
         }
     }
 
@@ -181,9 +225,12 @@ impl Decoder {
     pub fn is_of_another_version(&self) -> bool {
         match &self.way {
             Way::Absent => false,
-            Way::Processes(shared) => lock(&shared.state).other_version,
+            Way::Processes { own, stills } => {
+                let mut programs = std::iter::once(own).chain(stills);
+                programs.any(|shared| lock(&shared.state).other_version)
+            }
             #[cfg(feature = "in-process")]
-            Way::InProcess => false,
+            Way::InProcess(_) => false,
             #[cfg(feature = "in-process")]
             Way::OtherVersion => true,
         }
@@ -198,9 +245,13 @@ impl Decoder {
     pub fn picture(&self, kind: Kind, side: u32, bytes: &[u8]) -> Result<Decoded, NotDecoded> {
         match &self.way {
             Way::Absent => Err(NotDecoded::Unavailable),
-            Way::Processes(shared) => shared.answer(Wanted::Picture(kind, side), bytes, picture),
+            Way::Processes { own, stills } => {
+                let still = kyubi_media::is_decoded_apart(kyubi_media::sniff(bytes).mime);
+                let shared = stills.as_ref().filter(|_| still).unwrap_or(own);
+                shared.answer(Wanted::Picture(kind, side), bytes, picture)
+            }
             #[cfg(feature = "in-process")]
-            Way::InProcess => picture_here(kind, side, bytes),
+            Way::InProcess(stills) => picture_here(*stills, kind, side, bytes),
             #[cfg(feature = "in-process")]
             Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
@@ -222,9 +273,9 @@ impl Decoder {
     ) -> Result<Drawing, NotDecoded> {
         match &self.way {
             Way::Absent => Err(NotDecoded::Unavailable),
-            Way::Processes(shared) => shared.drawing(side, palette, bytes),
+            Way::Processes { own, .. } => own.drawing(side, palette, bytes),
             #[cfg(feature = "in-process")]
-            Way::InProcess => drawing_here(side, &palette, bytes),
+            Way::InProcess(_) => drawing_here(side, &palette, bytes),
             #[cfg(feature = "in-process")]
             Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
@@ -243,13 +294,13 @@ impl Decoder {
     pub fn font(&self, file: &[u8], number: u32) -> Result<Vec<u8>, NotDecoded> {
         match &self.way {
             Way::Absent => Err(NotDecoded::Unavailable),
-            Way::Processes(shared) => {
-                shared.answer(Wanted::Font(number), file, |output, request, head| {
+            Way::Processes { own, .. } => {
+                own.answer(Wanted::Font(number), file, |output, request, head| {
                     font(output, request, head, number)
                 })
             }
             #[cfg(feature = "in-process")]
-            Way::InProcess => crate::clean_font(file, number).ok_or(NotDecoded::Refused),
+            Way::InProcess(_) => crate::clean_font(file, number).ok_or(NotDecoded::Refused),
             #[cfg(feature = "in-process")]
             Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
@@ -301,8 +352,22 @@ fn font(
     clippy::disallowed_methods,
     reason = "only tests that are not about the decoding process ask for it"
 )]
-fn picture_here(kind: Kind, side: u32, bytes: &[u8]) -> Result<Decoded, NotDecoded> {
-    crate::decode(kind, side, bytes).ok_or(NotDecoded::Refused)
+fn picture_here(
+    stills: Stills,
+    kind: Kind,
+    side: u32,
+    bytes: &[u8],
+) -> Result<Decoded, NotDecoded> {
+    let decoded = if kyubi_media::is_decoded_apart(kyubi_media::sniff(bytes).mime) {
+        let image = stills(bytes).and_then(|pixels| crate::sized(kind, side, pixels, 1, None));
+        image.map(|image| Decoded {
+            image,
+            moves: false,
+        })
+    } else {
+        crate::decode(kind, side, bytes)
+    };
+    decoded.ok_or(NotDecoded::Refused)
 }
 
 /// The drawing a decoding process would give, without one.
@@ -330,9 +395,7 @@ pub(crate) enum Work {
 pub(crate) struct Shared {
     pub(crate) program: Program,
     since: Instant,
-    /// How many files are handed over at the moment.
-    in_hand: Mutex<u32>,
-    one_less: Condvar,
+    hands: Arc<Hands>,
     state: Mutex<State>,
 }
 
@@ -346,8 +409,28 @@ struct State {
     other_version: bool,
 }
 
+/// The files that are handed over, to all programs of a [`Decoder`].
+#[derive(Default)]
+struct Hands {
+    /// How many there are at the moment.
+    in_hand: Mutex<u32>,
+    one_less: Condvar,
+}
+
+impl Hands {
+    /// Waits until fewer files are handed over than may be at once.
+    fn hand(&self) -> Hand<'_> {
+        let mut in_hand = self
+            .one_less
+            .wait_while(lock(&self.in_hand), |in_hand| *in_hand >= MOST_IN_HAND)
+            .unwrap_or_else(PoisonError::into_inner);
+        *in_hand += 1;
+        Hand(self)
+    }
+}
+
 /// One place among what is handed over, until it is dropped.
-pub(crate) struct Hand<'a>(&'a Shared);
+pub(crate) struct Hand<'a>(&'a Hands);
 
 impl Drop for Hand<'_> {
     fn drop(&mut self) {
@@ -365,76 +448,21 @@ pub(crate) struct Fit {
     pub(crate) process: Process,
 }
 
-pub(crate) struct Process {
-    /// Shared with the watch over how long it takes.
-    pub(crate) confined: Arc<Mutex<Confined>>,
-    pub(crate) input: PipeWriter,
-    pub(crate) output: PipeReader,
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        lock(&self.confined).kill();
-    }
-}
-
-impl Process {
-    fn start(program: &Program, work: Work) -> io::Result<Self> {
-        let mut args: Vec<&OsStr> = program.args.iter().map(OsString::as_os_str).collect();
-        let memory = match work {
-            Work::Picture => MEMORY,
-            Work::Film => {
-                args.push(FILM.as_ref());
-                FILM_MEMORY
-            }
-        };
-        let (confined, pipes) = spawn_confined(&program.path, &args, memory)?;
-        Ok(Self {
-            confined: Arc::new(Mutex::new(confined)),
-            input: pipes.input,
-            output: pipes.output,
+impl Shared {
+    fn of(program: Program, hands: Arc<Hands>) -> Arc<Self> {
+        Arc::new(Self {
+            program,
+            since: Instant::now(),
+            hands,
+            state: Mutex::new(State {
+                starts: Starts::none(),
+                ready: Vec::new(),
+                keeper: None,
+                other_version: false,
+            }),
         })
     }
 
-    /// Runs `exchange` over the pipes, which ends at the latest when `limit`
-    /// is over: the process is ended then, and both pipes with it. Says also
-    /// whether it was.
-    ///
-    /// # Errors
-    ///
-    /// When nothing could watch the time, and nothing was exchanged.
-    fn within<T>(
-        &mut self,
-        limit: Duration,
-        exchange: impl FnOnce(&mut PipeWriter, &mut PipeReader) -> io::Result<T>,
-    ) -> io::Result<(io::Result<T>, bool)> {
-        let (done, watched) = mpsc::channel::<()>();
-        let confined = Arc::clone(&self.confined);
-        let watch = std::thread::Builder::new()
-            .name("decoder-watch".to_owned())
-            .spawn(move || {
-                let late = watched.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout);
-                if late {
-                    lock(&confined).kill();
-                }
-                late
-            })?;
-        let outcome = exchange(&mut self.input, &mut self.output);
-        drop(done);
-        Ok((outcome, watch.join().unwrap_or(false)))
-    }
-
-    /// What it says of itself, if it does in time.
-    fn report(&mut self) -> Option<ProcessReport> {
-        self.within(TO_REPORT, |_, output| Hello::read(output))
-            .ok()?
-            .0
-            .ok()
-            .map(Hello::report)
-    }
-}
-
-impl Shared {
     fn now_ms(&self) -> u64 {
         u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
@@ -501,12 +529,7 @@ impl Shared {
 
     /// Waits until fewer files are handed over than may be at once.
     pub(crate) fn hand(&self) -> Hand<'_> {
-        let mut in_hand = self
-            .one_less
-            .wait_while(lock(&self.in_hand), |in_hand| *in_hand >= MOST_IN_HAND)
-            .unwrap_or_else(PoisonError::into_inner);
-        *in_hand += 1;
-        Hand(self)
+        self.hands.hand()
     }
 
     /// A process that waits ready, or a new one. Others are made ready for
@@ -520,7 +543,7 @@ impl Shared {
         };
         match ready {
             // One that ended while it waited has not had the file.
-            Some(fit) if lock(&fit.process.confined).runs() => Ok(fit),
+            Some(fit) if fit.process.runs() => Ok(fit),
             _ => self.start(Work::Picture).ok_or(NotDecoded::Unavailable),
         }
     }
@@ -531,7 +554,15 @@ impl Shared {
             return None;
         }
         let from = Instant::now();
-        let mut new = Process::start(&self.program, work);
+        let mut args: Vec<&OsStr> = self.program.args.iter().map(OsString::as_os_str).collect();
+        let memory = match work {
+            Work::Picture => self.program.memory,
+            Work::Film => {
+                args.push(FILM.as_ref());
+                FILM_MEMORY
+            }
+        };
+        let mut new = Process::start(&self.program.path, &args, memory);
         let report = new.as_mut().ok().and_then(Process::report);
         let (permit, failures) = {
             let mut state = lock(&self.state);
@@ -638,4 +669,22 @@ fn keep_ready(shared: &Weak<Shared>, taken: &mpsc::Receiver<()>) {
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, Decoder, PathBuf, Program, Way};
+
+    /// Files for the two programs share the places: at 2 GiB a process, no
+    /// more of them work at once than of one.
+    #[test]
+    fn both_programs_share_the_places() {
+        let program = Program::at(PathBuf::from("no-such-program"));
+        let decoder = Decoder::new(program.clone()).with_stills(program);
+        let Way::Processes { own, stills } = decoder.way else {
+            panic!("it has programs");
+        };
+        let stills = stills.expect("it has one for them");
+        assert!(Arc::ptr_eq(&own.hands, &stills.hands));
+    }
 }

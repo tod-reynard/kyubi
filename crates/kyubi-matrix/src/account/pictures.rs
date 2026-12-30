@@ -12,7 +12,7 @@ use image::RgbaImage;
 use kyubi_core::decoding::MOST_IN_HAND;
 use kyubi_decoder::film::Opening;
 use kyubi_decoder::{Decoded, Decoder, Kind, NotDecoded, Palette};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::drawings::{DrawnAs, DrawnFor};
 
@@ -29,6 +29,8 @@ const OF_ONE_ACCOUNT: usize = 2;
 pub struct Pictures {
     decoder: Decoder,
     own: Arc<Semaphore>,
+    /// See [`Pictures::turn_to_send`].
+    sending: Arc<Semaphore>,
 }
 
 /// Where an SVG is read from.
@@ -55,7 +57,16 @@ impl Pictures {
         Self {
             decoder,
             own: Arc::new(Semaphore::new(OF_ONE_ACCOUNT)),
+            sending: Arc::new(Semaphore::new(1)),
         }
+    }
+
+    /// The account's turn to make a file ready to send, or none once nobody
+    /// waits any more. A decoded picture can take 256 MiB, so an account has
+    /// one of them, from before it is decoded until it is written anew, and
+    /// waits for no other account's.
+    pub(super) async fn turn_to_send(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.sending).acquire_owned().await.ok()
     }
 
     /// The picture in `bytes`, no larger than `kind` allows at `side`. The
@@ -142,6 +153,22 @@ mod tests {
         // Without a program the answer is that there is none.
         assert_eq!(ask(other).await, Ok(Err(NotDecoded::Unavailable)));
         assert!(ask(busy.clone()).await.is_err(), "its own places are taken");
+    }
+
+    /// What one account sends, whose picture waits for a process, stops no
+    /// other's.
+    #[tokio::test]
+    async fn each_account_makes_its_own_files_ready() {
+        let (busy, other) = (
+            Pictures::new(Decoder::default()),
+            Pictures::new(Decoder::default()),
+        );
+        let _turn = busy.turn_to_send().await.expect("it is open");
+        let soon = Duration::from_millis(200);
+        let turn = tokio::time::timeout(soon, other.turn_to_send()).await;
+        assert!(turn.is_ok_and(|turn| turn.is_some()));
+        let again = tokio::time::timeout(soon, busy.turn_to_send()).await;
+        assert!(again.is_err(), "it has one turn");
     }
 
     /// One account leaves the others a place.

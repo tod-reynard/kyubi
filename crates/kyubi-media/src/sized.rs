@@ -67,7 +67,14 @@ pub fn cover(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
 /// or a side is over 4096 pixels, and what [`crate::decode::prepare`]
 /// reports.
 pub fn picture(bytes: &[u8], side: u32) -> Result<RgbaImage, MediaError> {
-    picture_within(bytes, BOUNDS, |width, height| fit(width, height, side))
+    decoded_within(bytes, BOUNDS).map(|image| fitted(image, side))
+}
+
+/// `image` no larger than [`picture`] gives one.
+#[must_use]
+pub fn fitted(image: RgbaImage, side: u32) -> RgbaImage {
+    let (width, height) = fit(image.width(), image.height(), side);
+    shrunk(image, width, height, DRAWN)
 }
 
 /// [`picture`] for the image of a message, which may be a whole photo: a
@@ -78,9 +85,14 @@ pub fn picture(bytes: &[u8], side: u32) -> Result<RgbaImage, MediaError> {
 ///
 /// As [`picture`]'s, for a side over 8192 pixels.
 pub fn preview(bytes: &[u8], side: u32) -> Result<RgbaImage, MediaError> {
-    picture_within(bytes, PREVIEW_BOUNDS, |width, height| {
-        inside(width, height, side)
-    })
+    decoded_within(bytes, PREVIEW_BOUNDS).map(|image| previewed(image, side))
+}
+
+/// `image` no larger than [`preview`] gives one.
+#[must_use]
+pub fn previewed(image: RgbaImage, side: u32) -> RgbaImage {
+    let (width, height) = inside(image.width(), image.height(), side);
+    shrunk(image, width, height, DRAWN)
 }
 
 /// `width` and `height` scaled down so that the longer is at most `side`,
@@ -97,17 +109,10 @@ pub(crate) fn inside(width: u32, height: u32, side: u32) -> (u32, u32) {
     (scale(width), scale(height))
 }
 
-/// The picture in `bytes`, decoded under `bounds` and shrunk to the size
-/// `target` gives for its own, which is no larger.
-fn picture_within(
-    bytes: &[u8],
-    bounds: Bounds,
-    target: impl Fn(u32, u32) -> (u32, u32),
-) -> Result<RgbaImage, MediaError> {
+/// The picture in `bytes`, decoded under `bounds`.
+fn decoded_within(bytes: &[u8], bounds: Bounds) -> Result<RgbaImage, MediaError> {
     let format = ImageFormat::of(sniff(bytes).mime).ok_or(MediaError::Decode)?;
-    let image = prepare_within(format, bytes, bounds)?.into_rgba8();
-    let (width, height) = target(image.width(), image.height());
-    Ok(shrunk(image, width, height, DRAWN))
+    Ok(prepare_within(format, bytes, bounds)?.into_rgba8())
 }
 
 /// `image` at `width` by `height` pixels (each at least 1, and no more than

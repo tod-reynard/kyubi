@@ -484,9 +484,33 @@ fn tor_service(
 }
 
 /// What decodes received pictures: `kyubi-decoder` beside the running
-/// executable (D850). Without the executable's own path no picture is shown.
+/// executable (D850), and `kyubi-player` for HEIC and AVIF (D856). Without
+/// the executable's own path no picture is shown.
 fn picture_decoder() -> Decoder {
-    Program::beside_executable().map_or_else(|_unknown| Decoder::default(), Decoder::new)
+    let decoder =
+        Program::beside_executable().map_or_else(|_unknown| Decoder::default(), Decoder::new);
+    match kyubi_player::stills() {
+        Ok(program) => decoder.with_stills(program),
+        Err(_unknown) => decoder,
+    }
+}
+
+/// What plays videos and sounds: `kyubi-player` beside the running executable
+/// (D851), heard from the computer's speakers. Without the executable's own
+/// path nothing plays.
+fn plays_files() -> Option<kyubi_ui::workspace::Plays> {
+    let players = kyubi_player::Players::beside_executable().ok()?;
+    Some(kyubi_ui::workspace::Plays::new(
+        move |file, fit, changed| {
+            kyubi_player::Playback::start(
+                players.clone(),
+                Arc::new(file),
+                fit,
+                kyubi_sound::speakers(),
+                changed,
+            )
+        },
+    ))
 }
 
 /// Whether the account of `context` waits its own random time before it
@@ -1336,6 +1360,9 @@ fn main() -> ExitCode {
         if let Some(user) = directories::UserDirs::new() {
             let folder = user.download_dir().unwrap_or_else(|| user.home_dir());
             cx.set_global(kyubi_ui::workspace::SaveFolder(folder.to_path_buf()));
+        }
+        if let Some(plays) = plays_files() {
+            cx.set_global(plays);
         }
         cx.set_global(kyubi_ui::logs::FilterReloadGlobal(Rc::clone(&reloader) as _));
         // Before the passphrase window, behind which a link waits.

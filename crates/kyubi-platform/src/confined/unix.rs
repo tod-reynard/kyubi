@@ -8,8 +8,8 @@ use std::ffi::OsStr;
 use std::io::{self, PipeReader, PipeWriter};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
 
+use super::Allowance;
 #[cfg(target_os = "linux")]
 use super::linux as own;
 #[cfg(target_os = "macos")]
@@ -48,21 +48,21 @@ pub(super) fn spawn(
         .map(Process)
 }
 
-pub(super) fn confine_self(memory: u64, processor: Duration) -> io::Result<()> {
+pub(super) fn confine_self(allowance: Allowance) -> io::Result<()> {
     own::close_others()?;
     faults_end_it()?;
-    limit(libc::RLIMIT_CPU, processor.as_secs().max(1))?;
+    limit(libc::RLIMIT_CPU, allowance.processor.as_secs().max(1))?;
     limit(libc::RLIMIT_CORE, 0)?;
     limit(libc::RLIMIT_FSIZE, 0)?;
     // macOS has the limit and does not enforce it.
-    limit(libc::RLIMIT_AS, memory).or_else(|e| {
+    limit(libc::RLIMIT_AS, allowance.memory).or_else(|e| {
         if cfg!(target_os = "macos") {
             Ok(())
         } else {
             Err(e)
         }
     })?;
-    own::confine()?;
+    own::confine(allowance.threads)?;
     Ok(())
 }
 

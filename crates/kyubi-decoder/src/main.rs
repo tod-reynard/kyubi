@@ -17,14 +17,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::ExitCode;
 
 use kyubi_core::decoding::MOST_FILE_BYTES;
-use kyubi_decoder::wire::{
-    FilmOpened, FrameHead, FrameQuestion, Head, Hello, Question, Wanted, read_exactly,
-};
+use kyubi_decoder::wire::{FilmOpened, FrameHead, FrameQuestion, Hello, Wanted, read_exactly};
 use kyubi_decoder::{
-    Decoded, FILM, FILM_MEMORY, FILM_PROCESSOR, MEMORY, PROCESSOR, clean_font, decode, draw, film,
+    ALLOWANCE, Answer, FILM, FILM_ALLOWANCE, clean_font, decode, draw, film, serve,
 };
 use kyubi_media::MediaError;
-use kyubi_media::animation::Answer;
+use kyubi_media::animation::Answer as Frame;
 use kyubi_platform::{Attempts, STARTED_BY_REACH, confine_self, reach};
 
 fn main() -> ExitCode {
@@ -38,18 +36,14 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let plays = std::env::args_os().any(|arg| arg == FILM);
-    let (memory, processor) = if plays {
-        (FILM_MEMORY, FILM_PROCESSOR)
-    } else {
-        (MEMORY, PROCESSOR)
-    };
-    if confine_self(memory, processor).is_err() {
+    let allowance = if plays { FILM_ALLOWANCE } else { ALLOWANCE };
+    if confine_self(allowance).is_err() {
         return ExitCode::FAILURE;
     }
     let hello = Hello::of(reach(&attempts));
     // An error is kyubi gone, or done with this process before it had a
     // file. There is nobody to tell.
-    let serve = if plays { serve_film } else { serve };
+    let serve = if plays { serve_film } else { answer };
     match hello.write(&mut io::stdout().lock()).and_then(|()| serve()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
@@ -61,40 +55,12 @@ fn main() -> ExitCode {
     clippy::disallowed_methods,
     reason = "the decoding process is where these run (D850)"
 )]
-fn serve() -> io::Result<()> {
-    let mut input = io::stdin().lock();
-    let question = Question::read(&mut input)?;
-    let file = read_file(&mut input, question.bytes)?;
-    // A decoder that panics refuses its file. Nothing of it is used again.
-    let (head, answer) = catch_unwind(AssertUnwindSafe(|| match question.wanted {
-        Wanted::Picture(kind, side) => decode(kind, side, &file).map(|decoded| {
-            let Decoded { image, moves } = decoded;
-            let (width, height) = image.dimensions();
-            let head = Head::Picture {
-                width,
-                height,
-                moves,
-            };
-            (head, image.into_raw())
-        }),
-        Wanted::Drawing(side, palette) => draw(side, &palette, &file).map(|drawn| {
-            let (width, height) = drawn.image.dimensions();
-            (
-                Head::Drawing(width, height, drawn.says),
-                drawn.image.into_raw(),
-            )
-        }),
-        Wanted::Font(number) => {
-            clean_font(&file, number).map(|font| (Head::File(font.len() as u64), font))
-        }
-    }))
-    .ok()
-    .flatten()
-    .unwrap_or((Head::Refused, Vec::new()));
-    let mut out = io::stdout().lock();
-    head.write(&mut out)?;
-    out.write_all(&answer)?;
-    out.flush()
+fn answer() -> io::Result<()> {
+    serve(|wanted, file| match wanted {
+        Wanted::Picture(kind, side) => decode(kind, side, file).map(Answer::Picture),
+        Wanted::Drawing(side, palette) => draw(side, &palette, file).map(Answer::Drawing),
+        Wanted::Font(number) => clean_font(file, number).map(Answer::File),
+    })
 }
 
 /// Reads the one file, and answers with a frame of it for as long as it is
@@ -123,15 +89,15 @@ fn serve_film() -> io::Result<()> {
         // Nothing more is asked of a decoder that panicked: kyubi ends this
         // process on the answer.
         let answer = catch_unwind(AssertUnwindSafe(|| film.frame(asked.which, size)))
-            .unwrap_or(Answer::Failed);
+            .unwrap_or(Frame::Failed);
         match answer {
-            Answer::Frame(shown) if shown.bgra.dimensions() == size => {
+            Frame::Frame(shown) if shown.bgra.dimensions() == size => {
                 let stated_ms = shown.stated_ms;
                 FrameHead::Frame { stated_ms }.write(&mut out)?;
                 out.write_all(shown.bgra.as_raw())?;
             }
-            Answer::Ended => FrameHead::Ended.write(&mut out)?,
-            Answer::Frame(_) | Answer::Failed => FrameHead::Failed.write(&mut out)?,
+            Frame::Ended => FrameHead::Ended.write(&mut out)?,
+            Frame::Frame(_) | Frame::Failed => FrameHead::Failed.write(&mut out)?,
         }
         out.flush()?;
     }

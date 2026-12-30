@@ -41,7 +41,7 @@ use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::drawings::{CodeText, CodeWant, DrawnAs};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewWant};
-use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{FileKind, RoomKey, RowFile, RowImage, RowKey, TimelineRow};
 use tokio::sync::mpsc;
 
 use super::motions::{self, Made, Motions, Scene, moving};
@@ -50,7 +50,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::device_px::preview_size;
 use crate::picture::{Cut, Picture, pictured_later};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled};
 
 /// The longest a preview is drawn on either side, in design pixels.
 const MOST: f32 = 320.;
@@ -739,6 +739,20 @@ impl Workspace {
         let drawn = self.previews.drawn_as(place);
         let misses = drawn.is_some_and(|drawn| drawn.missing_text);
         let texted = shows_text(image.captioned, &shown);
+        let video = super::media::file_of(row).filter(|file| file.kind == FileKind::Video);
+        let foot = video.map(|video| {
+            let size = video.bytes.map(|bytes| format!(", {}", in_words(bytes)));
+            div()
+                .max_w_full()
+                .truncate()
+                .text_size(scaled(11.5))
+                .text_color(self.tokens.text_muted)
+                .child(crate::emoji::text(format!(
+                    "{}{}",
+                    video.name,
+                    size.unwrap_or_default()
+                )))
+        });
         if !texted {
             self.body_ends((p, row.key), None);
         }
@@ -754,23 +768,67 @@ impl Workspace {
                     p,
                     row.key,
                     (account, room),
-                    image,
+                    (image, video),
                     (shown, drawn),
                     asks,
                 )),
             )
             .when(misses, |d| d.child(self.drawing_misses_text()))
+            .children(foot)
             .when(texted, |d| d.child(div().w_full().min_w_0().child(text)))
             .into_any_element()
     }
 
-    /// The image of row `key`, or the tile in its place.
+    /// Whether the picture sent along with a video is here, or on its way.
+    pub(super) fn shows_poster(
+        &self,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+    ) -> bool {
+        image_of(row).is_some_and(|image| {
+            let shown = self
+                .previews
+                .draw((account, room, image.preview), self.frames);
+            matches!(shown, Shown::Picture(_) | Shown::Loading)
+        })
+    }
+
+    /// What is drawn over the picture of a video: a sign to play it, and how
+    /// long it is.
+    fn over_poster(&self, video: &RowFile) -> Vec<AnyElement> {
+        let t = &self.tokens;
+        let sign = div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(super::player_page::big_play(t));
+        let length = video.length.map(|ms| {
+            div()
+                .absolute()
+                .right(scaled(6.))
+                .bottom(scaled(6.))
+                .px(scaled(5.))
+                .rounded(RADIUS_SMALL)
+                .bg(t.overlay)
+                .text_size(scaled(11.5))
+                .child(super::player_page::clock(ms.saturating_mul(1000)))
+                .into_any_element()
+        });
+        std::iter::once(sign.into_any_element())
+            .chain(length)
+            .collect()
+    }
+
+    /// The image of row `key`, or the picture of its `video`, or the tile in
+    /// its place.
     fn render_preview(
         &self,
         p: u64,
         key: RowKey,
         (account, room): (usize, RoomKey),
-        image: RowImage,
+        (image, video): (RowImage, Option<&RowFile>),
         (shown, drawn): (Shown, Option<DrawnAs>),
         asks: bool,
     ) -> AnyElement {
@@ -808,15 +866,24 @@ impl Workspace {
                 .aspect_ratio(width / height)
                 .flex_none()
         };
-        let words = tile_words(&shown, image.sticker, image.bytes, asks);
+        let words = match video {
+            Some(video) => format!(
+                "Play {}, {}",
+                video.name,
+                super::media::card_words(video, None)
+            ),
+            None => tile_words(&shown, image.sticker, image.bytes, asks),
+        };
         if let Shown::Picture(picture) = shown {
             let open = super::media::actions::Open {
                 panel: Some(p),
                 row: Some(key.0),
                 drawing: None,
             };
-            // A drawing stands still, whatever its message says of it.
-            let scene = drawn.is_none().then(|| {
+            // A drawing stands still, whatever its message says of it, and so
+            // does a video's picture.
+            let still = drawn.is_some() || video.is_some();
+            let scene = (!still).then(|| {
                 Scene::row(
                     &self.motions,
                     p,
@@ -849,7 +916,11 @@ impl Workspace {
             let white = drawn.is_some_and(|drawn| self.drawing_on_white(drawn));
             let goes_on = drawn.is_some_and(|drawn| drawn.cut);
             return frame(width, height)
-                .role(Role::Image)
+                .role(if video.is_some() {
+                    Role::Button
+                } else {
+                    Role::Image
+                })
                 .aria_label(words)
                 .relative()
                 .rounded(RADIUS_CONTROL)
@@ -862,6 +933,7 @@ impl Workspace {
                 .child(shown)
                 .children(button)
                 .when(goes_on, |d| d.child(self.drawing_goes_on()))
+                .children(video.map_or_default(|video| self.over_poster(video)))
                 .into_any_element();
         }
         let loading = matches!(shown, Shown::Loading);

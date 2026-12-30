@@ -75,6 +75,7 @@ pub(in crate::workspace) fn file_row(key: u64, name: &str) -> TimelineRow {
             kind: FileKind::File,
             name: Arc::from(name),
             bytes: Some(2_000),
+            length: None,
             captioned: false,
             text: text_claim(name, ""),
         });

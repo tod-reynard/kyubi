@@ -57,12 +57,15 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use image::RgbaImage;
 use kyubi_core::attachment::{
     AttachmentPermit, Finding, NameMode, NameSources, Naming, NotClean, Sniffed, Unstrippable,
     Upload, UploadDest, attachment_permit, naming, outbound_name,
 };
+use kyubi_core::decoding::MOST_LONGER_SIDE;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::send::SendPermit;
+use kyubi_decoder::Kind;
 pub use kyubi_media::{Done, MediaError};
 use kyubi_media::{ImageFormat, Prepared, Settings};
 use matrix_sdk::attachment::{
@@ -83,6 +86,7 @@ use tokio::sync::Semaphore;
 
 use super::actor::SendError;
 use super::long_messages::{self, TooLarge};
+use super::pictures::Pictures;
 use super::previews::PreviewPixels;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
@@ -612,18 +616,14 @@ pub(super) async fn room_attachments(
 
 /// The settings the processing step takes beside an item: the room's, with
 /// original quality as the review panel's toggle says or, before the user
-/// touched it, as the room's setting says, and no ffmpeg.
-///
-/// ffmpeg is held back although `kyubi-media` can run it: nothing reads
-/// `privacy.attachments.ffmpeg_path` or asks the user about a program found
-/// on `PATH` yet, and a video whose `moov` box follows its media cannot be
-/// read from a pipe ([Q300](../../../docs/open-questions.md#for-the-user);
-/// TODO.md, "HEIC and AVIF through the user's ffmpeg").
+/// touched it, as the room's setting says. The account's network policy
+/// decides nothing here since D855, whose steps need no program that could
+/// reach a network; TODO.md, "Take the policy out of the steps for a file".
 #[must_use]
 pub fn settings(
     room: RoomAttachments,
     original_quality: Option<bool>,
-    policy: NetworkPolicy,
+    _policy: NetworkPolicy,
 ) -> Settings {
     Settings {
         strip: room.strip,
@@ -631,8 +631,6 @@ pub fn settings(
         unstrippable: room.unstrippable,
         max_dimension: room.max_dimension,
         jpeg_quality: room.jpeg_quality,
-        ffmpeg: None,
-        policy,
     }
 }
 
@@ -649,17 +647,24 @@ pub(super) async fn prepare(
     attachment: Attachment,
     settings: Settings,
     resolved: RoomAttachments,
+    pictures: &Pictures,
 ) -> Result<Review, PrepareError> {
     let Attachment { bytes, name } = attachment;
     let original_quality = settings.original_quality;
+    let own = pictures.turn_to_send().await.ok_or(PrepareError::Stopped)?;
+    let (bytes, pixels) = if settings.strip {
+        decoded_apart(pictures, bytes).await
+    } else {
+        (bytes, None)
+    };
     let turn = STEP
         .acquire()
         .await
         .map_err(|_closed| PrepareError::Stopped)?;
     let (reviewed, picture) = tokio::task::spawn_blocking(move || {
-        let _turn = turn;
+        let _turns = (own, turn);
         let given = hash_of(&bytes);
-        let prepared = Prepared::new(bytes, &settings)?;
+        let prepared = Prepared::with(bytes, &settings, pixels)?;
         let picture = picture(&prepared);
         Ok::<_, MediaError>((Reviewed::new(&name, given, prepared), picture))
     })
@@ -685,6 +690,21 @@ pub(super) async fn prepare(
     };
     items.keep(room, drawn, reviewed);
     Ok(review)
+}
+
+/// `bytes` and, of a HEIC or AVIF picture, all its pixels from the confined
+/// process (D856); none where it can't be decoded or is over 8192 pixels.
+async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<RgbaImage>) {
+    if !kyubi_media::is_decoded_apart(kyubi_media::sniff(&bytes).mime) {
+        return (bytes, None);
+    }
+    let bytes = Arc::new(bytes);
+    let pixels = pictures
+        .picture(Kind::Preview, MOST_LONGER_SIDE, Arc::clone(&bytes))
+        .await
+        .ok()
+        .map(|decoded| decoded.image);
+    (Arc::unwrap_or_clone(bytes), pixels)
 }
 
 /// A small picture made of the bytes `prepared` uploads, so the review panel
@@ -893,22 +913,33 @@ pub enum PictureError {
 /// it, so it is always cleaned as an attachment is by default, whatever the
 /// settings let a file in a message keep, and nobody is asked about what
 /// stays: it does not go out then.
-pub(super) async fn own_picture(bytes: Vec<u8>) -> Result<Prepared, PictureError> {
+pub(super) async fn own_picture(
+    bytes: Vec<u8>,
+    pictures: &Pictures,
+) -> Result<Prepared, PictureError> {
     let rules = RoomAttachments {
         unstrippable: Unstrippable::Refuse,
         max_dimension: OWN_PICTURE_SIDE,
         ..RoomAttachments::DEFAULTS
     };
-    // Only ffmpeg asks for the policy, and gets none here.
-    let settings = settings(rules, None, NetworkPolicy::Tor);
+    let settings = settings(rules, None, NetworkPolicy::Direct);
+    let own = pictures.turn_to_send().await;
+    let own = own.ok_or(PictureError::Unreadable)?;
+    let (bytes, pixels) = decoded_apart(pictures, bytes).await;
     let turn = STEP.acquire().await;
     let turn = turn.map_err(|_closed| PictureError::Unreadable)?;
     tokio::task::spawn_blocking(move || {
-        let _turn = turn;
-        if ImageFormat::of(kyubi_media::sniff(&bytes).mime).is_none() {
+        let _turns = (own, turn);
+        let is_picture = |mime| ImageFormat::of(mime).is_some();
+        let given = kyubi_media::sniff(&bytes).mime;
+        if !is_picture(given) && !kyubi_media::is_decoded_apart(given) {
             return Err(PictureError::NotAPicture);
         }
-        Prepared::new(bytes, &settings).map_err(|_unmade| PictureError::Unreadable)
+        Prepared::with(bytes, &settings, pixels)
+            .ok()
+            // One that couldn't be decoded is still what it was.
+            .filter(|item| is_picture(item.sniffed().mime))
+            .ok_or(PictureError::Unreadable)
     })
     .await
     .map_err(|_stopped| PictureError::Unreadable)?

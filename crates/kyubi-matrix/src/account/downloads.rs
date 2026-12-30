@@ -53,6 +53,7 @@ use super::previews::{Made, PreviewAnswer, decoded, len, locked, uri};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{FileKind, Keys, RoomKey};
+use super::streams::{self, Streamed};
 use crate::fault;
 use crate::log_events;
 use crate::storage::AcctId;
@@ -400,6 +401,51 @@ impl Downloads {
         });
     }
 
+    /// Fetches the video or sound `file`, shown in `room`, to be played, and
+    /// answers `done` as soon as it begins to arrive. The rest comes while it
+    /// plays, until the [`Streamed`] is dropped.
+    pub fn play(
+        &mut self,
+        file: FileKey,
+        room: RoomKey,
+        mut done: oneshot::Sender<Result<Streamed, NotFetched>>,
+    ) {
+        while self.tasks.try_join_next().is_some() {}
+        let busy = self.loader.busy.raise();
+        let loader = self.loader.clone();
+        let work = async move {
+            let _busy = busy;
+            let answer = tokio::select! {
+                answer = streams::opened(loader, file, room) => answer,
+                () = done.closed() => return,
+            };
+            let outcome = match answer {
+                Ok((streamed, rest)) => {
+                    // Whoever asked may be gone: then it is dropped, and
+                    // the rest ends at once.
+                    let _given_up = done.send(Ok(streamed));
+                    match rest {
+                        Some(rest) => rest.fetch().await,
+                        None => "here",
+                    }
+                }
+                Err(why) => {
+                    let _given_up = done.send(Err(why));
+                    match why {
+                        NotFetched::Held => "held",
+                        NotFetched::Failed | NotFetched::Altered => "failed",
+                    }
+                }
+            };
+            log_events::ended!(
+                !matches!(outcome, "failed" | "altered" | "lost"), debug | warn,
+                name: log_events::ACCOUNT_FILE_PLAYED,
+                outcome
+            );
+        };
+        self.tasks.spawn(work.instrument(tracing::Span::current()));
+    }
+
     /// Draws the code `text` large for the media viewer, and answers `done`
     /// (D932). The user asked for it, and no server is.
     pub fn view_drawing(
@@ -439,11 +485,11 @@ impl Downloads {
 
 /// What one fetch needs.
 #[derive(Clone)]
-struct Loader {
-    client: Client,
-    keys: Keys,
+pub(super) struct Loader {
+    pub(super) client: Client,
+    pub(super) keys: Keys,
     busy: Busy,
-    gate: MediaGate,
+    pub(super) gate: MediaGate,
     slots: Arc<Semaphore>,
     /// The true sizes of the images refused for them, so that none is
     /// fetched again only to be refused again.

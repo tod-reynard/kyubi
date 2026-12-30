@@ -109,7 +109,7 @@ Nothing is `application` because only one value has been needed so far.
 | `keymap.preset` | `profile`, later | GPUI has one keymap per process. [keybindings-and-actions.md](keybindings-and-actions.md) already designs scoped bindings through an opaque key-context tag; this waits for it |
 | `log.filter` | stays | One log per process |
 | `network.tor.detect_environment` | stays | A fact about the machine, read before any account |
-| `privacy.attachments.ffmpeg_path` | stays | The path of a program on this machine, approved once |
+| `privacy.attachments.ffmpeg_path` | stays | The path of a program on this machine, approved once. Removed on 2026-12-26 (D852) |
 | `privacy.timing.startup_delay_max_secs` | stays | Under D134 it bounds the delays between profiles, which no profile may lower |
 | `window.default_profile` | stays | Chooses the profile; D134 replaces it with `application.start_profile` |
 

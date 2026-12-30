@@ -102,6 +102,20 @@ jobs:
         env:
           ITERATIONS: "1"
 
+  # What plays a received video, with FFmpeg in it and real files (D851).
+  player:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Exclude build paths from Windows Defender
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/scripts/windows-defender.ps1
+      - uses: ./.github/actions/ffmpeg
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-nextest@0.9.152
+      - run: cargo nextest run --locked -p kyubi-player
+
   verify:
     runs-on: windows-2025
     steps:

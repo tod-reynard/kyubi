@@ -24,29 +24,21 @@
 //!   keep list of its format, which drops the JFIF header `image` writes
 //!   (D80), and is parsed again as any stripped file is
 //!   ([D290](../../../docs/architecture.md#decision-records)).
-//! - `ReEncode` of HEIC or AVIF converts it to one PNG frame through the
-//!   user's ffmpeg ([`crate::ffmpeg::Ffmpeg::still_to_png`], D637), and that
-//!   PNG goes through the same steps as a still PNG.
-//! - `Strip` of MP4 or `QuickTime` video copies its streams without
-//!   metadata or chapters through the user's ffmpeg
-//!   ([`crate::ffmpeg::Ffmpeg::remux`]), and the output is parsed again
-//!   from its bytes, as a strip of an image is.
 //!
-//! ffmpeg runs only where the core's action says, and only the one
-//! [`Settings::ffmpeg`] names. The core gives a `tor` or `tor-external`
-//! account no ffmpeg action (AT-9), and the run refuses one too.
+//! HEIC and AVIF are decoded in the confined process of `kyubi-player`, and
+//! [`process_with`] is given the pixels
+//! ([D856](../../../docs/architecture.md#decision-records)). The core is told
+//! whether there are any ([`ActionFacts::decoder`]).
 
-use image::DynamicImage;
+use image::{DynamicImage, RgbaImage};
 use kyubi_core::attachment::{
     Action, ActionFacts, Encoding, Inventory, MimeKey, Sniffed, Unstrippable, attachment_action,
     clear_hidden, encoded_as, image_encoding, orientation_block, scaled_size,
 };
-use kyubi_core::egress::NetworkPolicy;
 
 use crate::MediaError;
 use crate::decode::{ImageFormat, OutputFormat, png_header, prepare, resized, write};
-use crate::ffmpeg::{Container, Ffmpeg};
-use crate::{inventory, metadata, parts, sniff};
+use crate::{audio_parts, inventory, metadata, parts, sniff};
 
 /// The resolved settings and facts the action takes beside the item.
 #[derive(Clone, Debug)]
@@ -63,12 +55,6 @@ pub struct Settings {
     pub max_dimension: u32,
     /// `privacy.attachments.jpeg_quality`, 1 to 100.
     pub jpeg_quality: u8,
-    /// The ffmpeg kyubi may run: the one `privacy.attachments.ffmpeg_path`
-    /// names, or one on `PATH` the user approved; `None` when there is
-    /// none. The core is told whether there is one.
-    pub ffmpeg: Option<Ffmpeg>,
-    /// The network policy of the account that uploads.
-    pub policy: NetworkPolicy,
 }
 
 /// An item as the user gave it: its sniffed type, whether it is animated,
@@ -94,12 +80,16 @@ pub fn examine(bytes: &[u8]) -> Examined {
 }
 
 /// Whether an image has more than one frame, as its decoder or, for a GIF,
-/// the count of its image blocks says.
+/// the count of its image blocks says. A HEIC or AVIF file that moves has a
+/// film beside its picture.
 #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
 pub(crate) fn animated(mime: Option<MimeKey>, bytes: &[u8]) -> bool {
     use image::codecs::webp::WebPDecoder;
     use std::io::Cursor;
 
+    if is_decoded_apart(mime) {
+        return audio_parts::has_film(bytes);
+    }
     match ImageFormat::of(mime) {
         Some(ImageFormat::Png) => png_header(bytes)
             .and_then(|decoder| decoder.is_apng())
@@ -147,6 +137,13 @@ pub enum Outcome {
     },
 }
 
+/// Whether a file of this type is a picture that only the confined process of
+/// `kyubi-player` decodes (D856). [`process_with`] takes its pixels.
+#[must_use]
+pub const fn is_decoded_apart(mime: Option<MimeKey>) -> bool {
+    matches!(mime, Some(MimeKey::Heic | MimeKey::Avif))
+}
+
 /// Runs the processing step on `bytes` under `settings`, and says what it
 /// did and the type of what is to be uploaded: the item's own, or after a
 /// re-encode the one it was written as.
@@ -154,37 +151,57 @@ pub enum Outcome {
 /// # Errors
 ///
 /// [`MediaError::Size`] when the core gives an image no size;
-/// [`MediaError::Ffmpeg`] or [`MediaError::FfmpegRefused`] when ffmpeg's run
-/// fails or is refused; [`MediaError::Decode`], [`MediaError::Colour`],
+/// [`MediaError::Decode`], [`MediaError::Colour`],
 /// [`MediaError::Encode`] or [`MediaError::Parts`] when the item cannot be
 /// processed as the action says;
 /// [`MediaError::NoStep`] for an action this step has no work for.
 pub fn process(bytes: &[u8], settings: &Settings) -> Result<(Sniffed, Outcome), MediaError> {
+    process_with(bytes, settings, None)
+}
+
+/// [`process`] with the pixels of a file that [`is_decoded_apart`], upright
+/// and in sRGB. Without them the user is asked about it, as if nothing could
+/// decode it. Those of any other file are not used.
+///
+/// # Errors
+///
+/// As [`process`].
+pub fn process_with(
+    bytes: &[u8],
+    settings: &Settings,
+    pixels: Option<RgbaImage>,
+) -> Result<(Sniffed, Outcome), MediaError> {
     let Examined {
         sniffed,
         animated,
         inventory,
     } = examine(bytes);
+    let decoded = pixels.filter(|_| is_decoded_apart(sniffed.mime));
     let facts = ActionFacts {
         mime: sniffed.mime,
         animated,
         strip: settings.strip,
         original_quality: settings.original_quality,
         unstrippable: settings.unstrippable,
-        ffmpeg: settings.ffmpeg.is_some(),
-        policy: settings.policy,
+        decoder: decoded.is_some(),
     };
     let outcome = match attachment_action(facts, &inventory) {
         Action::AsIs => Outcome::AsIs { inventory },
         Action::Ask => Outcome::Ask { inventory },
         Action::Refuse => Outcome::Refused { inventory },
-        Action::Strip => strip(sniffed.mime, bytes, settings)?,
-        Action::ReEncode => return re_encode(sniffed.mime, bytes, settings),
+        Action::Strip => strip(sniffed.mime, bytes)?,
+        Action::ReEncode => {
+            let image = match decoded {
+                Some(pixels) => DynamicImage::ImageRgba8(pixels),
+                None => prepared(sniffed.mime, bytes)?,
+            };
+            return re_encode(image, settings);
+        }
     };
     Ok((sniffed, outcome))
 }
 
-fn strip(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> Result<Outcome, MediaError> {
+fn strip(mime: Option<MimeKey>, bytes: &[u8]) -> Result<Outcome, MediaError> {
     if let Some(format) = ImageFormat::of(mime) {
         let listing = parts::list(format, bytes).ok_or(MediaError::Parts)?;
         let block = match format {
@@ -208,14 +225,10 @@ fn strip(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> Result<Out
             })
         }
         Some(MimeKey::Mp4 | MimeKey::QuickTime) => {
-            let container = if mime == Some(MimeKey::Mp4) {
-                Container::Mp4
-            } else {
-                Container::QuickTime
-            };
-            let ffmpeg = settings.ffmpeg.as_ref().ok_or(MediaError::NoFfmpeg)?;
-            let out = ffmpeg.remux(container, bytes, settings.policy)?;
-            let inventory = inventory(mime, &out);
+            let out = audio_parts::clean(mime, bytes)
+                .ok_or(MediaError::Parts)?
+                .bytes;
+            let inventory = inventory::video(mime, &out);
             Ok(Outcome::Processed {
                 bytes: out,
                 inventory,
@@ -225,24 +238,15 @@ fn strip(mime: Option<MimeKey>, bytes: &[u8], settings: &Settings) -> Result<Out
     }
 }
 
-/// Decodes, orients and converts the image, a HEIC or AVIF one after
-/// ffmpeg converted it to PNG, and writes it again as the core says.
+/// Decodes, orients and converts an image of a format this crate decodes.
 #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
-fn re_encode(
-    mime: Option<MimeKey>,
-    bytes: &[u8],
-    settings: &Settings,
-) -> Result<(Sniffed, Outcome), MediaError> {
-    let image = match (ImageFormat::of(mime), mime) {
-        (Some(format), _) => prepare(format, bytes),
-        (None, Some(MimeKey::Heic | MimeKey::Avif)) => match settings.ffmpeg.as_ref() {
-            Some(ffmpeg) => ffmpeg
-                .still_to_png(bytes, settings.policy)
-                .and_then(|png| prepare(ImageFormat::Png, &png)),
-            None => Err(MediaError::NoFfmpeg),
-        },
-        (None, _) => Err(MediaError::NoStep),
-    }?;
+fn prepared(mime: Option<MimeKey>, bytes: &[u8]) -> Result<DynamicImage, MediaError> {
+    let format = ImageFormat::of(mime).ok_or(MediaError::NoStep)?;
+    prepare(format, bytes)
+}
+
+/// Writes the image again as the core says.
+fn re_encode(image: DynamicImage, settings: &Settings) -> Result<(Sniffed, Outcome), MediaError> {
     let size = scaled_size(
         image.width(),
         image.height(),

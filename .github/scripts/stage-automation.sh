@@ -11,6 +11,7 @@ sh e2e/harness/automation-build.sh dev
 cargo build --workspace --bin kyubi-e2e-seed --locked
 mkdir -p automation
 cp "target/kyubi-ctl/bin/dev/kyubi$exe" "target/kyubi-ctl/bin/dev/kyubi-decoder$exe" \
+  "target/kyubi-ctl/bin/dev/kyubi-player$exe" \
   target/kyubi-ctl/bin/dev/kyubi.build-id \
   "target/debug/kyubi-ctl$exe" "target/debug/kyubi-e2e-seed$exe" automation/
 printf '%s\n' "$GITHUB_SHA" > automation/commit

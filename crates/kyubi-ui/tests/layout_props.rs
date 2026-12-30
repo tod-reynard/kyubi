@@ -37,6 +37,8 @@ mod interface_zoom;
 mod jumps;
 #[path = "core/link_guard.rs"]
 mod link_guard;
+#[path = "core/playing.rs"]
+mod playing;
 #[path = "layout/profiles.rs"]
 mod profiles;
 #[path = "core/quiet_props.rs"]

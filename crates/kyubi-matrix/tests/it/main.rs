@@ -233,6 +233,8 @@ mod spaces;
 mod still_tried;
 #[path = "../storage.rs"]
 mod storage;
+#[path = "../streams.rs"]
+mod streams;
 #[path = "../sweep_properties.rs"]
 mod sweep_properties;
 #[path = "../sync_restart.rs"]

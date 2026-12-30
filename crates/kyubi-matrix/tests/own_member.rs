@@ -9,9 +9,12 @@
 
 use std::sync::{Arc, Mutex};
 
+use image::{Rgba, RgbaImage};
+use kyubi_decoder::Decoder;
 use kyubi_matrix::account::attachments::PictureError;
 use kyubi_matrix::account::moderation::{Failure, stopper};
 use kyubi_matrix::account::own_member::{OwnChange, OwnChanged, OwnError, change_own};
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
@@ -126,7 +129,17 @@ impl Fixture {
         let gate = ReadOnly::new(self.client.clone(), self.keys.clone(), acct, settings);
         let (_stopper, stop) = stopper();
         let room = self.keys.room(id());
-        change_own(&self.client, &self.keys, &gate, acct, room, change, stop).await
+        change_own(
+            &self.client,
+            &self.keys,
+            &gate,
+            &Pictures::new(Decoder::in_process_with(decoded)),
+            acct,
+            room,
+            change,
+            stop,
+        )
+        .await
     }
 
     fn sent(&self) -> Vec<Sent> {
@@ -310,6 +323,35 @@ async fn a_picture_goes_out_clean() {
     assert!(!bytes.windows(6).any(|part| part == b"Street"));
     assert_eq!(own.written()["avatar_url"], "mxc://a.example/new");
     assert_eq!(own.written()["displayname"], "Everywhere");
+}
+
+/// A HEIC file, which says where it was taken, and stands for a red picture.
+const HEIC: &[u8] = b"\0\0\0\x18ftypheic\0\0\0\0mif1heicStreet";
+
+fn decoded(file: &[u8]) -> Option<RgbaImage> {
+    (file == HEIC).then(|| RgbaImage::from_pixel(16, 16, Rgba([200, 30, 30, 255])))
+}
+
+/// A HEIC picture is uploaded as one that every client shows, and one that
+/// can't be decoded not at all (D856).
+#[tokio::test]
+async fn a_heic_picture_goes_out_as_a_jpeg() {
+    let own = fixture(joined()).await;
+    let broken = OwnChange::Picture(HEIC[..24].to_vec());
+    assert_eq!(
+        own.change(broken).await,
+        Err(OwnError::Picture(PictureError::Unreadable))
+    );
+    assert_eq!(own.sent(), []);
+
+    assert_eq!(
+        own.change(OwnChange::Picture(HEIC.to_vec())).await,
+        Ok(OwnChanged::Done)
+    );
+    let (_, bytes) = &own.sent()[0];
+    let mime = kyubi_media::sniff(bytes).mime;
+    assert_eq!(mime, Some(kyubi_core::attachment::MimeKey::Jpeg));
+    assert!(!bytes.windows(6).any(|part| part == b"Street"));
 }
 
 /// What is no picture is not uploaded.

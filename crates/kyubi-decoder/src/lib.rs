@@ -11,6 +11,9 @@
 //! such as when a process may be handed a file and which answer is believed,
 //! are `kyubi_core::decoding`'s.
 //!
+//! HEIC and AVIF pictures go to another program, which has FFmpeg:
+//! `kyubi-player`, started so that it speaks the same messages (D856).
+//!
 //! The font files that a theme brings are cleaned there too, by
 //! `kyubi-fonts` (D1005).
 //!
@@ -23,17 +26,22 @@ mod client;
 mod drawing;
 pub mod film;
 pub mod log_events;
+pub mod process;
+mod serve;
 mod theme;
 pub mod wire;
 
 use std::sync::Arc;
 
-use image::RgbaImage;
+use image::{DynamicImage, RgbaImage};
 use kyubi_media::MediaError;
 use kyubi_media::animation::Film;
 
+#[cfg(feature = "in-process")]
+pub use client::Stills;
 pub use client::{Decoder, NotDecoded, Program};
 pub use drawing::Drawing;
+pub use serve::{Answer, serve};
 pub use theme::{Palette, Rgb};
 pub use wire::{Kind, Says};
 
@@ -42,9 +50,13 @@ pub use wire::{Kind, Says};
 /// that. macOS enforces none.
 pub const MEMORY: u64 = 768 * 1024 * 1024;
 
-/// The processor time a decoding process may take: more than any picture has
-/// until kyubi ends it, and an end where kyubi itself is gone.
-pub const PROCESSOR: std::time::Duration = std::time::Duration::from_secs(30);
+/// What the decoding process may take. The processor's time is more than any
+/// picture has until kyubi ends it, and an end where kyubi itself is gone.
+pub const ALLOWANCE: kyubi_platform::Allowance = kyubi_platform::Allowance {
+    memory: MEMORY,
+    processor: std::time::Duration::from_secs(30),
+    threads: false,
+};
 
 /// The argument that starts the program for an animation ([`mod@film`]).
 pub const FILM: &str = "film";
@@ -54,10 +66,14 @@ pub const FILM: &str = "film";
 /// is handed over. Many may play at once, so it is less than a picture's.
 pub const FILM_MEMORY: u64 = 384 * 1024 * 1024;
 
-/// The processor time the process of an animation may take. One that plays
-/// all day in the corner of a window needs less; one that a crafted file took
-/// over has an end.
-pub const FILM_PROCESSOR: std::time::Duration = std::time::Duration::from_hours(1);
+/// What the process of an animation may take. One that plays all day in the
+/// corner of a window needs less of the processor's time; one that a crafted
+/// file took over has an end.
+pub const FILM_ALLOWANCE: kyubi_platform::Allowance = kyubi_platform::Allowance {
+    memory: FILM_MEMORY,
+    processor: std::time::Duration::from_hours(1),
+    threads: false,
+};
 
 /// A picture that was decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +125,29 @@ pub fn decode(kind: Kind, side: u32, bytes: &[u8]) -> Option<Decoded> {
 )]
 pub fn film(bytes: Arc<[u8]>) -> Result<Option<Film>, MediaError> {
     Film::open(bytes)
+}
+
+/// The picture whose decoded pixels are `pixels`, as [`decode`] gives one: turned
+/// as `turn` says, a value of EXIF's `Orientation`, converted to sRGB from the
+/// colours of `icc`, and no larger than `kind` allows at `side`. For the
+/// confined process that decodes a format this one doesn't (D856).
+#[must_use]
+pub fn sized(
+    kind: Kind,
+    side: u32,
+    pixels: RgbaImage,
+    turn: u16,
+    icc: Option<&[u8]>,
+) -> Option<RgbaImage> {
+    let pixels = DynamicImage::ImageRgba8(pixels);
+    let picture = kyubi_media::decode::finished(pixels, turn, icc)
+        .ok()?
+        .into_rgba8();
+    Some(match kind {
+        Kind::Avatar => kyubi_media::avatar::fitted(&picture, side),
+        Kind::Thumbnail => kyubi_media::sized::fitted(picture, side),
+        Kind::Preview => kyubi_media::sized::previewed(picture, side),
+    })
 }
 
 /// The font in `file`, cleaned and called [`kyubi_fonts::family`] of

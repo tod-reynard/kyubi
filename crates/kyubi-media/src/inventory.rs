@@ -12,7 +12,8 @@
 //!   leave out is a finding, and its EXIF block read by `kamadak-exif`, whose
 //!   fields give the kinds of what it says;
 //! - a HEIC or AVIF image: its EXIF block, read by `kamadak-exif`;
-//! - an MP4 or `QuickTime` video: its track metadata, read by `nom-exif`;
+//! - an MP4 or `QuickTime` video: what it says of itself, read by `nom-exif`,
+//!   and its parts, walked by kyubi as those of a sound are (D855);
 //! - audio: its tags, read by `lofty`, and its parts, walked by kyubi and judged
 //!   by the core's keep lists (the private `audio_parts` module, D796);
 //! - a PDF: its Info dictionary and its catalogue's XMP stream, read by
@@ -62,7 +63,7 @@ fn listed(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
     }
     match mime {
         Some(MimeKey::Heic | MimeKey::Avif) => exif_only(bytes),
-        Some(MimeKey::Mp4 | MimeKey::QuickTime) => video(bytes),
+        Some(MimeKey::Mp4 | MimeKey::QuickTime) => video(mime, bytes),
         Some(MimeKey::Ogg | MimeKey::Mp3 | MimeKey::M4a | MimeKey::Flac | MimeKey::Wav) => {
             audio(mime, bytes)
         }
@@ -158,8 +159,10 @@ fn exif_only(bytes: &[u8]) -> Inventory {
 
 /// An MP4 or `QuickTime` video: what nom-exif reads of its tracks. The
 /// duration and the frame size are what the review panel shows anyway and
-/// are not findings.
-fn video(bytes: &[u8]) -> Inventory {
+/// are not findings. What is written between the pictures is not read, and so
+/// every video is asked about (D80). And every part that kyubi's own walk would take out or
+/// cannot read, since `nom-exif` passes over what it does not know (D855).
+pub(crate) fn video(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
     use nom_exif::{MediaParser, MediaSource, TrackInfoTag};
 
     let Ok(source) = MediaSource::seekable(Cursor::new(bytes)) else {
@@ -169,10 +172,12 @@ fn video(bytes: &[u8]) -> Inventory {
         return failed();
     };
     let mut kinds = Kinds::default();
-    for (tag, _value) in info.iter() {
+    for (tag, value) in info.iter() {
         match tag {
             TrackInfoTag::Make | TrackInfoTag::Model => kinds.add(FindingKind::Device),
             TrackInfoTag::Software => kinds.add(FindingKind::Software),
+            // The container counts from 1904, and 0 is "not known".
+            TrackInfoTag::CreateDate if value.to_string().starts_with("1904-01-01") => {}
             TrackInfoTag::CreateDate => kinds.add(FindingKind::Time),
             TrackInfoTag::GpsIso6709 => kinds.add(FindingKind::Location),
             TrackInfoTag::Author => kinds.add(FindingKind::Person),
@@ -183,6 +188,13 @@ fn video(bytes: &[u8]) -> Inventory {
     if info.gps_info().is_some() {
         kinds.add(FindingKind::Location);
     }
+    let Some(walked) = audio_parts::clean(mime, bytes) else {
+        return failed();
+    };
+    for kind in walked.found {
+        kinds.add(kind);
+    }
+    kinds.add(FindingKind::Pictures);
     kinds.inventory()
 }
 

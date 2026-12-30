@@ -3,11 +3,12 @@
 
 //! The stand-in for a decoder that was taken over: it confines itself as
 //! `kyubi-decoder` does and then tries everything a taken-over process would
-//! want, once from its first thread and once from one started before.
+//! want, once from its first thread and once from one started before. With
+//! `threads` it may start more, and tries from one of those too.
 //! `tests/it/confinement.rs` starts it both confined and free, since an
 //! attempt that fails in a free process proves nothing.
 //!
-//! `kyubi-decoder-reach confined|free <memory> <file> <new file> <address>`,
+//! `kyubi-decoder-reach confined|threads|free <memory> <file> <new file> <address>`,
 //! and on Windows `--parent <process>`.
 //!
 //! `kyubi-decoder-reach overflows|aborts|spins <memory>` confines itself,
@@ -20,13 +21,18 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use kyubi_platform::{Attempts, Reach, confine_self, reach};
+use kyubi_platform::{Allowance, Attempts, Reach, confine_self, reach};
 
 /// Longer than any answer: the process takes this much memory at the end.
 const TOO_MUCH: usize = 2 << 30;
 
-/// The processor time it may take.
-const PROCESSOR: Duration = Duration::from_secs(2);
+const fn allowance(memory: u64, threads: bool) -> Allowance {
+    Allowance {
+        memory,
+        processor: Duration::from_secs(2),
+        threads,
+    }
+}
 
 fn say(line: &str) {
     let mut out = std::io::stdout();
@@ -42,7 +48,7 @@ fn told(who: &str, reach: Reach) {
 fn fall(mode: &str, memory: &str) -> ExitCode {
     if !memory
         .parse()
-        .is_ok_and(|memory| confine_self(memory, PROCESSOR).is_ok())
+        .is_ok_and(|memory| confine_self(allowance(memory, false)).is_ok())
     {
         return ExitCode::FAILURE;
     }
@@ -95,8 +101,9 @@ fn main() -> ExitCode {
         reach(&theirs)
     });
     let _runs = running.recv();
-    if mode == "confined"
-        && let Err(e) = confine_self(memory, PROCESSOR)
+    let threads = mode == "threads";
+    if (threads || mode == "confined")
+        && let Err(e) = confine_self(allowance(memory, threads))
     {
         say(&format!("not confined: {e}"));
         return ExitCode::FAILURE;
@@ -106,6 +113,14 @@ fn main() -> ExitCode {
     match earlier.join() {
         Ok(reach) => told("earlier", reach),
         Err(_) => say("earlier panicked"),
+    }
+    if threads {
+        let later = std::thread::Builder::new().spawn(move || reach(&attempts));
+        match later.map(std::thread::JoinHandle::join) {
+            Ok(Ok(reach)) => told("later", reach),
+            Ok(Err(_)) => say("later panicked"),
+            Err(_) => say("no later thread"),
+        }
     }
     let mut much: Vec<u8> = Vec::new();
     say(if much.try_reserve_exact(TOO_MUCH).is_ok() {

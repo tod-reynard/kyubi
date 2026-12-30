@@ -30,6 +30,7 @@ pub use kyubi_core::history_share::SharedWords;
 use kyubi_core::history_share::{SdkShield, ShieldCode, ShieldLook, row_says};
 use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 use kyubi_core::levels::quoted::less_quoted;
+use kyubi_core::playing::claim::{PlayClaim, play_claim};
 pub use kyubi_core::replied::{QuoteShown, Quoted};
 use kyubi_core::rich_text::HtmlToken;
 pub use kyubi_core::room_list::Membership;
@@ -610,8 +611,8 @@ pub struct RowSource {
     /// HTML and the core finds a web address in it (MT-1 to MT-5): the text
     /// `kyubi-ui` draws with links in it (D266).
     pub addressed: Option<Arc<str>>,
-    /// The image of an image message (`m.image`) or a sticker, as its
-    /// preview is asked for and drawn (`previews.rs`).
+    /// The image of an image message (`m.image`) or a sticker, or the picture
+    /// sent along with a video, as its preview is asked for and drawn (`previews.rs`).
     pub image: Option<RowImage>,
     /// The custom emoji in `html` or `caption_html` (D510) and the pictures
     /// on its buttons (D923), each once.
@@ -648,8 +649,8 @@ impl std::fmt::Debug for RowEmoji {
     }
 }
 
-/// An image message's or a sticker's image, by what the event declares of
-/// it. The sender sets it all, so it is a hint for the layout and a label, never trusted.
+/// An image message's or a sticker's image, or the picture a sender sent
+/// along with a video, by what the event declares of it. The sender sets it all, so it is a hint for the layout and a label, never trusted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowImage {
     /// Which image, for asking for its preview.
@@ -704,6 +705,8 @@ pub struct RowFile {
     pub name: Arc<str>,
     /// Its declared size in bytes.
     pub bytes: Option<u64>,
+    /// How long it plays, as declared, in milliseconds.
+    pub length: Option<u64>,
     /// Whether the message's body is a caption, and not the file's name.
     pub captioned: bool,
     /// Whether it claims to be text, by the core's `text_claim`: nothing but
@@ -721,14 +724,15 @@ impl std::fmt::Debug for RowFile {
     }
 }
 
-/// What a media message says its file is.
+/// What a media message says its file is: by its type, and for `m.file` also
+/// by its name and its declared type (VP-23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
     /// `m.image`.
     Image,
-    /// `m.video`.
+    /// `m.video`, and an `m.file` that claims to be one.
     Video,
-    /// `m.audio`.
+    /// `m.audio`, and an `m.file` that claims to be one.
     Audio,
     /// `m.file`.
     File,
@@ -1799,7 +1803,7 @@ pub(super) fn raw_source(
         html,
         caption_html,
         addressed: addressed(said),
-        image: image(keys, said, false),
+        image: image(keys, said, false).or_else(|| poster(keys, said, false)),
         file: file(keys, said, whose),
         shield: Shield::None,
         shared: None,
@@ -1861,7 +1865,7 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         html,
         caption_html,
         addressed: addressed(said),
-        image: image(keys, said, echo),
+        image: image(keys, said, echo).or_else(|| poster(keys, said, echo)),
         file: file(keys, said, whose),
         shield,
         shared,
@@ -2040,6 +2044,47 @@ fn addressed(said: Said<'_>) -> Option<Arc<str>> {
     (!typed_links(text).is_empty()).then(|| Arc::from(text))
 }
 
+/// The picture that the sender of a video sent along with it. It is fetched
+/// and drawn as an image message's image is; a video without one has none,
+/// since the video itself is fetched only to be played. `echo` says that the
+/// message is a local echo.
+fn poster(keys: &Keys, said: Said<'_>, echo: bool) -> Option<RowImage> {
+    let MessageType::Video(content) = said.message()? else {
+        return None;
+    };
+    let info = content.info.as_deref()?;
+    let source = info.thumbnail_source.clone()?;
+    let small = info.thumbnail_info.as_deref();
+    let bytes = small.and_then(|info| info.size).map(u64::from);
+    // The video's own shape where it says so: some programs send a square.
+    let size = sides(info.width, info.height)
+        .or_else(|| small.and_then(|info| sides(info.width, info.height)));
+    Some(RowImage {
+        preview: keys.preview(PreviewFiles {
+            pending: echo && unsent(&source),
+            image: source,
+            bytes,
+            thumbnail: None,
+            thumbnail_bytes: None,
+            drawing: None,
+            small: false,
+        }),
+        size,
+        bytes,
+        captioned: content.caption().is_some(),
+        sticker: false,
+        moves: Some(false),
+        kind: image_kind(small.and_then(|info| info.mimetype.as_deref())),
+        drawing: false,
+    })
+}
+
+/// A declared width and height, where both are there and neither is zero.
+fn sides(width: Option<UInt>, height: Option<UInt>) -> Option<(u32, u32)> {
+    let side = |side: Option<UInt>| u32::try_from(u64::from(side?)).ok().filter(|s| *s > 0);
+    side(width).zip(side(height))
+}
+
 /// The image of an image message or a sticker. `echo` says that it is a
 /// local echo.
 fn image(keys: &Keys, said: Said<'_>, echo: bool) -> Option<RowImage> {
@@ -2055,11 +2100,10 @@ fn image(keys: &Keys, said: Said<'_>, echo: bool) -> Option<RowImage> {
         }
         Said::Message(_) | Said::Nothing => return None,
     };
-    let side = |side: Option<UInt>| u32::try_from(u64::from(side?)).ok().filter(|s| *s > 0);
     let bytes = info.and_then(|info| info.size).map(u64::from);
     let thumbnail = info.and_then(|info| info.thumbnail_info.as_deref());
     let declared = info.and_then(|info| info.mimetype.as_deref());
-    let size = info.and_then(|info| side(info.width).zip(side(info.height)));
+    let size = info.and_then(|info| sides(info.width, info.height));
     let drawing = declares_drawing(declared.unwrap_or_default()).then(|| {
         if sticker {
             DrawnFor::Sticker
@@ -2190,16 +2234,31 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
             kind: FileKind::Image,
             name: Arc::from(content.body.as_str()),
             bytes,
+            length: None,
             captioned: false,
             text: TextClaim::Nothing,
         });
     }
     let message = said.message()?;
-    let named = NamedFile::of(message)?;
+    let mut named = NamedFile::of(message)?;
+    let length = match message {
+        MessageType::Video(content) => content.info.as_deref().and_then(|info| info.duration),
+        MessageType::Audio(content) => content.info.as_deref().and_then(|info| info.duration),
+        _ => None,
+    };
+    let length = length.and_then(|length| u64::try_from(length.as_millis()).ok());
     let text = match named.kind {
         FileKind::File => text_claim(named.name, named.mime.unwrap_or_default()),
         _ => TextClaim::Nothing,
     };
+    // A sender's program that doesn't know a kind of video sends it as a file.
+    if named.kind == FileKind::File && text == TextClaim::Nothing {
+        named.kind = match play_claim(named.name, named.mime.unwrap_or_default()) {
+            PlayClaim::Video => FileKind::Video,
+            PlayClaim::Sound => FileKind::Audio,
+            PlayClaim::Nothing => FileKind::File,
+        };
+    }
     let pending = whose.echo && unsent(named.source);
     let sent = named.sent(whose.own, pending);
     let key = if text == TextClaim::Nothing {
@@ -2215,6 +2274,7 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
         kind: named.kind,
         name: Arc::from(named.name),
         bytes: named.bytes,
+        length,
         captioned: named.captioned,
         text,
     })

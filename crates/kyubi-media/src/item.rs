@@ -19,11 +19,12 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use image::RgbaImage;
 use kyubi_core::attachment::{Inventory, MimeKey, Sniffed, Stem, kept_name};
 
 use crate::decode::{ImageFormat, dimensions};
 use crate::inventory::inventory;
-use crate::process::{Outcome, Settings, animated, process};
+use crate::process::{Outcome, Settings, animated, process_with};
 use crate::{MediaError, sniff};
 
 /// The next handle; 0 is never given out.
@@ -86,9 +87,22 @@ impl Prepared {
     ///
     /// What [`crate::process()`] returns: the step could not do what the core's
     /// action answered, so there is nothing to upload.
-    #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
     pub fn new(bytes: Vec<u8>, settings: &Settings) -> Result<Self, MediaError> {
-        let (sniffed, outcome) = process(&bytes, settings)?;
+        Self::with(bytes, settings, None)
+    }
+
+    /// [`Prepared::new`] with the pixels of a HEIC or AVIF picture.
+    ///
+    /// # Errors
+    ///
+    /// As [`Prepared::new`].
+    #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
+    pub fn with(
+        bytes: Vec<u8>,
+        settings: &Settings,
+        pixels: Option<RgbaImage>,
+    ) -> Result<Self, MediaError> {
+        let (sniffed, outcome) = process_with(&bytes, settings, pixels)?;
         let (done, bytes, inventory) = match outcome {
             Outcome::Processed {
                 bytes: out,

@@ -19,7 +19,6 @@ use kyubi_core::attachment::{
     gif_verdict, jpeg_verdict, kept_places, orientation_block, orientation_exif,
     orientation_of_block, orientation_transform, png_verdict, webp_flags, webp_verdict,
 };
-use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::key_pool::AcctId;
 
 const MIMES: [Option<MimeKey>; 18] = [
@@ -41,13 +40,6 @@ const MIMES: [Option<MimeKey>; 18] = [
     Some(MimeKey::Zip),
     Some(MimeKey::Text),
     None,
-];
-
-const POLICIES: [NetworkPolicy; 4] = [
-    NetworkPolicy::Tor,
-    NetworkPolicy::TorExternal,
-    NetworkPolicy::Proxy,
-    NetworkPolicy::Direct,
 ];
 
 /// What a parse of an item found: a failure, nothing, or some findings.
@@ -86,11 +78,6 @@ fn processed(facts: ActionFacts, parse_ok: bool) -> Option<Action> {
     if !facts.strip {
         return None;
     }
-    let ffmpeg = facts.ffmpeg
-        && !matches!(
-            facts.policy,
-            NetworkPolicy::Tor | NetworkPolicy::TorExternal
-        );
     let mime = facts.mime?;
     match mime {
         // "Default: re-encode"; "original quality keeps the encoded image
@@ -105,22 +92,26 @@ fn processed(facts: ActionFacts, parse_ok: bool) -> Option<Action> {
                 Some(Action::ReEncode)
             }
         }
-        // "It converts the image through the user's own ffmpeg"; "without
-        // ffmpeg, or for a `tor` or `tor-external` account", a plain file.
-        MimeKey::Heic | MimeKey::Avif => ffmpeg.then_some(Action::ReEncode),
-        // ffmpeg's `-format_whitelist mov,mp4` with `-c copy`.
-        MimeKey::Mp4 | MimeKey::QuickTime => ffmpeg.then_some(Action::Strip),
-        // "`lofty` removes ID3, APE, Vorbis comments, ..."
-        MimeKey::Ogg | MimeKey::Mp3 | MimeKey::M4a | MimeKey::Flac | MimeKey::Wav => {
-            parse_ok.then_some(Action::Strip)
+        // Only the confined process decodes them, and one picture of each: a
+        // file that moves is not to become a still without a word (Q335 (d)).
+        MimeKey::Heic | MimeKey::Avif => {
+            (facts.decoder && !facts.animated).then_some(Action::ReEncode)
         }
+        // Cleaned in place, by the keep lists of their parts.
+        MimeKey::Mp4
+        | MimeKey::QuickTime
+        | MimeKey::Ogg
+        | MimeKey::Mp3
+        | MimeKey::M4a
+        | MimeKey::Flac
+        | MimeKey::Wav => parse_ok.then_some(Action::Strip),
         // "Documents and archives are detected and warned about, never
         // rewritten."
         MimeKey::Webm | MimeKey::Pdf | MimeKey::Zip | MimeKey::Text => None,
     }
 }
 
-/// AT-9 and AT-10: every sniffed type under every setting, policy and parse
+/// AT-9 and AT-10: every sniffed type under every setting, decoder and parse
 /// result gets the action the rule gives, and an item left as it is gets
 /// the answer the permit gives for the same inventory.
 #[test]
@@ -142,40 +133,37 @@ fn at9_at10_the_action_follows_the_type_the_settings_and_the_parse() {
             for strip in [false, true] {
                 for original_quality in [false, true] {
                     for unstrippable in [Unstrippable::Ask, Unstrippable::Refuse] {
-                        for ffmpeg in [false, true] {
-                            for policy in POLICIES {
-                                for inventory in inventories() {
-                                    let facts = ActionFacts {
-                                        mime,
-                                        animated,
-                                        strip,
-                                        original_quality,
-                                        unstrippable,
-                                        ffmpeg,
-                                        policy,
-                                    };
-                                    let action = attachment_action(facts, &inventory);
-                                    cases += 1;
-                                    if let Some(step) = processed(facts, inventory.parse_ok) {
-                                        assert_eq!(action, step, "{facts:?}");
-                                        continue;
-                                    }
-                                    // Left as it is: the permit's answers.
-                                    let all: Vec<u64> =
-                                        inventory.findings.iter().map(|f| f.id).collect();
-                                    let unasked =
-                                        attachment_permit(&upload, &inventory, &[], unstrippable)
-                                            .is_ok();
-                                    let confirmed =
-                                        attachment_permit(&upload, &inventory, &all, unstrippable)
-                                            .is_ok();
-                                    let expected = match (unasked, confirmed) {
-                                        (true, _) => Action::AsIs,
-                                        (false, true) => Action::Ask,
-                                        (false, false) => Action::Refuse,
-                                    };
-                                    assert_eq!(action, expected, "{facts:?}");
+                        for decoder in [false, true] {
+                            for inventory in inventories() {
+                                let facts = ActionFacts {
+                                    mime,
+                                    animated,
+                                    strip,
+                                    original_quality,
+                                    unstrippable,
+                                    decoder,
+                                };
+                                let action = attachment_action(facts, &inventory);
+                                cases += 1;
+                                if let Some(step) = processed(facts, inventory.parse_ok) {
+                                    assert_eq!(action, step, "{facts:?}");
+                                    continue;
                                 }
+                                // Left as it is: the permit's answers.
+                                let all: Vec<u64> =
+                                    inventory.findings.iter().map(|f| f.id).collect();
+                                let unasked =
+                                    attachment_permit(&upload, &inventory, &[], unstrippable)
+                                        .is_ok();
+                                let confirmed =
+                                    attachment_permit(&upload, &inventory, &all, unstrippable)
+                                        .is_ok();
+                                let expected = match (unasked, confirmed) {
+                                    (true, _) => Action::AsIs,
+                                    (false, true) => Action::Ask,
+                                    (false, false) => Action::Refuse,
+                                };
+                                assert_eq!(action, expected, "{facts:?}");
                             }
                         }
                     }
@@ -183,7 +171,7 @@ fn at9_at10_the_action_follows_the_type_the_settings_and_the_parse() {
             }
         }
     }
-    assert_eq!(cases, 18 * 2 * 2 * 2 * 2 * 2 * 4 * 5);
+    assert_eq!(cases, 18 * 2 * 2 * 2 * 2 * 2 * 5);
 }
 
 /// AT-9: the design's sentences, one case each.
@@ -206,8 +194,7 @@ fn at9_the_designs_cases() {
         strip: true,
         original_quality: false,
         unstrippable: Unstrippable::Ask,
-        ffmpeg: false,
-        policy: NetworkPolicy::Direct,
+        decoder: false,
     };
     // A photo is re-encoded, with or without metadata in it.
     assert_eq!(
@@ -224,31 +211,36 @@ fn at9_the_designs_cases() {
         ..facts(MimeKey::Jpeg)
     };
     assert_eq!(attachment_action(original, &found), Action::Strip);
-    // A video without ffmpeg is asked about, or refused under `refuse`.
-    assert_eq!(attachment_action(facts(MimeKey::Mp4), &found), Action::Ask);
+    // A video is cleaned, whether or not it says anything, and one that cannot
+    // be read is refused.
+    for mime in [MimeKey::Mp4, MimeKey::QuickTime] {
+        assert_eq!(attachment_action(facts(mime), &found), Action::Strip);
+        assert_eq!(attachment_action(facts(mime), &clean), Action::Strip);
+        let unread = Inventory {
+            findings: Vec::new(),
+            parse_ok: false,
+        };
+        assert_eq!(attachment_action(facts(mime), &unread), Action::Refuse);
+    }
+    // A HEIC picture is asked about, or refused under `refuse`, where nothing
+    // decodes it, and else written anew.
+    let heic = facts(MimeKey::Heic);
+    assert_eq!(attachment_action(heic, &found), Action::Ask);
     let refusing = ActionFacts {
         unstrippable: Unstrippable::Refuse,
-        ..facts(MimeKey::Mp4)
+        ..heic
     };
     assert_eq!(attachment_action(refusing, &found), Action::Refuse);
-    // With ffmpeg it is stripped, but never for a Tor account.
-    let with_ffmpeg = ActionFacts {
-        ffmpeg: true,
-        ..facts(MimeKey::Mp4)
+    let decoded = ActionFacts {
+        decoder: true,
+        ..heic
     };
-    assert_eq!(attachment_action(with_ffmpeg, &found), Action::Strip);
-    for policy in [NetworkPolicy::Tor, NetworkPolicy::TorExternal] {
-        let over_tor = ActionFacts {
-            policy,
-            ..with_ffmpeg
-        };
-        assert_eq!(attachment_action(over_tor, &found), Action::Ask);
-        let heic = ActionFacts {
-            mime: Some(MimeKey::Heic),
-            ..over_tor
-        };
-        assert_eq!(attachment_action(heic, &found), Action::Ask);
-    }
+    assert_eq!(attachment_action(decoded, &found), Action::ReEncode);
+    let moving = ActionFacts {
+        animated: true,
+        ..decoded
+    };
+    assert_eq!(attachment_action(moving, &found), Action::Ask);
     // A document is never rewritten.
     assert_eq!(attachment_action(facts(MimeKey::Pdf), &found), Action::Ask);
     assert_eq!(attachment_action(facts(MimeKey::Pdf), &clean), Action::AsIs);

@@ -35,16 +35,16 @@ pub(crate) const BOUNDS: Bounds = Bounds {
 pub fn avatar(bytes: &[u8], side: u32) -> Result<RgbaImage, MediaError> {
     let format = ImageFormat::of(sniff(bytes).mime).ok_or(MediaError::Decode)?;
     let image = prepare_within(format, bytes, BOUNDS)?.into_rgba8();
+    Ok(fitted(&image, side))
+}
+
+/// `image` no larger than [`avatar`] gives one.
+#[must_use]
+pub fn fitted(image: &RgbaImage, side: u32) -> RgbaImage {
     let (width, height) = fit(image.width(), image.height(), side);
     // Shrunk here in premultiplied alpha, so a transparent edge keeps its
     // colour (B92).
-    Ok(resample(
-        &image,
-        width,
-        height,
-        Filter::Lanczos3,
-        Fit::Exact,
-    ))
+    resample(image, width, height, Filter::Lanczos3, Fit::Exact)
 }
 
 /// A PNG of an [`avatar`], at its size.

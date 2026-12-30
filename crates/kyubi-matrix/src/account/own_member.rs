@@ -30,6 +30,7 @@ use super::attachments::{self, PictureError};
 use super::moderation::{
     Failure, ROOM_CHANGE, Sent, Tries, membership, once, patiently, room_of, state, write_state_at,
 };
+use super::pictures::Pictures;
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey};
 use super::steer::Stop;
@@ -251,10 +252,12 @@ impl Own<'_> {
 ///
 /// [`OwnError`]: nothing was changed, but for [`Failure::Unclear`], which
 /// does not say.
+#[expect(clippy::too_many_arguments, reason = "the parts of one change")]
 pub async fn change_own(
     client: &Client,
     keys: &Keys,
     read_only: &ReadOnly,
+    pictures: &Pictures,
     acct: AcctId,
     room: RoomKey,
     change: OwnChange,
@@ -281,7 +284,7 @@ pub async fn change_own(
                 // An uploaded picture is public and stays, so first whether
                 // the room would take one.
                 own.change(Wanted::This("mxc://"), true, &stop).await?;
-                let picture = attachments::own_picture(bytes).await?;
+                let picture = attachments::own_picture(bytes, pictures).await?;
                 let address = attachments::upload_own(client, acct, picture).await?;
                 own.change(Wanted::This(address.as_str()), false, &stop)
                     .await

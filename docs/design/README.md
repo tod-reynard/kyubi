@@ -280,6 +280,8 @@ Key query parameters on `mockups/workspace.html`:
   `?a11y=reduced-transparency|reduced-motion|large-text` exercise the
   native chrome and accessibility overrides. Their values are sketches
   until each is built.
+- `?scene=video&video=row|playing|waiting|index|changed|refused` shows a
+  video in a room and in the player.
 - `?scene=theming&tab=colours|shape|text|icons|window` opens the theme
   editor at a tab.
 - `?scene=tabs&overflow=scroll|shrink|wrap` shows more tabs than fit
@@ -312,6 +314,8 @@ Key query parameters on `mockups/workspace.html`:
 | More tabs than fit, in rows | [mockups/workspace-tabs-wrap.png](mockups/workspace-tabs-wrap.png) | `tabs.overflow = "wrap"`, and pinned tabs with their names |
 | Thread inbox | [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Cross-account inbox, per-thread policies, standalone thread panel |
 | Attachment redaction | [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send redaction editor and hashed filename controls |
+| Videos and sounds in a room | [mockups/workspace-video-room-dark.png](mockups/workspace-video-room-dark.png) | A video's card with its thumbnail, length and size, a voice message that plays, a sound file |
+| Video player | [mockups/workspace-video-player-dark.png](mockups/workspace-video-player-dark.png) | The media viewer's page for a video that still loads: the bar shows what was seen and what is here; the other states are waiting ahead of the download, an index at the file's end, a hash that differs, and a file that can't be played ([plan](../plans/video-playback.md)) |
 | Tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
 | Search — All accounts | [mockups/workspace-search-dark.png](mockups/workspace-search-dark.png) | One search across accounts, what it covers, results by meaning, and fetching old messages as background tasks (`?scene=search`) |
 | Search — The question asked once | [mockups/workspace-search-ask-dark.png](mockups/workspace-search-ask-dark.png) | How far back to fetch, asked at a profile's first search (`&search=ask`) |

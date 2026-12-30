@@ -24,6 +24,9 @@ fn cleaned(mime: MimeKey, bytes: &[u8]) -> Cleaned {
     let once = clean(Some(mime), bytes).expect("it can be read");
     let again = clean(Some(mime), &once.bytes).expect("it can be read again");
     assert!(again.bytes == once.bytes, "a second time changes nothing");
+    // What is sent is judged by the second look alone.
+    let unread = FindingKind::Unknown;
+    assert_eq!(again.found.contains(&unread), once.found.contains(&unread));
     if !once.found.contains(&FindingKind::Unknown) {
         assert_eq!(again.found, [], "nothing is left");
         assert!(!holds(&once.bytes, SECRET));

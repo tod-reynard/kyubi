@@ -31,6 +31,7 @@ use kyubi_core::moderation::{
 };
 use kyubi_core::room_list::Membership;
 use kyubi_core::wrong_account;
+use kyubi_decoder::Decoder;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::deserialized_responses::RawSyncOrStrippedState;
 use matrix_sdk::ruma::api::client::membership::{ban_user, kick_user, unban_user};
@@ -57,6 +58,7 @@ use super::encrypted_state::{self, Inside};
 use super::history_share::ahead::{AheadChoice, AheadNote, AheadNotes};
 use super::members::{self, Member};
 use super::own_member::{OwnChange, OwnChanged, OwnError, change_own};
+use super::pictures::Pictures;
 use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::read_only::{HeldBack, ReadOnly};
 use super::resend_state::{self, Invited, ResendOutcome};
@@ -1502,6 +1504,8 @@ pub struct Moderation {
     keys: Keys,
     reaches: Reaches,
     read_only: ReadOnly,
+    /// What decodes a HEIC or AVIF file given as the account's picture.
+    pictures: Pictures,
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
     turns: Turns,
@@ -1527,6 +1531,7 @@ impl Moderation {
             keys,
             reaches,
             read_only,
+            pictures: Pictures::new(Decoder::default()),
             events,
             busy,
             turns,
@@ -1534,6 +1539,13 @@ impl Moderation {
             rooms: HashMap::new(),
             tasks: Vec::new(),
         }
+    }
+
+    /// The same with the account's way to the decoder of pictures.
+    #[must_use]
+    pub fn decoding(mut self, pictures: Pictures) -> Self {
+        self.pictures = pictures;
+        self
     }
 
     /// With whom to tell of invitations.
@@ -1592,10 +1604,13 @@ impl Moderation {
                 let client = self.client.clone();
                 let keys = self.keys.clone();
                 let gate = self.read_only.clone();
+                let pictures = self.pictures.clone();
                 let acct = self.acct;
                 let stop = stop.at(&self.turns);
                 self.spawn(async move {
-                    let came = change_own(&client, &keys, &gate, acct, room, change, stop).await;
+                    let changing =
+                        change_own(&client, &keys, &gate, &pictures, acct, room, change, stop);
+                    let came = changing.await;
                     let _gone = done.send(came);
                 });
             }

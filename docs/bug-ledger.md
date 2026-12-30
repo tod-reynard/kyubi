@@ -61,20 +61,20 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 277: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B497, B498, B499, B504, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B710, B711, B715, B720, B721, B722, B723, B726, B742, B746, B748, B757, B761, B762, B763, B764, B780, B782, B801, B820, B821, B920, B924, B930, B931, B934, B935, B936, B958, B961, B962, B963, B964, B965, B990, B991, B992, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1060, B1061, B1062, B1063, B1064, B1065, B1067, B1071, B1073, B1100, B1116, B1134, B1135, B1152, B1161, B1162, B1164, B1165, B1166, B1167, B1169, B1181, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1246, B1269, B1272, B1299, B1345, B1412, B1413, B1420, B1421 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 71: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B505, B512, B713, B724, B727, B740, B747, B951, B1011, B1017, B1091, B1092, B1156, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 278: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B497, B498, B499, B504, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B710, B711, B715, B720, B721, B722, B723, B726, B742, B746, B748, B757, B761, B762, B763, B764, B780, B782, B801, B820, B821, B868, B920, B924, B930, B931, B934, B935, B936, B958, B961, B962, B963, B964, B965, B990, B991, B992, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1060, B1061, B1062, B1063, B1064, B1065, B1067, B1071, B1073, B1100, B1116, B1134, B1135, B1152, B1161, B1162, B1164, B1165, B1166, B1167, B1169, B1181, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1246, B1269, B1272, B1299, B1345, B1412, B1413, B1420, B1421 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 77: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B505, B512, B713, B724, B727, B740, B747, B951, B1011, B1017, B1091, B1092, B1156, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279, B1305, B1306, B1308, B1309, B1310, B1311 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 41: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B954, B1066, B1112, B1117, B1151, B1185, B1260, B1261, B1262, B1263, B1264, B1267, B1268, B1290, B1294, B1295, B1317, B1337, B1339, B1340 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 16: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 46: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 24: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 25: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 8: B11, B725, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 8: B810, B811, B812, B813, B814, B932, B966, B1300 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
-| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 13: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015, B1336 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 25: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1410 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 14: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015, B1314, B1336 | no; `TODO.md`, "Account timing under D11's budget" |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 27: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 12: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 73: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 74: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 16: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938, B955, B1130, B1150, B1154, B1155, B1324 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 6: B65, B533, B800, B1041, B1050, B1132 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 9: B56, B71, B111, B116, B120, B216, B217, B671, B939 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -12422,6 +12422,63 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: they are decoded one after another,
   and asked for again.
 
+### B867. 2026-12-26, a jump back while the file loads ends the video
+
+- **Found by**: the change's own test of a jump that is called off,
+  before anything landed.
+- **Where**: `kyubi-player`'s C file, on the branch that adds it.
+- **What goes wrong**: the function that FFmpeg reads through emptied
+  FFmpeg's buffer before it knew whether bytes would come. When the jump
+  was called off for want of bytes, the buffer still counted as holding
+  what it held before, so the next question decoded zeros and the file
+  was refused.
+- **Since**: the first version of that function, the same day.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)): each question called off at each
+  place, and the file played on after it.
+- **Regression test**:
+  `files::what_has_not_arrived_is_waited_for_and_can_be_called_off`.
+- **Fixed by**: this entry's commit: only bytes that came are copied
+  into the buffer.
+
+### B868. 2026-12-26, a video that waits to be played shows an empty page
+
+- **Found by**: looking at the running app with three videos from the
+  test homeserver.
+- **Where**: `kyubi-ui`'s media viewer, on the branch that adds videos.
+- **What goes wrong**: going on to a video with the arrows showed the
+  play button on nothing, though the message brought a picture, which
+  the room shows. The same while a video loaded. The viewer drew that
+  picture for an image that loads and not for a video.
+- **Since**: the first version of the player's page, the same day.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with a rule for the viewer: while
+  the file itself isn't shown, and nothing failed, the message's own
+  picture is painted. B246's test asks this for images alone.
+- **Regression test**: `player::the_picture_of_a_video_plays_it`.
+- **Fixed by**: this entry's commit.
+
+### B869. 2026-12-26, a hostile file fills kyubi's memory with tiny pictures
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-core::playing::clock`, `asks` (VP-17), verified,
+  with a rule too weak.
+- **What goes wrong**: how many pictures may wait was limited by their
+  bytes alone. A player that its file took over could send pictures of
+  one pixel without end and claim a sound that never comes: each costs
+  kyubi some 100 bytes beside its four, so 128 MiB of them are several
+  gigabytes, and each look at them copied all their moments.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: the player's side fuzzed
+  ([F](#checks-the-entries-call-for)) as a whole `Playback`, judged by
+  kyubi's memory, not only the reading of one answer.
+- **Regression test**:
+  `hostile_play::tiny_pictures_without_end_are_not_all_taken` and
+  `only_so_many_pictures_wait`.
+- **Fixed by**: this entry's commit.
+
 ### B880. 2026-12-23, a key file with a passphrase given up stays for good
 
 - **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
@@ -15685,6 +15742,389 @@ found is answered under I or V, which would have come before it.
   judged by: nothing says "loading" for ever.
 - **Regression test**: `code_waits_for_a_process`.
 - **Fixed by**: the commit that adds this entry.
+
+### B1120. 2026-12-26, "This video was altered" is replaced by "no speakers"
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-player`'s `playback.rs`, `Feed::gone`, unverified
+  shell.
+- **What goes wrong**: the sound server lets go of the card some time
+  after the file ended, which said "the card is gone". For a sound that
+  had been stopped because it was altered, the reason was then
+  overwritten, and the user was told that the computer has no speakers.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the card's thread and the
+  player's, judged by: the first failure stays.
+- **Regression test**:
+  `hostile_play::a_card_that_goes_late_does_not_hide_that_the_file_was_altered`.
+- **Fixed by**: this entry's commit.
+
+### B1121. 2026-12-26, a sound that still loads can't be paused and plays over a video
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-ui`'s `workspace/sounds.rs`, unverified shell.
+- **What goes wrong**: until the account had begun to fetch it, a sound
+  had nothing to pause: the second press did nothing, and opening a
+  video in between let both be heard.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with files that arrive late,
+  judged by: at most one file of a window plays.
+- **Regression test**:
+  `player::a_sound_that_comes_after_a_video_was_opened_is_paused`.
+- **Fixed by**: this entry's commit.
+
+### B1122. 2026-12-26, a jump while a video loads can call it damaged
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-player`'s `playback.rs`, unverified shell; the rule
+  is in the core now (VP-28).
+- **What goes wrong**: a jump calls off the question that waits for
+  bytes, after which the process doesn't know where it is in the file.
+  If it then could not go to the new place either, nothing sent it
+  anywhere, the next question was refused, and the file was given up as
+  damaged.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: random answers of a stand-in for the
+  process ([F](#checks-the-entries-call-for)), judged by: a file whose
+  process still answers plays on.
+- **Regression test**:
+  `hostile_play::a_jump_that_fails_after_one_was_called_off_costs_nothing`.
+- **Fixed by**: this entry's commit.
+
+### B1123. 2026-12-26, a paused sound outlives its room
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-ui`'s `workspace/sounds.rs`, unverified shell.
+- **What goes wrong**: whether its panel still shows its room was looked
+  at only when the sound moved. One that was paused or over kept its
+  process, its bytes and its keys until another was played.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by: nothing of a room that
+  no panel shows is held.
+- **Regression test**: `player::a_sound_goes_with_its_room`.
+- **Fixed by**: this entry's commit.
+
+### B1124. 2026-12-26, a video plays on in a profile that is not shown
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-ui`'s `workspace/staged.rs`, unverified shell.
+- **What goes wrong**: switching to another profile, or disconnecting
+  one, left its video and its sound playing: heard in the other profile,
+  and seen by nobody.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over two profiles, judged by: a
+  workspace that isn't shown draws nothing and is heard by nobody.
+- **Regression test**:
+  `player::nothing_plays_in_a_profile_that_is_not_shown`.
+- **Fixed by**: this entry's commit.
+
+### B1125. 2026-12-26, closing a video leaves its process at work
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-player`'s `playback.rs` and `client.rs`, unverified
+  shell.
+- **What goes wrong**: closing one only told the thread, which hears it
+  once the process has answered: up to ten seconds later. Until then the
+  process went on, and what it asked for was still handed to it. A sound
+  server that didn't answer held the thread for good, and kept a video's
+  pictures back.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)): a drop at every point of an
+  exchange, judged by: the process is gone at once.
+- **Regression test**:
+  `hostile_play::a_file_that_is_closed_ends_a_process_that_works` and
+  `hostile_play::speakers_that_hang_do_not_keep_the_pictures_back`.
+- **Fixed by**: this entry's commit.
+
+### B1126. 2026-12-26, a video whose rest never arrives counts as played
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-matrix`'s `streams.rs` and `kyubi-ui`'s
+  `workspace/player_page.rs`, unverified shell.
+- **What goes wrong**: a file whose connection broke for good played to
+  the end of what was here and then stood there as one that is over.
+  Nothing said that most of it was missing or offered to fetch it. The
+  page also went on drawing itself for bytes that never came.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: a faulty network
+  ([N](#checks-the-entries-call-for)) under a video that plays, judged
+  by: a file that is not whole is never said to be over.
+- **Regression test**:
+  `player::a_file_that_ends_early_is_fetched_again`.
+- **Fixed by**: this entry's commit.
+
+### B1127. 2026-12-26, an altered video is seen and heard for a while longer
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the player
+  before it lands.
+- **Where**: `kyubi-player`'s `playback.rs`, unverified shell.
+- **What goes wrong**: that the hash was wrong was looked at between two
+  questions. While the process worked on one, up to ten seconds, what
+  was waiting went on being shown and heard, and the last picture stayed
+  under the warning.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the fetch's end and the player,
+  judged by: nothing is given out after the refusal.
+- **Regression test**:
+  `hostile_play::an_altered_file_stops_while_its_process_works`.
+- **Fixed by**: this entry's commit.
+
+### B1128. 2026-12-26, a video is said to load while it plays
+
+- **Found by**: the verus-auditor (Claude Fable 5.2), reading the frozen
+  spec.
+- **Where**: `kyubi-core::playing::clock`, `is_short` (VP-25), verified,
+  with a wrong rule.
+- **What goes wrong**: where the sound of a file ends before its
+  pictures, or its pictures before its sound, one of the two is missing
+  for good, and the file plays on with the other. The rule asked only
+  whether something was missing, and laid "Loading" over it.
+- **Since**: the first version of the player, the same day; it never
+  landed.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) with tracks of different lengths,
+  judged by: a file whose time goes on isn't loading.
+- **Regression test**: `lemma_vp25_loading_in_cases`.
+- **Fixed by**: this entry's commit.
+
+### B1305. 2026-12-26, an HDR video of an iPhone would be sent too bright
+
+- **Found by**: the verus-auditor (Claude Fable 5.2), reading the frozen
+  spec.
+- **Where**: `kyubi-core::attachment::video`, `picture_entry_verdict`
+  (AT-62), verified, with a wrong rule.
+- **What goes wrong**: the list of what the description of pictures
+  keeps had no `amve`, the light of the room, which Apple requires for
+  this kind of HDR. Without it their devices show the pictures wrongly.
+  `damr`, which a sound in AMR needs, was missing from AT-50 in the same
+  way.
+- **Since**: the first version of the list, the same day; it never
+  landed.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) over files that cameras and phones
+  wrote, judged by: a player reports the same facts about the pictures
+  before and after.
+- **Regression test**: `lemma_at62_descriptions_in_values` and
+  `a_description_of_pictures_loses_names`.
+- **Fixed by**: this entry's commit.
+
+### B1306. 2026-12-26, the end of each piece of an old sound would be zeroed
+
+- **Found by**: the verus-auditor (Claude Fable 5.2), reading the frozen
+  spec.
+- **Where**: `kyubi-core::attachment::video`, `sound_len` (AT-64),
+  verified, with a wrong rule.
+- **What goes wrong**: for a format it didn't know, whose table says one
+  byte for each sample, the length was what the table says. Some old
+  QuickTime files say so of a packed sound that is longer, and the rest
+  of it was then taken for something left behind.
+- **Since**: the first version, the same day; it never landed.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) over sounds in every format a
+  QuickTime file can name, judged by: decoded, they are the same before
+  and after.
+- **Regression test**: `lemma_at64_in_values` and
+  `a_sound_of_unknown_length_is_left_alone`.
+- **Fixed by**: this entry's commit.
+
+### B1307. 2026-12-26, a video's places could stay in it unsaid
+
+- **Found by**: a test written with the change, which cleans each file
+  twice.
+- **Where**: `kyubi-media::audio_parts::mp4`, shell.
+- **What goes wrong**: where the places of the samples couldn't be told,
+  a camera's track was removed and its samples were left, with a finding
+  that the user must confirm. What is sent is judged by a second look at
+  the cleaned file alone, and that no longer saw the track, so it had
+  nothing to say.
+- **Since**: the first version, the same day; it never landed.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) over files of boxes, judged by: a
+  second cleaning changes nothing, and says something is unread exactly
+  when the first did.
+- **Regression test**: `samples_that_do_not_fit_are_left_alone`, and the
+  same question in every test that cleans a sound or a video.
+- **Fixed by**: this entry's commit.
+
+### B1308. 2026-12-26, half of an old sound could be zeroed
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), with a file made
+  for it.
+- **Where**: `kyubi-media::audio_parts::mp4`, `packing`, shell, and
+  `kyubi-core::attachment::video`, `sound_len` (AT-64).
+- **What goes wrong**: a description of version 1 says itself how many
+  bytes a sample takes, and that was believed even where the format
+  takes more, such as 3 for two channels of 24 bits. The other half was
+  taken for something left behind.
+- **Since**: the first version, the same day; it never landed.
+- **Would have caught it first**: the independent tests of B1306
+  ([I](#checks-the-entries-call-for)).
+- **Regression test**:
+  `a_sound_is_as_long_as_the_longest_of_what_is_said`.
+- **Fixed by**: this entry's commit.
+
+### B1309. 2026-12-26, pictures cut away would be sent without a word
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6).
+- **Where**: `kyubi-media::audio_parts::mp4`, `holds_more`, shell.
+- **What goes wrong**: a video cut without encoding it again keeps
+  pictures from before the cut, and an edit list hides them. That was
+  asked with the rule for sounds, which lets a second pass: 25 pictures
+  or more. The rule also added up the edits' lengths, which says nothing
+  where one is played slower, shown twice or has no length.
+- **Since**: the first version, the same day; it never landed. For
+  sounds, the sum of the edits since D796.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) over videos that editors cut,
+  judged by: every picture in the file is one a player shows, or the
+  user is asked.
+- **Regression test**: `pictures_cut_away_are_asked_about` and
+  `lemma_at66_in_values`.
+- **Fixed by**: this entry's commit.
+
+### B1310. 2026-12-26, a video could still name its camera's maker
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6).
+- **Where**: `kyubi-core::attachment::video`, `video_box_verdict`
+  (AT-61), verified, with a rule that missed it.
+- **What goes wrong**: a file's first box lists the versions of the
+  format it follows, and cameras add a mark of their maker there. The
+  box stayed as it was.
+- **Since**: the first version, the same day; it never landed.
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)) over videos of many cameras,
+  judged by: with the samples left out, two files of one format and
+  shape hold the same bytes whichever camera wrote them.
+- **Regression test**: `a_makers_brand_goes` and `lemma_at65_in_values`.
+- **Fixed by**: this entry's commit.
+
+### B1311. 2026-12-26, a sound nobody hears would be sent without a word
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6).
+- **Where**: `kyubi-media::audio_parts::mp4`, shell, which asked the
+  core only whether a track was the first of its kind.
+- **What goes wrong**: a sound that its track says is switched off, or
+  has no volume, was cleaned and sent like one that is heard. In a file
+  of fragments, samples of a track the file does not list were sent
+  unsaid too.
+- **Since**: the first version, the same day; it never landed.
+- **Would have caught it first**: the independent tests of B1309
+  ([I](#checks-the-entries-call-for)), judged for sounds as well.
+- **Regression test**: `a_track_that_is_switched_off_is_asked_about` and
+  `a_track_of_places_in_fragments_is_asked_about`.
+- **Fixed by**: this entry's commit.
+
+### B1312. 2026-12-26, a video or picture with an unused colour number ended its process
+
+- **Found by**: 25,500 damaged HEIC and AVIF files given to `c/still.c`
+  under the address and undefined-behaviour sanitizers.
+- **Where**: FFmpeg 9.1, `libswscale/cms.c`, `gamut_from_colorspace`,
+  reached from `c/player.c` and `c/still.c`.
+- **What goes wrong**: a file names its colours by a number. For the
+  numbers 13 to 21, which stand for nothing, libswscale's own check
+  finds no fault, and it then reads through a null pointer. An AV1 file
+  hands them through. The confined process ends, so the file is not
+  shown, and nothing else is reached.
+- **Since**: the player's first version, the same day.
+- **Would have caught it first**: arbitrary changes to small files of
+  each format, given to both C files under the sanitizers, in CI
+  ([F](#checks-the-entries-call-for)), judged by: every file is decoded
+  or refused.
+- **Regression test**: `a_colour_number_nobody_uses_is_ignored`, one
+  over a picture and one over a video, which both fail without the
+  repair.
+- **Fixed by**: this entry's commit: such a number counts as none.
+
+### B1313. 2026-12-26, a picture could be sent with what its file covers or cuts away
+
+- **Found by**: the shell-reviewer's look at D856 before it landed, with
+  small AVIF files it put together itself.
+- **Where**: `crates/kyubi-player/c/still.c`, over FFmpeg 9.1's
+  `libavformat/mov.c`.
+- **What goes wrong**: FFmpeg says nothing of what it passes over. A
+  main picture made by laying one over another left no main picture, and
+  the first one there was got drawn, without what lay over it. A cut of
+  a picture made of tiles was not made, nor one after a turn. A map of
+  what can be seen through was dropped where it belonged to a tile or to
+  two pictures. The clean copy that goes out would then show what the
+  sender's own viewer doesn't.
+- **Since**: the first version of the decoder, the same day; never on
+  `master`.
+- **Would have caught it first**: files put together at random from the
+  same few pictures, tiles, cuts, turns, maps and overlays, decoded by
+  kyubi and by a second implementation (`libheif`), judged by: the two
+  pictures are the same, or kyubi refuses the file
+  ([R](#checks-the-entries-call-for)).
+- **Regression test**: `crates/kyubi-player/tests/it/items.rs` over what
+  a file can say, and `a_picture_ffmpeg_would_show_otherwise_is_refused`
+  through the real program, which fails without the repair.
+- **Fixed by**: this entry's commit: the process reads what a file says,
+  the core refuses what isn't all done (DC-14 to DC-18), and FFmpeg gets
+  a new file with what was read. The first repair gave it the file
+  itself. The audit then found four that it would still have read in
+  another way, such as one with a second `pitm` outside `meta`.
+
+### B1314. 2026-12-26, one account's pictures could hold up every account's files
+
+- **Found by**: the shell-reviewer's look at D856 before it landed.
+- **Where**: `prepare` and `own_picture` in
+  `crates/kyubi-matrix/src/account/attachments.rs`.
+- **What goes wrong**: both took the one turn that all accounts share
+  for making a file ready and then waited for a decoding process, whose
+  places the pictures an account receives can fill for a minute. A file
+  that another account sends waited as long, so what one account gets
+  could be seen in when another sends (D134).
+- **Since**: the first version of D856, the same day; never on `master`.
+- **Would have caught it first**: two accounts in two profiles, one of
+  whose pictures keep their processes, under random actions of the other
+  ([T](#checks-the-entries-call-for)), judged by: nothing the other one
+  does takes longer than alone.
+- **Regression test**: `each_account_makes_its_own_files_ready` in
+  `crates/kyubi-matrix/src/account/pictures.rs`.
+- **Fixed by**: this entry's commit: each account has a turn of its own,
+  and the shared one is taken after the picture is decoded.
+
+### B1129. 2026-12-26, a build of the app can fail over two copies of zlib
+
+- **Found by**: a build of `kyubi` alone with its tests, in a cloud
+  container, on the player laid over newer work; it never reached
+  `master`.
+- **Where**: `scripts/ffmpeg.py`, which builds the libraries that
+  `kyubi-player` links.
+- **What goes wrong**: FFmpeg's zlib is linked into the library of
+  `kyubi-player`, which the app also takes. The check of received fonts
+  (`fontsan`) brings a second zlib, in Rust, that exports the same
+  names. Where the linker takes a part of each, it refuses 20 names as
+  defined twice. Whether it does depends on the order of the libraries:
+  CI's builds of the app passed.
+- **Since**: the player met the themes' fonts, the same day.
+- **Would have caught it first**: a look at the names that the static
+  libraries of one program export, judged by: no name is there twice.
+- **Regression test**: none of its own; `scripts/ffmpeg.py` stops where
+  zlib has no line to rename its functions by.
+- **Fixed by**: this entry's commit: every name of FFmpeg's zlib begins
+  with `z_`.
 
 ### B1315. 2026-12-26, an answer in the search takes effect at the next start alone
 

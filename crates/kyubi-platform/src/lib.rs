@@ -44,7 +44,8 @@ pub use browsers::{
     BrowserIcon, FoundBrowser, IconFormat, TOR_BROWSER, TorRunning, browser_at, find_browsers,
 };
 pub use confined::{
-    Attempts, Confined, Pipes, Reach, STARTED_BY_REACH, confine_self, reach, spawn_confined,
+    Allowance, Attempts, Confined, Pipes, Reach, STARTED_BY_REACH, confine_self, reach,
+    spawn_confined,
 };
 pub use handover::{MeetingPlace, PATIENCE, Taking, hand_over, let_come_forward, take_handed};
 pub use harden::{Hardened, Program, harden_process};

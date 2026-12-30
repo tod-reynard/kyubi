@@ -126,11 +126,13 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-platform` (the browsers links open in, D901), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-feature-api`, `url`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `bots`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
-| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
+| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-player` (what a file that plays while it loads is read by), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `kyubi-platform` (one process starts at a time, D850), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify`, `sha2` (which files a theme's font has, D1006) |
-| `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `kyubi-platform` (as `kyubi-net`), `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
+| `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions. It cleans the font files of themes the same way (D1005) | `kyubi-core`, `kyubi-fonts`, `kyubi-media`, `kyubi-platform`, `image` |
+| `kyubi-sound` | lib | The system's sound output for what plays (D853): asks a `kyubi_player::Feed` for samples and says how far ahead of the ear they are | `kyubi-player`, `pulseaudio` (Linux), `cpal` (Windows, macOS) |
+| `kyubi-player` | lib and bin | The program that plays one received video or sound in a confined process and hands its pictures and sound over (D851), or decodes one HEIC or AVIF picture there (D856), with FFmpeg's libraries behind a small C file, and kyubi's side of it: starting it, giving it the bytes it asks for and checking what it answers, by `kyubi_core::playing`'s decisions | `kyubi-core`, `kyubi-decoder` (the process and its pipes), `image` (pixels), `kyubi-platform`, FFmpeg, dav1d and zlib (built by `scripts/ffmpeg.py`), `cc` (build) |
 | `kyubi-fonts` | lib | Cleaning a font file of somebody else's before the system reads it (D1005): which tables are kept, no program in any glyph, a name that Kyubi gave; and the check of the result, which runs in Kyubi's own process | `fontsan`, `write-fonts` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
@@ -1654,7 +1656,7 @@ Reason: a leader chord would bring back multi-stroke sequences in a
 preset chosen to avoid them; few free letters remain, so only the
 frequent actions get one.
 
-### D51. HEIC and AVIF go through the user's own ffmpeg; kamadak-exif re-parses images (accepted; stdin clause superseded by D52 on 2026-12-03)
+### D51. HEIC and AVIF go through the user's own ffmpeg; kamadak-exif re-parses images (accepted; stdin clause superseded by D52 on 2026-12-03, the user's ffmpeg by D852 on 2026-12-26)
 
 The owner chose both on 2026-12-03, answering Q106 and Q112. Kyubi
 bundles no HEIC or AVIF decoder. To convert one to JPEG it runs the
@@ -14532,7 +14534,7 @@ decides (`folder_step`, ST-23).
   accounts take their ordinary time to end (D134), up to ten seconds,
   before the passphrase window comes.
 
-### D637. No picture is written to a file on its way through kyubi (accepted; supersedes D52)
+### D637. No picture is written to a file on its way through kyubi (accepted; supersedes D52; its clause on ffmpeg superseded by D852 on 2026-12-26)
 
 The owner asked on 2026-12-23 that nothing of a picture or a preview be
 on disk unencrypted
@@ -17931,6 +17933,181 @@ protections off, it hands its sound to no other program without a patch,
 and its renderer for a computer without a graphics card dropped frames
 at 60 a second. The price is that the clock, the queues and later the
 subtitles are kyubi's own work.
+
+### D852. Kyubi runs no ffmpeg of the user's; what it was for goes to the libraries Kyubi brings (proposed; its clauses on videos and on the core's question superseded by D855 on 2026-12-26)
+
+It supersedes D51's use of the user's ffmpeg and D637's clause on how it
+reads. The owner asked on 2026-12-25 whether its path was still needed
+as a setting, and this is the answer recommended to them.
+
+- **Removed**: the setting `privacy.attachments.ffmpeg_path`, the code
+  that found and ran the program, and its row in the
+  [egress inventory](privacy-and-security.md#the-inventory). No build
+  ever ran it, so nobody loses anything. A settings file that still
+  names the key is read as before, with the usual warning that the key
+  is not a setting.
+- **Until something takes its place**, a HEIC or AVIF picture and a
+  video are offered as they are after the review, as they were.
+- **What takes its place** is FFmpeg's libraries (D851), in a confined
+  process: they read a tiled HEIC and a video whose index comes last,
+  since they read from memory, and they can reach no network, so
+  accounts over Tor need no exception. The work is in
+  [TODO.md](../TODO.md), after the player.
+- **The core keeps the question** whether there is something that
+  converts and copies (`ActionFacts::ffmpeg`, AT-9). Its answer for Tor
+  accounts is looked at again when there is.
+- `kamadak-exif` stays the second parser of every encoded picture (D51).
+
+Reason: a program from the user's system is one Kyubi cannot confine to
+the same measure or update, it is a network client, and it is missing on
+most computers.
+
+### D853. Sound goes to the session's sound server on Linux, and through cpal elsewhere (proposed)
+
+A video, a sound or a voice message that plays (D851) needs the sound
+card, which nothing in kyubi used before.
+
+- **A small crate, `kyubi-sound`**, opens the system's default output
+  when a file turns out to have sound, and closes it with the file. It
+  gives 32-bit floats, two channels, 48000 a second, and lets the system
+  turn them into what the card takes. It is a crate of its own so that
+  the confined processes don't link it.
+- **On Linux** it speaks PulseAudio's protocol over the session's
+  socket, which PipeWire answers too, with the `pulseaudio` crate. That
+  is Rust alone. `cpal`, whose newest versions can speak it as well,
+  links `libasound` in any case, a library that would have to be there
+  on every user's system and on every machine that builds kyubi.
+- **On Windows and macOS** it is `cpal`, over WASAPI and Core Audio. On
+  macOS it sets the output to 48000 a second while it plays.
+- **A system without either**, such as a Linux with ALSA alone, plays
+  videos without sound, and says of a sound that there are no speakers.
+- **The volume control of the system names it Kyubi.** Nothing of that
+  leaves the computer (D23). Nothing is recorded, and no microphone is
+  opened.
+
+Reason: both crates are maintained, need no program or library that the
+user has to install, and are permissively licensed. Checked on
+2026-12-26 with PulseAudio 16.1 on Linux: a tone of 440 Hz was heard
+whole, without a gap.
+
+### D854. A video takes the keys that video players have, `space` among them (proposed)
+
+- **`space` alone plays and pauses a video in the media viewer**, in the
+  `kyubi` and the `standard` preset. D119 and D50 leave no `space`
+  sequence there, and `standard` has no key that types a character
+  outside a chord. This is one key, it leads nowhere, and no text can be
+  typed where it acts. Every video player has it, and a newcomer presses
+  it first ([D200](#decision-records)).
+- **With Vim's keys `space` leads their sequences** (D560) and does so
+  over a video too, so a video is played with `p`, which mpv has beside
+  `space`.
+- **The arrows jump and change the volume**, and the files beside a
+  video are at `shift` with an arrow. For an image those move it, which
+  a video that fills its window doesn't need.
+- **A video plays when it is opened, and not when it is stepped to.**
+  Playing fetches it whole, up to 512 MiB, and may be heard by others in
+  the room. Whoever steps through pictures asked for neither.
+
+Reason: a player with keys of its own would have to be learnt.
+
+### D855. A video that is sent keeps only what a player needs (proposed; its clause on HEIC and AVIF answered by D856 on 2026-12-26)
+
+A phone's video says where and when it was made and with which device,
+often in a track of its own that has the place for every second. Kyubi
+showed what it found and sent the file as it was. D852 meant to have
+FFmpeg's libraries copy the streams into a new file.
+
+- **An MP4 or QuickTime video is cleaned in place**, by the walk that
+  cleans M4A files (D796), which are the same format. The core says what
+  stays (AT-60 to AT-67): the pictures, the sound, and what a player
+  needs for them. What goes is written over with zeros, so nothing
+  moves, the pictures and the sound are the same bytes, and the file is
+  as long as before.
+- **A camera's own tracks go with their samples**, which lie between the
+  pictures: every byte that belongs to no sample that stays is written
+  over. Where Kyubi can't say which those are, the track stays and the
+  user is asked.
+- **What the user may want to keep is asked about, not removed**:
+  subtitles, chapters. So is what a player doesn't show or play: a
+  second view, a microphone recorded apart, a sound that is switched
+  off, and pictures that were cut away and are still in the file. In a
+  file of fragments that can't always be told, and then it is asked too.
+- **A panorama marked the old way becomes flat.** Google's first way to
+  mark one is a text of its own that also names the program and the
+  time, and it goes. The newer boxes stay, and the one that says where a
+  sound comes from.
+- **It holds for every account.** Nothing here can reach a network, so
+  accounts over Tor need no exception.
+- **Every video still asks before it is sent**, as the owner decided on
+  2026-12-12 (D80), by a finding of its own kind that says why: an
+  encoder can write between the pictures, and that isn't read. x264
+  writes its settings there. A video with nothing else left can so be
+  told from one in which something stayed.
+- **HEIC and AVIF pictures** are still to be converted in a confined
+  process (D852). `ActionFacts::decoder` says whether one is there.
+
+Not taken: a copy made by FFmpeg. It needs FFmpeg's writer of MP4 files,
+which the player's build leaves out, drops what it doesn't understand
+without a word, and writes a file whose own traces name it.
+
+Reason: a video gives away as much as a photo does, and a file that
+keeps its samples in place can't lose a picture or a sound.
+
+### D856. HEIC and AVIF pictures are decoded by the player's program, one process for each (proposed)
+
+Phones save photos as HEIC, and Kyubi could neither show one nor take
+out what it says of its place and its phone. D852 left this for after
+the player.
+
+- **`kyubi-player still`** decodes one picture and ends. It is confined
+  as `kyubi-decoder` is (D850), answers the same questions under the
+  same permits (DC-1 to DC-10), and nothing of one picture is there for
+  the next. `kyubi_decoder::Decoder` gives it each file that begins as
+  HEIC or AVIF and no other. `kyubi-decoder` itself stays without C.
+- **The picture is what its file says**: put together from its tiles,
+  cut, turned and mirrored in the order the file gives, seen through
+  where a second picture says so, and in sRGB, from a colour profile or
+  from the numbers that stand for one. An HDR picture is brought into
+  the range of others. A side may have 8192 pixels, as in any preview.
+- **One that FFmpeg would show otherwise is refused.** It passes over
+  what it doesn't know: the cut of a picture made of tiles, a picture
+  laid over another, a main one of an unknown kind. What somebody had
+  covered or cut away would show, and go out as a clean copy. So the
+  process first reads what the file says of its pictures, and the core
+  says whether the program does all of it (DC-14 to DC-18). FFmpeg then
+  gets a new file with the main picture, its tiles and its map alone, so
+  it can't read the file in another way. What phones, `heif-enc` and
+  `avifenc` usually write passes.
+- **One that is sent is written anew**, as other photos are (D290): a
+  JPEG, or a lossless WebP where one can see through it, of the room's
+  largest size, which holds pixels and nothing the file said. That goes
+  for the account's own picture too. `original_quality` keeps the size,
+  not the file.
+- **One that moves is asked about**, and so is one that can't be
+  decoded: it goes out as it is, or not at all. Making a still of it
+  without a word would lose what the user meant to send (Q335 (d)). A
+  photo with a short film behind it, as some phones write them, is sent
+  as the photo alone, as with a JPEG of that kind.
+- **A process may take 2 GiB**, which a photo of 48 megapixels with ten
+  bits a colour needs, and half a minute of processor time. At most
+  three work at once, those of `kyubi-decoder` among them, and an
+  account makes one file at a time ready to be sent, so that no
+  account's pictures hold up another's.
+- **One that is received is shown** wherever other pictures are: in the
+  timeline, in the viewer and as an avatar.
+
+Not taken: libheif. It is a second C library for the same format, which
+needs decoders of its own for HEVC and AV1. The system's own decoders:
+Linux has none, and Windows sells the one for HEIC.
+
+Reason: FFmpeg is there for videos, reads a tiled file from memory, and
+a confined process can reach nothing. Checked on 2026-12-26 on Linux
+with files that `heif-enc` and `avifenc` wrote: 12 megapixels in 0.2 s,
+48 in 192 tiles in 0.9 s, and 25,500 damaged files without a wrong read
+or write once B1312 was repaired. The review of the same day found what
+FFmpeg passes over (B1313) and that one account's pictures could hold up
+another's (B1314); both were repaired on 2026-12-27. No file from a
+phone has been tried.
 
 ### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
 

@@ -67,8 +67,7 @@ impl Bounds {
 }
 
 /// An image format kyubi decodes itself: the four raster formats of AT-1's
-/// allow-list. HEIC and AVIF go through the user's ffmpeg (D51) and have no
-/// decoder here.
+/// allow-list. HEIC and AVIF have no decoder here (D852).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFormat {
     /// JPEG, through `image`'s JPEG decoder.
@@ -160,10 +159,23 @@ pub(crate) fn prepare_within(
         ImageFormat::Webp if !webp_claims_fit(bytes) => Err(MediaError::Decode),
         ImageFormat::Webp => decode(WebPDecoder::new(cursor), bounds),
     }?;
-    let mut image = decoded.image;
-    image.apply_orientation(orientation(orientation_transform(decoded.tag)));
-    match decoded.icc {
-        Some(icc) => to_srgb(&image, &icc),
+    finished(decoded.image, decoded.tag, decoded.icc.as_deref())
+}
+
+/// The picture whose decoded pixels are `image`, turned as `tag` says, a value
+/// of EXIF's `Orientation`, and converted to sRGB from the colours of `icc`.
+///
+/// # Errors
+///
+/// [`MediaError::Colour`] when the profile cannot be converted.
+pub fn finished(
+    mut image: DynamicImage,
+    tag: u16,
+    icc: Option<&[u8]>,
+) -> Result<DynamicImage, MediaError> {
+    image.apply_orientation(orientation(orientation_transform(tag)));
+    match icc {
+        Some(icc) => to_srgb(&image, icc),
         None => Ok(image),
     }
 }

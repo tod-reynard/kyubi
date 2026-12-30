@@ -141,9 +141,19 @@ fn by_constant() -> BTreeMap<String, (&'static str, Vec<&'static str>)> {
                 .iter()
                 .map(|e| (e.name, e.level, e.fields.iter().map(|(n, _)| *n).collect())),
         )
+        .chain(
+            kyubi_decoder::log_events::EVENTS
+                .iter()
+                .map(|e| (e.name, e.level, e.fields.iter().map(|(n, _)| *n).collect())),
+        )
+        .chain(
+            kyubi_player::log_events::EVENTS
+                .iter()
+                .map(|e| (e.name, e.level, e.fields.iter().map(|(n, _)| *n).collect())),
+        )
         .collect();
     let mut found = BTreeMap::new();
-    for module in ["kyubi-matrix", "kyubi-net"] {
+    for module in ["kyubi-matrix", "kyubi-net", "kyubi-decoder", "kyubi-player"] {
         let file = crates.join(module).join("src/log_events.rs");
         let text = std::fs::read_to_string(file).expect("the module");
         for constant in text.split("pub const ").skip(1) {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The parts of an audio file, walked by kyubi itself and judged by the core's
+//! The parts of an audio file or a video, walked by kyubi itself and judged by the core's
 //! keep lists (AT-47 to AT-51, D796;
 //! [verification.md §17](../../../docs/verification.md#17-attachment-decisions)).
 //!
@@ -14,6 +14,9 @@
 //!
 //! What the walk cannot read, it leaves as it is and reports, so the user is
 //! asked: it never guesses where a sound ends and cuts there.
+//!
+//! An MP4 or `QuickTime` video goes the same way as an M4A file, which is the same
+//! format (AT-60 to AT-64, D855).
 //!
 //! What it does not look into is the sound itself. An encoder leaves traces in
 //! how it writes samples, and many MP3 and AAC encoders write their name into
@@ -64,13 +67,19 @@ impl Cleaned {
     }
 }
 
-/// Walks `bytes` as an audio file of type `mime`; `None` when it is none, or
+/// Whether a HEIC or AVIF file moves.
+pub(crate) fn has_film(bytes: &[u8]) -> bool {
+    mp4::has_film(bytes)
+}
+
+/// Walks `bytes` as an audio file or a video of type `mime`; `None` when it is none, or
 /// its structure cannot be read from the start.
 pub(crate) fn clean(mime: Option<MimeKey>, bytes: &[u8]) -> Option<Cleaned> {
     match mime? {
         MimeKey::Wav => wav::clean(bytes),
         MimeKey::Flac => flac::clean(bytes),
-        MimeKey::M4a => mp4::clean(bytes),
+        MimeKey::M4a => mp4::clean(bytes, false),
+        MimeKey::Mp4 | MimeKey::QuickTime => mp4::clean(bytes, true),
         MimeKey::Ogg => ogg::clean(bytes),
         MimeKey::Mp3 => mp3::clean(bytes),
         _ => None,
@@ -139,3 +148,5 @@ fn tags_at_start(bytes: &[u8]) -> usize {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod video_tests;

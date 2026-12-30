@@ -19,7 +19,6 @@ use std::io::{self, PipeReader, PipeWriter};
 use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
-use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_TIMEOUT};
 use windows::Win32::Security::{
@@ -55,6 +54,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
+use super::Allowance;
 use crate::windows::{AttributeList, Handle, OwnedSid, push_arg, well_known_sid, win_err};
 
 /// The mitigations of winbase.h, `PROCESS_CREATION_MITIGATION_POLICY_*`, each
@@ -479,7 +479,7 @@ pub(super) fn spawn(
 // --- The process's own half --------------------------------------------------
 
 #[expect(unsafe_code, reason = "Win32 giving up a token (D850)")]
-pub(super) fn confine_self(_memory: u64, _processor: Duration) -> io::Result<()> {
+pub(super) fn confine_self(_allowance: Allowance) -> io::Result<()> {
     // SAFETY: the call takes a number. No dialog of Windows reports a crash.
     unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
     let untrusted = well_known_sid(WinUntrustedLabelSid)?;

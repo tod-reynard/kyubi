@@ -24,7 +24,6 @@ use kyubi_core::attachment::{
     FindingKind, Inventory, MimeKey, Naming, Stem, Transform, Unstrippable, Upload, UploadDest,
     attachment_permit, orientation_exif,
 };
-use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::key_pool::AcctId;
 use kyubi_media::{
     Done, EncodeTarget, ImageFormat, MediaError, Outcome, OutputFormat, Prepared, Settings,
@@ -39,8 +38,6 @@ fn settings(strip: bool, original_quality: bool) -> Settings {
         unstrippable: Unstrippable::Ask,
         max_dimension: 2048,
         jpeg_quality: 85,
-        ffmpeg: None,
-        policy: NetworkPolicy::Direct,
     }
 }
 
@@ -714,6 +711,37 @@ fn every_kind_of_sound_comes_out_clean() {
     }
 }
 
+/// A video comes out as long as it was, with nothing left to find but what may
+/// stand between its pictures, for which every video is asked about (D80, D855).
+#[test]
+fn a_video_comes_out_with_its_pictures_alone() {
+    for bytes in [
+        &include_bytes!("corpus/clip.mp4")[..],
+        include_bytes!("corpus/clip.mov"),
+    ] {
+        let given = examine(bytes);
+        for kind in [
+            FindingKind::Location,
+            FindingKind::Device,
+            FindingKind::Time,
+            FindingKind::Software,
+        ] {
+            assert!(kinds(&given.inventory).contains(&kind));
+        }
+        let (sniffed, outcome) = process(bytes, &settings(true, false)).expect("stripped");
+        assert_eq!(sniffed.mime, given.sniffed.mime);
+        let Outcome::Processed {
+            bytes: out,
+            inventory,
+        } = outcome
+        else {
+            panic!("a video is stripped");
+        };
+        assert_eq!(kinds(&inventory), [FindingKind::Pictures]);
+        assert_eq!(out.len(), bytes.len());
+    }
+}
+
 /// Plain text has nothing to find and is sent as it is; `WebM`, for which
 /// kyubi has no parser, is refused (Q186).
 #[test]
@@ -799,4 +827,40 @@ fn a_partly_read_file_is_asked_about() {
         let (_, asked) = process(&bytes, &settings(true, false)).expect("an answer");
         assert!(matches!(asked, Outcome::Ask { .. }), "{what}");
     }
+}
+
+/// A HEIC picture that was decoded goes out as a JPEG or, where one can see
+/// through it, as a WebP image, of the room's size and with nothing the file
+/// said (D856). Pixels given beside any other file are not used, and with
+/// cleaning off the file stays what it is.
+#[test]
+fn a_decoded_heic_picture_is_written_anew() {
+    let mut heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic".to_vec();
+    heic.extend(b"\0\0\0\x1ameta\0\0\0\0\0\0\0\x0eiinf\0\0\0\0\0\0");
+    heic.extend(b"\0\0\0\x0efreeStreet");
+    let red = |alpha| RgbaImage::from_pixel(3000, 1500, Rgba([200, 30, 30, alpha]));
+
+    for (alpha, mime) in [(255, MimeKey::Jpeg), (128, MimeKey::Webp)] {
+        for (original, size) in [(false, (2048, 1024)), (true, (3000, 1500))] {
+            let clean = settings(true, original);
+            let item = Prepared::with(heic.clone(), &clean, Some(red(alpha))).expect("made");
+            assert_eq!(item.done(), Done::ReEncoded);
+            assert_eq!(item.sniffed().mime, Some(mime));
+            assert_eq!(item.dimensions(), Some(size));
+            assert!(item.inventory().parse_ok && item.inventory().findings.is_empty());
+            assert!(!item.bytes().windows(6).any(|part| part == b"Street"));
+        }
+    }
+
+    let clean = settings(true, false);
+    let asked = Prepared::with(heic.clone(), &clean, None).expect("an answer");
+    assert_eq!(asked.done(), Done::Ask);
+    // One that moves isn't made a still without a word.
+    let moving = [heic.as_slice(), b"\0\0\0\x08moov"].concat();
+    let asked = Prepared::with(moving, &clean, Some(red(255))).expect("an answer");
+    assert_eq!(asked.done(), Done::Ask);
+    let kept = Prepared::with(heic.clone(), &settings(false, false), Some(red(255)));
+    assert_eq!(kept.expect("an answer").bytes(), heic);
+    let other = Prepared::with(b"%PDF-1.7 hello".to_vec(), &clean, Some(red(255)));
+    assert_eq!(other.expect("an answer").bytes(), b"%PDF-1.7 hello");
 }

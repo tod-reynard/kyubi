@@ -145,9 +145,6 @@ config.files_not_watched warn of:string,some:boolean
 ui.fonts_not_loaded warn count:number
 ui.backdrop_refused warn code:number
 account.avatar debug outcome:string
-decoder.started debug took_ms:number
-decoder.start_failed error failures:number,reason:string
-decoder.ended warn again:boolean,reason:string
 account.preview debug outcome:string
 account.animation debug outcome:string
 account.older_pictures_checked info left:number,stopped:boolean
@@ -158,6 +155,7 @@ account.image_packs debug packs:number
 account.image_packs_asked debug|warn rooms:number,ok:boolean,why:string,status:number,code:string
 account.file debug|warn outcome:string
 account.file_saved info|warn outcome:string,code:number
+account.file_played debug|warn outcome:string
 account.file_viewed debug|warn outcome:string
 config.texts_not_deleted warn 
 config.sealed_not_watched warn 

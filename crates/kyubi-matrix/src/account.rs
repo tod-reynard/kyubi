@@ -120,6 +120,7 @@ pub mod space_edits;
 pub mod spaces;
 mod state_writes;
 pub mod steer;
+pub mod streams;
 pub mod texts;
 pub mod threads;
 pub mod topic;

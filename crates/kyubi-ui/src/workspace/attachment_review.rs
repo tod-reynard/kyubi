@@ -290,6 +290,7 @@ const fn kind_word(kind: FindingKind) -> &'static str {
         FindingKind::Software => "software",
         FindingKind::Thumbnail => "thumbnail",
         FindingKind::Embedded => "embedded",
+        FindingKind::Pictures => "pictures",
         FindingKind::Unknown => "unknown",
     }
 }
@@ -304,6 +305,7 @@ const fn kind_named(kind: FindingKind) -> &'static str {
         FindingKind::Software => "the software it was made with",
         FindingKind::Thumbnail => "a small copy of the picture",
         FindingKind::Embedded => "other data stored in the file",
+        FindingKind::Pictures => "what its camera or encoder may have written between the pictures",
         FindingKind::Unknown => "parts Kyubi cannot read",
     }
 }

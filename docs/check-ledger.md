@@ -97,6 +97,34 @@ this ledger existed.
 - **Follow-up**: the `TODO.md` item on this test.
 - **Model**: not recorded.
 
+### 2026-12-27, `items::a_damaged_file_is_refused_or_read_in_one_way`, code
+
+- **Check**: property test in `kyubi-player`, over five million damaged
+  files instead of the seven thousand it reads in CI.
+- **Change under test**: the file that FFmpeg gets of a HEIC or AVIF
+  picture is written anew (D856).
+- **What failed**: one new file read differently from the file it was
+  made from.
+- **Cause**: an item whose bytes would begin at the file's end had none,
+  and the length 0 that was written for it stands for every byte that
+  follows.
+- **Bug**: none on `master`; such an item is refused now.
+- **Follow-up**: `an_item_without_bytes_is_refused`.
+- **Model**: `claude-opus-5-6`.
+
+### 2026-12-27, `cargo check` of the fuzz targets, code
+
+- **Check**: type check of `fuzz/`, in a cloud container.
+- **Change under test**: videos that are sent clean, and HEIC and AVIF
+  pictures (D855, D856).
+- **What failed**: the target `attachment` still gave
+  `kyubi_media::Settings` a network policy, which D855 took away.
+- **Cause**: `fuzz/` is a workspace of its own, which a check of the
+  root one doesn't build.
+- **Bug**: none; it never landed.
+- **Follow-up**: none.
+- **Model**: `claude-opus-5-6`.
+
 ### 2026-12-18, CI's `plan` job on a landing, environment
 
 - **Check**: CI job `plan` of `ci.yml`; run 50389731304, job
@@ -10584,6 +10612,65 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: a long message's file is sent the `original` way, which
   keeps its name as before; the tests of long messages pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the tests of a lying player after its audit, code bug
+
+- **Check**: `kyubi-player`'s `hostile` tests, two of them.
+- **Change under test**: the core says when a talk with a player is over
+  (VP-3).
+- **What failed**: a file whose process was ended for silence answered
+  the next question with "called off" instead of "can't be played".
+- **Cause**: the core heard of messages alone, not of a process that was
+  gone, so the talk still waited.
+- **Bug**: none in the repository; the change was minutes old.
+- **Follow-up**: `Playing::gone`, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the first run of the player's keys against the keymap's rules, wrong expectation and code bug
+
+- **Check**: all tests of `kyubi-ui` but the palette's longest, 1,910.
+- **Change under test**: videos in the media viewer and sounds in their
+  message (D851, D854).
+- **What failed**: four. `space` played a video in every keymap, where
+  it leads Vim's sequences and would have waited for the rest of one;
+  two tests that the presets have no `space` key at all; and three
+  actions that the `standard` preset did not reach.
+- **Cause**: the keys were written without D50 and D119 at hand.
+- **Bug**: none landed.
+- **Follow-up**: `space` gives way to Vim's keys, which have `p`; the
+  two tests allow the one key D854 decides on; `standard` has chords for
+  the three.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the app linked with the player's FFmpeg beside the fonts' zlib, code bug
+
+- **Check**: `cargo nextest` of `kyubi` and six more packages, in a
+  cloud container.
+- **Change under test**: the player (D851) on the work that was landing.
+- **What failed**: linking the program `kyubi`: 20 names of zlib are
+  defined twice.
+- **Cause**: FFmpeg's zlib and the one in Rust that `fontsan` brings
+  export the same names.
+- **Bug**: B1129.
+- **Follow-up**: FFmpeg's zlib has names of its own.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, all tests of the player on the newest work of others, slip
+
+- **Check**: the whole workspace's tests in a cloud container, on the
+  player (D851) merged with everything that was landing before it.
+- **What failed**: four of 3874.
+  `inventory::every_lint_exception_is_a_sanctioned_site` did not know
+  the sleep of the new tests of a lying player.
+  `log_events::every_event_call_site_is_as_declared`, which is new with
+  D770, knew the event lists of `kyubi-matrix` and `kyubi-net` alone.
+  The other two need IPv6, which the container has not.
+- **Cause**: the tests of the player's repairs were run crate by crate,
+  and `kyubi-e2e` was not among them.
+- **Bug**: none.
+- **Follow-up**: the inventory has the site, and the test reads the
+  lists of `kyubi-decoder` and `kyubi-player` too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, Windows code of links laid over others' newer code, slip
 

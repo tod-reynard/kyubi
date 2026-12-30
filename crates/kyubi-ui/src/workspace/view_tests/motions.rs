@@ -107,6 +107,7 @@ fn image_row(key: u64, moves: Option<bool>, kind: ImageKind) -> TimelineRow {
             kind: FileKind::Image,
             name: Arc::from("fox.gif"),
             bytes: Some(20_000),
+            length: None,
             captioned: false,
             text: kyubi_core::text_file::TextClaim::Nothing,
         });

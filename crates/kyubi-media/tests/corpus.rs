@@ -27,7 +27,6 @@ use kyubi_core::attachment::{
     FindingKind, Inventory, MimeKey, Naming, NotClean, Unstrippable, Upload, UploadDest,
     attachment_permit, orientation_block,
 };
-use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::key_pool::AcctId;
 use kyubi_media::{Done, Prepared, Settings, examine};
 
@@ -71,7 +70,9 @@ const fn entry(file: &'static str, mime: Option<MimeKey>, parse: Parse, still: b
     }
 }
 
-use FindingKind::{Device, Embedded, Location, Person, Software, Thumbnail, Time, Unknown};
+use FindingKind::{
+    Device, Embedded, Location, Person, Pictures, Software, Thumbnail, Time, Unknown,
+};
 
 /// What `scripts/media-corpus.sh` wrote. The kinds are those of the
 /// metadata it added: a place (`Location`), the camera and its serial
@@ -211,8 +212,8 @@ fn upload(prepared: &Prepared) -> Upload<'static> {
     }
 }
 
-/// Every combination of the settings the processing step takes, without
-/// ffmpeg (whose routes `ffmpeg.rs` tests) on a `direct` account.
+/// Every combination of the settings the processing step takes, on a
+/// `direct` account.
 fn every_setting() -> Vec<Settings> {
     let mut all = Vec::new();
     for strip in [true, false] {
@@ -224,8 +225,6 @@ fn every_setting() -> Vec<Settings> {
                     unstrippable,
                     max_dimension: 2048,
                     jpeg_quality: 85,
-                    ffmpeg: None,
-                    policy: NetworkPolicy::Direct,
                 });
             }
         }
@@ -331,8 +330,6 @@ fn a_strip_leaves_none_of_the_seeded_metadata() {
         unstrippable: Unstrippable::Refuse,
         max_dimension: 2048,
         jpeg_quality: 85,
-        ffmpeg: None,
-        policy: NetworkPolicy::Direct,
     };
     let mut stripped = 0;
     for e in &CORPUS {
@@ -355,8 +352,8 @@ fn a_strip_leaves_none_of_the_seeded_metadata() {
         let again = examine(&bytes);
         assert!(again.inventory.parse_ok, "{}: the output reads", e.file);
     }
-    // The images and the audio files are stripped under original quality.
-    assert!(stripped >= 12, "{stripped} files were stripped");
+    // The images, the videos and the audio files are stripped.
+    assert!(stripped >= 14, "{stripped} files were stripped");
 }
 
 /// Under the default settings every still image of the corpus is sent as a
@@ -371,8 +368,6 @@ fn a_re_encode_leaves_the_pixels_alone() {
         unstrippable: Unstrippable::Refuse,
         max_dimension: 40,
         jpeg_quality: 85,
-        ffmpeg: None,
-        policy: NetworkPolicy::Direct,
     };
     for e in CORPUS.iter().filter(|e| e.still_image) {
         let prepared = Prepared::new(read(e.file), &settings).expect("re-encoded");
@@ -415,8 +410,6 @@ fn the_stripped_camera_photo_keeps_its_orientation_and_is_clean() {
         unstrippable: Unstrippable::Refuse,
         max_dimension: 2048,
         jpeg_quality: 85,
-        ffmpeg: None,
-        policy: NetworkPolicy::Direct,
     };
     let prepared = Prepared::new(read("photo-camera.jpg"), &settings).expect("stripped");
     assert_eq!(prepared.done(), Done::Processed);
@@ -442,8 +435,6 @@ fn each_item_has_its_own_handle_and_hides_its_bytes() {
         unstrippable: Unstrippable::Ask,
         max_dimension: 2048,
         jpeg_quality: 85,
-        ffmpeg: None,
-        policy: NetworkPolicy::Direct,
     };
     let a = Prepared::new(read("notes.txt"), &settings).expect("as is");
     let b = Prepared::new(read("notes.txt"), &settings).expect("as is");
@@ -508,6 +499,7 @@ const fn kind_name(kind: FindingKind) -> &'static str {
         Software => "Software",
         Thumbnail => "Thumbnail",
         Embedded => "Embedded",
+        Pictures => "Pictures",
         Unknown => "Unknown",
     }
 }

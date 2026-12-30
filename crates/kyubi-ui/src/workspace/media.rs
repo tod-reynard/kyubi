@@ -10,8 +10,8 @@
 //! dialog, under the name the core gives it. Until the dialog opens the
 //! message says that the file is being fetched, and the same action gives it
 //! up. `media::Open` does what the core answers for the message
-//! (`kyubi_core::received::message_opens`): an image and a file that claims to
-//! be text open in the viewer (`media_viewer.rs`), another file is saved, and
+//! (`kyubi_core::received::message_opens`): an image, a video and a file that
+//! claims to be text open in the viewer (`media_viewer.rs`), another file is saved, and
 //! a link opens.
 //!
 //! No path is logged, put in a snapshot or kept, but for the folder saved to
@@ -38,10 +38,12 @@ use tokio::sync::oneshot;
 
 use super::Workspace;
 use super::key_tip::Words;
+use super::player_page::{Volume, clock};
 use super::previews::in_words;
 use super::rich_rows::HIDDEN_LINK;
 use super::rich_rows::actions::OpenLink;
 use super::several_messages::MessageAct;
+use super::sounds::Sound;
 use super::status::StatusLine;
 use super::tasks::{About, What};
 use super::texts::claims_text;
@@ -50,7 +52,7 @@ use crate::assets::{Icon, icon};
 use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
 
 /// The widest a file's card is drawn, in design pixels.
-const CARD: f32 = 360.;
+pub(super) const CARD: f32 = 360.;
 /// The same of one that shows the file's first lines.
 const TEXT_CARD: f32 = 560.;
 /// How many files a window saves at once: each is held in memory whole until
@@ -97,9 +99,10 @@ pub mod actions {
         }
     }
 
-    /// Open what a message holds: its image, its text file or the first
-    /// drawing in its text in the media viewer; or else save its file; or
-    /// else open its first link. With no arguments, the selected
+    /// Open what a message holds: its image, its video, its text file or the
+    /// first drawing in its text in the media viewer; or else play its sound,
+    /// or pause it; or else save its file; or else open its first link. With
+    /// no arguments, the selected
     /// message's.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = media)]
@@ -116,6 +119,14 @@ pub mod actions {
         /// to open it and nothing else (D932).
         #[serde(default)]
         pub drawing: Option<usize>,
+    }
+
+    /// Jump in the sound that plays in a message.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = media)]
+    pub struct JumpInSound {
+        /// How many seconds on, or back where it is negative.
+        pub seconds: i32,
     }
 }
 
@@ -173,6 +184,10 @@ struct Saving {
 /// The window's saves.
 #[derive(Default)]
 pub(super) struct MediaUi {
+    /// How loud files play.
+    pub(super) volume: Volume,
+    /// The sound of a message that was played last.
+    pub(super) sound: Option<Sound>,
     saves: HashMap<Place, Saving>,
     /// The folder a file was last saved to, while kyubi runs.
     folder: Option<PathBuf>,
@@ -191,6 +206,13 @@ impl MediaUi {
     pub(super) fn forget_account(&mut self, account: usize) {
         self.saves
             .retain(|(of, ..), saving| *of != account || saving.step != Step::Fetching);
+        if self
+            .sound
+            .as_ref()
+            .is_some_and(|sound| sound.is_of(account))
+        {
+            self.sound = None;
+        }
     }
 
     /// Removes what is half written, as kyubi quits.
@@ -238,7 +260,7 @@ pub(super) fn file_of(row: &TimelineRow) -> Option<&RowFile> {
 }
 
 /// What a file's card says under its name: what it is and how large.
-fn card_words(file: &RowFile, step: Option<Step>) -> String {
+pub(super) fn card_words(file: &RowFile, step: Option<Step>) -> String {
     if let Some(step) = step {
         return step.words().to_owned();
     }
@@ -248,10 +270,9 @@ fn card_words(file: &RowFile, step: Option<Step>) -> String {
         FileKind::Audio => "Audio",
         FileKind::File => "File",
     };
-    match file.bytes {
-        Some(bytes) => format!("{kind}, {}", in_words(bytes)),
-        None => kind.to_owned(),
-    }
+    let length = file.length.map(|ms| clock(ms.saturating_mul(1000)));
+    let said = [Some(kind.to_owned()), length, file.bytes.map(in_words)];
+    said.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
 /// Said of a message that holds neither a file nor a link.
@@ -300,6 +321,8 @@ impl Workspace {
             None if self.drawing_to_open(panel, place, row).is_some() => MessageFile::Image,
             None => MessageFile::None,
             Some(file) if file.kind == FileKind::Image => MessageFile::Image,
+            Some(file) if file.kind == FileKind::Video => MessageFile::Video,
+            Some(file) if file.kind == FileKind::Audio => MessageFile::Sound,
             Some(file) if claims_text(file) => MessageFile::Text,
             Some(_) => MessageFile::Other,
         };
@@ -340,6 +363,7 @@ impl Workspace {
         match opens {
             Opens::Viewer => self.open_viewer(panel, (row, action.drawing), window, cx),
             // Opening does not give up what an earlier press began.
+            Opens::Play => self.play_sound(panel, row, window, cx),
             Opens::Save if fetching => self.say("The file is being fetched already", cx),
             Opens::Save => {
                 let save = actions::Save {
@@ -488,7 +512,9 @@ impl Workspace {
         let file = file_of(row)?.file;
         Some(
             self.saving((account, room, file))
-                .map_or("here", Step::name),
+                .map(Step::name)
+                .or_else(|| self.sound_state((account, room, file)))
+                .unwrap_or("here"),
         )
     }
 
@@ -503,6 +529,11 @@ impl Workspace {
         asks: bool,
         text: AnyElement,
     ) -> AnyElement {
+        // A video whose picture is not here has the card, which plays it.
+        let video = file_of(row).is_some_and(|file| file.kind == FileKind::Video);
+        if video && self.shows_poster(place, row) {
+            return self.with_preview(p, place, row, asks, text);
+        }
         match file_of(row) {
             Some(file) if file.kind != FileKind::Image => {
                 if !file.captioned {
@@ -539,8 +570,15 @@ impl Workspace {
         let words = card_words(file, step);
         let view = self.preview_view(p);
         let id = format!("kyubi.panel.{view}.{p}.row.{}", key.0);
-        let opens = claims_text(file);
-        let text = opens
+        let save = self.focus_handles.get(&p).map(|focus| {
+            let act = Box::new(actions::Save::default());
+            self.save_button(p, key, step, format!("{id}.file.save"), focus.clone(), act)
+        });
+        if file.kind == FileKind::Audio && step.is_none() {
+            return self.sound_card(p, (account, room), key, file, save);
+        }
+        let opens = claims_text(file) || file.kind == FileKind::Video;
+        let text = claims_text(file)
             .then(|| self.card_text((account, room), file))
             .flatten();
         let card = div()
@@ -574,6 +612,11 @@ impl Workspace {
                 .aria_label(label)
                 .accessibility_id(format!("{id}.file"))
         };
+        let which = if file.kind == FileKind::Video {
+            Icon::Play
+        } else {
+            Icon::File
+        };
         let head = div()
             .w_full()
             .flex()
@@ -582,7 +625,7 @@ impl Workspace {
             .gap(scaled(10.))
             .px(scaled(10.))
             .py(spaced(7.))
-            .child(icon(Icon::File, 20.).text_color(t.text_muted))
+            .child(icon(which, 20.).text_color(t.text_muted))
             .child(
                 div()
                     .flex_1()
@@ -602,10 +645,7 @@ impl Workspace {
                             .child(words),
                     ),
             )
-            .children(self.focus_handles.get(&p).map(|focus| {
-                let act = Box::new(actions::Save::default());
-                self.save_button(p, key, step, format!("{id}.file.save"), focus.clone(), act)
-            }));
+            .children(save);
         card.child(head).children(text).into_any_element()
     }
 
@@ -806,6 +846,7 @@ mod tests {
             kind,
             name: "notes.txt".into(),
             bytes,
+            length: None,
             captioned: false,
             text: TextClaim::Nothing,
         };

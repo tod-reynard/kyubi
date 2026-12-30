@@ -3216,20 +3216,6 @@ expression: s
         "privacy"
       ]
     },
-    "privacy.attachments.ffmpeg_path": {
-      "type": "string",
-      "title": "ffmpeg",
-      "description": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, Kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-      "markdownDescription": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-      "default": "",
-      "x-kyubi-max-scope": "application",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "privacy"
-      ],
-      "x-kyubi-restricted": true
-    },
     "privacy.attachments.filename_mode": {
       "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
       "type": "string",
@@ -9017,20 +9003,6 @@ expression: s
             "privacy"
           ]
         },
-        "attachments.ffmpeg_path": {
-          "type": "string",
-          "title": "ffmpeg",
-          "description": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, Kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-          "markdownDescription": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-          "default": "",
-          "x-kyubi-max-scope": "application",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-restricted": true
-        },
         "attachments.filename_mode": {
           "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
           "type": "string",
@@ -9651,20 +9623,6 @@ expression: s
         "attachments": {
           "type": "object",
           "properties": {
-            "ffmpeg_path": {
-              "type": "string",
-              "title": "ffmpeg",
-              "description": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or none for never.\nEmpty, Kyubi offers an ffmpeg it finds on your PATH and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-              "markdownDescription": "The ffmpeg program Kyubi runs to convert HEIC and AVIF images and to\nremove the metadata of videos, as a full path, or `none` for never.\nEmpty, Kyubi offers an `ffmpeg` it finds on your `PATH` and asks you\nonce to approve its path. Never used for accounts that use Tor. Not\napplied yet: Kyubi runs no ffmpeg, whatever this says.",
-              "default": "",
-              "x-kyubi-max-scope": "application",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-restricted": true
-            },
             "filename_mode": {
               "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
               "type": "string",

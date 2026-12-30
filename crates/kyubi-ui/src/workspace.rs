@@ -250,6 +250,8 @@ mod navigator_view;
 mod new_tab;
 mod nontext;
 mod notifier;
+mod player_page;
+mod sounds;
 pub use notifier::end_if_over as end_dnd_if_over;
 mod one_place;
 #[cfg(test)]
@@ -511,6 +513,7 @@ use navigator::OpenRoom;
 pub(crate) use people::plain_name;
 pub use person::actions as person_actions;
 pub use pins::actions as pins_actions;
+pub use player_page::Plays;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use previews::actions as preview_actions;
 pub use quiet::actions as quiet_actions;
@@ -4714,6 +4717,7 @@ impl Render for Workspace {
         self.settle_rail_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_link_panel();
+        self.reconcile_sound();
         self.reconcile_navigator(window, cx);
         self.follow_open_room(None, cx);
         self.reconcile_composers(window, cx);
@@ -6066,6 +6070,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &media::actions::Save, w, cx| {
                 this.save_media(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &media::actions::JumpInSound, w, cx| {
+                this.jump_in_sound(a, w, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &link_opener::actions::Confirm, w, cx| {

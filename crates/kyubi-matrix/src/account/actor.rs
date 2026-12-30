@@ -166,6 +166,7 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::steer::Turns;
+use super::streams::Streamed;
 use super::texts::{NoText, TextHead, TextWant, Texts, WholeText};
 use super::threads::ThreadKeys;
 use super::threads::{
@@ -854,6 +855,17 @@ pub enum Command {
         palette: Palette,
         /// Answered with its pixels, or with why there are none.
         done: oneshot::Sender<PreviewAnswer>,
+    },
+    /// Fetch a message's video or sound to play it (D851): answered as soon as
+    /// it begins to arrive. Dropping the receiver of `done`, or what it gets,
+    /// gives it up.
+    PlayFile {
+        /// The file.
+        file: FileKey,
+        /// The room it is shown in.
+        room: RoomKey,
+        /// Answered with what a player reads it from, or with why not.
+        done: oneshot::Sender<Result<Streamed, NotFetched>>,
     },
     /// Open a message's animated image to play it (D751). Dropping the
     /// receiver of `done` gives it up.
@@ -2906,6 +2918,7 @@ pub async fn start_prepared(
             times: options.history_times,
         })
     };
+    let pictures = Pictures::new(options.decoder.clone());
     let moderation = Moderation::new(
         client.clone(),
         acct,
@@ -2915,6 +2928,7 @@ pub async fn start_prepared(
         busy.clone(),
         turns.clone(),
     )
+    .decoding(pictures.clone())
     .with_ahead(sharing.ahead());
     // Somebody the user has invited may get the room's state with the next
     // message there (D1094).
@@ -2925,7 +2939,6 @@ pub async fn start_prepared(
             .follow(messages)
             .instrument(span.clone()),
     ));
-    let pictures = Pictures::new(options.decoder.clone());
     let avatars = Avatars::new(
         client.clone(),
         acct,
@@ -3079,6 +3092,7 @@ pub async fn start_prepared(
             downloads,
             file_looks,
             items: Items::default(),
+            pictures,
             own_users: options.own_users.clone(),
             linked: options.linked.clone(),
             reaches,
@@ -3282,6 +3296,8 @@ struct Actor {
     file_looks: FileLooks,
     /// The prepared attachments, by handle.
     items: Items,
+    /// The account's way to the decoder of pictures.
+    pictures: Pictures,
     /// The user IDs of the profile's accounts, read at each verification
     /// ask.
     own_users: Option<ProfileUsers>,
@@ -3744,6 +3760,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 palette,
                 done,
             } => actor.downloads.view_drawing(text, palette, done),
+            Command::PlayFile { file, room, done } => actor.downloads.play(file, room, done),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
@@ -4784,9 +4801,6 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::Media(MediaError::Parts) => "parts",
                 PrepareError::Media(MediaError::Tags) => "tags",
                 PrepareError::Media(MediaError::Size) => "size",
-                PrepareError::Media(MediaError::NoFfmpeg) => "no_ffmpeg",
-                PrepareError::Media(MediaError::Ffmpeg) => "ffmpeg",
-                PrepareError::Media(MediaError::FfmpegRefused) => "ffmpeg_refused",
                 PrepareError::Media(MediaError::NoStep) => "no_step",
                 PrepareError::SettingUnread => "setting_unread",
                 PrepareError::NoPolicy => "no_policy",
@@ -6720,11 +6734,13 @@ impl Actor {
             }
         };
         let items = self.items.clone();
+        let pictures = self.pictures.clone();
         let busy = self.busy.raise();
         tokio::spawn(
             async move {
                 let answer =
-                    attachments::prepare(items, room, attachment, settings, resolved).await;
+                    attachments::prepare(items, room, attachment, settings, resolved, &pictures)
+                        .await;
                 prepared_logged(answer.as_ref());
                 drop(busy);
                 let _answered = done.send(answer);

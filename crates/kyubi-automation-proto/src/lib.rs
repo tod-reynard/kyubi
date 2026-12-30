@@ -682,7 +682,8 @@ pub struct ViewerSnapshot {
     /// person view (protocol 51).
     pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
-    /// `failed`.
+    /// `failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`
+    /// in place of `shown` (protocol 83).
     pub image: String,
     /// What the image does (D750, protocol 84): `plays`, `holds` its frame,
     /// `ended` after its last round, or `still`.
@@ -697,6 +698,18 @@ pub struct ViewerSnapshot {
     /// while a document is shown.
     #[serde(default)]
     pub line: Option<u32>,
+    /// Where a video is, in milliseconds (protocol 83).
+    #[serde(default)]
+    pub position_ms: Option<u64>,
+    /// How long it is, as far as it says so (protocol 83).
+    #[serde(default)]
+    pub length_ms: Option<u64>,
+    /// How loud videos play, in hundredths (protocol 83).
+    #[serde(default)]
+    pub volume: Option<u8>,
+    /// Whether they are muted (protocol 83).
+    #[serde(default)]
+    pub muted: Option<bool>,
     /// The scale in thousandths of a device pixel for each image pixel; none
     /// while the image is fitted to the window.
     pub scale: Option<u32>,

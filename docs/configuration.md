@@ -782,8 +782,8 @@ is a change to this document and to that model.
   ["[os=windows]".appearance]
   zoom = 125
 
-  ["[os=macos]".privacy.attachments]
-  ffmpeg_path = "/opt/homebrew/bin/ffmpeg"
+  ["[os=macos]".notifications]
+  badge = "dot"
   ```
 
   A block with two systems, such as `"[os=linux][os=macos]"`, never
@@ -1531,7 +1531,7 @@ cited below as "egress §n" and "content-metadata §n".
 | Integration managers | `integration_manager.enabled` | `room`, `tighten-only`. The manager receives an OpenID token and so learns the MXID (egress §6). No module is planned |
 | Relay-only ICE for calls | no setting: fixed relay-only ICE over TURN-TLS or TCP, with no host or IPv6 candidates. Whether relay-only works and hides the ISP address is [Q77](open-questions.md#settled-by-a-test-or-prototype) | n/a |
 | Opening a link | no setting: fixed. Links are copy-only on `tor` and `tor-external` accounts and confirmed with the full URL otherwise; `matrix:` and matrix.to links are parsed locally and never fetched | n/a. The browser opens outside the account's route (egress §10), and the D16 decision refuses that hand-off for Tor accounts |
-| Attachment metadata | `privacy.attachments.strip`, `.original_quality`, `.unstrippable`, `.review`, `.max_dimension`, `.jpeg_quality`, `.ffmpeg_path` | the scopes, merge kinds and safety orders of [privacy-and-security.md](privacy-and-security.md#defaults), drawn from content-metadata §8. The switches that decide what a recipient can learn (`strip`, `original_quality`, `unstrippable`) and whether the user sees it first (`review`) are room-settable and security-ordered, so only a trusted layer can loosen them. `max_dimension` and `jpeg_quality` are room-settable (D145); `ffmpeg_path`, a program on this machine, is application-only. matrix-sdk 0.20 strips nothing, so kyubi must (content-metadata §1) |
+| Attachment metadata | `privacy.attachments.strip`, `.original_quality`, `.unstrippable`, `.review`, `.max_dimension`, `.jpeg_quality` | the scopes, merge kinds and safety orders of [privacy-and-security.md](privacy-and-security.md#defaults), drawn from content-metadata §8. The switches that decide what a recipient can learn (`strip`, `original_quality`, `unstrippable`) and whether the user sees it first (`review`) are room-settable and security-ordered, so only a trusted layer can loosen them. `max_dimension` and `jpeg_quality` are room-settable (D145). matrix-sdk 0.20 strips nothing, so kyubi must (content-metadata §1) |
 | Generated file names | `privacy.attachments.filename_mode` | `room`, `replace`, ordered. Original names carry local time, UI language and the source app (content-metadata §5) |
 | Fallback body language | no setting: fixed English constants from one `kyubi-core` table, with UTC ISO 8601 where a time is needed | n/a. Text in the UI's language would reveal it to every reader (content-metadata §6) |
 
@@ -2827,7 +2827,3 @@ Settled by a test:
 - [Q46](open-questions.md#settled-by-a-test-or-prototype): whether
   editors resolve a relative `"$schema"` path in a JSONC file. Answered
   2026-12-01: VS Code does, from the file's own directory.
-- [Q107](open-questions.md#settled-by-a-test-or-prototype): whether
-  ffmpeg's whitelists stop all network access, which decides whether
-  `privacy.attachments.ffmpeg_path` may apply to `tor` and
-  `tor-external` accounts.

@@ -23,13 +23,13 @@ use std::time::Duration;
 use image::RgbaImage;
 use kyubi_core::animation::{admitted, cost, frame_time};
 use kyubi_core::decoding::{Bound, MOST_LONGER_SIDE, Request, request};
-use kyubi_platform::Confined;
 
 pub use kyubi_media::animation::Which;
 
 use crate::NotDecoded;
-use crate::client::{Decoder, Fit, Process, Shared, Way, Work, lock};
+use crate::client::{Decoder, Fit, Shared, Way, Work, lock};
 use crate::log_events;
+use crate::process::Process;
 use crate::wire::{FilmOpened, FrameHead, FrameQuestion, read_pixels};
 
 /// How long a file may take to be opened, from being handed over.
@@ -233,7 +233,8 @@ struct Watch {
 }
 
 impl Watch {
-    fn over(confined: Arc<Mutex<Confined>>) -> io::Result<Self> {
+    /// `kill` ends the process.
+    fn over(kill: impl Fn() + Send + 'static) -> io::Result<Self> {
         let (says, said) = mpsc::channel();
         let late = Arc::new(AtomicBool::new(false));
         let was_late = Arc::clone(&late);
@@ -255,7 +256,7 @@ impl Watch {
                         Err(mpsc::RecvTimeoutError::Disconnected) => return,
                     }
                 }
-                lock(&confined).kill();
+                kill();
             })?;
         Ok(Self { says, late })
     }
@@ -352,9 +353,9 @@ impl Decoder {
     pub fn film(&self, bytes: &[u8]) -> Result<Opening, NotDecoded> {
         match &self.way {
             Way::Absent => Err(NotDecoded::Unavailable),
-            Way::Processes(shared) => shared.film(bytes),
+            Way::Processes { own, .. } => own.film(bytes),
             #[cfg(feature = "in-process")]
-            Way::InProcess => in_process(bytes),
+            Way::InProcess(_) => in_process(bytes),
             #[cfg(feature = "in-process")]
             Way::OtherVersion => Err(NotDecoded::Unavailable),
         }
@@ -372,8 +373,7 @@ impl Shared {
         let len = bytes.len() as u64;
         let request =
             request(permit, Bound::Longer(MOST_LONGER_SIDE), len).ok_or(NotDecoded::Refused)?;
-        let watch = Watch::over(Arc::clone(&process.confined))
-            .map_err(|_no_thread| NotDecoded::Unavailable)?;
+        let watch = Watch::over(process.killer()).map_err(|_no_thread| NotDecoded::Unavailable)?;
         let limit = self.program.limit.unwrap_or(TO_OPEN);
         let opened = watch.within(limit, || {
             process.input.write_all(&len.to_le_bytes())?;
