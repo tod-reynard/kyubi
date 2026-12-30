@@ -103,6 +103,48 @@
       "line": "let name = unsafe { (*found).pw_name };",
       "reason": "false positive",
       "comment": "The pointer comes from getpwuid_r and is read only after the call succeeded and the pointer was checked for null. It then points at the live local entry."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/ciphers.rs",
+      "line": "let mut iv = [0u8; IV_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. The next lines fill it from the system's random generator before it is used."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/file_encryption/attachments.rs",
+      "line": "let mut key = [0u8; KEY_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. The next lines fill it from the system's random generator before it is used."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/file_encryption/attachments.rs",
+      "line": "let mut iv = [0u8; IV_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. Its first 8 bytes are filled from the system's random generator before it is used. The rest is the counter, which begins at 0."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/file_encryption/key_export.rs",
+      "line": "let mut salt = [0u8; SALT_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. An export fills it from the system's random generator before it is used, and an import with the salt read from the file."
+    },
+    {
+      "rule": "rust/hard-coded-cryptographic-value",
+      "path": "crates/matrix-sdk-crypto/src/file_encryption/key_export.rs",
+      "line": "let mut salt = [0u8; SALT_SIZE];",
+      "reason": "false positive",
+      "comment": "The zeros are a buffer. An export fills it from the system's random generator before it is used, and an import with the salt read from the file."
+    },
+    {
+      "rule": "rust/cleartext-logging",
+      "path": "crates/matrix-sdk-crypto/src/olm/group_sessions/inbound.rs",
+      "line": "\"Attempt to merge Megolm sessions with different session IDs: {} vs {}\",",
+      "reason": "false positive",
+      "comment": "A panic's message, not a log line, and it can't come up: the only function that calls this has looked up the second session by the first one's room and session IDs."
     }
   ]
 }

@@ -11555,3 +11555,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test looks for the whole names with their spaces,
   which Base64 never has.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, sharing history through a space timed out once, flake
+
+- **Check**: `ci-e2e.yml` on master at `e840a4ca3`,
+  `e2ee::a_member_shares_history_with_somebody_who_joined_through_the_space`.
+- **Change under test**: none that reaches it: the commit changed a test
+  of packages alone.
+- **What failed**: an event did not come within a step's time.
+- **Cause**: not found; its log is gone with the old GitHub project. It
+  passed on the next master that ran it, at `30f717649`, in 7 seconds
+  (run 52811719682).
+- **Bug**: none known.
+- **Follow-up**: to be looked into if it comes back.
+- **Model**: Claude Opus 5.6 in T3 Code.
