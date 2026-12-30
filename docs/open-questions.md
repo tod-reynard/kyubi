@@ -6127,6 +6127,38 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
 
+- **Q1100. Offers of older messages that nobody sees.** (Raised
+  2026-12-26 by the specification of component 186.) Somebody can send
+  the account the keys of a room before the account has joined it,
+  before Kyubi knows of their own joining, or from a device they have
+  not signed yet. Such a bundle may not be shown yet, but it can become
+  one that may. If it counts against the same small limits as what is
+  shown, a person nobody sees can fill them, and a real offer is dropped
+  without a word. Choose: (a) an offer never pushes out another
+  person's, whether it is shown or not; (b) an offer that may be shown
+  takes the place of the oldest that may not; or (c) what is remembered
+  and what is shown are apart: everything is remembered up to a large
+  limit, and what a room shows is worked out anew each time from what
+  may be shown then. Recommended: (c). [verification.md §186]
+
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)), in
+  [D1101](architecture.md#decision-records): (c). One bundle per person
+  and room is remembered, the newest, 128 per person and 512 per
+  account, whether or not the account is in the room. A room shows the 4
+  newest of those that may be shown now, and always one that is being
+  fetched. So a bundle that may not be shown takes nobody's place, and
+  it appears by itself once it may be. Where there are too many, the
+  oldest dismissed one goes first, then those of people the account has
+  no reason to hear from, and a stranger's new bundle never pushes out
+  one of somebody the account knows that is not dismissed. A dismissed
+  bundle is remembered as long as there is room, since the SDK's store
+  never forgets one and it would be offered again. An earlier answer of
+  the same day kept two lists, one of offers in joined rooms and one of
+  notes for the others. The audit of the specification found that
+  somebody in a joined room whose device was not signed could still fill
+  the first.
+
 - **Q1330. The picture of a room whose state is encrypted.** (Raised
   2026-12-26 with [D1092](architecture.md#decision-records).) MSC4362
   encrypts the event that names the picture, not the file, which stays
@@ -6154,6 +6186,97 @@ document in brackets at the end of an entry is the one that raised it.
   process today. "Save as" only, or played with what has arrived in a
   temporary file, encrypted with a key that stays in memory?
   Recommended: "Save as" only at first. [plans/video-playback.md]
+
+- **Q1340. A public room of a space, in the invitation's list.** (Raised
+  2026-12-26 by the specification of component 189.) D1104 lists the
+  rooms that let in the members of this very space. An encrypted room
+  that anybody can join lets them in too, but not because of the space.
+  Choose: (a) it is not on the list, and its history is shared by hand;
+  or (b) it is listed, since the person can join it as well and anybody
+  could have been given its history. Recommended: (a), since a bundle
+  that comes from such a room would not be taken without a question
+  either (D1107), and a homeserver could add a room to the list by
+  opening it. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)): (a), in HA-1.
+
+- **Q1341. A person whose identity changed after the invitation.**
+  (Raised 2026-12-26 by the specification of component 189.) The design
+  holds the notice back until the change is settled. It does not say
+  what comes then. Choose: (a) the note counts for the identity that was
+  invited, so nothing more is asked or sent under it, and
+  `/sharehistory` stays; or (b) once the user has settled the change,
+  the notice comes back for the new identity. Recommended: (a). A new
+  identity may be a new person at the keyboard, and the note cannot tell
+  which change the user settled. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)): (a), in HA-3, HA-13 and
+  HA-14.
+
+- **Q1342. When what should go by itself can't.** (Raised 2026-12-26 by
+  the specification of component 189.) The user chose that the rest goes
+  when the person joins, or with the next message, and each time it is
+  refused, for example since the person has signed no device. Choose:
+  (a) nothing is said, and it is tried again on the next occasion; or
+  (b) the notice names them after all. Recommended: (a) at first, since
+  the notice's *Share* would be refused for the same reason. Where the
+  room no longer lets in the space, so that it can never go by itself,
+  the notice asks. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)): (a), in HA-13.
+
+- **Q1343. When a ticked room is given up before its seven days are
+  over.** (Raised 2026-12-27 by the revision of component 189.) The
+  design says that a room refused for a reason that waiting does not
+  cure counts as one whose messages all came later. Choose: (a) only
+  where the homeserver refuses the file or the message for good, or the
+  file can't be made; every refusal by Kyubi's own rules is tried again
+  until the seven days are over; or (b) also where the rules refuse for
+  something that seldom changes, such as a room that has left the space.
+  Recommended: (a). Each of those facts can change back within a week,
+  and until then only the notice waits. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-27, open to change*
+  ([D840](architecture.md#decision-records)): (a), in the callers of
+  `CannotGo`.
+
+- **Q1344. Somebody who comes to a room another way while their
+  invitation to the space stands.** (Raised 2026-12-27 by the revision
+  of component 189.) The joining of a room can be seen before that of
+  the space, so the notes can't tell the two cases apart at that moment.
+  Choose: (a) nothing is concluded, and once they join the space the
+  notice may ask about messages that they got as a member; or (b) a
+  person who has not joined the space some time after the room, such as
+  a day, came another way, and the room is never asked about for them.
+  Recommended: (a). What the notice says, that Kyubi did not send these
+  keys, stays true, and nobody is left without keys and without a
+  notice. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-27, open to change*
+  ([D840](architecture.md#decision-records)): (a), in HA-11.
+
+- **Q1345. An invitation to a room itself, of somebody who has a note.**
+  (Raised 2026-12-27 by the revision of component 189.) matrix-sdk
+  shares the room's history with such an invitation, and the notes don't
+  know of it. Choose: (a) it counts as a share once the person is in the
+  room, so nothing more is asked or sent for this pair; messages between
+  that invitation and the joining are then not asked about; (b) the
+  notes are not told, and the notice says that Kyubi did not send keys
+  that it did send; or (c) it is noted when it goes out, with the
+  sessions the account held then, as if the room had gone along with the
+  invitation to the space, so what comes between it and the joining is
+  asked about or goes by the choice. Recommended: (c), since the notice
+  must be true (D1105) and the gap is the same one. Where the room was
+  not ticked or went before, the notes have no place for those sessions,
+  and (a) holds. [verification.md §189]
+
+  *Decided by recommendation, 2026-12-27, open to change*
+  ([D840](architecture.md#decision-records)): (c), in the callers of
+  `sent_ahead`. The answer of earlier that day was (a), and changed
+  after the second audit.
 
 - **Q1000. Does a key that comes too early at the question about a link
   from outside start the second again?** (Raised 2026-12-23 while

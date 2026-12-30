@@ -77,28 +77,28 @@ and time is never read.
 `reading`, `switch`, `levels`, `kept_read`, `database`, `room_sidebar`,
 `lock`, `log_file`, `image_packs`, `command_search`, `account_edit`,
 `reactions`, `link_browser`, `topic`, `knocking`, `taskbar`,
-`log_badge`, `history`, `tab_keys`, `encrypted_state`, `app_link`,
-`outside_link`, `link_registration`, `link_command`, `link_list`,
-`ticks`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s. Which
-rooms a space keeps out of a broadcast (BR-21 of component 49) is
-`broadcast_spaces`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. How a sum is spelled (component 164) is
-`sums`'s. Long messages (component 135) are `long_message`'s. Deleting
-many messages (component 176) is `sweep`'s. The account's own name and
-picture in one room (component 182) are `own_member`'s. The profile
-network map (component 183) is `network_map`'s. The redacted source
-(component 188) is `source_copy`'s. The message index (component 157) is
-`message_index`'s. Beyond the two crates,
-[D18](../architecture.md#decision-records) has agents also try
+`log_badge`, `history_share`, `history_ahead`, `history`, `tab_keys`,
+`encrypted_state`, `app_link`, `outside_link`, `link_registration`,
+`link_command`, `link_list`, `ticks`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s, completion (component 108) is `completion`'s, and a
+broadcast's message in its room's send queue (component 91) is
+`broadcast_queue`'s. Which rooms a space keeps out of a broadcast (BR-21
+of component 49) is `broadcast_spaces`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. How a sum is spelled
+(component 164) is `sums`'s. Long messages (component 135) are
+`long_message`'s. Deleting many messages (component 176) is `sweep`'s.
+The account's own name and picture in one room (component 182) are
+`own_member`'s. The profile network map (component 183) is
+`network_map`'s. The redacted source (component 188) is `source_copy`'s.
+The message index (component 157) is `message_index`'s. Beyond the two
+crates, [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -309,6 +309,10 @@ From
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
 - **`TC-`** is the prefix of ticks (component 174).
+- **`HX-`** is the prefix of sharing history with somebody already in
+  the room (component 186).
+- **`HA-`** is the prefix of sharing the history of a space's rooms
+  ahead with an invitation (component 189).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
@@ -402,21 +406,24 @@ connect gate), `EgressPermit` (a route off the machine),
 `AttachmentPermit` (an upload), `FilePermit` (one use of a received
 file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 `HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
-edit of a space's children), `ShareOrderPermit` (one space's order,
-written into its account data), `LeavePermit` (leaving one room, one
-way), `KnockPermit` (asking to join one room, with one reason or none),
-`ActPermit` (one act on one person in one room), `DeletePermit` (the
-deletion of the message at one place of a list), `EditPermit` (one edit
-of a room's settings), `LevelsPermit` (one edit of its power levels),
-`AclPermit` (one server access list for one room), `RevealPermit`
-(something the automation endpoint shows in clear), `ReplacePermit` (the
-rename of an encrypted copy over its database), `DecodePermit` (one file
-for one decoding process), `Request` (that file, as the process is asked
-for it), `Again` (the second request for a file) and `Authorized` (a
-SOCKS connection). Each has private fields, no public constructor other
-than its verified decision function and no `Clone`, and the shell's
-effect function takes it by value. The core cannot make the shell ask
-for a token, so a shell integration test checks each effect path
+edit of a space's children), `SharePermit` (giving one person the keys
+of one room's older messages), `AheadPermit` (the same along with an
+invitation to a space, or after it without another question),
+`ShareOrderPermit` (one space's order, written into its account data),
+`LeavePermit` (leaving one room, one way), `KnockPermit` (asking to join
+one room, with one reason or none), `ActPermit` (one act on one person
+in one room), `DeletePermit` (the deletion of the message at one place
+of a list), `EditPermit` (one edit of a room's settings), `LevelsPermit`
+(one edit of its power levels), `AclPermit` (one server access list for
+one room), `RevealPermit` (something the automation endpoint shows in
+clear), `ReplacePermit` (the rename of an encrypted copy over its
+database), `DecodePermit` (one file for one decoding process), `Request`
+(that file, as the process is asked for it), `Again` (the second request
+for a file) and `Authorized` (a SOCKS connection). Each has private
+fields, no public constructor other than its verified decision function
+and no `Clone`, and the shell's effect function takes it by value. The
+core cannot make the shell ask for a token, so a shell integration test
+checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -2104,6 +2111,14 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
+Component 186 (sharing history) is on it too: HX-1 to HX-6, when keys
+leave the machine, to which devices and which of them, HX-7, HX-10,
+HX-11, HX-14 and HX-15, when an offered bundle is fetched and imported,
+HX-16 and HX-17, how much and what of it, and HX-18, what a row read
+with a shared key says. Component 189 (sharing ahead) is on it too: HA-3
+to HA-5 and HA-14, when keys leave the machine without another question
+and to whom, HA-7 to HA-9 and HA-12, when that ends, HA-1, which rooms
+an invitation offers, and HA-16, which bundle is taken unasked.
 Component 176 (deleting many messages) is on it too: DL-3, that the
 whole history is read only where it was asked for, DL-4 to DL-6, which
 messages are deleted, DL-7 and DL-8, when one is, and DL-10, which edits

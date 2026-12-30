@@ -81,6 +81,7 @@ source for this document. Claims marked *[inferred]* were not.
   - [The local key pool](#the-local-key-pool)
   - [Route 3: m.forwarded_room_key across users (not viable)](#route-3-mforwarded_room_key-across-users-not-viable)
   - [The same user ID logged in twice](#the-same-user-id-logged-in-twice)
+  - [Sharing history with somebody already in the room](#sharing-history-with-somebody-already-in-the-room)
   - [History visibility and shared_history](#history-visibility-and-shared_history)
   - [Revocation](#revocation)
 - [Cross-verifying own accounts (optional, off)](#cross-verifying-own-accounts-optional-off)
@@ -2199,15 +2200,18 @@ B accepts the bundle only if all of these hold
 
 Sessions received this way carry `forwarder_data`. The timeline exposes
 the sharer through `EncryptionInfo::forwarder` and
-`EventTimelineItem::forwarder()`. They are B's own keys from then on, so
-they enter B's store and, like any key B receives, B's backup. This is
-the one route by which room keys reach another account, and it goes over
-Matrix as the protocol defines it ([D46][dr]).
+`EventTimelineItem::forwarder()`, and the row
+[says who it was](#what-a-message-read-with-a-shared-key-says). They are
+B's own keys from then on, so they enter B's store and, like any key B
+receives, B's backup. This is the one route by which room keys reach
+another account, and it goes over Matrix as the protocol defines it
+([D46][dr]).
 
 The limits follow from that code: sharing happens only at invite time,
 covers only `shared_history` sessions, needs a cross-signed inviter, and
 must be accepted within a day. Rooms both accounts already share are the
-key pool's.
+key pool's. Somebody else who is already in the room gets a
+[share of its own](#sharing-history-with-somebody-already-in-the-room).
 
 **Order of the share and the invite.** `invite_user_by_id` runs
 `share_room_history(..).await?` first and sends the invite request only
@@ -2809,6 +2813,246 @@ devices, `automatic-room-key-forwarding` (a default matrix-sdk feature)
 and the shared key backup. The pool works for them as for any two
 accounts of a profile, and is rarely needed. Own-device key forwarding
 stays on ([Q121](open-questions.md#for-the-user), answered 2026-12-02).
+
+### Sharing history with somebody already in the room
+
+**Status: decided ([D1100][dr] to [D1102][dr], the owner's ask of
+2026-12-26); how it reaches the SDK is proposed ([D1103][dr]).**
+
+The case that leads the design: a room is open to the members of a space
+(`restricted` join rule), encrypted, with `shared` history. Somebody
+joins it by themselves. Their homeserver gives them every earlier
+message, and they can read none, because MSC4268 shares keys only on an
+invitation. Any member who has the keys can now share them.
+
+#### Sharing
+
+`/sharehistory <person>`, *Share older messages* in a person's menu and
+profile, and the palette's entry all start the same thing, through the
+panel's account. The line that says somebody joined gets it once
+timelines show that line ([TODO.md](../TODO.md)):
+
+1. **The core judges the facts it is given**
+   (`kyubi_core::history_share`, component 186), and answers with a
+   refusal that says why, or with what the question has to mention. It
+   is judged again when the user says yes.
+2. **The question** names the person and the room, and says that they
+   will be able to read what was said there while it was open to new
+   members, as far as this computer has the keys. Which messages a key
+   opens is not written on it, so the question can't say how far back
+   that goes. It names the user ID beside the display name. It adds a
+   sentence when some of the person's devices get nothing, because their
+   owner has not cross-signed them, when another member has the same
+   name or Kyubi could not read the whole member list to check, and when
+   the person's identity is another one than Kyubi first saw. `--yes`
+   skips the question, but not in the last two cases. A yes counts for
+   that person, that room and what the question said: if something else
+   has come up when it is judged again, the question is asked again.
+3. **The share** downloads the account's backed-up keys of the room if
+   that has not been done, collects the sessions marked
+   `shared_history`, uploads them as an encrypted file, asks for the
+   person's devices, and sends the file's key to each device they have
+   cross-signed. The upload can take a while, so after it the core
+   judges everything once more, and only then does the file's key go. A
+   file that Kyubi itself would refuse, over 32 MiB or 50,000 keys, is
+   not uploaded; the list of what is withheld stays out where only that
+   makes it too long.
+4. **The answer** says to how many of their devices the keys went.
+
+It is refused when the room is not encrypted, its history is closed to
+new members (`joined` or `invited`), the person is not in the room or is
+an account Kyubi holds, the account or the person has no cross-signing
+identity, none of the person's devices is cross-signed, the person's
+identity changed after they were verified, or there is no key to share.
+The accounts Kyubi holds are those of every profile, also of one that
+was not opened since Kyubi started: their user IDs are read from their
+stored sessions, and nothing of them starts. While one of them can't be
+read, because the keyring is locked, nothing goes to anybody and nothing
+is taken, since the person may be that account. Nothing goes to somebody
+who is only invited either, and the user is told why. Kyubi does not
+invite them again by itself.
+
+What the other side does with it is up to their client. Read on
+2026-12-26: matrix-sdk 0.20.1 and Sable's fork of it
+(SableClient/sable-next at 3b02ccd) take a bundle only from the person
+who invited them and within a day of accepting, and drop it silently
+otherwise. The question says that the person needs a client that asks
+them, as Kyubi does. In the other direction sable-next sends to somebody
+who joined for the first time without an invitation, so Kyubi gets its
+offer.
+
+#### Being offered history
+
+The SDK keeps the details of a bundle it does not take, by room and
+sender, and tells who listens to `historic_room_key_stream`. Kyubi tells
+the core of each. One the SDK takes by itself is left to it, and nothing
+is taken from another account Kyubi holds or from somebody ignored.
+Every other bundle is remembered, whether or not the account is in the
+room yet, such as those that come with an invitation to a space: one of
+a person for a room, the newest, at most 128 of one person and 512 in
+all. Where they are too many, those the user is done with go first. The
+room shows those that may be approved now, at most 4 at a time, and
+works that out anew whenever a membership, a device or an identity
+changes ([Q1100](open-questions.md#for-the-user)). The offers are kept
+with the account's encrypted data, with a digest of the bundle's details
+but without the file's address or key, which stay in the SDK's store.
+
+- **The notice** stands over the room's timeline: who offers older
+  messages, that the user takes this person's word for who wrote them,
+  and whether the two have compared keys, with words of its own for
+  somebody whose identity is another one than Kyubi first saw. It has
+  *Get the messages* and *Not now*, each with a key. After *Not now* the
+  same bundle is not offered again, also after a restart; another one
+  from the same person shows again, but after everybody else's, and
+  ignoring the person ends them.
+- **On approval** the sender's devices and identity are asked for again
+  and judged again. If less is known of the person than the notice said,
+  nothing is fetched and the notice is shown again. If the person has
+  sent another bundle meanwhile, that one is a new offer. Then the file
+  is downloaded, up to the limit, and its keys are looked through: only
+  the room's, no session said to be from one of the account's own
+  devices, and no more than the limit. What is left is imported.
+- **A failure** is said in the notice with its reason. One that can pass
+  (the network) can be tried again, and newer offers do not push it out;
+  a file that is gone, too large or not a bundle ends the offer, and it
+  is not made again.
+- **Without an offer**, each message from before the account joined says
+  that a member who can read it may share its key with `/sharehistory`.
+
+#### Sharing ahead with a space invitation
+
+**Status: decided ([D1104][dr] to [D1107][dr], the owner's asks of
+2026-12-26), not built.** The rules are component 189 of
+[verification.md](verification.md#189-sharing-a-spaces-history-ahead),
+`kyubi_core::history_ahead`, specified and not proved yet.
+
+Somebody invited to a space can join its restricted rooms by themselves
+and then finds them unreadable. The person who invited them can share
+the rooms' history along with the invitation. The invitation goes to the
+space, so MSC4268's own share does not cover this.
+
+**The invitation's list.** Inviting somebody to a space says "Also share
+the history of 6 rooms", with the rooms in a list to tick. All are
+ticked, as Kyubi shares a room's history with every invitation to a
+room. A room is in the list when
+
+- the account is in it, and it is encrypted;
+- its history is `shared` or `world_readable`;
+- its join rule lets in the members of this very space, and the space
+  lists it, so that the invitation tells of no room that the space does
+  not show;
+- the account holds a key that may be shared.
+
+A room that anybody can join is not in it
+([Q1340](open-questions.md#for-the-user)).
+
+At most 200 rooms go with one invitation. Where there are more, the list
+has the first 200 in the space's order and says how many it leaves out.
+
+**The sending.** The invitation goes first, alone. The rooms follow one
+after the other, each through the steps of a share by hand: judged,
+collected, uploaded, judged again, and only then sent. The person is
+invited to the space and not yet in the room, which is the one fact that
+is judged differently. An answer that Kyubi asks too often (429) is
+waited out as long as the homeserver says. What is left when Kyubi
+closes goes on at the next start, unless the invitation was declined or
+taken back meanwhile. The yes on the invitation is for the history as it
+is then, so this goes on for seven days at most. A ticked room that has
+not gone by then, or that was refused for a reason that waiting does not
+cure, counts as one whose messages all came later, and what the
+invitation says about those holds. That the invitation still stands is
+asked of the notes once more for each device that gets the key. The
+status says how many rooms are done; it can be stopped. After that
+nothing of this invitation goes by itself any more, not when the person
+joins either: with an automatic choice the notice asks instead. Several
+people invited at once get the same upload of a room, each with the key
+in a message of their own. The homeserver then sees that these people
+fetch one file, and it saw them invited together before.
+
+**What cannot be taken back.** Keys that went are gone, also if the
+person never joins. The dialog says it once, in the line with the count.
+
+#### When messages came after the sharing
+
+Between the sharing and the day the person joins a room, new messages
+come with keys that they do not have. The account knows this only from
+what it noted itself: who it invited to which space, with which identity
+key, for which rooms, and which sessions went. The notes are kept with
+the account's encrypted data and are never logged. They end when the
+person has every room, leaves the space, or after a year.
+
+The invitation asks what to do then, with the setting
+`encryption.share_after_join` as its default:
+
+| Choice | What happens when they join a ticked room |
+|---|---|
+| As soon as they join | Kyubi sends the rest at once. This shows that the account is online |
+| With my next message there | Kyubi sends the rest when the user next writes in that room |
+| Ask me (default) | The notice below |
+| Never | Nothing |
+
+**The notice** stands over the composer of the room: "*name*, whom you
+invited to *space*, joined and can't read the messages since *date*.
+Share them?", with *Share* and *Not now*, each with a key. It says what
+Kyubi knows, that it did not send these keys, and not what the person
+can read, since somebody else may have shared them. With nothing sent it
+speaks of all older messages. Several people are one notice. *Not now*
+holds for this person and room. A joining is judged only with the keys
+read and the joining of the space known; what is not known yet settles
+nothing. The inbox has an entry that leads there. A warning that the
+person's identity changed comes first and holds the notice back until it
+is settled. With another identity than the one invited it does not come
+back ([Q1341](open-questions.md#for-the-user)). *Share* is a share by
+hand, question and all if there is something unusual.
+
+**What goes by itself** goes only when all of this holds, and once for a
+person and a room:
+
+- the account's own note says that it invited the person to the space,
+  that the room was ticked, and which choice was made;
+- the person was invited, then joined, and is still in the space;
+- the room still lets in the members of that very space, and its history
+  is still open;
+- the person's identity is the one noted at the invitation.
+
+Any other room of the space gets the notice at most, whatever was
+chosen. Where something should go by itself and is refused, nothing is
+said ([Q1342](open-questions.md#for-the-user)). A homeserver can make up
+that somebody joined, but not whom the user invited, nor that person's
+cross-signed devices.
+
+#### Taking what came with a space invitation
+
+A bundle is taken without a question when it came from the person whose
+invitation to a space the account accepted, for a room that lets in the
+members of that space, which this device joined less than a day ago by
+its own clock, without an invitation to the room itself, from a device
+its owner has cross-signed, with the identity they had when the
+invitation was accepted. This is what the SDK does with a bundle that
+comes with an invitation to a room. Every message still says who shared
+its key. Nothing is fetched before the user opens the room, so that a
+bundle which comes later does not tell its sender that the account is
+online. One that comes while the room is open is taken by itself within
+an hour of the joining, which has just told as much; after that it waits
+until the user opens the room again, or takes it by hand. Everything
+else stays an offer.
+
+#### What a message read with a shared key says
+
+`EncryptionInfo::forwarder` names who shared the key. The row's grey
+shield says "*name* shared the key to this message; Kyubi cannot tell
+whether *sender* wrote it", on the timeline, in threads and wherever a
+row's shield is shown. An own message says "*name* shared the key to
+this message, which says it is from you". This holds for a share on an
+invitation as well.
+
+*Built on 2026-12-26.* `RowSource::shared` names the person, and the
+core's `row_says` gives the shield and the words (HX-18). A row's
+tooltip gives the person's user ID beside the name; the row's label, the
+status line and the source panel give the name alone (D92). Another
+reason of the shield is said too. If the sender shared the key, the row
+says that Kyubi cannot tell which device wrote the message. A row that
+the key pool shows says only that somebody shared the key.
 
 ### History visibility and shared_history
 

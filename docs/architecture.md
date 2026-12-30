@@ -20562,6 +20562,201 @@ one does neither.
   would quieten the user's other apps too, but every client and the
   homeserver would see a rule that few others write.
 
+### D1100. A member shares a room's older messages with somebody already in it (accepted; the choices listed as proposed are proposed)
+
+Somebody who joins an encrypted room without an invitation, such as a
+room open to the members of a space, gets no keys for what was said
+before, although the room's history is open to them. MSC4268 shares keys
+only on an invitation, and inviting somebody who has joined would mean
+that they leave first. The owner asked on 2026-12-26 for a quick way to
+share the history with them. The design is
+[Sharing history with somebody already in the room](accounts-and-crypto.md#sharing-history-with-somebody-already-in-the-room).
+
+- **A person decides, always.** Kyubi never shares by itself when
+  somebody joins: a homeserver can make up a join, and the keys would go
+  to whoever it names.
+- **What goes is MSC4268's bundle**, in the format and under the event
+  type of the SDK's own share on invitation, so a client that takes
+  those can take this one. Only sessions their creators marked as
+  shareable go, and none while the room's history is closed to new
+  members.
+- **Only to devices their owner has cross-signed**, and never to
+  somebody whose identity changed after they were verified, until that
+  is settled.
+- **Never to another account Kyubi holds** (D46, D821): within a profile
+  the key pool reads for it, and across profiles nothing is shared.
+- **One question of one line** (**proposed**) names the person and the
+  room, and says that they will be able to read what was said there
+  while it was open to new members, as far as this computer has the
+  keys. A key carries no date, so Kyubi can't say how far back that is.
+  It says more only when something is unusual. `--yes` skips it, but not
+  where another member has the same name, where Kyubi could not check
+  that because the member list was not read whole, or where the person's
+  identity is another one than Kyubi first saw. A yes is for the person,
+  the room and what the question said: if something unusual has come up
+  since, Kyubi asks again.
+- **Somebody who is only invited gets nothing**, and the user is told
+  why. Kyubi does not invite them again by itself.
+- **The actions** are `/sharehistory`, an entry in a person's menu and
+  on the line that says they joined, and a palette entry (**proposed**).
+
+### D1101. Offered keys wait for the user's approval outside an invitation (accepted; the choices listed as proposed are proposed)
+
+matrix-sdk takes a bundle by itself only from the person who invited the
+account, within a day of accepting. It keeps the details of any other
+bundle and downloads nothing. Kyubi shows those as offers.
+
+- **Nothing is downloaded or imported before the user approves.** The
+  notice names the room, the person, and whether the user has verified
+  them.
+- **Who may be approved.** A device its owner has not cross-signed is
+  refused, as is somebody whose identity changed after they were
+  verified. Somebody the user has not verified in person can be
+  approved, with a sentence saying so. "Verified" on screen means only
+  that the two compared keys. The state is read again at the approval,
+  not remembered from the offer.
+- **Only for rooms the account is in, from people who are in them**, and
+  nothing from somebody the account ignores or from another account
+  Kyubi holds (D46). A bundle that comes too early, before the account
+  has joined or before Kyubi knows of the sender's joining, is
+  remembered and offered once it may be.
+- **Limits** (**proposed**): one bundle per person and room is
+  remembered, the newest, 128 per person and 512 per account. Where they
+  are too many, the oldest that the user is done with goes first, then
+  those of people the account has nothing to do with, and then the
+  oldest of whoever has the most. A stranger's never takes the place of
+  one that still waits for an answer and is of somebody the account
+  knows. A room shows 4 offers at a time. One whose fetch failed for now
+  keeps its place among them, and what a person sends after the user
+  said *Not now* comes after the others. A bundle over 32 MiB or with
+  more than 50,000 keys is refused. The download stops at the limit.
+- **An approval is for the bundle and the person as they were shown.**
+  If the person sends another bundle meanwhile, that is a new offer, and
+  if less is known of them than the notice said, the notice is shown
+  again.
+
+### D1102. Shared keys never pass for keys received from the sender (accepted; the choices listed as proposed are proposed)
+
+The bundle is not signed. The message that carries its file key proves
+which device sent it, but only the word of that person says whose
+session each key is. Together with a homeserver they could make a
+message seem to come from somebody else.
+
+- **Every message read with a shared key says who shared it**, also
+  after a share on an invitation, which MSC4268 requires and Kyubi did
+  not do. The words replace the general ones of the grey shield and
+  never make a row look surer.
+- **A session said to come from one of the account's own devices is
+  refused.** This device holds the keys of what it sent, and the
+  account's other devices give theirs themselves. An own message read
+  with a shared key, from a device long gone, says that somebody else
+  shared its key.
+- **Only keys of the offer's room are taken.** Merging with a key
+  already held stays the SDK's: a shared copy adds earlier messages only
+  where it proves to be the same session, and keeps what was known of
+  its sender.
+- **A bad bundle can hide messages.** Somebody whose bundle is approved
+  can put a false key under the number of a session whose key has not
+  come yet. The SDK then drops the real one, and those messages stay
+  unreadable. MSC4268 names this. It is a reason to ask first, and Kyubi
+  cannot tell it apart.
+- **A backup forgets who shared a key**, since its format has no place
+  for it. Restored elsewhere, such messages keep the grey shield without
+  the name.
+
+### D1103. Kyubi imports an approved bundle through a second `OlmMachine` on the account's own key store (proposed)
+
+matrix-sdk 0.20.1 has no public way to import a bundle that no
+invitation announced, nor to send one without inviting. Changing the
+SDK's record of accepted invitations would work, but would let every
+later bundle of that person in for a day without a question, with no
+limit on its size.
+
+- **Receiving.** Kyubi opens the key store itself (D630) and keeps a
+  handle. On approval it makes an `OlmMachine` over that store for the
+  length of the import and calls the public
+  `Store::receive_room_key_bundle`, with the SDK's own checks of the
+  sender's device, of the room and of keys already held. This machine
+  never encrypts, decrypts or changes the Olm account: two machines
+  using one Olm session would repeat its keys.
+- **Afterwards** the timelines and the key pool are told which sessions
+  came, since the account's own machine does not know. The look for
+  verification requests whose key came late (KV-18) is not told: a
+  request that old has ended long since.
+- **Sending** builds the bundle the same way, read-only, and sends its
+  details through the account's own client with
+  `encrypt_and_send_raw_to_device`, behind the SDK's feature
+  `experimental-send-custom-to-device`.
+- **Upstream** a public call for each would replace this
+  (`docs/upstream.toml`).
+
+### D1104. A space invitation shares the history of its rooms ahead (accepted; the choices listed as proposed are proposed)
+
+Somebody invited to a space joins its restricted rooms by themselves and
+can't read them. The owner asked on 2026-12-26 that the invitation share
+their history, chosen on the invitation. The design is
+[Sharing ahead with a space invitation](accounts-and-crypto.md#sharing-ahead-with-a-space-invitation).
+
+- **The rooms are named and ticked on the invitation**, all of them to
+  begin with, as an invitation to a room shares its history too. Only
+  rooms that let in this space's members, that the space lists, and
+  whose history is open.
+- **The invitation goes first**, then one room after the other. Each is
+  judged like a share by hand, before and after its upload, except that
+  the person is invited to the space instead of joined to the room.
+- **At most 200 rooms** (**proposed**). A homeserver that asks for
+  patience gets it, instead of a failure.
+- **One upload of a room for all who are invited at once**
+  (**proposed**). The homeserver sees that they fetch the same file, and
+  saw them invited together before. Two invitations never share one:
+  that would tie together people who have nothing to do with each other.
+- **The yes is for the history as it is then** (**proposed**: for seven
+  days). A room that could not go in that time is asked about, or goes
+  as D1106 says.
+- **It can't be taken back**, and the dialog says so.
+- This changes "Kyubi never shares by itself when somebody joins" of
+  D1100 only as D1106 says.
+
+### D1105. What Kyubi sent ahead is noted, and a gap is asked about (accepted; the choices listed as proposed are proposed)
+
+- **The account's own note is the only source**: who it invited to which
+  space, their identity key, the rooms ticked and the sessions that
+  went. A homeserver's word starts no notice. The notes are part of the
+  account's encrypted data; they never reach a log, a snapshot or a
+  setting, and end after a year (**proposed**).
+- **The notice says what Kyubi did not send**, not what the person can't
+  read, since others may have shared it.
+- **It is asked once** for a person and a room. A changed identity is
+  said first and holds it back.
+
+### D1106. A gap is closed by itself only as chosen on the invitation (accepted; the choices listed as proposed are proposed)
+
+The choices are: as soon as they join, with the user's next message in
+that room, ask, never. The default is to ask, because an answer to a
+join shows at what time the account is online. The setting
+`encryption.share_after_join` changes the default (**proposed**).
+
+- **Only for rooms ticked on that invitation**, once for each person and
+  room, while the person is in the space from that invitation, the room
+  still lets in that space, its history is open, and their identity is
+  the one noted. Any other room gets the notice at most.
+- **A made-up join gains little**: the keys go to cross-signed devices
+  of somebody the user invited themselves, for a room they ticked.
+
+### D1107. A bundle that belongs to an accepted space invitation is taken without a question (proposed)
+
+matrix-sdk takes a bundle by itself from whoever invited the account to
+the room, within a day. For a restricted room that is whoever invited it
+to the space. Kyubi does the same under the same conditions, and more:
+the identity is the one the person had when the invitation was accepted,
+the room lets in the members of that space, and nobody invited the
+account to the room itself. The day counts from the joining on this
+device, by its clock. The file is fetched when the user opens the room,
+or in the first hour after the joining while the room is open, never
+otherwise, since fetching shows that the account is online. Everything
+else waits for a yes (D1101), and each message says who shared its key
+(D1102).
+
 ### D1110. No message waits for a homeserver that does not answer, and an outage is said over the composer (proposed)
 
 Chosen on 2026-12-26, after the owner's homeserver went down and Enter

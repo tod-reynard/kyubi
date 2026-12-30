@@ -252,6 +252,17 @@
 //! For the move of the data folder out of the one that roams on Windows: what
 //! a start does next, and when it may open the new folder ([`data_move`]).
 //!
+//! For sharing a room's older messages with somebody already in it: whether
+//! their keys may go and what is asked first, which offers of others wait for
+//! the user, what of an approved one is imported, and what a message read with
+//! such a key says ([`history_share`]).
+//!
+//! For sharing the history of a space's rooms along with an invitation to it:
+//! which rooms the invitation lists, whether a room's keys go to the person
+//! without another question, what the account notes of it, of whom a room's
+//! notice speaks when messages came later, and which bundles of others are
+//! taken without a question ([`history_ahead`]).
+//!
 //! For the profile network map: profile-isolated graph unification,
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
@@ -353,6 +364,10 @@ pub mod exposure;
 pub mod gate;
 
 pub mod glide;
+
+pub mod history_ahead;
+
+pub mod history_share;
 
 pub mod history;
 
