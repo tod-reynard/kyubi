@@ -29,7 +29,7 @@ use crate::account::moderation::{Answer, Batch, Pair, run_told};
 use crate::account::reach::Reaches;
 use crate::account::steer::stopper;
 
-const WAIT: Duration = Duration::from_secs(20);
+const WAIT: Duration = Duration::from_secs(60);
 
 /// Long enough for the task to have seen what came before.
 const SETTLED: Duration = Duration::from_millis(400);

@@ -988,8 +988,11 @@ impl Watch {
         }
         let rooms: Vec<RoomKey> = self.open.keys().copied().collect();
         for room in rooms {
-            self.take_unasked(room).await;
-            self.show(room).await;
+            // Read once for both: what is learned between the two would show a
+            // question about an offer that is taken without one (B1427).
+            let facts = self.fresh(room).await;
+            self.take_unasked(room, &facts).await;
+            self.show(room, &facts).await;
         }
     }
 
@@ -1135,7 +1138,7 @@ impl Watch {
 
     /// Takes the offers of an open room that came with an invitation to a
     /// space (D1107), as the core says.
-    async fn take_unasked(&mut self, room: RoomKey) {
+    async fn take_unasked(&mut self, room: RoomKey, facts: &[FreshFacts]) {
         let of_room = self.offers.offers().iter().filter(|offer| {
             offer.room == room.0
                 && matches!(offer.phase, OfferPhase::Waiting)
@@ -1144,6 +1147,9 @@ impl Watch {
         let offers: Vec<Offer> = of_room.copied().collect();
         for offer in offers {
             let Some((id, sender)) = self.ids(offer.room, offer.sender) else {
+                continue;
+            };
+            let Some(fresh) = facts.iter().find(|fresh| fresh.key == offer.key) else {
                 continue;
             };
             let Some(own) = self.own.own(&id) else {
@@ -1158,7 +1164,7 @@ impl Watch {
                 _ => RoomOpen::Before,
             };
             let facts = UnaskedFacts {
-                now: self.facts(&id, &sender).await,
+                now: fresh.now,
                 key: key.is_some().then_some(0),
                 joined_ms_ago: Some(own.0),
                 invited_to_room: Some(own.1),
@@ -1182,8 +1188,9 @@ impl Watch {
         under_way.is_some_and(|under_way| under_way.strong_count() > 0)
     }
 
-    /// Tells the window what an open room shows, where that changed.
-    async fn show(&mut self, room: RoomKey) {
+    /// What is known now of each offer of an open room. What is missing about
+    /// their senders is asked for.
+    async fn fresh(&mut self, room: RoomKey) -> Vec<FreshFacts> {
         let of_room = self.offers.offers().iter().filter(|o| o.room == room.0);
         let offers: Vec<(u64, u64)> = of_room.map(|o| (o.key, o.sender)).collect();
         let mut facts = Vec::with_capacity(offers.len());
@@ -1202,8 +1209,13 @@ impl Watch {
                 facts.push(FreshFacts { key, now });
             }
         }
+        facts
+    }
+
+    /// Tells the window what an open room shows, where that changed.
+    async fn show(&mut self, room: RoomKey, facts: &[FreshFacts]) {
         let mut shown = Vec::new();
-        for offered in self.offers.shown(room.0, &facts) {
+        for offered in self.offers.shown(room.0, facts) {
             let offer = offered.offer;
             if self.goes_by_itself(offer.key) {
                 continue;

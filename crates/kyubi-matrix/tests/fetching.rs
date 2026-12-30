@@ -739,6 +739,17 @@ impl Run {
         (since, here.off, here.given_up)
     }
 
+    /// Searches until it is known since when nothing is missing: a message
+    /// may be found before its room is followed.
+    async fn followed(&mut self) {
+        let began = tokio::time::Instant::now();
+        while self.here.is_none_or(|here| here.cover.is_none()) {
+            assert!(began.elapsed() < STEP, "a room is not followed");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            self.find("tea").await;
+        }
+    }
+
     /// Waits until something is said to be missing that is older than `ms`,
     /// and nothing that is newer.
     async fn lacks_before(&mut self, ms: u64) {
@@ -815,6 +826,7 @@ async fn nothing_is_fetched_before_somebody_chose() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(home.asked(), []);
     let day = |ago: u64| now - ago * DAY_MS;
+    run.followed().await;
     assert!(run.here().0 >= day(6), "only what the sync brought");
 
     locked(&home.chosen).history = "90-days";

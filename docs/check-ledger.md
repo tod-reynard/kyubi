@@ -11360,3 +11360,29 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: it holds the message for 6 seconds now.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-30, tests of older messages on a slow machine, defect
+
+- **Check**: `ci-windows.yml`'s `test`, run 52700898885, and the same
+  tests on Windows in runs 52704719294, 52711785753, 52713735873 and
+  52718687224. They pass on Linux.
+- **Change under test**: the sixteen features that waited to land.
+- **What failed**: `keys_that_come_late_to_an_open_room_wait`, three
+  times, and
+  `what_came_with_a_space_invitation_is_taken_when_the_room_opens`,
+  once: "nothing is asked".
+  `fetching::nothing_is_fetched_before_somebody_chose`: "every room is
+  followed". `a_stop_holds_for_the_whole_invitation`: an event did not
+  come within 20 seconds, while the tests beside it took 45 instead of
+  10.
+- **Cause**: the first is a race in the account, not in the test. It was
+  taken for one twice: waiting for the sender's identity, and then for
+  the accepted invitation, changed nothing. The second test also opened
+  the room before it went to it. The third read since when nothing is
+  missing from a search that had run before the room was followed.
+- **Bug**:
+  [B1427](bug-ledger.md#b1427-2026-12-30-an-offer-of-older-messages-that-needs-no-answer-asks-for-a-moment).
+- **Follow-up**: B1427 is fixed, and what the second test's old order
+  showed is open as B1428. The tests wait for what they look at, and up
+  to 60 seconds for an event, as those of the actor do.
+- **Model**: Claude Opus 5.6 in T3 Code.

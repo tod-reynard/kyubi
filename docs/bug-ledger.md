@@ -18305,3 +18305,45 @@ found is answered under I or V, which would have come before it.
   `a11y::a_fresh_window_exposes_its_tree_and_takes_press_and_set_value`.
 - **Fixed by**: the landing of encrypted room state (D1090) itself:
   every group of Labs comes after all others.
+
+### B1427. 2026-12-30, an offer of older messages that needs no answer asks for a moment
+
+- **Found by**:
+  `offers::tests::keys_that_come_late_to_an_open_room_wait`, which
+  failed in about one round of eight on Windows on CI.
+- **Where**: `kyubi_matrix::account::history_share::offers`, unverified
+  shell.
+- **What goes wrong**: what is known of an offer's sender was read
+  twice, once to decide whether the offer is taken without a question
+  (D1107) and once to decide whether it is shown. When the room's
+  members came between the two, the notice asked about an offer that was
+  taken by itself a moment later. Nothing was taken or kept wrongly.
+- **Since**: the sharing of older messages (D1107), 2026-12-30.
+- **Would have caught it first**: the same test, repeated on a slow
+  machine, or one that changes each input of a decision between two of
+  its uses, as for B1423.
+- **Regression test**: the test above, which finds it by chance only.
+- **Fixed by**: this entry's commit: the facts are read once for both.
+
+### B1428. 2026-12-30, a room that opens asks about older messages that are taken once it is gone to, open
+
+- **Found by**: the shell-reviewer, reviewing the fix of B1427, and
+  `offers::tests::what_came_with_a_space_invitation_is_taken_when_the_room_opens`
+  on Windows on CI.
+- **Where**: `kyubi_matrix::account::history_share::offers`, unverified
+  shell.
+- **What goes wrong**: the account hears that a room is open before it
+  hears that the user went there, up to about a second before. For a
+  room joined more than an hour ago the core answers `WhenOpened` until
+  then. The shell shows that like `Ask`, so the notice asks about an
+  offer that it takes a moment later, and a press on "Not now" meanwhile
+  declines it. The same shows after an invitation to a space was
+  accepted, until the homeserver has said whose it was. No key is taken
+  wrongly.
+- **Since**: the sharing of older messages (D1107), 2026-12-30.
+- **Would have caught it first**: a test that opens a room and goes to
+  it in the app's order, judged by "an offer that is taken without a
+  question is never asked about".
+- **Regression test**: none: the test above goes to the room first since
+  B1427, so that it tests the rest.
+- **Fixed by**: open: "Ask nothing while a room opens" in `TODO.md`.

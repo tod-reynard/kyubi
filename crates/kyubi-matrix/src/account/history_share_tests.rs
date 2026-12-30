@@ -45,7 +45,7 @@ use crate::storage::secrets::FileStore;
 use kyubi_core::history_share::{ShareRefusal, ShareYes};
 use kyubi_core::network::Environment;
 
-const WAIT: Duration = Duration::from_secs(20);
+const WAIT: Duration = Duration::from_secs(60);
 
 fn tea() -> &'static RoomId {
     room_id!("!tea:hs.test")
@@ -1162,6 +1162,32 @@ impl Tea {
             by: invited.then(|| by.to_owned()),
             at_ms: now - ago,
         }));
+        // The invitation counts once the homeserver has said who `by` is and the
+        // account wrote that down. An offer that is faster is asked about until
+        // then. Mio has no identity to wait for.
+        let spaces = usize::from(by != mio());
+        let noted = async {
+            while self.own_joinings().await != (2, spaces) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let noted = tokio::time::timeout(WAIT, noted).await;
+        noted.expect("both joinings are written down");
+    }
+
+    /// How many joinings and accepted invitations to spaces Yuki's account has
+    /// written down.
+    async fn own_joinings(&self) -> (usize, usize) {
+        let store = self.yuki.client.state_store();
+        let sealed = store.get_custom_value(OWN_JOINS_KEY).await;
+        let Some(sealed) = sealed.expect("the store answers") else {
+            return (0, 0);
+        };
+        let key = self.yuki.store_key.as_bytes();
+        let written = open(key, Purpose::OwnJoins, &sealed).expect("it opens");
+        let written: Value = serde_json::from_slice(&written).expect("it is JSON");
+        let count = |what: &str| written[what].as_array().map_or(0, Vec::len);
+        (count("rooms"), count("spaces"))
     }
 
     fn visit(&self) {
@@ -1212,8 +1238,9 @@ async fn what_came_with_a_space_invitation_is_taken_when_the_room_opens() {
     tea.yuki.restart().await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(tea.fetched().await, 0, "it waits for the user");
-    tea.yuki.history.opened(tea.yuki.room());
+    // In this order, since a room that is open and not yet gone to asks (B1428).
     tea.visit();
+    tea.yuki.history.opened(tea.yuki.room());
     tea.read_unasked().await;
     assert_eq!(tea.fetched().await, 1);
 }

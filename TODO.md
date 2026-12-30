@@ -3653,6 +3653,14 @@ What M6 built is under Done. What is left of the rules in
       Done when a function of `kyubi-core::encrypted_state` decides it
       under ST-7, with a property of its own.
 
+- [ ] **Ask nothing while a room opens**
+      ([B1428](docs/bug-ledger.md#b1428-2026-12-30-a-room-that-opens-asks-about-older-messages-that-are-taken-once-it-is-gone-to-open)).
+      An offer of older messages that is taken without a question
+      (D1107) can be asked about for up to a second when its room opens.
+      To decide first: what a room shows that is open but that the user
+      has not gone to, such as one beside the focused panel. Done when a
+      test opens a room and then goes to it, and is asked nothing.
+
 - [ ] **Hold encrypted state back for a changed identity** (D871, D1090;
       [B1425](docs/bug-ledger.md#b1425-2026-12-30-a-rooms-encrypted-state-goes-to-somebody-whose-verified-identity-changed-open)).
       *Problem:* with `encryption.send_to = all-devices`, a pin, a
