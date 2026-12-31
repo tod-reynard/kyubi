@@ -636,6 +636,10 @@ impl Workspace {
                         .font_family(crate::theme::fonts::code())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_size(scaled(11.))
+                        // What holds the labels has no size, so a text that
+                        // may wrap would after each letter (B1430).
+                        .whitespace_nowrap()
+                        .debug_selector(|| format!("hint-{text}"))
                         .child(rest)
                         .into_any_element(),
                 )

@@ -8,7 +8,7 @@
 //! completed label does what a click on its target does; and a label
 //! finished with `shift` opens a navigator room in a split.
 
-use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext, px};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
 use kyubi_settings::groups::KeymapPreset;
@@ -289,6 +289,28 @@ fn the_composer_starts_hint_mode_and_is_a_target(cx: &mut TestAppContext) {
     );
     assert!(composer_focused(cx), "the label focused it");
     assert_eq!(reading(&workspace, cx), Some(1), "in its panel");
+}
+
+/// A label's letters stand beside each other on one line, with room for each
+/// (B1430): typing the first makes the label narrower and no lower.
+#[gpui::test]
+fn a_label_is_one_line(cx: &mut TestAppContext) {
+    let (workspace, cx) = rooms(cx);
+    let labels = start(&workspace, "secondary-j", cx);
+    let label = labels.first().expect("something is labelled").label.clone();
+    assert_eq!(label.chars().count(), 2, "{label}");
+    let bounds = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let name: &'static str = format!("hint-{label}").leak();
+        cx.debug_bounds(name).expect("it is drawn").size
+    };
+    let both = bounds(cx);
+    let first: String = label.chars().take(1).collect();
+    press(cx, &first);
+    let one = bounds(cx);
+    assert_eq!(both.height, one.height, "one line");
+    // Bold at 11 px, no letter of the alphabet's faces is narrower than this.
+    assert!(both.width - one.width > px(3.), "{both:?} and {one:?}");
 }
 
 /// `secondary-j` while its labels show takes them away as `escape` does, also

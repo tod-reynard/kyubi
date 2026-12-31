@@ -18667,3 +18667,20 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the button going up counts in place
   of its going down, for the room it is in or the one it opens, and so
   does the wheel in a room. Another actor is told again.
+
+### B1430. 2026-12-31, a hint's letters stand one below the other, each cut off
+
+- **Found by**: the owner, in the installed build.
+- **Where**: `kyubi_ui::workspace::hints` (`render_hints`), unverified
+  shell.
+- **What goes wrong**: each letter of a hint is on a line of its own,
+  and the label is only as wide as the space around its text, so that
+  about half of a letter is on it.
+- **Since**: the fix of B569 (`07cc2e3b52`, 2026-12-27), which gave what
+  holds the labels no size, so that a press goes to what lies under
+  them. A text wraps at the width that is there for it, which was none.
+- **Would have caught it first**: a check of every frame that a test
+  draws, that no text without a space in it has more than one line. The
+  tests of hints looked at what is labelled, and not at the labels.
+- **Regression test**: `a_label_is_one_line`.
+- **Fixed by**: this entry's commit: a label does not wrap.
