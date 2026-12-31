@@ -549,6 +549,7 @@ impl Workspace {
         model.identities.clear();
         self.requests.forget_lists(index);
         self.share_history.forget_account(index);
+        self.visits.forget(index);
         let acct = model.acct;
         if changed && cx.has_global::<SettingsGlobal>() {
             let info = kyubi_settings::store::AccountInfo {

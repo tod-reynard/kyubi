@@ -84,8 +84,9 @@ struct Asked {
     /// The shares, takes and refusals of older messages, which a test
     /// answers.
     history: Vec<HistoryCommand>,
-    /// The rooms it was told the user went to.
+    /// The rooms it was told the user went to, and those they left.
     visits: Vec<RoomKey>,
+    gone_from: Vec<RoomKey>,
     /// What waits for its answer; `None` where everything is answered at
     /// once.
     late: Option<Vec<Command>>,
@@ -319,6 +320,7 @@ impl Asked {
             }
             Command::Moderation(command) => asked.moderate(command),
             Command::ShareHistory(HistoryCommand::Visited { room }) => asked.visits.push(room),
+            Command::ShareHistory(HistoryCommand::Left { room }) => asked.gone_from.push(room),
             Command::ShareHistory(command) => asked.history.push(command),
             Command::SendText { body, done, .. } => {
                 asked.sent.push(body);

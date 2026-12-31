@@ -11626,3 +11626,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit changes the six files, and
   `just github-setup` names every workflow that GitHub does not know.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-31, an import of a private name and a command nobody listed, slip
+
+- **Check**: `check.yml` and `on-ci.yml`, runs 52876413536, 52876421676
+  and 52877851653.
+- **Change under test**: encryption of a room's name that is refused
+  while it would be held back (D1144), and what an account hears of
+  where the user is (B1428).
+- **What failed**: `RoomEncryption` is private in
+  `kyubi_core::identity_change`, which only uses it. The match over all
+  commands in `read_only.rs` had no arm for the new one.
+- **Cause**: the path was written from the file that names it, not from
+  the one that defines it; and the search for places to change had
+  looked for the enum's own name, which that file imports under another.
+- **Bug**: none.
+- **Follow-up**: both mended. The match is there so that a new command
+  can't pass unseen, and did its work.
+- **Model**: Claude Opus 5.6 in T3 Code.

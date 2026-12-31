@@ -1169,6 +1169,21 @@ impl Tea {
     /// Yuki accepted `by`'s invitation to a space whose members may join the
     /// room, and joined the room `ago` since, invited to it or not.
     async fn came_by_the_space(&self, by: &UserId, ago: Duration, invited: bool) {
+        self.comes_by_the_space(by, ago, invited).await;
+        // The invitation counts once the homeserver has said who `by` is and the
+        // account wrote that down. Mio has no identity to wait for.
+        let spaces = usize::from(by != mio());
+        let noted = async {
+            while self.own_joinings().await != (2, spaces) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let noted = tokio::time::timeout(WAIT, noted).await;
+        noted.expect("both joinings are written down");
+    }
+
+    /// The same, while the homeserver may still be asked who `by` is.
+    async fn comes_by_the_space(&self, by: &UserId, ago: Duration, invited: bool) {
         let f = EventFactory::new().sender(by);
         let client = &self.yuki.client;
         let invitation = InvitedRoomBuilder::new(house())
@@ -1200,17 +1215,6 @@ impl Tea {
             by: invited.then(|| by.to_owned()),
             at_ms: now - ago,
         }));
-        // The invitation counts once the homeserver has said who `by` is and the
-        // account wrote that down. An offer that is faster is asked about until
-        // then. Mio has no identity to wait for.
-        let spaces = usize::from(by != mio());
-        let noted = async {
-            while self.own_joinings().await != (2, spaces) {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        };
-        let noted = tokio::time::timeout(WAIT, noted).await;
-        noted.expect("both joinings are written down");
     }
 
     /// How many joinings and accepted invitations to spaces Yuki's account has
@@ -1232,6 +1236,12 @@ impl Tea {
         let room = self.yuki.room();
         let visited = self.yuki.history.command(HistoryCommand::Visited { room });
         assert!(visited.is_none());
+    }
+
+    fn leave(&self) {
+        let room = self.yuki.room();
+        let left = self.yuki.history.command(HistoryCommand::Left { room });
+        assert!(left.is_none());
     }
 
     /// Yuki reads the message, and the notice said nothing all the while.
@@ -1276,11 +1286,77 @@ async fn what_came_with_a_space_invitation_is_taken_when_the_room_opens() {
     tea.yuki.restart().await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(tea.fetched().await, 0, "it waits for the user");
-    // In this order, since a room that is open and not yet gone to asks (B1428).
-    tea.visit();
+    // In the app's order: a room is open before the user is known to be there,
+    // and until then it asks nothing (B1428).
     tea.yuki.history.opened(tea.yuki.room());
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(tea.fetched().await, 0, "an open room is not a visit");
+    tea.visit();
     tea.read_unasked().await;
     assert_eq!(tea.fetched().await, 1);
+}
+
+/// What comes for a room that is still open while the user is elsewhere isn't
+/// asked about, and is taken once they are back (B1428).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_the_user_left_asks_nothing() {
+    let mut tea = Tea::new(HistoryVisibility::Shared).await;
+    tea.came_by_the_space(hana(), Duration::from_secs(7_200), false)
+        .await;
+    tea.yuki.history.opened(tea.yuki.room());
+    tea.visit();
+    tea.leave();
+    tea.send().await;
+    tea.serve(tea.uploaded()).await;
+    tea.deliver().await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(tea.fetched().await, 0);
+    tea.visit();
+    tea.read_unasked().await;
+}
+
+/// While the homeserver is asked who the person is whose invitation to the
+/// space was accepted, nothing is asked about what they offer either (B1428).
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_asked_while_the_inviter_is_looked_up() {
+    use matrix_sdk::ruma::api::client::keys::get_keys;
+    let mut tea = Tea::new(HistoryVisibility::Shared).await;
+    tea.send().await;
+    tea.serve(tea.uploaded()).await;
+    let client = tea.yuki.client.clone();
+    let known = client.encryption().request_user_identity(hana()).await;
+    assert!(known.expect("the mock answers").is_some());
+    let mut ask = get_keys::v3::Request::new();
+    ask.device_keys = BTreeMap::from([(hana().to_owned(), Vec::new())]);
+    let keys = client.send(ask).await.expect("the mock answers");
+    let keys = json!({
+        "device_keys": keys.device_keys,
+        "master_keys": keys.master_keys,
+        "self_signing_keys": keys.self_signing_keys,
+    });
+    let slow = ResponseTemplate::new(200)
+        .set_body_json(keys)
+        .set_delay(Duration::from_secs(3));
+    Mock::given(method("POST"))
+        .and(path_regex("^/_matrix/client/.*/keys/query"))
+        .respond_with(slow)
+        .with_priority(1)
+        .mount(tea.server.server())
+        .await;
+    tea.yuki.history.opened(tea.yuki.room());
+    tea.comes_by_the_space(hana(), Duration::from_secs(60), false)
+        .await;
+    // On a machine that takes longer for this than the homeserver for its answer
+    // the test sees less, and doesn't fail.
+    let joined = async {
+        while tea.own_joinings().await.0 != 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let joined = tokio::time::timeout(WAIT, joined).await;
+    joined.expect("both joinings are written down");
+    tea.deliver().await;
+    tea.read_unasked().await;
 }
 
 /// While the room is open, such keys are taken as they come in the first hour

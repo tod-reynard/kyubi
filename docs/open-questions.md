@@ -6303,6 +6303,8 @@ document in brackets at the end of an entry is the one that raised it.
   as it does today; or (b) turning it on is refused while the room is
   held back. Recommended: (b), since the question says that the room's
   name will be encrypted, and that would not be so. [D1093, D1097]
+  *Answered 2026-12-31 ([D1144](architecture.md#decision-records)):* the
+  user chose (b).
 
 - **Q1000. Does a key that comes too early at the question about a link
   from outside start the second again?** (Raised 2026-12-23 while

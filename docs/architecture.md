@@ -20121,6 +20121,37 @@ for each way to start it, by its action and not by its key. A start of
 another kind, such as `link::SetTarget`, still takes the place of the
 labels that show.
 
+### D1144. A room's name is not to be encrypted while it would be held back (accepted)
+
+2026-12-31, the user's answer to
+[Q1346](open-questions.md#for-the-user). Encrypting a room's name and
+topic sets a flag that can't be taken back, and sends both again. While
+a member's changed identity holds back what is encrypted there (D1097),
+the flag went through and the name did not: the room was changed for
+good, and its homeserver could still read what the user had just asked
+to hide.
+
+- **It is refused as a whole**, by the core's rule for state that leaves
+  encrypted, before the user is asked whether they are sure. Nothing
+  else of the same save goes out for that room either: the user may have
+  meant to open it to more people only once it is encrypted. Where the
+  flag fails for another reason, only the name and the topic are kept
+  back, as before.
+- **It is judged as the room will be**, so also where its messages
+  aren't encrypted yet and one event would encrypt both.
+- **The Manage view says what to do first.** An encrypted room shows
+  whose identity it is, in the bar over the composer. A room that
+  encrypts nothing says nothing of identities, so there the way is to
+  encrypt the messages alone, and then the name.
+- **An identity that changes in the moment between** the flag and the
+  name leaves it as before: the name is held back, and the view offers
+  to send it again.
+- **What it can't know**: in a room that encrypts nothing yet, a
+  homeserver need not tell the account that a member's identity changed,
+  if they share no encrypted room. Then the account learns of it when
+  the room's first key is sent, and the name is held back after the
+  flag.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard
@@ -21500,7 +21531,7 @@ one does neither.
   would quieten the user's other apps too, but every client and the
   homeserver would see a rule that few others write.
 
-### D1097. Encrypted room state is held back for a changed identity, as messages are (accepted)
+### D1097. Encrypted room state is held back for a changed identity, as messages are (accepted; what it says of turning it on superseded by D1144)
 
 2026-12-30. The owner asked for B1425 to be fixed.
 
@@ -21718,9 +21749,17 @@ the room lets in the members of that space, and nobody invited the
 account to the room itself. The day counts from the joining on this
 device, by its clock. The file is fetched when the user opens the room,
 or in the first hour after the joining while the room is open, never
-otherwise, since fetching shows that the account is online. Everything
-else waits for a yes (D1101), and each message says who shared its key
-(D1102).
+otherwise, since fetching shows that the account is online. While the
+user is not in the room it says nothing about such a bundle, since it is
+taken once they are, and neither does it while the homeserver is asked
+who the inviter is (B1428). It asks after 30 seconds without an answer.
+One that waits for them to open the room again asks for as long as they
+stay. The user is in a room once they press a key with the keys there,
+use a button or the wheel in it, or open it with either, and until the
+keys, the window or the profile change. What they do beside a room that
+Kyubi put there doesn't count, and one that opens only once a homeserver
+has answered counts with the next of these. Everything else waits for a
+yes (D1101), and each message says who shared its key (D1102).
 
 ### D1110. No message waits for a homeserver that does not answer, and an outage is said over the composer (proposed)
 

@@ -3727,14 +3727,6 @@ What M6 built is under Done. What is left of the rules in
       Done when a function of `kyubi-core::encrypted_state` decides it
       under ST-7, with a property of its own.
 
-- [ ] **Ask nothing while a room opens**
-      ([B1428](docs/bug-ledger.md#b1428-2026-12-30-a-room-that-opens-asks-about-older-messages-that-are-taken-once-it-is-gone-to-open)).
-      An offer of older messages that is taken without a question
-      (D1107) can be asked about for up to a second when its room opens.
-      To decide first: what a room shows that is open but that the user
-      has not gone to, such as one beside the focused panel. Done when a
-      test opens a room and then goes to it, and is asked nothing.
-
 - [ ] **What is left of encrypted room state for new members** (D1094,
       [plan](docs/plans/encrypted-state.md)). Not built:
       `encryption.resend_state_on_join`; the words "the name is
@@ -7291,6 +7283,15 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] A room that opens asks nothing about older messages that it takes
+      by itself
+      ([B1428](docs/bug-ledger.md#b1428-2026-12-30-a-room-that-opens-asks-about-older-messages-that-are-taken-once-it-is-gone-to)),
+      done 2026-12-31. The account hears when the user comes to a room
+      and when they leave it, by mouse too
+      ([B1429](docs/bug-ledger.md#b1429-2026-12-31-a-room-opened-with-the-mouse-doesnt-count-as-gone-to)),
+      and asks only about what waits for them while they are there.
+      Evidence: the tests that B1428 and B1429 name.
 
 - [x] Encrypted room state is held back for a changed identity
       ([D1097](docs/architecture.md#decision-records),

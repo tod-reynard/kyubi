@@ -4583,6 +4583,9 @@ is and what its question warns of. No server's name is in either.
 `labs.encrypted_state` is on for the account, and in any room that has
 it. It turns the encryption of messages on with it, and the question of
 the save says what stays visible and which apps won't show the name.
+While a member's changed identity would hold the name back, nothing is
+saved, and the view says what to settle first
+([D1144](architecture.md#decision-records)).
 Once it is on, it stays on, and the line has the button "Send again"
 (`s`, `manage::ResendState`, [D1094](architecture.md#decision-records)),
 which sends every value the account can read and may change once more,

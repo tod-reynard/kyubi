@@ -159,6 +159,7 @@ impl Workspace {
     pub(crate) fn step_back(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.see_window(window, cx);
         self.end_presence();
+        self.leave_room();
         self.hand_back_first_hidden(cx);
         self.palette = None;
         let _ticks = self.end_list();

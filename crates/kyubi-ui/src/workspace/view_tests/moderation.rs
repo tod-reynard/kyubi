@@ -21,6 +21,7 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, ModerationEvent, Pair, Stop,
 };
+use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::resend_state::Resent;
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelName, Levels, MemberServer, Question, RoomAdmin, RoomChange, RoomEdit,
@@ -61,6 +62,8 @@ pub(super) struct Heard {
     /// Whether nothing is answered: what came is kept in `held`.
     hold: bool,
     held: Vec<(Stop, Channel)>,
+    /// Whether a member's changed identity holds back what is encrypted.
+    identity: bool,
 }
 
 /// What an answer that was held back would go through.
@@ -140,7 +143,13 @@ impl AccountHandle for Moderating {
                 ..
             } => {
                 for (at, change) in changes.iter().enumerate() {
-                    let _sent = answers.send((at, answer(change, dry)));
+                    let held = heard.identity && change.edit == RoomEdit::EncryptState;
+                    let answer = if held {
+                        EditAnswer::Failed(Failure::HeldBack(HeldBack::IdentityBroken))
+                    } else {
+                        answer(change, dry)
+                    };
+                    let _sent = answers.send((at, answer));
                 }
                 if dry {
                     heard.checked.push(changes);
@@ -995,6 +1004,37 @@ fn the_name_of_a_room_is_encrypted_after_a_question(cx: &mut TestAppContext) {
     });
     let view = managed(&workspace, cx);
     assert_eq!((view.saving, view.changes, view.problems), (None, 0, 1));
+}
+
+/// While a member's changed identity would hold the name back, encrypting it
+/// asks nothing and changes nothing, and the view says what to do first
+/// (D1144).
+#[gpui::test]
+fn encrypting_the_name_waits_for_a_changed_identity(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    with_labs(&workspace, cx);
+    heard.lock().expect("no thread panicked with it").identity = true;
+    for (encrypted, first) in [
+        (false, "Encrypt the messages alone first"),
+        (true, "in the bar over the room's composer"),
+    ] {
+        let mut now = room(100);
+        now.now.encrypted = encrypted;
+        deliver(&workspace, cx, now);
+        let at = managed(&workspace, cx).at("encrypt_state");
+        select(cx, at);
+        if !encrypted {
+            press(cx, "enter");
+        }
+        press(cx, "ctrl-s");
+        let view = managed(&workspace, cx);
+        assert_eq!((view.saving, view.changes, view.problems), (None, 1, 1));
+        let said = workspace.read_with(cx, |ws, _| ws.manage.said());
+        assert!(said.contains("is not turned on"), "{said}");
+        assert!(said.contains(first), "{said}");
+    }
+    assert!(hear(&heard, |h| h.edited.is_empty()), "nothing was sent");
 }
 
 /// A room whose name is encrypted says so whatever the setting is, does not

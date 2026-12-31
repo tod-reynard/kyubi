@@ -345,7 +345,21 @@ impl Identities {
     /// Why the core holds it back, or [`HeldBack::IdentityUnread`] where a
     /// member's identity, or who the members are, could not be read.
     pub(super) async fn check(&self, what: Outgoing, room: &Room) -> Result<(), HeldBack> {
-        let encryption = encryption(room);
+        self.check_where(what, room, encryption(room)).await
+    }
+
+    /// As [`Self::check`], in a room whose encryption is, or is about to be,
+    /// `encryption`.
+    ///
+    /// # Errors
+    ///
+    /// As those of [`Self::check`].
+    pub(super) async fn check_where(
+        &self,
+        what: Outgoing,
+        room: &Room,
+        encryption: RoomEncryption,
+    ) -> Result<(), HeldBack> {
         // What holds back nothing, whoever is in the room, is not looked at.
         if self.held(what, &[Standing::Broken], encryption).is_none() {
             return Ok(());

@@ -6,6 +6,8 @@
 //! asks about later messages, the invitation carries the answer, its run is
 //! a background task, and a room says who lacks keys.
 
+use gpui::{Modifiers, MouseButton, MouseUpEvent, PlatformInput, ScrollEvent, point, px};
+use kyubi_core::account_state::AccountState;
 use kyubi_core::history_ahead::AfterJoin;
 use kyubi_core::history_share::{Mentions, SameName, ShareYes};
 use kyubi_matrix::account::history_share::ahead::{AheadPlan, AheadRun, AheadStep, LackingKeys};
@@ -16,6 +18,7 @@ use kyubi_settings::groups::{Keymap, KeymapPreset};
 use tokio::sync::mpsc;
 
 use super::super::super::context_menu_tests::{click, drawn};
+use super::super::super::reroute::{For, Next};
 use super::*;
 use crate::accounts::navigator;
 use crate::workspace::{AheadSnap, LackingKeysSnap, invite_actions};
@@ -53,6 +56,12 @@ fn lacks(user: UserKey, name: &str, last_ms: Option<u64>) -> LackingKeys {
 type Went = (Vec<(RoomKey, bool)>, AfterJoin, Vec<(UserKey, u64)>);
 
 impl Window<'_> {
+    /// Draws another frame.
+    fn frame(&mut self) {
+        self.workspace.update(self.cx, |_, cx| cx.notify());
+        self.cx.run_until_parked();
+    }
+
     /// Answers the only question about what invitations of `people` to the
     /// space can share.
     fn plans(&mut self, people: &[UserKey], plans: Vec<AheadPlan>) {
@@ -449,6 +458,106 @@ fn the_account_hears_where_the_user_goes(cx: &mut TestAppContext) {
     w.write();
     w.keys("c");
     assert_eq!(w.asked().visits, [HOME, GARDEN]);
+    assert_eq!(w.asked().gone_from, [HOME]);
+}
+
+/// A click opens a room as the button goes up. A frame that is drawn while it
+/// is down belongs to the room they were in, and the new one counts all the
+/// same (B1429).
+#[gpui::test]
+fn a_room_opened_by_a_click_counts(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.cx.update(|window, _| window.activate_window());
+    w.frame();
+    w.keys("a");
+    assert_eq!(w.asked().visits, [HOME]);
+    // Beside every panel, as the list of rooms is beside a room.
+    let at = point(px(1.), px(1.));
+    w.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    w.frame();
+    // The click opens it before another frame.
+    let up = PlatformInput::MouseUp(MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        ..MouseUpEvent::default()
+    });
+    let workspace = w.workspace.clone();
+    w.cx.update(|window, cx| {
+        let _up = window.dispatch_event(up, cx);
+        workspace.update(cx, |ws, cx| {
+            ws.open_room(0, GARDEN, OpenKind::Target, window, cx);
+        });
+    });
+    w.cx.run_until_parked();
+    assert_eq!(w.asked().visits, [HOME, GARDEN]);
+    assert_eq!(w.asked().gone_from, [HOME]);
+}
+
+/// The wheel and a button count for the room they are used in, and not for one
+/// that is there beside the list that they are used in: whoever sent keys for
+/// it would learn that the user is online (D1107).
+#[gpui::test]
+fn the_mouse_counts_only_in_the_room(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.cx.update(|window, _| window.activate_window());
+    w.frame();
+    let beside = point(px(1.), px(1.));
+    let inside = w.workspace.read_with(w.cx, |ws, _| {
+        let focused = ws.layout.focused_panel();
+        ws.hints
+            .panel_bounds(focused)
+            .expect("it is drawn")
+            .center()
+    });
+    let wheel = |w: &mut Window<'_>, position| {
+        w.cx.simulate_event(ScrollEvent {
+            position,
+            ..ScrollEvent::default()
+        });
+        w.frame();
+    };
+    wheel(&mut w, beside);
+    w.cx.simulate_click(beside, Modifiers::default());
+    w.frame();
+    assert_eq!(w.asked().visits, []);
+    wheel(&mut w, inside);
+    assert_eq!(w.asked().visits, [HOME]);
+}
+
+/// The account hears that the user left as they go to another window or
+/// another profile, whether or not a frame is drawn, and an account that got
+/// another actor hears again where they are (B1428, B1429).
+#[gpui::test]
+fn the_account_hears_that_the_user_left(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.cx.update(|window, _| window.activate_window());
+    w.frame();
+    w.keys("a");
+    w.cx.deactivate_window();
+    assert_eq!(w.asked().gone_from, [HOME]);
+    w.cx.update(|window, _| window.activate_window());
+    w.frame();
+    w.keys("b");
+    assert_eq!(w.asked().visits, [HOME, HOME]);
+
+    w.workspace.update(w.cx, |ws, cx| {
+        let model = ws.accounts.first().expect("one account");
+        let next = Next {
+            why: For::Change,
+            handle: Arc::clone(&model.handle),
+            policy: model.policy,
+            state: AccountState::Starting,
+            enabled: true,
+            held: false,
+            unsaved: false,
+        };
+        ws.take_over(0, next, cx);
+    });
+    w.keys("c");
+    assert_eq!(w.asked().visits, [HOME, HOME, HOME]);
+
+    w.workspace.update_in(w.cx, Workspace::step_back);
+    assert_eq!(w.asked().gone_from, [HOME, HOME]);
 }
 
 impl Window<'_> {

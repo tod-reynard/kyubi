@@ -18615,7 +18615,7 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: the test above, which finds it by chance only.
 - **Fixed by**: this entry's commit: the facts are read once for both.
 
-### B1428. 2026-12-30, a room that opens asks about older messages that are taken once it is gone to, open
+### B1428. 2026-12-30, a room that opens asks about older messages that are taken once it is gone to
 
 - **Found by**: the shell-reviewer, reviewing the fix of B1427, and
   `offers::tests::what_came_with_a_space_invitation_is_taken_when_the_room_opens`
@@ -18634,6 +18634,36 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: a test that opens a room and goes to
   it in the app's order, judged by "an offer that is taken without a
   question is never asked about".
-- **Regression test**: none: the test above goes to the room first since
-  B1427, so that it tests the rest.
-- **Fixed by**: open: "Ask nothing while a room opens" in `TODO.md`.
+- **Regression test**:
+  `what_came_with_a_space_invitation_is_taken_when_the_room_opens`,
+  which goes to the room only after it opened,
+  `a_room_the_user_left_asks_nothing` and
+  `nothing_is_asked_while_the_inviter_is_looked_up`.
+- **Fixed by**: this entry's update, 2026-12-31. The account hears when
+  the user leaves a room too, and asks about an offer that waits for
+  them only while they are there. While the homeserver is asked for the
+  inviter's identity nothing is asked about what that answer decides.
+
+### B1429. 2026-12-31, a room opened with the mouse doesn't count as gone to
+
+- **Found by**: the shell-reviewer, reviewing the fix of B1428.
+- **Where**: `kyubi_ui::workspace::visits`, unverified shell.
+- **What goes wrong**: older messages that come with an invitation to a
+  space are taken once the user goes to the room (D1107). A press
+  counted for the next frame alone, and a click opens a room as the
+  button goes up. Where a frame was drawn while it was down, the press
+  went to the room they were in, and the new one counted only with the
+  next key or click in it. An account that got another actor, after a
+  change of its network settings, say, never heard where the user
+  already was. Until then the notice asked by hand for what should have
+  come by itself.
+- **Since**: the sharing of older messages (D1107), 2026-12-30.
+- **Would have caught it first**: a random walk of the workspace that
+  draws a frame between a button going down and up, judged by "the
+  account knows which room the user is in".
+- **Regression test**: `a_room_opened_by_a_click_counts`,
+  `the_mouse_counts_only_in_the_room` and
+  `the_account_hears_that_the_user_left`.
+- **Fixed by**: this entry's commit: the button going up counts in place
+  of its going down, for the room it is in or the one it opens, and so
+  does the wheel in a room. Another actor is told again.

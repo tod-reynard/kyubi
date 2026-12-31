@@ -26,6 +26,7 @@
 use std::collections::HashMap;
 
 use kyubi_core::identity_change::Outgoing;
+use kyubi_core::notify::RoomEncryption;
 use kyubi_core::send::PrivacyRead;
 use kyubi_core::wrong_account::{Act, ActAnswer, ActRefusal, act_check};
 use matrix_sdk::ruma::RoomId;
@@ -340,6 +341,7 @@ fn asks(command: &Command) -> Asks<'_> {
             ShareCommand::Take { .. }
             | ShareCommand::NotNow { .. }
             | ShareCommand::Visited { .. }
+            | ShareCommand::Left { .. }
             | ShareCommand::AheadRooms { .. }
             | ShareCommand::KeepMissing { .. },
         )
@@ -632,7 +634,9 @@ impl ReadOnly {
     }
 
     /// Refuses a state of `room` that is about to leave encrypted, while a
-    /// member's changed identity holds it back (D1097).
+    /// member's changed identity holds it back (D1097). It is asked too before
+    /// the room's state gets encrypted at all, when the room may not have
+    /// encrypted anything yet (D1144).
     ///
     /// # Errors
     ///
@@ -640,7 +644,10 @@ impl ReadOnly {
     /// read.
     pub(super) async fn check_sealed_state(&self, room: &Room) -> Result<(), HeldBack> {
         match &self.identities {
-            Some(identities) => identities.check(Outgoing::SealedState, room).await,
+            Some(identities) => {
+                let (what, there) = (Outgoing::SealedState, RoomEncryption::Encrypted);
+                identities.check_where(what, room, there).await
+            }
             None => Ok(()),
         }
     }

@@ -1098,6 +1098,7 @@ impl Workspace {
             os_window::refresh(cx);
             if !window.is_window_active() {
                 this.hide_addresses(cx);
+                this.leave_room();
             }
             this.window_activity(window, cx);
             this.see_focused_put_out(window, cx);
@@ -1137,7 +1138,7 @@ impl Workspace {
         let id = window.window_handle().window_id();
         let counted = cx.observe_keystrokes(move |this: &mut Self, event, window, cx| {
             if window.window_handle().window_id() == id {
-                this.visits.press();
+                this.visits.act(true);
                 this.count_ends(event, window, cx);
             }
         });
@@ -4818,6 +4819,7 @@ impl Render for Workspace {
             })
         };
         Self::drag_root(div().id("workspace"), cx)
+            .child(Self::visit_listener(cx.weak_entity()))
             // The digits of a count, wherever no field takes them (D563).
             .on_key_down(cx.listener(|this, event, window, cx| {
                 if this.count_key_down(event, window, cx) {
@@ -4825,7 +4827,6 @@ impl Render for Workspace {
                 }
             }))
             .capture_any_mouse_down(cx.listener(|this, _, _, _| {
-                this.visits.press();
                 this.drop_count();
             }))
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {

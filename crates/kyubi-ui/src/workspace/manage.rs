@@ -50,6 +50,7 @@ use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::moderation::{
     Failure, ModerationCommand, ModerationEvent, Stopper, stopper,
 };
+use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::room_admin::{
     EditAnswer, EditKind, LevelChange, LevelName, Levels, Question, RoomAdmin, RoomChange,
     RoomEdit, Servers, ServersEdit, entry_of, fault_of,
@@ -901,6 +902,14 @@ impl ManageUi {
             .is_some_and(|state| state.saving.is_some())
     }
 
+    /// What the views say at their foot of changes that were not made.
+    #[cfg(test)]
+    pub(super) fn said(&self) -> String {
+        let states = self.panels.values();
+        let said: Vec<_> = states.flat_map(|state| state.problems.clone()).collect();
+        said.join(" ")
+    }
+
     /// The panels this keeps state for, for the workspace walk's check.
     #[cfg(test)]
     pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
@@ -957,9 +966,31 @@ fn answer_text(kind: EditKind, answer: &EditAnswer, admin: &RoomAdmin) -> Option
         EditAnswer::SpoilerTooLong => {
             return Some(format!("{what} is not saved: {SPOILER_TOO_LONG}."));
         }
+        // Nothing was changed, and what is to be done stands in the room.
+        EditAnswer::Failed(Failure::HeldBack(why)) if kind == EditKind::EncryptState => {
+            return Some(format!(
+                "{what} is not turned on: {why}.{}",
+                settle_first(*why, admin)
+            ));
+        }
         EditAnswer::Failed(failure) => failure,
     };
     Some(format!("{what} may not be saved: {why}."))
+}
+
+/// What to do about somebody's identity before a room's state is encrypted
+/// (D1144). A room that encrypts nothing says nothing of identities.
+const fn settle_first(why: HeldBack, admin: &RoomAdmin) -> &'static str {
+    match why {
+        HeldBack::IdentityBroken | HeldBack::VerificationLapsed if admin.now.encrypted => {
+            " Settle that first, in the bar over the room's composer, and save again."
+        }
+        HeldBack::IdentityBroken | HeldBack::VerificationLapsed => {
+            " Encrypt the messages alone first: the room then says whose it is and how to settle \
+             it."
+        }
+        _ => "",
+    }
 }
 
 fn refusal_text(refusal: EditRefusal, everyone: i64, what: &str) -> Option<String> {

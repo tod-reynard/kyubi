@@ -23,7 +23,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use futures_util::{FutureExt as _, Stream, StreamExt as _};
-use kyubi_core::history_ahead::{RoomOpen, Unasked, UnaskedFacts, taken_unasked};
+use kyubi_core::history_ahead::{AcceptedSpace, RoomOpen, Unasked, UnaskedFacts, taken_unasked};
 use kyubi_core::history_share::{
     ArrivalFacts, BundleAnswer, BundledKey, FetchEnd, FreshFacts, InviteTaken, KnownAs, Offer,
     OfferAction, OfferFacts, OfferInput, OfferPhase, OfferRefusal, Offers, SavedOffer,
@@ -199,6 +199,11 @@ impl Waits {
     }
 }
 
+/// How long an offer from whoever invited the account to a space isn't asked
+/// about while the homeserver is asked who they are. The SDK repeats that for
+/// minutes where the homeserver fails.
+const INVITER_WAIT: Duration = Duration::from_secs(30);
+
 /// What the task is told.
 pub(in crate::account) enum Note {
     /// A room's timeline opened.
@@ -232,11 +237,15 @@ pub(in crate::account) enum Note {
     Members,
     /// The user opened a room, or came back to it.
     Visited(RoomKey),
+    /// They are not there any more.
+    Left(RoomKey),
     /// This device joined a room.
     Joined(Joined),
     /// It accepted this person's invitation to a space, whose identity can be
     /// read now.
     Accepted { space: OwnedRoomId, by: OwnedUserId },
+    /// The homeserver takes long to say who that person is.
+    Unanswered { space: OwnedRoomId },
     /// A take that nobody asked for could not begin.
     Over,
 }
@@ -361,6 +370,12 @@ pub(in crate::account) struct Watch {
     /// The offers taken without a question since the user last opened their
     /// rooms, each tried once. Those still under way are not shown.
     unasked: HashMap<u64, Weak<()>>,
+    /// The room the user is in now.
+    there: Option<RoomKey>,
+    /// The spaces to which this device accepted an invitation, and whose, while
+    /// the homeserver is asked for that person's identity. Until then nobody
+    /// knows whether what they offer is taken without a question.
+    accepting: Vec<(OwnedRoomId, OwnedUserId)>,
     work: JoinSet<()>,
 }
 
@@ -397,6 +412,8 @@ impl Watch {
             own: OwnJoinings::default(),
             visited: HashMap::new(),
             unasked: HashMap::new(),
+            there: None,
+            accepting: Vec::new(),
             work: JoinSet::new(),
         }
     }
@@ -698,7 +715,11 @@ impl Watch {
                 self.open.remove(&room);
                 self.visited.remove(&room);
             }
+            Note::Left(room) => {
+                self.there = self.there.filter(|there| *there != room);
+            }
             Note::Visited(room) => {
+                self.there = Some(room);
                 self.visited.insert(room, self.offers.next_key());
                 let of_room = self.offers.offers().iter().filter(|o| o.room == room.0);
                 let of_room: HashSet<u64> = of_room.map(|offer| offer.key).collect();
@@ -707,7 +728,9 @@ impl Watch {
                 });
             }
             Note::Joined(joined) => self.own_joined(&joined).await,
+            Note::Unanswered { space } => self.accepting.retain(|(of, _)| *of != space),
             Note::Accepted { space, by } => {
+                self.accepting.retain(|(of, _)| *of != space);
                 if let Some(identity) = self.reader.identity_key(&by).await {
                     self.own.accepted(space, by, identity);
                     self.write_own().await;
@@ -991,8 +1014,8 @@ impl Watch {
             // Read once for both: what is learned between the two would show a
             // question about an offer that is taken without one (B1427).
             let facts = self.fresh(room).await;
-            self.take_unasked(room, &facts).await;
-            self.show(room, &facts).await;
+            let coming = self.take_unasked(room, &facts).await;
+            self.show(room, &facts, &coming).await;
         }
     }
 
@@ -1129,20 +1152,35 @@ impl Watch {
         let space = joined.room.clone();
         let reader = self.reader.clone();
         let notify = self.notify.clone();
+        self.accepting.push((space.clone(), by.clone()));
         self.start(async move {
+            {
+                let mut asked = std::pin::pin!(reader.ask_for_devices(&by));
+                let answer = tokio::time::timeout(INVITER_WAIT, asked.as_mut()).await;
+                if answer.is_err() {
+                    let space = space.clone();
+                    let _ended = notify.send(Note::Unanswered { space });
+                    let _asked = asked.await;
+                }
+            }
             // Without an answer the identity the store has counts, if any.
-            let _asked = reader.ask_for_devices(&by).await;
             let _ended = notify.send(Note::Accepted { space, by });
         });
     }
 
     /// Takes the offers of an open room that came with an invitation to a
-    /// space (D1107), as the core says.
-    async fn take_unasked(&mut self, room: RoomKey, facts: &[FreshFacts]) {
+    /// space (D1107), as the core says. Gives those that nobody is to be asked
+    /// about now (B1428): what will be taken once the user is in the room, as
+    /// long as they aren't, and what may be once the homeserver has said who
+    /// invited the account to the space.
+    async fn take_unasked(&mut self, room: RoomKey, facts: &[FreshFacts]) -> HashSet<u64> {
+        let mut coming = HashSet::new();
+        let there = self.there == Some(room);
+        // One that was tried and failed is asked about while they are there.
         let of_room = self.offers.offers().iter().filter(|offer| {
             offer.room == room.0
                 && matches!(offer.phase, OfferPhase::Waiting)
-                && !self.unasked.contains_key(&offer.key)
+                && !(there && self.unasked.contains_key(&offer.key))
         });
         let offers: Vec<Offer> = of_room.copied().collect();
         for offer in offers {
@@ -1153,10 +1191,10 @@ impl Watch {
                 continue;
             };
             let Some(own) = self.own.own(&id) else {
-                return;
+                return coming;
             };
             let Some(known) = self.reader.client.get_room(&id) else {
-                return;
+                return coming;
             };
             let key = self.reader.identity_key(&sender).await;
             let open = match self.visited.get(&room) {
@@ -1170,16 +1208,39 @@ impl Watch {
                 invited_to_room: Some(own.1),
                 open,
             };
-            let accepted =
-                self.own
-                    .for_core(&self.reader.client, &self.reader.keys, key.as_deref(), 0);
-            let door = door(&self.reader, &known);
-            if let Unasked::Take(shown_as) = taken_unasked(&offer, &facts, &door, &accepted) {
-                let (waits, under_way) = Waits::unasked();
-                self.unasked.insert(offer.key, under_way);
-                self.ask_for_devices(offer.key, shown_as, waits);
+            let (reader, own) = (&self.reader, &self.own);
+            let mut accepted = own.for_core(&reader.client, &reader.keys, key.as_deref(), 0);
+            let door = door(reader, &known);
+            match taken_unasked(&offer, &facts, &door, &accepted) {
+                Unasked::Take(shown_as) if !self.unasked.contains_key(&offer.key) => {
+                    let (waits, under_way) = Waits::unasked();
+                    self.unasked.insert(offer.key, under_way);
+                    self.ask_for_devices(offer.key, shown_as, waits);
+                }
+                Unasked::Take(_) | Unasked::WhenOpened if !there => {
+                    coming.insert(offer.key);
+                }
+                Unasked::Take(_) | Unasked::WhenOpened => {}
+                Unasked::Ask => {
+                    // As it is if the inviter turns out to be who sends this.
+                    let asked = self.accepting.iter().filter(|(_, by)| *by == sender);
+                    accepted.extend(asked.map(|(space, _)| AcceptedSpace {
+                        space: reader.keys.room(space).0,
+                        by: offer.sender,
+                        identity: 0,
+                        still_in: true,
+                    }));
+                    let facts = UnaskedFacts {
+                        key: Some(0),
+                        ..facts
+                    };
+                    if taken_unasked(&offer, &facts, &door, &accepted) != Unasked::Ask {
+                        coming.insert(offer.key);
+                    }
+                }
             }
         }
+        coming
     }
 
     /// Whether an offer is being taken without a question.
@@ -1212,12 +1273,13 @@ impl Watch {
         facts
     }
 
-    /// Tells the window what an open room shows, where that changed.
-    async fn show(&mut self, room: RoomKey, facts: &[FreshFacts]) {
+    /// Tells the window what an open room shows, where that changed: nothing of
+    /// what is `coming` by itself.
+    async fn show(&mut self, room: RoomKey, facts: &[FreshFacts], coming: &HashSet<u64>) {
         let mut shown = Vec::new();
         for offered in self.offers.shown(room.0, facts) {
             let offer = offered.offer;
-            if self.goes_by_itself(offer.key) {
+            if self.goes_by_itself(offer.key) || coming.contains(&offer.key) {
                 continue;
             }
             let Some((id, sender)) = self.ids(offer.room, offer.sender) else {

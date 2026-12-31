@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use kyubi_core::attachment::NameMode;
 use kyubi_core::identity_change::{Answer, Outgoing, Seen};
+use kyubi_core::moderation::{History, Warning};
 use matrix_sdk::ruma::events::room::member::RoomMemberEvent;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
@@ -33,12 +34,14 @@ use crate::account::crypto::{CryptoError, CryptoOutcome};
 use crate::account::edits::{Change, ChangeMessage, Place};
 use crate::account::image_packs::{PackImage, Stated};
 use crate::account::mentions::DraftText;
+use crate::account::moderation::{Failure, stopper};
 use crate::account::pins::PinCommand;
 use crate::account::poll_start::AnswerRef;
 use crate::account::polls::{NewPollKind, PollCommand, PollNames};
 use crate::account::previews::PreviewKey;
 use crate::account::read_only::{HeldBack, ReadOnly};
 use crate::account::resend_state::Parts;
+use crate::account::room_admin::{EditAnswer, Question, RoomChange, RoomEdit, run_edits};
 use crate::account::rows::{Keys, RoomKey, RowKey};
 use crate::account::send_as::{SendAs, Target};
 use crate::account::state_writes::{Seals, StateError, send_state};
@@ -158,6 +161,12 @@ impl Pair {
         ];
         let members = self.server.mock_get_members();
         members.ok(both.into()).mount().await;
+        self.takes_state().await;
+        room
+    }
+
+    /// The homeserver takes the state that is sent to it.
+    async fn takes_state(&self) {
         // The room's key goes to Bob's device first.
         for (path, answer) in [
             ("/state/", json!({ "event_id": "$sent" })),
@@ -169,7 +178,15 @@ impl Pair {
                 .mount(self.server.server())
                 .await;
         }
-        room
+    }
+
+    /// The homeserver answers a question about the room's state.
+    async fn says_of_state(&self, path: &str, answer: ResponseTemplate) {
+        Mock::given(path_regex(path))
+            .and(method("GET"))
+            .respond_with(answer)
+            .mount(self.server.server())
+            .await;
     }
 
     /// Alice's account starts following identities, with the room open.
@@ -682,6 +699,109 @@ async fn a_state_that_leaves_encrypted_is_held_back() {
         states(server).await,
         ["m.room.power_levels", "m.room.encrypted"]
     );
+}
+
+/// Encrypting a room's name and topic can't be taken back, and they go out
+/// again right after it. While they would be held back nothing is changed and
+/// nothing asked, in a dry run and in a room that encrypts nothing yet too
+/// (D1144, Q1346).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_is_not_to_be_encrypted_while_it_would_be_held_back() {
+    for encrypted in [true, false] {
+        let pair = Pair::new(encrypted).await;
+        let own = pair.alice.user_id().expect("signed in");
+        let ok = |body: Value| ResponseTemplate::new(200).set_body_json(body);
+        let levels = json!({ "users": { own.to_string(): 100 } });
+        pair.says_of_state(r"/state/m\.room\.power_levels/", ok(levels))
+            .await;
+        let now = if encrypted {
+            ok(json!({ "algorithm": "m.megolm.v1.aes-sha2" }))
+        } else {
+            let none = json!({ "errcode": "M_NOT_FOUND", "error": "none" });
+            ResponseTemplate::new(404).set_body_json(none)
+        };
+        pair.says_of_state(r"/state/m\.room\.encryption/", now)
+            .await;
+        let history = json!({ "history_visibility": "shared" });
+        pair.says_of_state(r"/state/m\.room\.history_visibility/", ok(history))
+            .await;
+        let name = json!([{
+            "type": "m.room.name",
+            "state_key": "",
+            "event_id": "$name:hs.test",
+            "room_id": tea(),
+            "sender": own,
+            "origin_server_ts": 2,
+            "content": { "name": "Tea" },
+        }]);
+        pair.says_of_state("/state$", ok(name)).await;
+        pair.takes_state().await;
+        let f = EventFactory::new().room(tea());
+        let both = [
+            f.member(own).sender(own).into_raw(),
+            f.member(pair.bob()).sender(pair.bob()).into_raw(),
+        ];
+        let members = pair.server.mock_get_members();
+        members.ok(both.into()).mount().await;
+        pair.verify().await;
+        pair.bob_resets().await;
+        let mut rig = pair.start(SendTo::AllDevices);
+        let question = Question::Setting(Warning::CannotUndo);
+
+        let held = EditAnswer::Failed(Failure::HeldBack(HeldBack::IdentityBroken));
+        for (agreed, dry) in [(None, true), (None, false), (Some(&question), false)] {
+            let answers = turned_on(&pair, &rig, agreed, dry).await;
+            assert_eq!(answers[0], held, "encrypted {encrypted}, dry {dry}");
+            // What was to be saved with it doesn't go out alone.
+            let other = if dry { &EditAnswer::Ready } else { &held };
+            assert_eq!(&answers[1], other, "encrypted {encrypted}, dry {dry}");
+        }
+        assert_eq!(states(&pair.server).await, [""; 0]);
+        if !encrypted {
+            continue;
+        }
+
+        let seen = rig.about_bob(IdentityChange::Broken, true).await;
+        rig.goes_on(pair.bob(), seen).await;
+        let asks = turned_on(&pair, &rig, None, true).await;
+        assert_eq!(asks[0], EditAnswer::Asks(question.clone()));
+        let answers = turned_on(&pair, &rig, Some(&question), false).await;
+        assert_eq!(answers, [EditAnswer::Done, EditAnswer::Done]);
+        assert_eq!(
+            states(&pair.server).await,
+            [
+                "m.room.encryption",
+                "m.room.encrypted",
+                "m.room.history_visibility"
+            ]
+        );
+    }
+}
+
+/// What comes of encrypting the name and the topic of `!tea`, and of another
+/// change that is saved with it.
+async fn turned_on(
+    pair: &Pair,
+    rig: &Rig,
+    agreed: Option<&Question>,
+    dry: bool,
+) -> Vec<EditAnswer> {
+    let room = rig.keys.room(tea());
+    let edits = [
+        (RoomEdit::EncryptState, agreed.cloned()),
+        (RoomEdit::History(History::Joined), None),
+    ];
+    let changes = edits.map(|(edit, agreed)| RoomChange { room, edit, agreed });
+    let (answers, mut heard) = mpsc::unbounded_channel();
+    let (_stopper, stop) = stopper();
+    let gate = rig.gate(pair);
+    run_edits(&pair.alice, &rig.keys, &gate, &changes, dry, stop, &answers).await;
+    drop(answers);
+    let mut all = Vec::new();
+    while let Some((_, answer)) = heard.recv().await {
+        all.push(answer);
+    }
+    all
 }
 
 /// Whoever the user has invited waits for the room's state for as long as it

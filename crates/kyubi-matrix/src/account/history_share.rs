@@ -223,6 +223,13 @@ pub enum HistoryCommand {
         /// The room.
         room: RoomKey,
     },
+    /// The user went elsewhere: to another room or place, or to another
+    /// window. An offer that is taken as soon as they are back isn't asked
+    /// about meanwhile (B1428).
+    Left {
+        /// The room.
+        room: RoomKey,
+    },
     /// Which rooms' history an invitation of these people to these spaces can
     /// share ahead (D1104). Asks the homeserver for the people's identities.
     AheadRooms {
@@ -250,6 +257,7 @@ impl std::fmt::Debug for HistoryCommand {
             Self::Take { .. } => "Take",
             Self::NotNow { .. } => "NotNow",
             Self::Visited { .. } => "Visited",
+            Self::Left { .. } => "Left",
             Self::AheadRooms { .. } => "AheadRooms",
             Self::KeepMissing { .. } => "KeepMissing",
         })
@@ -1024,6 +1032,7 @@ impl History {
             }
             HistoryCommand::NotNow { key } => self.note(Note::NotNow { key }),
             HistoryCommand::Visited { room } => self.note(Note::Visited(room)),
+            HistoryCommand::Left { room } => self.note(Note::Left(room)),
             HistoryCommand::AheadRooms {
                 spaces,
                 people,

@@ -1511,6 +1511,13 @@ impl Change<'_> {
             now,
             agreed,
         );
+        // The name and the topic go out again right after the flag, which can't
+        // be taken back. Where they would be held back, nothing is changed, and
+        // the user isn't asked first (D1144).
+        if matches!(edit, RoomEdit::EncryptState) && !matches!(step, EditStep::Refuse(_)) {
+            let held = self.read_only.check_sealed_state(self.room).await;
+            held.map_err(|why| EditAnswer::Failed(why.into()))?;
+        }
         let permit = match step {
             EditStep::Refuse(refusal) => return Err(EditAnswer::Refused(refusal)),
             EditStep::Ask(warning) => return Err(EditAnswer::Asks(Question::Setting(warning))),
@@ -1772,10 +1779,15 @@ pub async fn run_edits(
 ) {
     // The rooms whose state was to be encrypted and is not.
     let mut open = BTreeSet::new();
+    // Those whose state is not to be encrypted now, and why. The user agreed to
+    // the changes together, and may have meant to open the room only encrypted.
+    let mut held = BTreeMap::new();
     for (at, change) in order(changes) {
         let sealed = matches!(change.edit, RoomEdit::Name(_) | RoomEdit::Topic(_));
         let answer = if stop.asked() {
             EditAnswer::Failed(Failure::Stopped)
+        } else if let Some(why) = held.get(&change.room) {
+            EditAnswer::Failed(Failure::HeldBack(*why))
         } else if sealed && open.contains(&change.room) {
             // The user meant it to be encrypted.
             EditAnswer::Failed(Failure::NotEncrypted)
@@ -1792,6 +1804,9 @@ pub async fn run_edits(
             )
         {
             open.insert(change.room);
+            if let EditAnswer::Failed(Failure::HeldBack(why)) = answer {
+                held.insert(change.room, why);
+            }
         }
         if !dry {
             log_events::ended!(

@@ -3055,8 +3055,10 @@ its key. Nothing is fetched before the user opens the room, so that a
 bundle which comes later does not tell its sender that the account is
 online. One that comes while the room is open is taken by itself within
 an hour of the joining, which has just told as much; after that it waits
-until the user opens the room again, or takes it by hand. Everything
-else stays an offer.
+until the user opens the room again, or takes it by hand. While the user
+isn't in the room, open or not, it shows no notice about such a bundle:
+it would ask about something that is taken as soon as they are back.
+Everything else stays an offer.
 
 #### What a message read with a shared key says
 
