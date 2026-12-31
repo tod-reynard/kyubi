@@ -50,12 +50,15 @@
 //! automation session withholds from the operating system and counts.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher as _, RandomState};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Global, SharedString, Subscription, SystemNotification, Task, Window};
 use kyubi_core::layout::AcctRef;
 use kyubi_core::notify::{AccountCounts, DoNotDisturb, badge_total, dnd_holds};
-use kyubi_core::notify::{AccountNames, EventFacts, SharedEvent, Shown, TitleReader, posted_text};
+use kyubi_core::notify::{
+    AccountNames, EventFacts, SharedEvent, Shown, TitleReader, handed_over, posted_text,
+};
 use kyubi_core::quiet::on_screen::unless_seen;
 use kyubi_core::quiet::{Outcome, QuietAnswer, QuietFacts, Reason, decide_with_quiet};
 use kyubi_matrix::account::notify::NotifyFacts;
@@ -88,6 +91,12 @@ pub(super) struct Notifier {
     /// The message each posted notification is of, by its number, in the
     /// account it opens in.
     opens: HashMap<u64, Target>,
+    /// What each posted notification says beside its accounts, by its number:
+    /// a hash of the sender, the text and the room, so that no message is kept
+    /// here.
+    said: HashMap<u64, u64>,
+    /// What these are hashed with.
+    hashes: RandomState,
     /// The numbers of the notifications that open a room's requests to join
     /// and not its messages (D742).
     requests: HashSet<u64>,
@@ -188,6 +197,9 @@ impl Notifier {
         let posted = posted_text(&notification, &named, TitleReader::Desktop);
         let noted = posted_text(&notification, &named, TitleReader::Snapshot);
         self.latest_text = Some((noted.title, noted.body));
+        let says =
+            self.hashes
+                .hash_one((notification.sender, notification.text, notification.room));
         self.shown.push(notification.record);
         let number = self.number(facts.event);
         self.opens.insert(
@@ -204,11 +216,15 @@ impl Notifier {
         // of it first (D831).
         crate::taskbar::notified(!merges, cx);
         let tag = notify::tag(window, profile, number);
-        if merges && !notify::REPLACES {
-            // The first account's notification of this event stays the only
-            // one: a second would stand beside it (bug B269).
+        // The first account's notification of this event stays the only one
+        // where a second would stand beside it (bug B269), and where a second
+        // would say the same: the desktop shows one that takes another's place
+        // as if it were new (bug B1432, NT-31).
+        let same = self.said.get(&number) == Some(&says);
+        if !handed_over(merges, notify::REPLACES, same) {
             return Some(Ok((tag, number)));
         }
+        self.said.insert(number, says);
         notify::post(
             SystemNotification {
                 tag: tag.clone(),
@@ -568,8 +584,8 @@ impl Workspace {
     }
 
     /// The core's `badge_total` over the window's accounts: each account's
-    /// highlights, as its room list counts them, without its muted rooms
-    /// (D501), and whether it is muted for a while (D340).
+    /// number, as its room list counts it, without its muted rooms
+    /// (D1145), and whether it is muted for a while (D340).
     pub(super) fn badge(&self) -> u64 {
         let counts: Vec<AccountCounts> = (0..self.accounts.len())
             .map(|account| self.quiet_counts(account))
@@ -705,11 +721,10 @@ mod tests {
         }
     }
 
-    /// One account's notification is titled with its user ID; one that two
-    /// accounts share names them by their labels, so that no single record
-    /// says both IDs are one person's (D96). What the snapshot gives never
-    /// has an ID. Where the desktop cannot replace a notification, the
-    /// first one stays, with its one ID (B269).
+    /// One account's notification is titled with its user ID, and stays as it
+    /// is when another account receives the event and would say the same
+    /// (B1432). So no single record says both IDs are one person's (D96).
+    /// What the snapshot gives never has an ID.
     #[gpui::test]
     fn a_shared_notification_does_not_tie_two_user_ids(cx: &mut TestAppContext) {
         identity(cx);
@@ -718,22 +733,18 @@ mod tests {
             drawn: Some(format!("@user{index}:hs.invalid")),
             label: Some(format!("Account {}", index + 1)),
         };
-        let shared = if crate::notify::REPLACES {
-            "Account 1, Account 2"
-        } else {
-            "@user0:hs.invalid"
-        };
-        for (account, title) in [(0, "@user0:hs.invalid"), (1, shared)] {
+        for account in [0, 1] {
             cx.update(|cx| {
                 let facts = facts(7, ContentLevel::Generic);
                 let _posted = notifier.post((1, 0), account, &facts, (&LOUD, UNSEEN), &names, cx);
             });
             let delivered = cx.delivered_system_notifications();
             assert_eq!(delivered.len(), 1);
-            assert_eq!(delivered[0].title.as_ref(), title);
+            assert_eq!(delivered[0].title.as_ref(), "@user0:hs.invalid");
             let (noted, _) = notifier.latest_text().expect("one was posted");
             assert!(!noted.contains('@'), "{noted}");
         }
+        assert_eq!(cx.shown_system_notifications().len(), 1, "it pops up once");
     }
 
     fn post(cx: &mut TestAppContext, notifier: &mut Notifier, account: usize, facts: &NotifyFacts) {
@@ -766,9 +777,8 @@ mod tests {
         assert_eq!(cx.shown_system_notifications().len(), 0);
         assert_eq!(cx.delivered_system_notifications().len(), 0);
         let counts = cx.update(|cx| crate::notify::counts(cx));
-        // The second account's is a merge.
-        let withheld = if crate::notify::REPLACES { 2 } else { 1 };
-        assert_eq!(counts, (crate::notify::Delivery::Withheld, 0, withheld));
+        // The second account's says the same as the first's.
+        assert_eq!(counts, (crate::notify::Delivery::Withheld, 0, 1));
         // The records are kept: the latest still opens its room.
         let latest = notifier.opens(None).expect("the latest opens");
         assert_eq!((latest.account, latest.room), (0, RoomKey(10)));

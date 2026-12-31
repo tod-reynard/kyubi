@@ -10015,7 +10015,7 @@ notification and were not in the inbox (B376).
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
 
-### D433. The inbox lists messages, by what would have notified (accepted; the choices listed as proposed are proposed)
+### D433. The inbox lists messages, by what would have notified (accepted; the choices listed as proposed are proposed; which rooms not looked through are listed amended by D1145)
 
 The owner asked on 2026-12-23 for three changes to the inbox of
 [D430](#decision-records): it lists the single messages that would have
@@ -11689,7 +11689,7 @@ of a second system of defaults; and the levels are read for each
 message, so a room that joins a space tomorrow has the space's level
 without anything being written for it.
 
-### D501. A dot says that something is unread, a number counts mentions and keywords (accepted; the choices listed as proposed are proposed)
+### D501. A dot says that something is unread, a number counts mentions and keywords (accepted; the choices listed as proposed are proposed; what the number counts superseded by D1145 on 2026-12-31)
 
 The owner asked on 2026-12-23 for the marks of another client, on the
 space rail and in the room list.
@@ -20151,6 +20151,48 @@ to hide.
   if they share no encrypted room. Then the account learns of it when
   the room's first key is sent, and the name is held back after the
   flag.
+
+### D1145. A number counts what notifies, and the inbox lists nothing else (accepted; the choices listed as proposed are proposed)
+
+2026-12-31, the owner's request. A direct message at `all` showed a dot
+where the taskbar and the inbox counted it, and the inbox was full of
+rooms that only might have older messages. The numbers, the inbox and
+the notifications now follow one rule: the room's level (D500), whatever
+`notifications.enabled` says. This supersedes what D501 lets the number
+count, and amends D433 and D434.
+
+- **A room's number** counts the messages that notify there: every
+  unread one at `all`, the mentions and keywords at `mentions` and
+  `quiet`, none at `mute`. It has the mentions' colour while one of them
+  is a mention, and the plain one otherwise. A dot stands for anything
+  else unread, as before. Folded spaces, the tabs of panels, the rail's
+  spaces and accounts add these numbers up, each room once. The taskbar
+  has counted so since D830.
+- **It is kyubi's count and not the homeserver's**, which goes by push
+  rules that know nothing of kyubi's levels. At `all` it holds the few
+  messages that D830 says do not notify.
+- **A room that was not looked through** (D434) is in the inbox only
+  where its account counts something there that notifies, and under
+  "Mentions" only where it counts a mention. That older messages may
+  wait is so of nearly every room after a start, and no news.
+- **A thread's tab** has the number the thread's own rules give it
+  (`threads.notify`, D53), at a room's level `all` too now.
+- **The limit is said once**: where the list is empty and rooms were not
+  looked through, it says "Nothing unread as far back as Kyubi has
+  looked" (**proposed**).
+- **What can be missed**: a keyword whose push rule does not highlight
+  is no mention in matrix-sdk's count. One from before the start, in a
+  room that was not looked through, is in no number and not in the
+  inbox.
+- **One pop-up for each message.** Where a second account of the profile
+  receives a message, its notification took the first one's place, and
+  Windows shows that as a new one. It now does so only where it says
+  something else than the first, which is where the second account's
+  settings let it say less, and then names both accounts. Otherwise it
+  goes on naming the first alone. The snapshot always names both.
+
+What is left is in the plan
+[Notifications and the inbox](plans/notifications-and-inbox.md).
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

@@ -24,7 +24,7 @@ use jiff::civil::{Date, Weekday};
 use jiff::{Timestamp, tz::TimeZone};
 use kyubi_core::layout::PanelId;
 use kyubi_core::levels::everyone::RoomMentions;
-use kyubi_core::levels::{Level, level_marks, total_marks};
+use kyubi_core::levels::{Level, level_marks, notifying, total_marks};
 use kyubi_core::membership::offers;
 use kyubi_core::message_search::{Day, Narrowing, Stretch};
 use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge, thread_badge};
@@ -238,16 +238,19 @@ pub(super) fn entry_badge(model: &AccountModel, entry: &RoomEntry) -> RoomBadge 
     level_marks(level_of(model, entry.room), counted(Some((model, entry))))
 }
 
-/// What the room list counts as unread in `entry`, before the room's level;
-/// nothing for a room it does not list. Its mentions are those that `@room`
+/// What the room list counts as unread in `entry`, and what of it notifies at
+/// the room's level (D1145): the homeserver's own count of that rests on its
+/// push rules, which know nothing of kyubi's levels. Nothing for a room it
+/// does not list. Its mentions are those that `@room`
 /// counts as for the account (D506).
 pub(super) fn counted(listed: Option<(&AccountModel, &RoomEntry)>) -> RoomBadge {
     listed.map_or(NOTHING, |(model, entry)| {
+        let mentions = model.mentions_in(entry);
         room_badge(
             UnreadCounts {
                 messages: entry.messages,
-                notifications: entry.notifications,
-                mentions: model.mentions_in(entry),
+                notifications: notifying(level_of(model, entry.room), entry.messages, mentions),
+                mentions,
             },
             &[],
         )
@@ -266,10 +269,20 @@ pub(super) fn entry_marks(model: &AccountModel, entry: &RoomEntry) -> RoomBadge 
 
 /// What marks of a room or a space say, for a label and a snapshot.
 pub(super) fn marks_text(badge: RoomBadge) -> String {
-    match (badge.mentions, badge.unread) {
-        (0, false) => "nothing unread".to_owned(),
-        (0, true) => "unread".to_owned(),
-        (count, _) => super::threads::mentions_text(count),
+    let mentions = badge.mentions;
+    if badge.count > mentions {
+        let mut text = format!("{} unread", badge.count);
+        if mentions > 0 {
+            text.push_str(", ");
+            text.push_str(&super::threads::mentions_text(mentions));
+        }
+        text
+    } else if mentions > 0 {
+        super::threads::mentions_text(mentions)
+    } else if badge.unread {
+        "unread".to_owned()
+    } else {
+        "nothing unread".to_owned()
     }
 }
 
@@ -573,8 +586,8 @@ mod tests {
         }
     }
 
-    /// NL-4 and D501: at each level, the number is that of the mentions, and
-    /// the dot stands for anything else unread. Before the account has
+    /// NL-4 and D1145: the number is that of the messages that notify at each
+    /// level, and the dot stands for anything else unread. Before the account has
     /// reported a level the room is marked as at the default one.
     #[test]
     fn an_entry_is_marked_by_its_level() {
@@ -584,7 +597,7 @@ mod tests {
         let active = entry(2, 2, 0);
         let cases = [
             (None, [(false, 0), (true, 1), (true, 0)]),
-            (Some(Level::All), [(false, 0), (true, 1), (true, 0)]),
+            (Some(Level::All), [(false, 0), (true, 7), (true, 2)]),
             (Some(Level::Mentions), [(false, 0), (true, 1), (true, 0)]),
             (Some(Level::Quiet), [(false, 0), (true, 1), (false, 0)]),
             (Some(Level::Mute), [(false, 0), (false, 0), (false, 0)]),
@@ -599,7 +612,6 @@ mod tests {
                 .collect();
             let marks = [&read, &busy, &active].map(|entry| {
                 let badge = entry_badge(&model, entry);
-                assert_eq!(badge.count, badge.mentions);
                 (badge.unread, badge.count)
             });
             assert_eq!(marks, expected);
@@ -611,6 +623,15 @@ mod tests {
         assert_eq!(label(&read), "general, nothing unread, as work");
         assert_eq!(label(&busy), "general, 1 mention, as work");
         assert_eq!(label(&active), "general, unread, as work");
+        let says = |count, mentions| {
+            super::marks_text(super::RoomBadge {
+                unread: true,
+                count,
+                mentions,
+            })
+        };
+        assert_eq!(says(7, 1), "7 unread, 1 mention");
+        assert_eq!(says(2, 0), "2 unread");
     }
 
     /// An invitation has its dot in a total whatever its level.

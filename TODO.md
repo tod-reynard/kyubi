@@ -7052,6 +7052,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       changed meanwhile, and the Matrix part runs in the background
       tasks view.
 
+- [ ] Finish the notifications and the inbox
+      ([plan](docs/plans/notifications-and-inbox.md), proposed
+      2026-12-31; its first part is built as D1145). *Problem:* the
+      account rail shows no unread mark, the inbox doesn't say which
+      rooms it has not looked through, bans stand among messages,
+      invitations never notify, and a message that several accounts
+      receive has to be read in each. *Outcome:* the plan's five steps,
+      each landed by itself. Done when each step's own condition in the
+      plan holds and its questions have answers.
+
 - [ ] What acting on several rooms still lacks
       ([plan](docs/plans/several-rooms-at-once.md), D1020, D1021).
       *Problem:* the page has no line for the banned servers, a finished

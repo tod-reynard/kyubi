@@ -11644,3 +11644,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both mended. The match is there so that a new command
   can't pass unseen, and did its work.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-31, a test names a type that only the module has, slip
+
+- **Check**: `check.yml` and `on-ci.yml`, runs 52995783638, 52995786270
+  and 52996597415.
+- **Change under test**: numbers that follow the room's level (D1145).
+- **What failed**: the tests of `labels.rs` name `RoomBadge`, which the
+  module imports and its `tests` module does not.
+- **Cause**: nothing compiles on the machine where it was written. The
+  third run started before the first two had been read.
+- **Bug**: none.
+- **Follow-up**: mended.
+- **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2026-12-31, two tests that hold the old numbers, slip
+
+- **Check**: the interface tests on `on-ci.yml`, run 52996960182, and
+  `test-ui` of `ci.yml`, run 52996958556.
+- **Change under test**: the same.
+- **What failed**: `a_tab_says_what_is_unread_in_its_room` wants the dot
+  at `all` that D1145 makes a number, and
+  `an_automation_session_posts_nothing` counted a notification from
+  before the session chose to withhold them.
+- **Cause**: the first was not looked for, the second miscounted when
+  the change to it was made.
+- **Bug**: none.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6 in T3 Code.

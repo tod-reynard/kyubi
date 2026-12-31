@@ -40,6 +40,7 @@ use kyubi_core::quiet::{
     counted_highlights, keep_outcome, mute_for, mute_holds, next_end, room_outlook, why_message,
 };
 use kyubi_core::taskbar::{RoomUnread, profile_total};
+use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::levels::LEVEL;
 use kyubi_matrix::account::quiet::{
@@ -437,10 +438,19 @@ impl Workspace {
         })
     }
 
-    /// Account `account`'s part of the profile's total: the mentions its
-    /// rooms show (D501) without the muted ones (QT-7), and whether the account
+    /// Account `account`'s part of the profile's total: the numbers its
+    /// rooms show (D1145) without the muted ones (QT-7), and whether the account
     /// is muted for a while.
     pub(super) fn quiet_counts(&self, account: usize) -> AccountCounts {
+        self.quiet_counts_of(account, |badge| badge.count)
+    }
+
+    /// [`Self::quiet_counts`] of the mentions among them alone.
+    pub(super) fn quiet_mentions(&self, account: usize) -> AccountCounts {
+        self.quiet_counts_of(account, |badge| badge.mentions)
+    }
+
+    fn quiet_counts_of(&self, account: usize, number: fn(RoomBadge) -> u64) -> AccountCounts {
         let looked = self.quiet.looked;
         let Some(model) = self.accounts.get(account) else {
             return notifier::account_counts(std::iter::empty(), false);
@@ -449,7 +459,7 @@ impl Workspace {
             .rooms
             .iter()
             .map(|entry| RoomCount {
-                highlights: labels::entry_badge(model, entry).mentions,
+                highlights: number(labels::entry_badge(model, entry)),
                 mute: self.mute_of(Subject {
                     account,
                     room: Some(entry.room),

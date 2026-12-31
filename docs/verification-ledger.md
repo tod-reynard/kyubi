@@ -89202,3 +89202,78 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and what section 155 lists.
 
 - **Notes**: none.
+
+### 2026-12-31, Numbers and the inbox follow what notifies, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-4 and NL-5, changed: the number under `all` is that of every
+  message that notifies, and a sum has the mentions beside it.
+  [110. The inbox](verification.md#110-the-inbox), IB-6 and IB-7,
+  changed: a room that was not looked through has a group only where its
+  account counts something that notifies, and under `Mentions` a mention
+  (B1431). Component 10, NT-31, new: what of a merged notification is
+  handed to the desktop (B1432). All for D1145.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in T3 Code, one session. The roles of D71 were not
+  split: the clauses changed are few and their proofs were there.
+
+- **Size**: about 250 changed lines in `levels.rs`, `inbox.rs`,
+  `inbox/scan.rs`, `inbox/cases.rs` and `notify.rs`, comments included.
+
+- **Effort**: one session. The first run that ended (`check-verus`,
+  `--no-cheating`) gave 14,739 verified and 1 error, in
+  `lemma_ib4_the_counts_have_no_say`: it said that no count makes a room
+  unread, which D1145 changes for a room that was not looked through.
+  The lemma says so now. The second run, of 11 minutes: 14,740 verified,
+  0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `level_marks`,
+  `total_marks`, `space_row`, `inbox_groups`, `takes_receipt` and
+  `handed_over`; the values of NL-4, NL-5, IB-6 and IB-7. That
+  `count == mentions` became `count >= mentions` in three functions is
+  the change itself: `level_marks` says for each level which number it
+  is.
+
+- **Mutants**: none run.
+
+- **Second check**: the view tests `an_entry_is_marked_by_its_level`,
+  `a_room_that_may_have_older_messages_is_not_listed_for_that` and
+  `a_shared_notification_does_not_tie_two_user_ids`. The property test
+  that joins levels, numbers and the inbox is the first step of
+  [the plan](plans/notifications-and-inbox.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2` at `high`, as the verus-auditor,
+  the same day. It found no wrong rule, and:
+  1. The values of IB-6 and IB-7 had no room with unread messages of
+     which none notifies, the case of B1431. Added to IB-6's.
+  2. The shell decided whether a merged notification goes out. That is
+     NT-31 now. It also kept the text of each notification to compare
+     it, and keeps a hash now.
+  3. Before an account has told its levels, the inbox goes by the push
+     rules and the numbers by `mentions`; and the test of the inbox ran
+     only so. The test tells levels now. The difference, which lasts a
+     moment, is in the plan.
+  4. A thread's tab has its thread's own count at `all`: D1145 says so
+     now.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell counts, and that it gives NL-6's
+  number to `room_badge`.
+
+- **Notes**: none.

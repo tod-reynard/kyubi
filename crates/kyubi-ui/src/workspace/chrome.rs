@@ -852,7 +852,10 @@ impl Workspace {
     ) -> Option<gpui::Div> {
         if marks.count > 0 {
             let name = format!("{of}-count");
-            return Some(self.count_pill(marks.count, true).debug_selector(|| name));
+            return Some(
+                self.count_pill(marks.count, marks.mentions > 0)
+                    .debug_selector(|| name),
+            );
         }
         marks.unread.then(|| {
             let seed = room.and_then(|(account, room)| self.room_seed(account, room));

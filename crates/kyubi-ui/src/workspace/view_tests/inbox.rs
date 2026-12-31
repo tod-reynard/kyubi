@@ -1526,6 +1526,39 @@ fn what_waited_before_the_start_is_looked_for(cx: &mut TestAppContext) {
     assert_eq!(rows(&workspace, cx), offered[..2]);
 }
 
+/// Bug B1431: a room that was not looked through has no place in the inbox
+/// while its account counts nothing there that notifies, and one that counts
+/// messages but no mention has none under Mentions.
+#[gpui::test]
+fn a_room_that_may_have_older_messages_is_not_listed_for_that(cx: &mut TestAppContext) {
+    let late = Late::new();
+    let handle: Arc<dyn AccountHandle> = Arc::<Late>::clone(&late);
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    act(cx, OpenInbox);
+    let both = vec![room(1, "general", 5, 0), room(2, "loud", 3, 0)];
+    list(&workspace, cx, 0, both);
+    let from = LevelFrom::Room;
+    let told = [(1, Level::Mentions), (2, Level::All)]
+        .map(|(key, level)| (RoomKey(key), RoomLevel { level, from }));
+    tell(&workspace, cx, 0, AccountEvent::Levels(told.to_vec()));
+    for key in [1, 2] {
+        let looked = LookEvent::Looked {
+            room: RoomKey(key),
+            further: Some(NOON),
+        };
+        tell(&workspace, cx, 0, AccountEvent::Looks(looked));
+    }
+    assert_eq!(rows(&workspace, cx), ["1 room loud", "1 older loud"]);
+    act(
+        cx,
+        SetFilter {
+            filter: FilterArg::Mentions,
+        },
+    );
+    cx.run_until_parked();
+    assert_eq!(rows(&workspace, cx), Vec::<String>::new());
+}
+
 /// A room's line opens at its unread mention, and at its newest message
 /// where it has none.
 #[gpui::test]

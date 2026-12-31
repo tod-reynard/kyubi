@@ -709,6 +709,12 @@ impl InboxUi {
     }
 
     /// How many rooms are still to be looked through for older messages.
+    /// Whether rooms were not looked through back to where the user stopped
+    /// reading.
+    pub(super) fn reaches_not_back(&self) -> bool {
+        !self.further.is_empty()
+    }
+
     pub(super) fn to_look(&self) -> usize {
         self.to_look.values().sum()
     }

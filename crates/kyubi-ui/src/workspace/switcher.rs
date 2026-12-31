@@ -635,7 +635,7 @@ impl Workspace {
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(unread.map(|b| {
                 if b.count > 0 {
-                    self.count_pill(b.count, true)
+                    self.count_pill(b.count, b.mentions > 0)
                 } else {
                     self.unread_dot()
                 }

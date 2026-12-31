@@ -374,7 +374,7 @@ impl Workspace {
     /// The accounts along the top, or the bottom (D941), each its avatar: the
     /// browsed one framed and marked, towards the rooms, with a line in its
     /// marker's colour, one that does not sync framed with dashes, a dot on
-    /// one with an open panel, a count on one with mentions, a shield on one
+    /// one with an open panel, a count on one where something notifies, a shield on one
     /// whose encryption needs care.
     fn render_accounts(
         &self,
@@ -473,7 +473,8 @@ impl Workspace {
         let presence = room_tree::presence(panels, i as u64);
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
-        let mentions = badge_total(&[self.quiet_counts(i)]);
+        let waiting = badge_total(&[self.quiet_counts(i)]);
+        let mentions = badge_total(&[self.quiet_mentions(i)]) > 0;
         // An account muted for a while says so beside its state.
         let muted = if self.account_mute_holds(i) {
             ", muted"
@@ -566,9 +567,9 @@ impl Workspace {
             // The browsed account is joined to what is under it.
             .when(selected, |d| d.child(underline))
             .children(self.presence_dot(presence, open, (p, i + 1)))
-            .when(mentions > 0, |d| {
+            .when(waiting > 0, |d| {
                 let name = format!("rail-{p}-{}-count", i + 1);
-                d.child(self.corner_badge(mentions, name))
+                d.child(self.corner_badge(waiting, mentions, name))
             })
             .when(!marks.is_empty(), |d| d.child(shield))
     }
@@ -605,10 +606,15 @@ impl Workspace {
         )
     }
 
-    /// A count of mentions on the top right corner of an avatar, named `name`
-    /// for the tests.
-    fn corner_badge(&self, count: u64, name: String) -> Div {
+    /// A count of what notifies on the top right corner of an avatar, in the
+    /// mentions' colour where one of them is one, named `name` for the tests.
+    fn corner_badge(&self, count: u64, mentions: bool, name: String) -> Div {
         let t = &self.tokens;
+        let (back, ink, token) = if mentions {
+            (t.highlight_badge, t.on_accent, Token::HighlightBadge)
+        } else {
+            (t.unread_badge, t.text, Token::UnreadBadge)
+        };
         Self::mark_edge(t.background)
             .top(scaled(-3.5))
             .right(scaled(-4.5))
@@ -621,9 +627,9 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(t.highlight_badge)
-                    .shows(Token::HighlightBadge)
-                    .text_color(t.on_accent)
+                    .bg(back)
+                    .shows(token)
+                    .text_color(ink)
                     .font_family(fonts::code())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scaled(9.))
@@ -889,9 +895,13 @@ impl Workspace {
             })
             .when(mark.count > 0, |d| {
                 d.child(
-                    self.corner_badge(mark.count, format!("navtab-{p}-{key}-count"))
-                        .top(scaled(0.))
-                        .right(scaled(2.)),
+                    self.corner_badge(
+                        mark.count,
+                        mark.mentions > 0,
+                        format!("navtab-{p}-{key}-count"),
+                    )
+                    .top(scaled(0.))
+                    .right(scaled(2.)),
                 )
             })
             .when(mark.unread && mark.count == 0, |d| {
@@ -1380,11 +1390,11 @@ impl Workspace {
             let select = navigator::Select { entry: k, under };
             self.sign_button((p, &place), (account, row.room), sign, select)
         });
-        // A number for mentions and keywords, a dot for anything else unread
-        // (D501).
+        // A number for what notifies, in the mentions' colour where one of them
+        // is one, and a dot for anything else unread (D1145).
         let unread = if badge.count > 0 {
             Some(
-                self.count_pill(badge.count, true)
+                self.count_pill(badge.count, badge.mentions > 0)
                     .debug_selector(|| format!("navigator-{p}-count-{place}")),
             )
         } else {

@@ -164,6 +164,16 @@ pub closed spec fn spec_lets_through(level: Level, matched: Matched, in_thread: 
     }
 }
 
+/// NL-4. The number of a badge that counts what notifies: its count, and never
+/// less than its mentions.
+pub closed spec fn spec_number(badge: RoomBadge) -> u64 {
+    if badge.count >= badge.mentions {
+        badge.count
+    } else {
+        badge.mentions
+    }
+}
+
 /// NL-4. The marks a room shows under a level, given its badge.
 pub closed spec fn spec_level_marks(level: Level, badge: RoomBadge) -> RoomBadge {
     match level {
@@ -173,9 +183,14 @@ pub closed spec fn spec_level_marks(level: Level, badge: RoomBadge) -> RoomBadge
             count: badge.mentions,
             mentions: badge.mentions,
         },
-        Level::All | Level::Mentions => RoomBadge {
+        Level::Mentions => RoomBadge {
             unread: badge.unread || badge.mentions > 0,
             count: badge.mentions,
+            mentions: badge.mentions,
+        },
+        Level::All => RoomBadge {
+            unread: badge.unread || spec_number(badge) > 0,
+            count: spec_number(badge),
             mentions: badge.mentions,
         },
     }
@@ -202,6 +217,22 @@ pub closed spec fn spec_mentions(rooms: Seq<(u64, RoomBadge)>, n: nat) -> nat
     }
 }
 
+/// NL-5. The numbers of the rooms at the first `n` places together, each room
+/// counted where it stands first.
+pub closed spec fn spec_numbers(rooms: Seq<(u64, RoomBadge)>, n: nat) -> nat
+    decreases n,
+{
+    if n == 0 || n > rooms.len() {
+        0
+    } else {
+        spec_numbers(rooms, (n - 1) as nat) + if spec_first(rooms, n - 1) {
+            spec_number(rooms[n - 1].1) as nat
+        } else {
+            0
+        }
+    }
+}
+
 /// NL-5. A sum as a `u64` holds it.
 pub closed spec fn spec_held(sum: nat) -> u64 {
     if sum > u64::MAX {
@@ -213,11 +244,10 @@ pub closed spec fn spec_held(sum: nat) -> u64 {
 
 /// NL-5. The marks of a list of rooms together.
 pub closed spec fn spec_total_marks(rooms: Seq<(u64, RoomBadge)>) -> RoomBadge {
-    let mentions = spec_held(spec_mentions(rooms, rooms.len()));
     RoomBadge {
         unread: exists|i: int| 0 <= i < rooms.len() && (#[trigger] rooms[i]).1.unread,
-        count: mentions,
-        mentions,
+        count: spec_held(spec_numbers(rooms, rooms.len())),
+        mentions: spec_held(spec_mentions(rooms, rooms.len())),
     }
 }
 
@@ -460,20 +490,28 @@ pub fn room_push(level: Level, all_off: Option<bool>) -> (push: RoomPush)
 }
 
 /// Decides the marks a room shows under a level. `badge` is what its unread
-/// messages alone give it ([`crate::thread_rules::room_badge`]).
+/// messages alone give it ([`crate::thread_rules::room_badge`]), with
+/// [`notifying`]'s number as what notifies.
 ///
-/// NL-4: the number counts mentions and keywords alone, under every level. A
-/// room with neither shows the dot while anything is unread, but not under
-/// `Quiet`; and a muted room shows nothing. The function has no precondition
-/// and never panics.
+/// NL-4: the number counts what notifies: every message under `All`, and
+/// mentions and keywords alone under `Mentions` and `Quiet`. A room without a
+/// number shows the dot while anything is unread, but not under `Quiet`; and a
+/// muted room shows nothing. The function has no precondition and never
+/// panics.
 pub fn level_marks(level: Level, badge: RoomBadge) -> (shown: RoomBadge)
     ensures
         shown == spec_level_marks(level, badge),
-        // NL-4. The number is that of the mentions, and nothing else.
-        shown.count == shown.mentions,
-        !(level is Mute) ==> shown.count == badge.mentions,
-        // NL-4. The dot, where nothing mentions the user.
-        badge.mentions == 0 && (level is All || level is Mentions) ==> shown.unread == badge.unread,
+        // NL-4. The number under `All` is that of everything that notifies,
+        // and under the others that of the mentions, and nothing else.
+        level is All && badge.count >= badge.mentions ==> shown.count == badge.count,
+        level is All && badge.count < badge.mentions ==> shown.count == badge.mentions,
+        !(level is All) ==> shown.count == shown.mentions,
+        !(level is Mute) ==> shown.mentions == badge.mentions,
+        shown.count >= shown.mentions,
+        // NL-4. No number without its dot, and the dot where nothing notifies.
+        shown.count > 0 ==> shown.unread,
+        badge.mentions == 0 && level is Mentions ==> shown.unread == badge.unread,
+        badge.mentions == 0 && badge.count == 0 && level is All ==> shown.unread == badge.unread,
         badge.mentions == 0 && level is Quiet ==> !shown.unread,
         // NL-4. A mention shows under every level but a mute.
         badge.mentions > 0 && !(level is Mute) ==> shown.unread,
@@ -484,11 +522,27 @@ pub fn level_marks(level: Level, badge: RoomBadge) -> (shown: RoomBadge)
     match level {
         Level::Mute => RoomBadge { unread: false, count: 0, mentions: 0 },
         Level::Quiet => RoomBadge { unread: mentions > 0, count: mentions, mentions },
-        Level::All | Level::Mentions => RoomBadge {
+        Level::Mentions => RoomBadge {
             unread: badge.unread || mentions > 0,
             count: mentions,
             mentions,
         },
+        Level::All => {
+            let count = number(badge);
+            RoomBadge { unread: badge.unread || count > 0, count, mentions }
+        },
+    }
+}
+
+/// The number of a badge that counts what notifies (NL-4).
+fn number(badge: RoomBadge) -> (n: u64)
+    ensures
+        n == spec_number(badge),
+{
+    if badge.count >= badge.mentions {
+        badge.count
+    } else {
+        badge.mentions
     }
 }
 
@@ -497,45 +551,50 @@ pub fn level_marks(level: Level, badge: RoomBadge) -> (shown: RoomBadge)
 /// that room shows; a room may stand in several rows, with the same marks in
 /// each.
 ///
-/// NL-5: the number is the sum of theirs, each room counted once, held at the
-/// largest a `u64` has; and the dot is there while one of them shows anything.
+/// NL-5: the number is the sum of theirs, and so are the mentions among it,
+/// each room counted once, held at the largest a `u64` has; and the dot is there while one of them shows anything.
 /// The function has no precondition and never panics.
 pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge)
     ensures
         shown == spec_total_marks(rooms@),
-        shown.count == shown.mentions,
+        shown.count >= shown.mentions,
         shown.unread <==> exists|i: int| 0 <= i < rooms@.len() && (#[trigger] rooms@[i]).1.unread,
-        // NL-5. No room's mentions are lost.
+        // NL-5. No room's number and no room's mentions are lost.
         forall|i: int|
             0 <= i < rooms@.len() && spec_first(rooms@, i) ==> shown.count >= (
-            #[trigger] rooms@[i]).1.mentions,
+            #[trigger] rooms@[i]).1.count && shown.mentions >= rooms@[i].1.mentions,
         rooms@.len() == 0 ==> !shown.unread && shown.count == 0,
 {
     let mut unread = false;
+    let mut count: u64 = 0;
     let mut mentions: u64 = 0;
     let mut i: usize = 0;
     while i < rooms.len()
         invariant
             i <= rooms@.len(),
             unread <==> exists|k: int| 0 <= k < i && (#[trigger] rooms@[k]).1.unread,
+            count == spec_held(spec_numbers(rooms@, i as nat)),
             mentions == spec_held(spec_mentions(rooms@, i as nat)),
+            count >= mentions,
             forall|k: int|
-                0 <= k < i && spec_first(rooms@, k) ==> mentions >= (
-                #[trigger] rooms@[k]).1.mentions,
+                0 <= k < i && spec_first(rooms@, k) ==> count >= (#[trigger] rooms@[k]).1.count
+                    && mentions >= rooms@[k].1.mentions,
         decreases rooms@.len() - i,
     {
         let (key, badge) = rooms[i];
         if badge.unread {
             unread = true;
         }
-        // Only a room with mentions is looked for among the rows before it.
+        // Only a room with a number is looked for among the rows before it.
 
-        if badge.mentions > 0 && stands_first(rooms, i, key) {
+        let own = number(badge);
+        if own > 0 && stands_first(rooms, i, key) {
+            count = count.saturating_add(own);
             mentions = mentions.saturating_add(badge.mentions);
         }
         i += 1;
     }
-    RoomBadge { unread, count: mentions, mentions }
+    RoomBadge { unread, count, mentions }
 }
 
 /// Whether the room `key`, at place `at`, stands nowhere before it.
@@ -607,14 +666,15 @@ pub fn space_row(
         !open ==> row.badge == spec_total_marks(
             seq![(itself.space, spec_level_marks(itself.level, itself.badge))] + rooms@,
         ),
-        row.badge.count == row.badge.mentions,
+        row.badge.count >= row.badge.mentions,
         // NL-8. Folded, nothing under it is lost.
         !open ==> forall|i: int|
             0 <= i < rooms@.len() && (#[trigger] rooms@[i]).1.unread ==> row.badge.unread,
-        // NL-8. A muted space has nothing of its own to show, and the
-        // mentions in any other are never lost.
+        // NL-8. A muted space has nothing of its own to show, and what
+        // notifies in any other is never lost.
         open && itself.level is Mute ==> !row.badge.unread && row.badge.count == 0,
         !(itself.level is Mute) ==> row.badge.mentions >= itself.badge.mentions,
+        itself.level is All ==> row.badge.count >= itself.badge.count,
         // NL-9.
         row.says == (previews && itself.written && spec_level_marks(
             itself.level,
@@ -795,17 +855,21 @@ pub proof fn lemma_nl3_lower_levels_let_less_through(m: Matched, in_thread: bool
 }
 
 /// NL-4 in values. A room with five unread messages of which one mentions the
-/// user, and one with five that mention nobody.
+/// user, and one with five that mention nobody: 5 in both under `All`, where
+/// each of them notifies.
 pub proof fn lemma_nl4_the_marks_in_values()
     ensures
         ({
             let one = RoomBadge { unread: true, count: 5, mentions: 1 };
             let none = RoomBadge { unread: true, count: 5, mentions: 0 };
             let number = RoomBadge { unread: true, count: 1, mentions: 1 };
+            let counted = RoomBadge { unread: false, count: 5, mentions: 0 };
             let dot = RoomBadge { unread: true, count: 0, mentions: 0 };
             let nothing = RoomBadge { unread: false, count: 0, mentions: 0 };
-            &&& spec_level_marks(Level::All, one) == number
-            &&& spec_level_marks(Level::All, none) == dot
+            &&& spec_level_marks(Level::All, one) == one
+            &&& spec_level_marks(Level::All, none) == none
+            &&& spec_level_marks(Level::All, counted) == none
+            &&& spec_level_marks(Level::All, dot) == dot
             &&& spec_level_marks(Level::Mentions, one) == number
             &&& spec_level_marks(Level::Mentions, none) == dot
             &&& spec_level_marks(Level::Quiet, one) == number
@@ -846,30 +910,32 @@ pub proof fn lemma_nl3_what_mentions_lets_through(named: bool)
 {
 }
 
-/// NL-5 in values. Three rooms with two mentions, none and one: the space
-/// shows 3, also where the first of them stands under two of its subspaces;
+/// NL-5 in values. Three rooms, one with four messages of which two are
+/// mentions, one with a dot and one with a mention: the space shows 5, of which
+/// 3 are mentions, also where the first stands under two of its subspaces;
 /// two of which one has a dot alone show a dot; and the order of two rooms
 /// does not matter.
 pub proof fn lemma_nl5_a_space_in_values(a: RoomBadge, b: RoomBadge)
     ensures
         ({
-            let marks = |mentions: u64, unread: bool|
-                RoomBadge { unread, count: mentions, mentions };
-            let two = (1u64, marks(2, true));
-            let dot = (2u64, marks(0, true));
-            let one = (3u64, marks(1, true));
-            let none = (4u64, marks(0, false));
-            &&& spec_total_marks(seq![two, dot, one]) == marks(3, true)
-            &&& spec_total_marks(seq![two, one, two]) == marks(3, true)
-            &&& spec_total_marks(seq![dot, none]) == marks(0, true)
-            &&& spec_total_marks(seq![none]) == marks(0, false)
+            let marks = |count: u64, mentions: u64, unread: bool|
+                RoomBadge { unread, count, mentions };
+            let two = (1u64, marks(4, 2, true));
+            let dot = (2u64, marks(0, 0, true));
+            let one = (3u64, marks(1, 1, true));
+            let none = (4u64, marks(0, 0, false));
+            &&& spec_total_marks(seq![two, dot, one]) == marks(5, 3, true)
+            &&& spec_total_marks(seq![two, one, two]) == marks(5, 3, true)
+            &&& spec_total_marks(seq![dot, none]) == marks(0, 0, true)
+            &&& spec_total_marks(seq![none]) == marks(0, 0, false)
         }),
         spec_total_marks(seq![(1u64, a), (2u64, b)]) == spec_total_marks(
             seq![(2u64, b), (1u64, a)],
         ),
 {
     reveal_with_fuel(spec_mentions, 4);
-    let two = (1u64, RoomBadge { unread: true, count: 2, mentions: 2 });
+    reveal_with_fuel(spec_numbers, 4);
+    let two = (1u64, RoomBadge { unread: true, count: 4, mentions: 2 });
     let dot = (2u64, RoomBadge { unread: true, count: 0, mentions: 0 });
     let one = (3u64, RoomBadge { unread: true, count: 1, mentions: 1 });
     let none = (4u64, RoomBadge { unread: false, count: 0, mentions: 0 });
@@ -906,6 +972,7 @@ pub proof fn lemma_nl8_a_folded_space_in_values()
         }),
 {
     reveal_with_fuel(spec_mentions, 4);
+    reveal_with_fuel(spec_numbers, 4);
     let own = (1u64, RoomBadge { unread: true, count: 0, mentions: 0 });
     let named = (1u64, RoomBadge { unread: true, count: 1, mentions: 1 });
     let quiet = (1u64, RoomBadge { unread: false, count: 0, mentions: 0 });

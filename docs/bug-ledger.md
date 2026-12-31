@@ -18684,3 +18684,38 @@ found is answered under I or V, which would have come before it.
   tests of hints looked at what is labelled, and not at the labels.
 - **Regression test**: `a_label_is_one_line`.
 - **Fixed by**: this entry's commit: a label does not wrap.
+
+### B1431. 2026-12-31, the inbox lists rooms where nothing notifies
+
+- **Found by**: the owner, in the installed build.
+- **Where**: `kyubi_core::inbox` (IB-6, IB-7), verified, by a rule that
+  was wrong.
+- **What goes wrong**: after a start, a room that was not looked through
+  back to where the user stopped reading had a heading in the inbox,
+  under "Mentions" too, whatever its level and whatever its account
+  counted there. The heading shows the room's latest message, so the
+  inbox looked like a list of every message, with "There may be older
+  unread messages" under nearly each.
+- **Since**: D434, 2026-12-23.
+- **Would have caught it first**: a property test of the inbox over
+  rooms with levels and counts, that a room in the list has a message in
+  it or a number in the navigator.
+- **Regression test**:
+  `a_room_that_may_have_older_messages_is_not_listed_for_that`.
+- **Fixed by**: this entry's commit (D1145).
+
+### B1432. 2026-12-31, a message that two accounts receive pops up twice
+
+- **Found by**: the owner, in the installed build on Windows.
+- **Where**: `kyubi_ui::workspace::notifier` (`Notifier::post`),
+  unverified shell.
+- **What goes wrong**: the second account's notification takes the place
+  of the first, to name both accounts. Windows shows it as a new one, so
+  each account in a room pops up by itself.
+- **Since**: notifications of several accounts were first merged.
+- **Would have caught it first**: a check of the notifier over accounts
+  that receive one event with the same settings, that the desktop is
+  given one notification. The test there was took two for right.
+- **Regression test**:
+  `a_shared_notification_does_not_tie_two_user_ids`.
+- **Fixed by**: this entry's commit (D1145).

@@ -408,7 +408,7 @@ fn on_tab(
         let panel = panels.into_iter().find(|p| p.raw() == panel);
         ws.panel_marks(panel.expect("the panel"))
     });
-    (shown, (marks.unread, marks.mentions))
+    (shown, (marks.unread, marks.count))
 }
 
 /// A room's tab has the dot or the number of its row in the room list, by
@@ -434,10 +434,10 @@ fn a_tab_says_what_is_unread_in_its_room(cx: &mut TestAppContext) {
     for (counts, level, wanted) in [
         ((0, 0), Level::Mentions, none),
         ((3, 0), Level::Mentions, dot),
-        ((3, 0), Level::All, dot),
+        ((3, 0), Level::All, ((false, true), (true, 3))),
         ((3, 0), Level::Quiet, none),
         ((3, 2), Level::Quiet, ((false, true), (true, 2))),
-        ((3, 2), Level::All, ((false, true), (true, 2))),
+        ((3, 2), Level::All, ((false, true), (true, 3))),
         ((3, 2), Level::Mute, none),
     ] {
         for (room, tab, other) in [(1, one, two), (2, two, one)] {

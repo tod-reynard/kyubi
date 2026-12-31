@@ -2188,10 +2188,11 @@ it there and puts it away again.
   for the selected row's room.
 - **"There may be older unread messages"** stands last under a room that
   was not looked through back to where the user stopped reading (D434),
-  and looks further back when used; `o` does so for the selected row's
-  room. It goes once the room was read past that point. It also stands
-  under a room whose mute has just ended, if messages may have waited
-  there since before kyubi started.
+  where its account counts messages there that notify (D1145), and looks
+  further back when used; `o` does so for the selected row's room. It
+  goes once the room was read past that point. It also stands under a
+  room whose mute has just ended, if messages may have waited there
+  since before kyubi started.
 - **An invitation** is a line on the Invites tab, the latest first. It
   opens its page (D280), and has buttons to accept and to decline; `a`
   and `d` do so for the selected one, and `shift-d` declines it with a
@@ -2966,8 +2967,10 @@ rooms are a tree.
   room, an open lock for one that is not encrypted, and an icon for how
   much the room notifies. They stand in one column, and where a row has
   several, that icon stands first and what is unread last (D451). The
-  number counts mentions and keywords alone. A room with nothing but
-  other unread messages has a dot, in the room's colour
+  number counts the messages that notify at the room's level (D1145):
+  all of them at "All messages", mentions and keywords otherwise. It has
+  the mentions' colour while one of them is a mention. A room with
+  nothing but other unread messages has a dot, in the room's colour
   (`room_list_unread`), unless its level is "Mentions and keywords, no
   unread dot". A room at "Mute" has neither.
 - **The icon for how much a room notifies** (D507, built 2026-12-26)

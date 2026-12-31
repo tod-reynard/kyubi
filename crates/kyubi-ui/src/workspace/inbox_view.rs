@@ -92,6 +92,8 @@ fn nothing(inbox: &InboxUi) -> &'static str {
         // Rooms are still to be looked through for older messages.
         _ if inbox.to_look() > 0 => "Looking for older unread messages\u{2026}",
         Filter::All if inbox.waiting().count > 0 => "No unread messages",
+        // How far back is known is said here, and not beside every room (D1145).
+        _ if inbox.reaches_not_back() => "Nothing unread as far back as Kyubi has looked",
         Filter::All => "You're all caught up",
         Filter::Mentions => "No unread mentions",
         Filter::Direct => "No unread direct messages",

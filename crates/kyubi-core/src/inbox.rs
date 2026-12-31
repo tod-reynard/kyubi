@@ -363,11 +363,13 @@ pub closed spec fn spec_more(
     ).len()
 }
 
-/// IB-6. Whether the room at place `r` may hold older unread messages that
-/// were not looked for: the shell says that it was not looked through, and it
-/// is no invitation and not muted itself.
+/// IB-6. Whether the room at place `r` holds older messages for the inbox that
+/// were not looked for: the shell says that it was not looked through, its
+/// account counts something there that notifies, and it is no invitation and
+/// not muted itself. That there may be older ones is no reason by itself: it is
+/// so of most rooms after a start.
 pub closed spec fn spec_further(rooms: Seq<InboxRoom>, r: int) -> bool {
-    !rooms[r].invited && !rooms[r].silenced && rooms[r].further
+    !rooms[r].invited && !rooms[r].silenced && rooms[r].further && rooms[r].notifying > 0
 }
 
 /// IB-6. Whether the group of the room at place `r` is unread: a message of
@@ -456,7 +458,8 @@ pub closed spec fn spec_mentions(
 /// counts for its room, and the filter lists it. `Invites` lists each room that
 /// its account is invited to, muted or not. Every other filter lists a room for
 /// a message or for older messages that were not looked for, which an invited
-/// room has none of, and only where its account is not muted. Of a room that is
+/// room has none of, and only where its account is not muted; `Mentions` for
+/// older ones only where a mention is counted, and `Threads` never. Of a room that is
 /// muted itself only an entry that stands is such a message (IB-37).
 pub closed spec fn spec_grouped(
     rooms: Seq<InboxRoom>,
@@ -471,7 +474,7 @@ pub closed spec fn spec_grouped(
     &&& filter is Invites || !room.muted
     &&& match filter {
         Filter::All => some || spec_further(rooms, r),
-        Filter::Mentions => some || spec_further(rooms, r),
+        Filter::Mentions => some || spec_further(rooms, r) && room.mentions > 0,
         Filter::Direct => room.direct && (some || spec_further(rooms, r)),
         Filter::Threads => some,
         Filter::Invites => room.invited,
@@ -1146,7 +1149,8 @@ pub struct Group {
     pub notes: Vec<usize>,
     /// How many more the filter wants: the number of the row "N more".
     pub more: usize,
-    /// Whether older messages may be unread that were not looked for: whether
+    /// Whether messages that notify are counted and older ones were not looked
+    /// for, so that some may be among them: whether
     /// the row "Look for older unread messages" stands under the room.
     pub further: bool,
     /// The message the heading opens, as a place in the messages given: the
@@ -1737,12 +1741,14 @@ pub fn inbox_groups(
                     && groups@[k].notes@[4] < i
             },
         // IB-6. Unread by a message of the room that is not done, listed or
-        // not, or by what was not looked for; and never by a count alone.
+        // not, or by a count of what notifies where older messages were not
+        // looked for; and never by a count alone.
         forall|k: int|
             0 <= k < groups@.len() ==> {
                 let group = #[trigger] groups@[k];
                 let room = rooms@[group.room as int];
-                &&& group.further <==> room.further && !room.invited && !room.silenced
+                &&& group.further <==> room.further && room.notifying > 0 && !room.invited
+                    && !room.silenced
                 &&& group.unread <==> group.further || !room.invited && exists|i: int|
                     0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
                         && notes@[i].room == room.room && !notes@[i].done && (notes@[i].stands
@@ -1808,6 +1814,7 @@ pub fn inbox_groups(
                 &&& !room.invited && room.silenced ==> group.notes@.len() > 0 && !group.further
                 &&& filter is Direct ==> room.direct
                 &&& filter is Threads ==> group.notes@.len() > 0
+                &&& filter is Mentions ==> group.notes@.len() > 0 || room.mentions > 0
                 &&& !show_read && !room.invited ==> group.unread
             },
         // IB-7. No (account, room) has two groups.
@@ -1816,15 +1823,17 @@ pub fn inbox_groups(
                 != rooms@[(#[trigger] groups@[k]).room as int].account
                 || rooms@[groups@[j].room as int].room != rooms@[groups@[k].room as int].room,
         // IB-7. No invitation is left out, also where its account or its room
-        // is muted, and no room that was not looked through.
+        // is muted, and no room that was not looked through and counts what
+        // the filter is for.
         forall|r: int|
             #![trigger rooms@[r]]
             0 <= r < rooms@.len() && spec_place_of(rooms@, rooms@[r].account, rooms@[r].room, r)
                 && {
-                let older = !rooms@[r].invited && rooms@[r].further && !rooms@[r].muted
-                    && !rooms@[r].silenced;
+                let older = !rooms@[r].invited && rooms@[r].further && rooms@[r].notifying > 0
+                    && !rooms@[r].muted && !rooms@[r].silenced;
                 match filter {
-                    Filter::All | Filter::Mentions => older,
+                    Filter::All => older,
+                    Filter::Mentions => older && rooms@[r].mentions > 0,
                     Filter::Direct => older && rooms@[r].direct,
                     Filter::Threads => false,
                     Filter::Invites => rooms@[r].invited,
@@ -2367,7 +2376,8 @@ pub fn takes_receipt(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (takes: 
             at as int,
         ) ==> {
             let room = rooms@[at as int];
-            takes <==> !room.invited && !room.silenced && (room.further || exists|i: int|
+            takes <==> !room.invited && !room.silenced && (room.further && room.notifying > 0
+                || exists|i: int|
                 0 <= i < notes@.len() && (#[trigger] notes@[i]).account == room.account
                     && notes@[i].room == room.room && !notes@[i].done && !notes@[i].stands && (
                 notes@[i].loud || !room.mentions_only))
@@ -2377,7 +2387,7 @@ pub fn takes_receipt(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (takes: 
         return false;
     }
     let room = rooms[at];
-    if room.further && !room.silenced {
+    if room.further && room.notifying > 0 && !room.silenced {
         return true;
     }
     let home = place_of(rooms, room.account, room.room);
@@ -3125,6 +3135,7 @@ proof fn lemma_same_marks(one: Seq<InboxRoom>, other: Seq<InboxRoom>, notes: Seq
         spec_same_homes(one, other),
         0 <= r < one.len(),
         one[r].further == other[r].further,
+        one[r].further ==> (one[r].notifying > 0 <==> other[r].notifying > 0),
     ensures
         spec_room_unread(one, notes, r) == spec_room_unread(other, notes, r),
         one[r].mentions == other[r].mentions ==> spec_room_mention(one, notes, r)
@@ -4281,8 +4292,10 @@ pub proof fn lemma_ib4_in_values(ana: AcctRef, ben: AcctRef)
 }
 
 /// IB-4 and IB-6, as a relation: whatever an account counts in a room, the same
-/// messages of it are unread, and the same older ones may be. What reads a
-/// message is a receipt that covers it (IB-3).
+/// messages of it are unread. What reads a message is a receipt that covers it
+/// (IB-3). The room is as unread, unless it was not looked through: then it
+/// matters whether something that notifies is counted, and no other number
+/// does.
 pub proof fn lemma_ib4_the_counts_have_no_say(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -4298,13 +4311,16 @@ pub proof fn lemma_ib4_the_counts_have_no_say(
         ({
             let counted = rooms.update(r, InboxRoom { unread, notifying, mentions, ..rooms[r] });
             &&& spec_unread(counted, notes, i) == spec_unread(rooms, notes, i)
-            &&& spec_room_unread(counted, notes, r) == spec_room_unread(rooms, notes, r)
+            &&& (rooms[r].further ==> (notifying > 0 <==> rooms[r].notifying > 0))
+                ==> spec_room_unread(counted, notes, r) == spec_room_unread(rooms, notes, r)
         }),
 {
     let counted = rooms.update(r, InboxRoom { unread, notifying, mentions, ..rooms[r] });
     assert(spec_same_homes(rooms, counted));
     lemma_same_unread(rooms, counted, notes, i);
-    lemma_same_marks(rooms, counted, notes, r);
+    if rooms[r].further ==> (notifying > 0 <==> rooms[r].notifying > 0) {
+        lemma_same_marks(rooms, counted, notes, r);
+    }
 }
 
 /// IB-4 and IB-5 in values, a room set to mentions alone, with an ordinary
@@ -4785,7 +4801,8 @@ pub proof fn lemma_ib5_seven_in_values(ana: AcctRef)
 /// and the one not looked through are unread; the one set to mentions alone,
 /// which counts four, is not. A mention that is counted marks the room only
 /// where it may be among messages not looked for, and a room that was not
-/// looked through is unread though nothing is counted in it.
+/// looked through is not unread, and has no group, while nothing that notifies
+/// is counted in it, whatever else is unread there.
 pub proof fn lemma_ib6_in_values(ana: AcctRef, ben: AcctRef)
     requires
         ana != ben,
@@ -4796,6 +4813,10 @@ pub proof fn lemma_ib6_in_values(ana: AcctRef, ben: AcctRef)
             let counted = InboxRoom { mentions: 1, ..spec_plain(ana, 1, 1, 10) };
             let unlooked = InboxRoom { further: true, ..counted };
             let uncounted = InboxRoom { further: true, ..spec_plain(ana, 1, 0, 10) };
+            let silent = InboxRoom { notifying: 0, further: true, ..spec_plain(ana, 1, 5, 10) };
+            &&& !spec_room_unread(seq![silent], Seq::empty(), 0)
+            &&& !spec_grouped(seq![silent], Seq::empty(), Filter::All, true, 0)
+            &&& !spec_grouped(seq![uncounted], Seq::empty(), Filter::All, true, 0)
             &&& spec_room_unread(rooms, notes, 0) && !spec_room_mention(rooms, notes, 0)
             &&& spec_room_unread(rooms, notes, 1) && spec_room_mention(rooms, notes, 1)
             &&& spec_room_unread(rooms, notes, 2) && !spec_room_mention(rooms, notes, 2)
@@ -4807,7 +4828,7 @@ pub proof fn lemma_ib6_in_values(ana: AcctRef, ben: AcctRef)
             &&& !spec_room_mention(seq![counted], Seq::empty(), 0)
             &&& spec_room_unread(seq![unlooked], Seq::empty(), 0)
             &&& spec_room_mention(seq![unlooked], Seq::empty(), 0)
-            &&& spec_room_unread(seq![uncounted], Seq::empty(), 0)
+            &&& !spec_room_unread(seq![uncounted], Seq::empty(), 0)
             &&& !spec_room_mention(seq![uncounted], Seq::empty(), 0)
         }),
 {
@@ -4822,8 +4843,8 @@ pub proof fn lemma_ib6_in_values(ana: AcctRef, ben: AcctRef)
 /// IB-7 in values: which of the example's nine places have a group. Under
 /// `All` the invitation, the muted room, the read one, the second place of the
 /// direct room and the one set to mentions alone have none, and "Show read" adds
-/// the read room alone. The room that was not looked through is there under
-/// `Mentions` too, since one may be among what was not looked for. The
+/// the read room alone. The room that was not looked through is not there under
+/// `Mentions`, since it counts none. The
 /// invitation is there under `Invites`, alone.
 pub proof fn lemma_ib7_in_values(ana: AcctRef, ben: AcctRef, r: int)
     requires
@@ -4837,7 +4858,7 @@ pub proof fn lemma_ib7_in_values(ana: AcctRef, ben: AcctRef, r: int)
                 || r == 8
             &&& spec_grouped(rooms, notes, Filter::All, true, r) <==> r == 0 || r == 1 || r == 2
                 || r == 5 || r == 8
-            &&& spec_grouped(rooms, notes, Filter::Mentions, true, r) <==> r == 1 || r == 8
+            &&& spec_grouped(rooms, notes, Filter::Mentions, true, r) <==> r == 1
             &&& spec_grouped(rooms, notes, Filter::Direct, true, r) <==> r == 0
             &&& spec_grouped(rooms, notes, Filter::Threads, true, r) <==> r == 2
             &&& spec_grouped(rooms, notes, Filter::Invites, true, r) <==> r == 3

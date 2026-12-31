@@ -1189,9 +1189,10 @@ value in kyubi, and a direct room without either has
   waits (`account/late_keys.rs`) where the level would let it through
   only if it mentions the user. matrix-sdk decrypts it when the key
   arrives and says so, and the push rules are asked again.
-- **What is marked.** A number counts mentions and keywords, a dot says
-  that something else is unread; "no unread dot" leaves the dot out and
-  "Mute" both. A space sums up the rooms in it, each once.
+- **What is marked.** A number counts what notifies at the room's level
+  (D1145), a dot says that something else is unread; "no unread dot"
+  leaves the dot out and "Mute" both. A space sums up the rooms in it,
+  each once.
 - **Messages to everyone** ([D506][dr]). Where a rule for `@room`
   decided about a message, the actor asks the push rules a second time
   without the two for `@room`, and the core says which answer counts by
