@@ -172,7 +172,7 @@ use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
-use super::tor_service::AccountTor;
+use super::tor_service::{AccountTor, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
@@ -1016,6 +1016,13 @@ pub enum Command {
     /// Read or ask what the account gives away, for the privacy dashboard
     /// (`super::exposure`, D590, D591).
     Exposure(ExposureCommand),
+    /// Which Tor circuits the account's open connections use, from the
+    /// memory of kyubi's own Tor (`bridge`, D1350). Sends nothing.
+    TorCircuits {
+        /// Answered with each circuit's hops in order, that of the newest
+        /// connection first; dropped where nobody can tell.
+        done: oneshot::Sender<Vec<Vec<Hop>>>,
+    },
     /// The account's devices, and the server's own page for them
     /// (`super::devices`).
     Devices(DevicesCommand),
@@ -4417,6 +4424,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _asked = actor.look_further.send(room);
             }
             Command::Exposure(command) => actor.exposure(command),
+            Command::TorCircuits { done } => actor.bridge.tell_circuits(done),
             Command::RenameDevice(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
                 let (acct, turn) = (actor.acct, actor.naming.give());

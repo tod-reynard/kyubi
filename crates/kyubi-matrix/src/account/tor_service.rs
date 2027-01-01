@@ -22,8 +22,8 @@ use std::time::Duration;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::helper_needed;
 use kyubi_net::RandomError;
-pub use kyubi_net::tor::TorStatus;
 use kyubi_net::tor::{HelperCommand, Supervisor, TorConfig, TorDirs, TorLease};
+pub use kyubi_net::tor::{Hop, TorStatus};
 use tokio::sync::watch;
 
 /// How long the helper stays after its last account is gone.

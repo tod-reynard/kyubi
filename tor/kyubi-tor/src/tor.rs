@@ -6,9 +6,10 @@
 //! ([privacy-and-security.md, The kyubi-tor helper](../../docs/privacy-and-security.md#the-kyubi-tor-helper)).
 
 use std::collections::{BTreeMap, HashMap};
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use arti_client::config::{CfgPath, TorClientConfigBuilder};
 use arti_client::{
@@ -17,9 +18,12 @@ use arti_client::{
 use kyubi_socks::handshake::{Authorized, ConnectOutcome};
 use kyubi_socks::host::Host;
 use tokio::sync::{Semaphore, watch};
+use tor_linkspec::HasAddrs as _;
+use tor_proto::client::stream::{ClientDataStreamCtrl, ClientStreamCtrl as _};
 use tor_rtcompat::PreferredRuntime;
 
 use crate::bridge::{Opened, Opener};
+use crate::protocol::Hop;
 
 /// The connection cap per slot
 /// ([privacy-and-security.md](../../docs/privacy-and-security.md#the-socks5-subset)).
@@ -108,6 +112,9 @@ struct SlotEntry {
     client: Arc<Tor>,
     closed: watch::Sender<bool>,
     cap: Arc<Semaphore>,
+    /// The streams opened for the slot, oldest first. Each is gone once its
+    /// stream is, and holds neither the stream nor its circuit (D1351).
+    streams: Vec<Weak<ClientDataStreamCtrl>>,
 }
 
 /// The slots' isolated clients, keyed by slot ID. The credential map lives
@@ -115,6 +122,9 @@ struct SlotEntry {
 #[derive(Clone, Default)]
 pub(crate) struct Slots {
     inner: Arc<Mutex<HashMap<u64, SlotEntry>>>,
+    /// Whether the client was ever given bridges. A circuit made through one
+    /// may outlive the configuration that had it, so this is never unset.
+    bridged: Arc<AtomicBool>,
 }
 
 impl Slots {
@@ -124,6 +134,7 @@ impl Slots {
             client,
             closed: watch::channel(false).0,
             cap: Arc::new(Semaphore::new(SLOT_CONNECTION_CAP)),
+            streams: Vec::new(),
         };
         if let Some(old) = self.inner.lock().unwrap().insert(slot, entry) {
             old.closed.send_replace(true);
@@ -140,6 +151,70 @@ impl Slots {
             None => false,
         }
     }
+
+    /// The client goes, or may go, through bridges from now on.
+    pub(crate) fn uses_bridges(&self) {
+        self.bridged.store(true, Ordering::Release);
+    }
+
+    /// Notes a stream that was just opened for a slot.
+    fn opened(&self, slot: u64, stream: &DataStream) {
+        let Some(ctrl) = stream.client_stream_ctrl() else {
+            return;
+        };
+        if let Some(entry) = self.inner.lock().unwrap().get_mut(&slot) {
+            entry.streams.retain(|stream| stream.strong_count() > 0);
+            entry.streams.push(Arc::downgrade(ctrl));
+        }
+    }
+
+    /// The circuits that a slot's open streams use, each once and that of the
+    /// newest stream first, as arti has them in memory. None for a slot that
+    /// does not exist.
+    pub(crate) fn circuits(&self, slot: u64) -> Vec<Vec<Hop>> {
+        let streams: Vec<_> = {
+            let slots = self.inner.lock().unwrap();
+            let entry = slots.get(&slot);
+            let streams = entry
+                .into_iter()
+                .flat_map(|entry| entry.streams.iter().rev());
+            streams.filter_map(Weak::upgrade).collect()
+        };
+        let mut seen = Vec::new();
+        for tunnel in streams.iter().filter_map(|stream| stream.tunnel()) {
+            if !tunnel.is_closed() && !seen.iter().any(|known| Arc::ptr_eq(known, &tunnel)) {
+                seen.push(tunnel);
+            }
+        }
+        let bridged = self.bridged.load(Ordering::Acquire);
+        seen.iter()
+            .flat_map(|tunnel| tunnel.all_paths())
+            .map(|path| {
+                let hops = path.iter().map(|hop| {
+                    let relay = hop.as_chan_target()?;
+                    Some(relay.addrs().map(|at| at.ip()).collect())
+                });
+                told(bridged, hops)
+            })
+            .collect()
+    }
+}
+
+/// A circuit's hops as they are told: those of a relay with its addresses,
+/// one without as the onion service's part, and the first relay as a bridge
+/// without its address where bridges are in use.
+fn told(bridged: bool, hops: impl Iterator<Item = Option<Vec<IpAddr>>>) -> Vec<Hop> {
+    hops.enumerate()
+        .map(|(at, relay)| match relay {
+            Some(_) if at == 0 && bridged => Hop::Bridge,
+            Some(mut addresses) => {
+                addresses.sort();
+                addresses.dedup();
+                Hop::Relay { addresses }
+            }
+            None => Hop::Onion,
+        })
+        .collect()
 }
 
 /// Opens streams through the slots' clients.
@@ -162,9 +237,10 @@ impl Opener for ArtiOpener {
     type Stream = DataStream;
 
     async fn open(&self, grant: Authorized) -> Result<Opened<DataStream>, ConnectOutcome> {
+        let slot = grant.slot().id;
         let (client, closed, cap) = {
             let slots = self.slots.inner.lock().unwrap();
-            let entry = slots.get(&grant.slot().id).ok_or(ConnectOutcome::Failed)?;
+            let entry = slots.get(&slot).ok_or(ConnectOutcome::Failed)?;
             (
                 Arc::clone(&entry.client),
                 entry.closed.subscribe(),
@@ -179,6 +255,7 @@ impl Opener for ArtiOpener {
             .connect_with_prefs(target, &self.prefs)
             .await
             .map_err(|e| outcome(e.kind()))?;
+        self.slots.opened(slot, &stream);
         Ok(Opened {
             stream,
             closed,
@@ -285,6 +362,30 @@ mod tests {
             ConnectOutcome::Failed
         );
         assert_eq!(outcome(ErrorKind::Internal), ConnectOutcome::Failed);
+    }
+
+    #[test]
+    fn a_bridge_is_told_without_its_address() {
+        let relay = |last: u8| Some(vec![IpAddr::from([192, 0, 2, last])]);
+        let known = |last: u8| Hop::Relay {
+            addresses: vec![IpAddr::from([192, 0, 2, last])],
+        };
+        let path = || [relay(1), relay(2), relay(3), None].into_iter();
+        assert_eq!(
+            told(false, path()),
+            [known(1), known(2), known(3), Hop::Onion]
+        );
+        assert_eq!(
+            told(true, path()),
+            [Hop::Bridge, known(2), known(3), Hop::Onion]
+        );
+        let twice = [Some(vec![[192, 0, 2, 1].into(); 2])].into_iter();
+        assert_eq!(told(false, twice), [known(1)]);
+    }
+
+    #[test]
+    fn an_unknown_slot_has_no_circuit() {
+        assert_eq!(Slots::default().circuits(1), Vec::<Vec<Hop>>::new());
     }
 
     #[test]

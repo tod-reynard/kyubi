@@ -11734,3 +11734,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, clippy on a new test of the Tor helper
+
+- **Check**: `cargo clippy` in `tor/`, warnings denied, on a cloud
+  thread's machine.
+- **Change under test**: the helper tells which circuits an account's
+  connections use (D1351).
+- **What failed**: `clippy::assert_is_empty` on a test's
+  `assert!(circuits.is_empty())`.
+- **Cause**: the lint was not known to the author.
+- **Bug**: none.
+- **Follow-up**: the test compares with an empty list.
+- **Model**: Claude Opus 5.6.

@@ -89389,9 +89389,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   as they stood in the working tree.
 
   *Audited* on 2027-01-01 before its proof (D89), by the verus-auditor,
-  on `acdb9cee3`. The session that started it passed the findings on
-  with its decisions; this entry's author has not seen the report
-  itself. The findings, and the answers:
+  on `acdb9cee3`. Its definition asks for Fable (`claude-fable-5-2`) at
+  `high`; the run did not report its model. The session that started it
+  passed the findings on with its decisions; this entry's author has not
+  seen the report itself. The findings, and the answers:
 
   1. TR-6 called `SignedOut`, `SoftLoggedOut` and `Unsupported` not
      connected, though the actor and its client live on there and a
