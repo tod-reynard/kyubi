@@ -32,9 +32,11 @@ use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::levels::RoomLevel;
+use kyubi_core::long_message::Encryption;
 use kyubi_core::message_arrivals::Came;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::quick_reactions::{Counting, counting};
+use kyubi_core::same_file::{SameFileFacts, SameFilePermit, same_file_for_all, same_file_permit};
 use kyubi_core::send::{PrivacyRead, SendPermit};
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use kyubi_decoder::{Decoder, Palette};
@@ -70,7 +72,8 @@ use tracing::Instrument as _;
 
 use super::arrivals;
 use super::attachments::{
-    self, Attachment, AttachmentSend, Drawn, FileRelation, Items, NotSent, PrepareError, Review,
+    self, Attachment, AttachmentSend, Drawn, FileRelation, Item, Items, NotSent, PrepareError,
+    Review, RoomAttachments,
 };
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
@@ -142,6 +145,7 @@ use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts, Receiving};
+use super::received;
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::requests::{self, Answered, Requests, RoomRequests};
@@ -156,6 +160,7 @@ use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
 };
 use super::runtime::spawn_owner;
+use super::same_file::{self, SameFile, SameFileAsk, SameReview};
 use super::search::{self, SearchCommand, SearchEvent, Searches};
 use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, read_as};
 use super::services::ServiceStart;
@@ -332,6 +337,10 @@ pub enum Command {
         /// Answered when queued.
         done: oneshot::Sender<Result<(), SendError>>,
     },
+    /// Ask whether a received file may be forwarded as it is, and keep it
+    /// for a [`Command::SendAttachment`] if so (`super::same_file`, D1372).
+    /// Nothing is fetched, and nothing leaves the machine.
+    SameFile(SameFileAsk),
     /// Forget a prepared item the user dropped.
     DiscardAttachment {
         /// Its handle.
@@ -1765,6 +1774,11 @@ pub enum SendError {
     /// among them, could not be read for the room; nothing was sent.
     #[error("the room's attachment settings could not be read")]
     UnstrippableUnread,
+    /// A received file may not go into the room as it is any more (D1372):
+    /// the setting was turned off meanwhile, or the room refuses what was not
+    /// looked through.
+    #[error("the same file may not be sent there any more: cancel, then forward the message again")]
+    NotTheSameFile,
     /// The attachment permit names another account, room or item than the
     /// send it came with.
     #[error("the attachment permit does not name this send")]
@@ -3644,6 +3658,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     .prepare_attachment((room, target), attachment, original_quality, done)
                     .await;
             }
+            Command::SameFile(ask) => {
+                let _busy = actor.busy.raise();
+                actor.same_file(ask).await;
+            }
             Command::DiscardAttachment { item } => actor.items.discard(item),
             Command::BrowseTab { tab } => {
                 let _sent = actor.tabs.send(tab);
@@ -4768,6 +4786,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotSent(NotSent::Unconfirmed) => "attachment_unconfirmed",
             SendError::NotSent(NotSent::NoName) => "attachment_no_name",
             SendError::UnstrippableUnread => "unstrippable_unread",
+            SendError::NotTheSameFile => "not_the_same_file",
             SendError::PermitMismatch => "permit_mismatch",
             SendError::Gone => "gone",
         };
@@ -6557,9 +6576,11 @@ impl Actor {
                     again,
                     done,
                 } = send;
-                let wait = file
-                    .as_ref()
-                    .map_or(SEND_WAIT, |file| file_wait(file.item.item().len()));
+                let wait = file.as_ref().map_or(SEND_WAIT, |file| match &file.item {
+                    Item::Made(item) => file_wait(item.item().len()),
+                    // Its message alone.
+                    Item::Same(_) => SEND_WAIT,
+                });
                 match self
                     .queue_broadcast(send_as, room, thread, &body, file, again)
                     .await
@@ -6670,9 +6691,22 @@ impl Actor {
         let sdk_room = self
             .known_room(room)
             .ok_or(SendError::Refused(SendRefusal::NotJoined))?;
+        let item = match file.item {
+            Item::Made(item) => item,
+            // A forward goes to rooms, never into a thread.
+            Item::Same(_) if thread.is_some() => return Err(SendError::NotTheSameFile.into()),
+            Item::Same(same) => {
+                let permit = self.same_file_allowed(&same, room).await?;
+                let ready = Ready::of(&sdk_room, again).await?;
+                let caption = Some(caption).filter(|text| !text.is_empty());
+                let named = (file.name, Drawn::draw());
+                let handle = same_file::send(&sdk_room, send, permit, &same, caption, named);
+                return Ok(ready.queued(handle.await?));
+            }
+        };
         let target = LookupFor::of(thread.as_ref());
         let unstrippable = self.unstrippable(room, target).await?;
-        let permit = file.item.permit(
+        let permit = item.permit(
             (self.send_checks.acct(), room),
             Some(caption).filter(|text| !text.is_empty()),
             // Bytes of this room's own (D583).
@@ -6681,14 +6715,14 @@ impl Actor {
             unstrippable,
         )?;
         let Some(thread) = thread else {
-            return broadcasts::queue_file(send, &sdk_room, permit, file.item.item(), again).await;
+            return broadcasts::queue_file(send, &sdk_room, permit, item.item(), again).await;
         };
         let ready = Ready::of(&sdk_room, again).await?;
         let main = self
             .timelines
             .get(&room)
             .map(|open| (Arc::clone(&open.timeline), open.generation));
-        let message = ThreadMessage::File(permit, file.item, Mentions::new());
+        let message = ThreadMessage::File(permit, item, Mentions::new());
         let handle = self
             .threads
             .queue_reply(send, thread, message, false, main)
@@ -6709,15 +6743,7 @@ impl Actor {
         original_quality: Option<bool>,
         done: oneshot::Sender<PrepareOutcome>,
     ) {
-        let resolved = attachments::room_attachments(
-            &self.client,
-            &self.keys,
-            self.send_checks.lookups(),
-            self.send_checks.acct(),
-            room,
-            target,
-        )
-        .await;
+        let resolved = self.room_attachments(room, target).await;
         let ready = match (resolved, self.gate.policy()) {
             (Some(resolved), Some(policy)) => Ok((
                 attachments::settings(resolved, original_quality, policy),
@@ -6748,6 +6774,97 @@ impl Actor {
             }
             .in_current_span(),
         );
+    }
+
+    /// Asks the core whether the file `ask` names may go to its rooms as it
+    /// is ([`same_file_for_all`], SF-3), and if so keeps it for a send in the
+    /// first and answers with what its review shows.
+    async fn same_file(&self, ask: SameFileAsk) {
+        let SameFileAsk {
+            file,
+            from,
+            to,
+            done,
+        } = ask;
+        let file = self.keys.sent_file(file);
+        let acct = self.send_checks.acct();
+        let review = match file.and_then(|file| SameFile::new(acct, from, file)) {
+            Some(file) => self.same_file_review(file, &to).await,
+            None => None,
+        };
+        if let Err(Some(unheard)) = done.send(review) {
+            self.items.discard(unheard.file.item());
+        }
+    }
+
+    /// The review of `file` for the rooms `to`, which is kept for a send in
+    /// the first of them; nothing where a new copy is to be made.
+    async fn same_file_review(
+        &self,
+        file: SameFile,
+        to: &[(AcctId, RoomKey)],
+    ) -> Option<SameReview> {
+        let mut facts = Vec::with_capacity(to.len());
+        for (acct, room) in to {
+            facts.push(self.same_file_facts(&file, *acct, *room).await);
+        }
+        if !same_file_for_all(&facts) {
+            return None;
+        }
+        let room = to.first()?.1;
+        let settings = self.room_attachments(room, LookupFor::Room).await?;
+        let drawn = Drawn::draw();
+        self.items.keep(room, drawn, file.clone().into());
+        Some(SameReview {
+            file,
+            filename_mode: settings.filename_mode,
+            drawn,
+        })
+    }
+
+    /// What the core decides about `file` by, as it holds now, for a send by
+    /// the account `to` into `room`. Only this actor's own rooms can be read:
+    /// of another account's nothing is said, and the core refuses it for the
+    /// account alone. Whatever could not be read speaks against it.
+    async fn same_file_facts(&self, file: &SameFile, to: AcctId, room: RoomKey) -> SameFileFacts {
+        let own = to == self.send_checks.acct();
+        let sdk_room = self.known_room(room).filter(|_| own);
+        let settings = match sdk_room {
+            Some(_) => self.room_attachments(room, LookupFor::Room).await,
+            None => None,
+        };
+        SameFileFacts {
+            from: received::core_acct(file.acct()),
+            to: received::core_acct(to),
+            room: room.0,
+            item: file.item(),
+            encrypted: file.encrypted(),
+            uploaded: file.uploaded(),
+            allowed_from: self.shares_files(file.from()).await,
+            allowed_to: own && self.shares_files(room).await,
+            room_encrypted: sdk_room
+                .is_some_and(|room| long_messages::encryption(&room) == Encryption::Encrypted),
+            must_be_clean: settings
+                .is_none_or(|settings| settings.unstrippable == Unstrippable::Refuse),
+        }
+    }
+
+    /// Whether `privacy.attachments.forward_without_copying` is on in `room`.
+    async fn shares_files(&self, room: RoomKey) -> bool {
+        let lookups = self.send_checks.lookups();
+        let acct = self.send_checks.acct();
+        same_file::allowed(&self.client, &self.keys, lookups, acct, room).await
+    }
+
+    /// The core's permit to name `file` again in `room`, over what holds now.
+    async fn same_file_allowed(
+        &self,
+        file: &SameFile,
+        room: RoomKey,
+    ) -> Result<SameFilePermit, SendError> {
+        let acct = self.send_checks.acct();
+        let facts = self.same_file_facts(file, acct, room).await;
+        same_file_permit(facts).ok_or(SendError::NotTheSameFile)
     }
 
     /// Checks and sends a prepared item that answers nothing.
@@ -6785,8 +6902,18 @@ impl Actor {
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let policy = self.unstrippable(room, LookupFor::Room).await?;
         let sdk_room = open.timeline.room();
+        // A forwarded file answers nothing.
+        if answer.is_none()
+            && let Some((file, drawn)) = self.items.same(room, send.item)
+        {
+            let (caption, named) = (send.caption.as_deref(), (send.name, drawn));
+            let allowed = self.same_file_allowed(&file, room).await?;
+            same_file::send(sdk_room, permit, allowed, &file, caption, named).await?;
+            self.items.discard(send.item);
+            return Ok(());
+        }
+        let policy = self.unstrippable(room, LookupFor::Room).await?;
         let acct = self.send_checks.acct();
         let (attachment_permit, item) = self.items.permit(acct, room, send, policy)?;
         attachments::upload(
@@ -6809,6 +6936,15 @@ impl Actor {
         room: RoomKey,
         target: LookupFor,
     ) -> Result<Unstrippable, SendError> {
+        self.room_attachments(room, target)
+            .await
+            .map(|settings| settings.unstrippable)
+            .ok_or(SendError::UnstrippableUnread)
+    }
+
+    /// The attachment settings as they hold now for `room`, or for a thread
+    /// of it.
+    async fn room_attachments(&self, room: RoomKey, target: LookupFor) -> Option<RoomAttachments> {
         attachments::room_attachments(
             &self.client,
             &self.keys,
@@ -6818,8 +6954,6 @@ impl Actor {
             target,
         )
         .await
-        .map(|settings| settings.unstrippable)
-        .ok_or(SendError::UnstrippableUnread)
     }
 
     /// Whether `action` on `item` asks the user first: the core's

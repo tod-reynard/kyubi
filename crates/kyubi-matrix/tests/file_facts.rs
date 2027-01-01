@@ -365,6 +365,7 @@ fn photo(id: &str, own: bool) -> SentFile {
         pending: false,
         own,
         picture: true,
+        said: None,
     }
 }
 

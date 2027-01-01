@@ -2142,6 +2142,7 @@ pub(super) struct NamedFile<'a> {
     bytes: Option<u64>,
     mime: Option<&'a str>,
     captioned: bool,
+    message: &'a MessageType,
 }
 
 impl<'a> NamedFile<'a> {
@@ -2201,6 +2202,7 @@ impl<'a> NamedFile<'a> {
             bytes: bytes.map(u64::from),
             mime,
             captioned,
+            message,
         })
     }
 
@@ -2214,6 +2216,7 @@ impl<'a> NamedFile<'a> {
             pending,
             own,
             picture: super::downloads::declares_picture(self.kind, self.mime),
+            said: super::same_file::Said::of(self.message),
         }
     }
 }
@@ -2232,6 +2235,7 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
                 // Mostly a pack's and sent many times: looked at when it is
                 // asked for, and not fetched for it (D581).
                 picture: false,
+                said: None,
             }),
             kind: FileKind::Image,
             name: Arc::from(content.body.as_str()),

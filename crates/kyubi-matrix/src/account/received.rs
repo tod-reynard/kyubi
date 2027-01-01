@@ -84,7 +84,12 @@ fn kept_as(request: &MediaRequestParameters) -> MediaRequestParameters {
 /// Kyubi's own server name for the places of decrypted files in the media
 /// store, which no event has a reason to give (B889).
 pub(super) fn is_place(request: &MediaRequestParameters) -> bool {
-    uri(&request.source)
+    is_own_place(&request.source)
+}
+
+/// The same of `source`, whatever the size.
+pub(super) fn is_own_place(source: &MediaSource) -> bool {
+    uri(source)
         .server_name()
         .is_ok_and(|server| server == KEPT_SERVER)
 }

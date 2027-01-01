@@ -2847,6 +2847,19 @@ pub struct Attachments {
     #[setting(max_scope = "room", safe = "variants", tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
     pub review: AttachmentReview,
 
+    /// # Forward encrypted files without copying
+    /// Off, an encrypted file you forward is downloaded, checked for metadata
+    /// and uploaded again with a new key, so nothing ties the two copies
+    /// together. On, forwarding it into an encrypted room of the same account
+    /// sends the same file and key, at once. Whoever is in both rooms can then
+    /// tell that it is the same file, everyone there can tell which server it
+    /// came from, and the servers can see both rooms fetch it. Kyubi does not
+    /// look at its metadata, and it is gone from both rooms if it is deleted
+    /// from that server. Both rooms need this on. Another account, and a room
+    /// that is not encrypted, always get a new copy.
+    #[setting(max_scope = "room", safe = false, tags = ["privacy"], keywords = ["forward", "copy", "reuse", "upload", "download", "key"])]
+    pub forward_without_copying: bool,
+
     /// # Largest image size
     /// The longest edge, in pixels, of an image Kyubi encodes again to
     /// remove its metadata; a larger image is scaled down to it. Original
@@ -2865,8 +2878,9 @@ pub struct Attachments {
 
 impl Default for Attachments {
     /// Metadata removed, images re-encoded, neutral names, `ask` for what
-    /// cannot be removed, the review for every file, a long edge of 2048
-    /// pixels at JPEG quality 85 (D85)
+    /// cannot be removed, the review for every file, a new copy of each
+    /// forwarded one (D1372), a long edge of 2048 pixels at JPEG quality 85
+    /// (D85)
     /// ([privacy-and-security.md, Defaults](../../../docs/privacy-and-security.md#defaults)).
     fn default() -> Self {
         Self {
@@ -2875,6 +2889,7 @@ impl Default for Attachments {
             filename_mode: FilenameMode::Neutral,
             unstrippable: Unstrippable::Ask,
             review: AttachmentReview::Always,
+            forward_without_copying: false,
             max_dimension: MaxDimension::default(),
             jpeg_quality: JpegQuality::default(),
         }

@@ -73,6 +73,42 @@ pub const fn mime_type(mime: Option<MimeKey>) -> &'static str {
     }
 }
 
+/// The allow-list's types, for [`declared`].
+const TYPES: [MimeKey; 17] = [
+    MimeKey::Jpeg,
+    MimeKey::Png,
+    MimeKey::Gif,
+    MimeKey::Webp,
+    MimeKey::Heic,
+    MimeKey::Avif,
+    MimeKey::Mp4,
+    MimeKey::Webm,
+    MimeKey::QuickTime,
+    MimeKey::Ogg,
+    MimeKey::Mp3,
+    MimeKey::M4a,
+    MimeKey::Flac,
+    MimeKey::Wav,
+    MimeKey::Pdf,
+    MimeKey::Zip,
+    MimeKey::Text,
+];
+
+/// The type a message declares its file to be, for the name of a file whose
+/// bytes are not at hand: one that is forwarded as it is (D1372). What the
+/// allow-list doesn't have is a file without a type.
+#[must_use]
+pub fn declared(said: &str) -> Sniffed {
+    let said = said.split(';').next().unwrap_or_default().trim();
+    let mime = TYPES
+        .into_iter()
+        .find(|mime| mime_type(Some(*mime)).eq_ignore_ascii_case(said));
+    Sniffed {
+        stem: stem_of(mime),
+        mime,
+    }
+}
+
 fn mime_of(b: &[u8]) -> Option<MimeKey> {
     if b.starts_with(&[0xff, 0xd8, 0xff]) {
         return Some(MimeKey::Jpeg);
