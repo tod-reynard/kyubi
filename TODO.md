@@ -3786,12 +3786,16 @@ What M6 built is under Done. What is left of the rules in
       in `kyubi-ui`, by neither Verus role and by somebody who has not
       read `tor_circuit`'s specification functions (D77), from
       [D1350 and D1351](docs/architecture.md#decision-records) and the
-      prose of the section. Done when every list of up to nine hops and
-      every input of `said` and `asks_now` that the component's row in
+      prose of the section. Built 2027-01-01 in
+      `tests/core/tor_circuit.rs`, with every input that the component's
+      row in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
-      names is checked against the test's own tables, the lists are
-      built through a `match` with no wildcard, the row says so, and the
-      test fails on the frozen stubs.
+      names, and it fails on the frozen stubs; but by the verus-prover,
+      who had read the specification functions. *Remains:* the
+      independent check. Done when somebody of neither Verus role who
+      has not read them has written the expected values anew from D1350,
+      D1351 and the section's prose, or gone through the test's tables
+      against these, and the row says so.
 
 - [ ] **The property test of the log button's badge** (LU-1 to LU-5,
       [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),

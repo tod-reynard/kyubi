@@ -89278,15 +89278,17 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
-### 2027-01-01, What the picture of a Tor circuit says, not verified
+### 2027-01-01, What the picture of a Tor circuit says, verified
 
 - **Component and properties**:
   [227. What the picture of a Tor circuit says](verification.md#227-what-the-picture-of-a-tor-circuit-says),
   a new component, TR-1 to TR-10, in a new module,
   `kyubi-core::tor_circuit` (`stops`, `said`, `asks_now`), for
   [D1350 and D1351](architecture.md#decision-records). Specified and
-  frozen with stub bodies, audited, amended and frozen again; not
-  proved.
+  frozen with stub bodies, audited, amended and frozen again at
+  `7182d13d9`. TR-1 to TR-10 are proved since the same day against that
+  commit, with no clause, no specification function and no statement of
+  a lemma changed.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -89298,11 +89300,17 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (Claude Code harness, cloud container), at a reasoning-effort setting
   of 8. No switch of model. The audit (D89), the verus-auditor, another
   subagent of that session. The amendment after it, `claude-opus-5-6`,
-  as the verus-specifier, at the same setting.
+  as the verus-specifier, at the same setting. The proof,
+  `claude-opus-5-6`, as the verus-prover, another subagent of that
+  session at the same setting. No switch of model, and no spec went back
+  to the specifier.
 
 - **Size**: eleven specification functions, one of them only for a
   lemma, ten lemmas and three exec functions, all stubs. Before the
-  audit eight, six and three.
+  audit eight, six and three. The proof brought 82 lines of exec bodies,
+  by `git diff` and without the 9 lines of one loop's invariant and
+  measure, which are all the proof there is: no private specification
+  function, no lemma and no assertion.
 
 - **Effort**: one session, with Verus in its own container. The module
   in the crate (`cargo verus focus`, `--verify-only-module`), before the
@@ -89315,7 +89323,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   outside the repository, with the standalone `verus`: 18 and then 24
   verified, 0 errors. The throwaway text is not in the repository.
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  The proof: one session, in the same container. `said` and `asks_now`
+  verified as first written. The first two runs ended in a panic of
+  Verus, not in a failed obligation (see *Unsupported features met*).
+  Once `stops` was written without the cause, the module verified on its
+  first run. Taking out the eight lines of the loop's invariant one at a
+  time showed that one wasn't needed, and it is gone. Final:
+  `cargo verus focus`, `--verify-only-module tor_circuit`, 22 verified,
+  0 errors, which is the 21 of the frozen text and the loop; 4 min 45 s
+  nearly all spent on reading the crate. A crate root with this module
+  and the two enums it imports, with `--no-cheating`: 24 verified, 0
+  errors, 0.8 s in the solver and 4.4 million rlimit units. The whole
+  crate's gate (`--no-cheating`) was not run: a focused run excludes it.
+
+- **Exec bugs a failed proof exposed**: none.
 
 - **Second statements**: TR-1: the four literal refusals of `stops` and
   `lemma_tr1_what_is_built_is_drawn`. TR-2: the four clauses of `stops`
@@ -89333,8 +89354,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   TR-10: the last three of `asks_now`, `lemma_tr10_questions_in_values`
   and `lemma_tr10_an_old_answer_has_its_question_due`.
 
-- **Mutants** (planned; a misreading goes into the body and the
-  specification function together):
+- **Mutants** (planned, not run by the prover (D84); a misreading goes
+  into the body and the specification function together):
   - TR-1. Misreadings: one relay is enough; three are needed; a bridge
     may stand anywhere; `HOPS_MAX` is 7. Slip: nine hops pass.
   - TR-2. Misreadings: a stop names its own place, not its hop's; the
@@ -89367,13 +89388,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   by a literal clause or a lemma. The independent pass (D84) is still to
   come.
 
-- **Second check**: missing: an open item of `TODO.md` ("The property
-  test of the picture of a Tor circuit").
+- **Second check**: partial. `kyubi-ui`'s `tests/core/tor_circuit.rs`
+  compares every input its row in verification.md names with tables
+  written from D1350, D1351 and the prose of section 227. It passes on
+  the proved bodies, and its three tests fail on the frozen stubs. The
+  prover wrote it and had read the specification functions, so the
+  independent check of D77 is still an open item of `TODO.md` ("The
+  property test of the picture of a Tor circuit").
 
 - **Human help**: the owner's request behind D1350; none with the
   specification.
 
-- **Unsupported features met**: none.
+- **Unsupported features met**: a guard on a `match` over an indexed
+  place, `match hops[i] { Hop::Onion if .. => .. }`, panics Verus
+  ("assertion failed: stms0.len() == 0"), as
+  [the findings on quick reactions](implementation/verus.md#findings-of-2026-12-25-quick-reactions)
+  say. The `match` is on a local that holds the hop, with no guard.
 
 - **Trusted assumptions added**: none.
 

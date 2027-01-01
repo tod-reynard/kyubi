@@ -287,8 +287,55 @@ pub fn stops(hops: &[Hop]) -> (shown: Option<Vec<Stop>>)
             onion: hops@.last() is Onion,
         }),
 {
-    let _ = hops;
-    None
+    let n = hops.len();
+    if n == 0 || n > HOPS_MAX {
+        return None;
+    }
+    let onion = matches!(hops[n - 1], Hop::Onion);
+    let chosen = if onion {
+        n - 1
+    } else {
+        n
+    };
+    if chosen < 2 {
+        return None;
+    }
+    let mut list = Vec::new();
+    list.push(Stop { kind: StopKind::Computer, hop: None });
+    let mut i: usize = 0;
+    while i < n
+        invariant
+            i <= n,
+            n == hops@.len(),
+            onion == (hops@.last() is Onion),
+            chosen == spec_chosen(hops@),
+            forall|j: int| 0 <= j < i && #[trigger] hops@[j] is Bridge ==> j == 0,
+            forall|j: int| 0 <= j < i && #[trigger] hops@[j] is Onion ==> j == n - 1,
+            list@ =~= spec_stops(hops@).take(i + 1),
+        decreases n - i,
+    {
+        let hop = hops[i];
+        if (matches!(hop, Hop::Onion) && i < n - 1) || (matches!(hop, Hop::Bridge) && i > 0) {
+            return None;
+        }
+        let kind = match hop {
+            Hop::Onion => StopKind::OnionRelays,
+            Hop::Bridge => StopKind::Bridge,
+            Hop::Relay => if i == 0 {
+                StopKind::Entry
+            } else if i < chosen - 1 {
+                StopKind::Middle
+            } else if onion {
+                StopKind::Meeting
+            } else {
+                StopKind::Exit
+            },
+        };
+        list.push(Stop { kind, hop: Some(i) });
+        i += 1;
+    }
+    list.push(Stop { kind: StopKind::Homeserver { onion }, hop: None });
+    Some(list)
 }
 
 /// Decides what an account's page says of its Tor circuits: from its network
@@ -328,8 +375,35 @@ pub fn said(
             && answer->0.circuits > 0 && answer->0.age_ms <= 10_000,
         says is Asking ==> answer is None || answer->0.run != run || answer->0.age_ms > 10_000,
 {
-    let _ = (policy, state, unsettled, run, answer);
-    Said::Nothing
+    match policy {
+        NetworkPolicy::Direct | NetworkPolicy::Proxy => return Said::Nothing,
+        NetworkPolicy::TorExternal => return Said::Unseen,
+        NetworkPolicy::Tor => {},
+    }
+    let connects = match state {
+        AccountState::Starting
+        | AccountState::Syncing
+        | AccountState::Offline
+        | AccountState::Error
+        | AccountState::Unsupported
+        | AccountState::SoftLoggedOut
+        | AccountState::SignedOut => true,
+        AccountState::Locked
+        | AccountState::WaitingForTor
+        | AccountState::Paused
+        | AccountState::Stopped => false,
+    };
+    if unsettled || !connects {
+        return Said::NotConnected;
+    }
+    match answer {
+        Some(last) if last.run == run && last.age_ms <= STALE_MS => if last.circuits == 0 {
+            Said::NoneInUse
+        } else {
+            Said::Circuits
+        },
+        _ => Said::Asking,
+    }
 }
 
 /// Decides whether the page asks the helper at this moment: from what it says,
@@ -360,8 +434,19 @@ pub fn asks_now(says: Said, watched: bool, since_ms: Option<u64>, out: bool) -> 
             3_000
         },
 {
-    let _ = (says, watched, since_ms, out);
-    false
+    let from_helper = match says {
+        Said::Asking | Said::NoneInUse | Said::Circuits => true,
+        Said::Nothing | Said::Unseen | Said::NotConnected => false,
+    };
+    let due = match since_ms {
+        Some(since) => since >= if out {
+            STALE_MS
+        } else {
+            ASK_EVERY_MS
+        },
+        None => true,
+    };
+    watched && from_helper && due
 }
 
 /// The hops of a circuit as it is built: the first relay or a bridge, `more`
