@@ -3780,6 +3780,29 @@ What M6 built is under Done. What is left of the rules in
       places and views, the row in the property-test table says so, and
       the tests fail on the frozen stubs.
 
+- [ ] **The property test of how far the wheel scrolls** (WD-1 to WD-7,
+      [verification.md §219](docs/verification.md#219-how-far-the-wheel-scrolls)),
+      in `kyubi-ui`, by neither Verus role (D77), from D1310 and the
+      prose of section 219 without reading `wheel`'s specification
+      functions. Done when random turns, zooms, speeds and views, and
+      the least and greatest of each type, are checked against a model
+      in exact fractions or wider numbers: lines stay, a page is three
+      quarters of the view whatever the zoom and the speed, three lines
+      are 100 pixels, and a turn cut into random parts goes as far as
+      the whole; the row in the property-test table says so, and the
+      test fails on the frozen stubs.
+
+- [ ] **The property test of where a zoom is saved** (ZW-1 to ZW-6,
+      [verification.md §220](docs/verification.md#220-where-a-zoom-is-saved)),
+      in `kyubi-ui`, by neither Verus role (D77), from D1311 and the
+      prose of section 220 without reading `appearance`'s specification
+      functions. Done when every step, listed through a `match` with no
+      wildcard, is tried from every zoom of 0 to 400, with up to three
+      profiles in a chain that set one or none, against a model that
+      keeps the files and carries the answers out, and resets in a row
+      are seen to end at 100; the row in the property-test table says
+      so, and the test fails on the frozen stubs.
+
 - [ ] **The property test of the log button's badge** (LU-1 to LU-5,
       [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),
       in `kyubi-ui`, by neither Verus role (D77), from D814 without

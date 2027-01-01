@@ -191,6 +191,8 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [189. Sharing a space's history ahead](#189-sharing-a-spaces-history-ahead)
   - [191. Letting go of old messages](#191-letting-go-of-old-messages)
   - [192. Which account keeps a shared room](#192-which-account-keeps-a-shared-room)
+  - [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls)
+  - [220. Where a zoom is saved](#220-where-a-zoom-is-saved)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -367,6 +369,8 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
+| 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified 2027-01-01, not proved |
+| 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified 2027-01-01, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -707,6 +711,7 @@ existing one:
 | What colours a high-contrast scheme has that is made from an ordinary one | [172. Strengthened colour schemes](#172-strengthened-colour-schemes) | [D1003](architecture.md#decision-records) |
 | Whether the files a theme brings may be one font, what is done about it before and after the user was asked, and whether a font's name means a theme's folder, Kyubi's own font or the system's | [173. Fonts a theme brings](#173-fonts-a-theme-brings) | [D1006, D1005, D888](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#fonts-from-a-theme) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
+| Which file a zoom action writes, and whether it sets a zoom there or takes one away | [220. Where a zoom is saved](#220-where-a-zoom-is-saved) | [D1311](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user), [D931](architecture.md#decision-records) |
 | Which type declares an SVG picture, which received file is drawn as one, whether it is handed to a decoding process, how long that may take over it, and which answer is believed | [161. Received drawings](#161-received-drawings) | [D930, D931](architecture.md#decision-records) |
 | Which code block of a message is drawn as an SVG, what stands in its place and is offered with it, what a press or the key does, when a drawing stands on white, how large a drawing is in the timeline and how much of it is shown there, and what a message's `body` reads as without its drawings | [161. Received drawings](#161-received-drawings) | [D932, D933](architecture.md#decision-records) |
@@ -766,6 +771,7 @@ existing one:
 | Which part of a tab gets the keys when the user goes to it from another | [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown) | [D964](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040, D1041](architecture.md#decision-records) |
+| How many lines and pixels a turn of the wheel is, also of a wheel that scrolls one screen at a time | [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls) | [D1310](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | Which request a preview of a room not joined may send, which of the events that came it draws and with which text, and what it says when it draws none | [143. Previews of rooms not joined](#143-previews-of-rooms-not-joined) | [D730, D731](architecture.md#decision-records) |
 | Whether a long message goes as a message or a file or is asked about; whether its content fits into an event; what "Remember my choice" writes and where; the kind, extension and caption of the file | [135. Long messages](#135-long-messages) | [D670](architecture.md#decision-records) |
@@ -29215,7 +29221,9 @@ answer to the profile's settings file; where the answer is the zoom in
 force it says that the zoom is at its end. The setting's type takes its
 bounds and its default from the three constants, and its reader refuses
 a value outside them. The core does not rely on that: it takes any
-`u32`.
+`u32`. Since D1311 (2027-01-01) the shell is to ask `zoom_write`
+([220](#220-where-a-zoom-is-saved)), which says where the next zoom is
+written too.
 
 **Properties.**
 
@@ -57186,6 +57194,198 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
 
 **Effort.** The ledger entry gives it.
 
+### 219. How far the wheel scrolls
+
+**Purpose.** A line of the wheel is 100/3 pixels in every view
+([D1310](architecture.md#decision-records)), longer with the interface
+zoom and `mouse.wheel_speed`, and a wheel that Windows has scroll one
+screen at a time goes three quarters of the panel. What a turn comes to
+is arithmetic over plain numbers, so under D15 the core does it:
+`kyubi-core::wheel`, specified on 2027-01-01 by the verus-specifier
+(ledger entry "How far the wheel scrolls, and where a zoom is saved, not
+verified"). Not proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub const SPEED_MIN: u32 = 10;      // mouse.wheel_speed, in percent
+pub const SPEED_MAX: u32 = 1000;
+pub const SPEED_DEFAULT: u32 = 100;
+pub const PAGES_FROM: i64 = 1_024_000_000;     // a million lines
+pub const SCREEN: i64 = 4_398_046_510_080;     // u32::MAX lines: one notch at one screen at a time
+pub fn in_lines(said: Way, view: i64, zoom: u32, speed: u32) -> (lines: Way);
+pub fn in_pixels(lines: Way, zoom: u32, speed: u32) -> (pixels: Way);
+```
+
+`Way` and the units are those of `glide` ([179](#179-smooth-scrolling)),
+which stays as it is: 1024ths of a line, and of a pixel for what
+`in_pixels` gives and for `view`.
+
+**The caller**, in the same change, is `kyubi-ui`'s
+`workspace/wheel.rs`. What the system says of a turn, made longer by
+`alt` (D862), goes through `in_lines` and into the glide. Each part that
+the glide gives goes through `in_pixels` and is sent on as pixels, and
+so does a turn that passes the glide.
+
+**What the specification assumes**, and does not check:
+
+- Windows gives `u32::MAX` (`WHEEL_PAGESCROLL`) in place of a number of
+  lines, and GPUI 0.3.0 multiplies it by the turn as an `f32`, so one
+  notch is 2^32 lines (`gpui_platform_windows`, `events.rs` and
+  `system_settings.rs`, read 2027-01-01). A message says at most 273
+  notches, and Windows' own dialog allows 100 lines for each, so with
+  `alt` at its longest, 20 times, a real turn stays under 550,000 lines.
+  A 120th of a notch at one screen at a time is over 35 million.
+- `zoom` and `speed` are the same for `in_lines` and for the parts that
+  come of it. A setting that changes during the 150 ms of a glide
+  changes the rest of a page.
+
+**Properties.**
+
+- WD-1. Lines stay. A turn of less than a million lines is as the system
+  says it. Second statement: the literal clauses of `in_lines`.
+- WD-2. Pages. Any other turn is one page for each `SCREEN`, a page
+  being three quarters of `view`, and comes out as the lines that
+  `in_pixels` makes that long. At every zoom and speed that the settings
+  can have, and in a view of up to 2^30 pixels, the two together give
+  never more than the page, and less by under a pixel: by less than two
+  units and as many as a unit of a line has. So neither the zoom nor the
+  speed changes a page by a pixel. Second statements:
+  `lemma_wd2_a_page_is_a_page`, without a division,
+  `lemma_wd2_zoom_and_speed_change_no_page` and
+  `lemma_wd2_pages_in_values`.
+- WD-3. The length of a line. A way in pixels is the way in lines times
+  100/3, times the zoom, times the speed, and what does not fill a unit,
+  a 1024th of a pixel, is dropped. Second statements: the clauses of
+  `in_pixels` without a division, and `lemma_wd3_lines_in_values` (three
+  lines are 100 pixels).
+- WD-4. The way. Each of the two ways is for itself, never turns round,
+  is as far up as down, and nothing stays nothing. Second statements:
+  the clauses on the signs, and `lemma_wd4_up_is_as_far_as_down`.
+- WD-5. Parts. Parts that go one way scroll together never more than the
+  whole at once, and less by at most a unit for each part after the
+  first: under a 20th of a pixel for a glide of 50 frames. More lines
+  are never fewer pixels, and a greater zoom or speed never makes a way
+  shorter. Stated by `lemma_wd5_parts_are_the_whole` and
+  `lemma_wd5_more_is_never_less`, which are relations between results
+  and name no rule for one; the second statement of what one part loses
+  is WD-3's.
+- WD-6. Totality. Neither function has a precondition or panics, for any
+  `i64` and `u32`. A result that an `i64` cannot hold is the nearest one
+  that it can. A page in a view of no height is no way, and so is one at
+  a zoom or a speed of 0. Second statements: the literal clauses of both
+  functions for these cases.
+- WD-7. The setting. `mouse.wheel_speed` is from 10 to 1000, and 100 by
+  default. Stated by the constants, which the setting's type takes, and
+  a second time by the numbers in `lemma_wd2_pages_in_values`.
+
+**Readings chosen**, where D1310 is silent:
+
+1. **What is left over is dropped**, in all three divisions, and not
+   rounded to the nearest. So up is as far as down, and a page is short
+   and never long, as D1310 wants it.
+2. **Part of a notch is part of a page**, and five notches in one event
+   are five pages.
+3. **A page is counted from `u32::MAX`** lines, while GPUI's `f32` gives
+   one more. That is less than a unit in any view.
+4. **Sideways a page is three quarters of the height too.** Windows has
+   no "one screen at a time" for the sideways wheel, so this is for a
+   number that should not come.
+5. **`alt` makes a page longer** as it does lines: D1310 leaves out only
+   the zoom and the speed.
+6. **A zoom or a speed of 0**, which the settings refuse, scrolls
+   nothing.
+7. **A page that is shorter than a line does not glide.** `glide` takes
+   a turn of less than a line for a smooth device's (GL-1), and at a
+   zoom and a speed that are both large a line is longer than a page: at
+   300 % and 1000 % a line is 1,000 pixels. The page then is there at
+   once. At a speed of 100 % this needs a zoom of 300 % and a panel
+   under 134 pixels high.
+
+**Not proved.** That the shell calls the two with the same zoom and
+speed, and measures the right panel; that what it sends on scrolls as
+far as it says; what GPUI gives.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 220. Where a zoom is saved
+
+**Purpose.** The zoom keys and the wheel change the zoom where it is set
+([D1311](architecture.md#decision-records)): in the profile that has one
+of its own, and else in the application's file. Which file a step
+writes, and what, is a choice over plain data, so under D15 the core
+makes it: `kyubi-core::appearance::zoom_write`, beside `zoom_after`
+([74](#74-interface-zoom)), which stays as it is. Specified on
+2027-01-01 by the verus-specifier (ledger entry "How far the wheel
+scrolls, and where a zoom is saved, not verified"). Not proved yet.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum ZoomWrite { Nothing, InProfile(u32), InApplication(u32), TakeAway }
+pub fn zoom_write(step: ZoomStep, now: u32, own: bool) -> (r: ZoomWrite);
+```
+
+**The caller**, in the same change, is `kyubi-ui`'s `workspace/zoom.rs`.
+It finds out what sets the zoom in force, refuses the step where that is
+a policy, the command line or the session, and else asks `zoom_write`
+and carries out the answer.
+
+**What the specification assumes**, and does not check:
+
+- `now` is the zoom in force, and `own` says whether a profile's file
+  sets it: the window's profile, or one that it extends. `InProfile` and
+  `TakeAway` are about that same file.
+- Nothing stands between the profiles and the application's file, so
+  that a value written there shows wherever `own` does not hold.
+
+**Properties.**
+
+- ZW-1. The zoom that follows. `In` leads to the nearest level above,
+  300 where there is none, `Out` to the nearest level below, 50 where
+  there is none, and `Reset` to 100 where no profile sets the zoom.
+  Stated by `spec_zoom_next`, a table. Second statement: the clauses on
+  `spec_zoom_then`, by the neighbouring level and not by the table.
+- ZW-2. Where. A zoom is written into the profile's file only where a
+  profile sets the one in force, and into the application's only where
+  none does, so that no press writes a value that does not show. With
+  ZW-3 and ZW-4 that makes it "exactly where". Second statements: the
+  two literal clauses, and `lemma_zw_writes_in_values`.
+- ZW-3. Nothing is written exactly for `In` at 300, `Out` at 50, and
+  `Reset` at 100 where no profile sets the zoom. Second statements: the
+  literal clause, and `lemma_zw_writes_in_values`.
+- ZW-4. A profile's zoom is taken away exactly for a `Reset` where a
+  profile sets the one in force, whatever that is. Second statements:
+  the literal clause, and `lemma_zw_writes_in_values`.
+- ZW-5. Totality. `zoom_write` has no precondition and never panics. The
+  signature carries it.
+- ZW-6. Resets end at 100. Each one takes one profile's zoom away and
+  leaves the one beneath it in force, the last of them leaves the
+  application's, and the next one and all after it leave 100. So it
+  takes at most one press more than there are profiles in the chain that
+  set a zoom. Stated by `lemma_zw6_resets_end_at_100` over any number of
+  profiles and presses, which is a relation between answers; for one
+  press the clauses of ZW-1 and ZW-4 say it a second time.
+
+**Readings chosen**, where D1311 is silent:
+
+1. **Only a reset takes a zoom away.** A step that comes to the zoom
+   beneath writes it into the profile, which keeps one of its own.
+2. **A reset without a profile's zoom writes 100** into the
+   application's file and takes nothing away there. Both come to the
+   same as long as 100 is the default.
+3. **A zoom outside the bounds** is moved as `zoom_after` moves it: `In`
+   from 400 writes 300.
+4. **Each place that sets a zoom costs a reset.** Where a profile
+   extends others that set one too, or its file sets one for all systems
+   and another for this one (D530), 100 may take more than the two
+   presses that D1311 names.
+
+**Not proved.** That the shell finds the right file, and that the
+settings then give the zoom that was written, or the one beneath.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -57380,6 +57580,7 @@ island lands.
 | The log table's selection | `kyubi-ui` | Planned, by neither Verus role ([D77](architecture.md#decision-records)): from D157 without reading the specification functions, random runs of clicks, keys and listings against sets of record numbers kept with the standard library. An open item of [TODO.md](../TODO.md) ("The second check of the log table's selection") |
 | Docks and the centre's edits | `kyubi-ui` | Built 2026-12-21 in `workspace/sidebar_tests.rs`, by neither Verus role (D77), from D160's text: over 1,000 random runs of the shell's edits, each group's answer against the region whose tree it is found in, through a `match` with no wildcard, and a split and an ID that names nothing any more run; `workspace/context_menu_tests.rs` holds what the shell does with the answer, each action D160 lists in the bottom dock and in the navigator's, and what still works in a dock |
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
+| Where a zoom is saved | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a zoom is saved"), by neither Verus role ([D77](architecture.md#decision-records)), from D1311 and the prose of ZW-1 to ZW-6 without reading the specification functions |
 | Image previews | `kyubi-matrix` | `tests/preview_rules.rs`: built 2026-12-22 by the verus-prover, who had read the specification functions, and since 2026-12-23 with the independent check ([D77](architecture.md#decision-records)) by neither Verus role: a reference written from plans/media.md alone, asked for every image, and the other expected values read against the plan and the prose of section 82 as it is now. It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Received files | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/received.rs`, from D301's sentences, but having read the specification, so only partly independent: `image_fetch` over both values of `pending` and sizes absent, 0, on either side of 64 MiB and the largest, and `image_kept` over the same lengths, so that a refused body's length gives no second request; the six cases of `message_opens`; the walk of `zoom_stepped` both ways through the thirteen steps, written out apart, under fits below, at and between them; one step from any scale at or over the fit, which goes the way asked and skips no step; and `zoom_clicked` there and back. `file_permit` and `FilePermit::allows` (RF-12 to RF-17) since 2026-12-25, by an agent that read no specification function, from the sentences of [Received media](privacy-and-security.md#received-media): every file (two values each of `pending`, `encrypted` and `whole`, three of `hash`) under every use, listed through a `match` with no wildcard, and each permit asked for each purpose and for another file |
 | Text files | `kyubi-ui` | Built 2026-12-23 in `tests/core/text_file.rs`, by neither Verus role ([D77](architecture.md#decision-records)), by the session that built D570, in the same change as the functions' first callers, from D570, D571 and the prose of TF-1 to TF-21 without reading the specification functions: `text_claim` over every entry of the lists, written out apart, bare, in capitals, behind one and several full stops and with a space or a letter more, crossed with declared types in either case with parameters and spaces, against the standard library's `rsplit_once`, `split`, `trim_matches` and `eq_ignore_ascii_case`; `text_fetch` over every flag, `refused` among them, and sizes absent, 0, at and one byte beside both limits and the largest, and `text_kept` over the same lengths, so that a refused body gives no second request; `text_code` over every beginning of up to four of the bytes `EF BB BF FE FF 00 61`; `reads_as_text` against `contains`; `char_shown` over every `char`, at the beginning of a line and after a letter, a digit, U+FE0F, a joiner and a character of Persian, Chinese and emoji, against Unicode's own tables of `Default_Ignorable_Code_Point`, `Bidi_Control` and `Variation_Selector`, from a library that has them, with Persian, family emoji, keycaps and a hidden run written out; `char_name` over every `char` against `format!("[U+{:04X}]")`; `text_rows` over every text of up to six characters of a letter, a space, a tab, both line ends, a wide and a named character, a joiner and a selector, in windows of 0 to 10 cells and of the largest, and random longer ones, against a reference that wraps one line at a time; `text_card` against the lines of a reference cut to 200 characters, with 9 to 11 lines and lines of 199 to 201; `markdown_view` and `line_highlighted` at and beside each bound and at the largest numbers; `Limits::document()` as numbers, with a text of 4 MiB for each worst case (one line without a space, line ends alone, a space before each long word) that must end within a fixed time. All 15 tests fail on the frozen spec's stub bodies (`0bf1eddc`) and pass on the proved ones. The texts of six characters go through windows of 1, 3 and 5 cells, the shorter ones through all of them; the tables are those of the `regex` crate, by way of syntect |
@@ -57459,6 +57660,7 @@ island lands.
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | The move of the data folder | `kyubi` | Built 2026-12-23 by the shell's implementer, by neither Verus role ([D77](architecture.md#decision-records)), from D792 and the prose of DM-1 to DM-7 and DM-9, without reading the bodies of the specification functions: `data_move/tests.rs`. `next_step` over all 125 inputs, the list checked by a `match` with no wildcard arm, against a table written by hand; with real folders, a move on one volume and one made to go through ASIDE, each stopped before or in the middle of every change, twice in a row, after which a start finds every file as it was; an older version's new OLD; a move that fails because OLD is in use, after which OLD is used and the next start moves it; a copy that fails; a NEW that is not ASIDE's copy; and a key file, a sealed file and an encrypted database that open after the move |
 | Smooth scrolling | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of smooth scrolling"), by neither Verus role ([D77](architecture.md#decision-records)), from D1040 and D1041 without reading the specification functions |
+| How far the wheel scrolls | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of how far the wheel scrolls"), by neither Verus role ([D77](architecture.md#decision-records)), from D1310 and the prose of WD-1 to WD-7 without reading the specification functions |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | App links | `kyubi-matrix`, and `kyubi-ui` for the keys | Built 2026-12-23 by the shell's implementer, neither Verus role ([D77](architecture.md#decision-records)), from D710 and the readings of section 141, without reading the specification functions. `tests/app_links.rs`: random texts put together from schemes in mixed case and in lookalike letters, kinds, keys, the characters D710 lists, others of ASCII, Japanese text, `U+202E`, web addresses and `matrix:` URIs, against a reference written with the standard library's text functions, for what a text opens and for where the links stand between the addresses that `addresses` finds, 4,000 cases each; the shell's list of typed links, which holds each and no two that overlap; `a` elements with such targets through the real parser, where a target is an `AppLink` exactly when the reference accepts it and no other link's is one; the link of a key; and the three lengths at their ends. All six fail on the frozen spec's stubs and pass on the proved bodies. `a_link_to_each_setting_can_be_copied` in `kyubi-ui` writes and reads back the link of every setting in the registry. KL-9 to KL-12, built the same day in the same way: `kyubi-ui`'s `tests/core/link_guard.rs`, runs of up to twelve choices, clicks and keys with gaps about the second, against a reference that keeps no guard and looks back over the whole run since the opening, 4,000 cases; and an editor that no link opened, and times at both ends, in values. The view tests of `view_tests/setting_links.rs` press the keys and the control in the drawn editor on a virtual clock and read the settings files. KL-13 to KL-25: missing. To be written from D711, D712 and the readings of section 141 by neither Verus role: random bytes and arguments against a reference; runs of events, with changing accounts and links of unknown kinds, against a reference that keeps no state and looks back over the run; every input of `takes_part`, `whose` (over a few texts) and the two registration functions against a table written from D712; commands for random paths read back by the system's own reader, `CommandLineToArgvW` on Windows, there also with random texts in the link's place, and GLib's or an equal one on Linux; the desktop file read by such a reader; random `mimeapps.list` files, in which every line but the edited one is compared byte for byte and the programs of every type are read by a parser written from GLib's source; and random list and desktop files for who else is named, against that parser and against `xdg-mime` itself or a port of its `awk` and `grep`, neither of which may find somebody that the core does not count; and whole Linux systems of a few such files, on which the program that opens a link is looked up before and after each start |
 | Redacted source | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the redacted source"), by neither Verus role and by somebody who has not read `source_copy`'s specification functions ([D77](architecture.md#decision-records)), from D1120 and the prose of RC-1 to RC-12: `treat_field`, `show_value`, `stays` and `text_stays` over every input, the lists built through a `match` with no wildcard, against tables; `pieces` over random texts put together from names, public texts, tags, quotation marks, percent escapes, letters outside ASCII and single signs, plain and as HTML, with lists of up to six entries, empty and equal ones and names that start in a public text and leave it among them, against a reference that marks the places of every entry first, and, for tags and the words in them, against an HTML parser on well-formed texts; that a copy without the real text holds no word that is on no list, and one with it none out of a tag; `distance` over random pairs, near each other and far, against a reference in signed 128-bit numbers that tells the time from its answer to the second, with 999 and 1,000 ms, 366 days and a millisecond more on both sides, 0 and the largest number, and both times moved alike; that a source with more names than are looked for keeps no word of its text; and a text of 64 KiB of one sign over and over, for the time |
