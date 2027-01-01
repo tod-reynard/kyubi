@@ -100,6 +100,7 @@ pub use add_account::AddSnap;
 mod add_account_tests;
 pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
+mod answered;
 mod arrived;
 mod attachment_review;
 mod avatars;
@@ -4169,6 +4170,9 @@ impl Workspace {
                         this.toggle_reply_bell(panel, cx);
                     }),
                 )
+                .on_action(cx.listener(move |this, _: &composer::GoToReplied, w, cx| {
+                    this.go_to_answered(panel, w, cx);
+                }))
                 .on_action(cx.listener(move |this, _: &composer::CancelReply, w, cx| {
                     this.end_reply(panel, w, cx);
                 }))
