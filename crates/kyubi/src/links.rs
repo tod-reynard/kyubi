@@ -263,6 +263,10 @@ impl WayIn {
 
 /// What the settings ask for, and who would register.
 #[derive(Clone, Copy)]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "freebsd", windows)),
+    expect(dead_code, reason = "no pass reads the settings on macOS yet (D712)")
+)]
 struct Wants {
     /// `links.system.matrix`.
     matrix: bool,

@@ -369,13 +369,15 @@ mod desktop {
         static BOUNCE: RefCell<Option<Bounce>> = const { RefCell::new(None) };
     }
 
-    /// The Dock has one icon for all windows.
+    /// The Dock has one icon for all windows. A field of nothing, since clippy
+    /// refuses `Place::default()` for a struct without one, and the other
+    /// systems' places need that call.
     #[derive(Clone, Copy, Default)]
-    pub(super) struct Place;
+    pub(super) struct Place(());
 
     impl Place {
         pub(super) const fn of(_window: &Window) -> Self {
-            Self
+            Self(())
         }
     }
 
