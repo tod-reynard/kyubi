@@ -115,8 +115,15 @@ impl AccountHandle for Knowing {
             }
             Command::RequestMemberVerification { user, .. } => format!("verify {}", user.0),
             Command::ViewImage { file, .. } => format!("view {}", file.0),
-            Command::LoadAvatars { wants } => {
-                let wants: Vec<String> = wants.iter().map(|w| w.avatar.0.to_string()).collect();
+            Command::LoadAvatars { asks } => {
+                let wants: Vec<String> = asks
+                    .iter()
+                    .filter(|ask| ask.anew)
+                    .map(|ask| ask.want.avatar.0.to_string())
+                    .collect();
+                if wants.is_empty() {
+                    return Ok(());
+                }
                 format!("pictures {}", wants.join(" "))
             }
             Command::LoadPreviews { wants } => {
