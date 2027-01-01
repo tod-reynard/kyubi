@@ -801,7 +801,7 @@ fn a_threads_messages_are_slid_to(cx: &mut TestAppContext) {
     let up = if mac { "ctrl-alt-up" } else { "ctrl-up" };
     workspace.update_in(cx, Workspace::focus_composer);
     cx.run_until_parked();
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
     let at_tail = |cx: &mut VisualTestContext| {
         workspace.read_with(cx, |ws, _| ws.threads.at_tail(panel.raw()))
     };

@@ -590,7 +590,7 @@ impl Running {
             // Animations run on the wall clock and on animation frames, which
             // the test platform does not tick: a scrollbar fading in would
             // differ between two frames. Reduced motion settles them at once.
-            cx.set_reduce_motion(true);
+            crate::os_window::pretend_less_motion(true, cx);
             // A bar hides a while after the last scroll: how long ago that was
             // it reads from the wall clock, and the timer that draws it hidden
             // goes by the walk's clock. So they stay.

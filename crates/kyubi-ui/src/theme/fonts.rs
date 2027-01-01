@@ -7,11 +7,17 @@
 //! identifiers, addresses, keys and times are drawn in the font of code
 //! (D1009).
 //!
+//! `system` is the font that the system uses itself (D1220): the one its
+//! settings name, or else the first of a short list for each system that is
+//! installed. Where none is, Kyubi's own stands in and nothing is said, since
+//! nobody named a font that is missing.
+//!
 //! Like the shape, one choice serves the process (Q424).
 
 use std::cell::RefCell;
 
 use gpui::{App, SharedString};
+use kyubi_core::system_looks::{Desktop, first_there};
 use kyubi_core::theme_fonts::{FontPlaces, FontSource, which_font};
 use kyubi_settings::groups::AppearanceFonts;
 use kyubi_settings::shape::Choice;
@@ -20,6 +26,13 @@ use kyubi_settings::theme::ThemeFont;
 use super::brought::{self, Found, Work};
 use super::library::Fault;
 use crate::assets::{MONO, SANS};
+use crate::os_window;
+
+/// The name of the font that the system uses itself.
+const SYSTEM: &str = "system";
+/// What GPUI calls the font of macOS's own interface, which the system lists
+/// under no name (`gpui` 0.3.0, `text_system.rs`).
+const MAC_INTERFACE: &str = ".SystemUIFont";
 
 /// What the families of the fonts that a theme brings begin with
 /// (`kyubi_fonts::family`).
@@ -78,8 +91,12 @@ pub(crate) fn set(
 ) -> Set {
     let mut set = Set::default();
     let mut find = |name: &str, own: &'static str, brings: Option<&(String, ThemeFont)>| {
+        let code = own == MONO;
         let own = SharedString::new_static(own);
         let Some((theme, font)) = brings else {
+            if name.eq_ignore_ascii_case(SYSTEM) {
+                return of_system(code, cx).unwrap_or(own);
+            }
             return family(name, cx).unwrap_or_else(|| {
                 let fault = format!("There is no font called {name}");
                 set.faults.push(Fault(fault));
@@ -116,6 +133,66 @@ pub(crate) fn set(
     set.changed = FONTS.with_borrow(|now| *now != families);
     FONTS.set(families);
     set
+}
+
+/// The system's own font, for its interface or for `code`.
+fn of_system(code: bool, cx: &App) -> Option<SharedString> {
+    let system = os_window::now(cx);
+    know_installed(cx);
+    let mut names = Vec::new();
+    if let Some(said) = &system.fonts[usize::from(code)] {
+        names.extend(names_in(said));
+    }
+    names.extend(usual(system.desktop, code).iter().map(|n| (*n).to_owned()));
+    INSTALLED.with_borrow(|installed| {
+        let found: Vec<Option<SharedString>> = names
+            .iter()
+            .map(|name| {
+                if name == MAC_INTERFACE {
+                    return Some(SharedString::new_static(MAC_INTERFACE));
+                }
+                let same = |family: &&SharedString| family.to_lowercase() == name.to_lowercase();
+                installed.iter().find(same).cloned()
+            })
+            .collect();
+        let there: Vec<bool> = found.iter().map(Option::is_some).collect();
+        first_there(&there).and_then(|at| found.get(at).cloned().flatten())
+    })
+}
+
+/// The fonts that a desktop comes with, the newest first
+/// ([the research](../../../../docs/research/2026-12-28-native-platform-design.md)).
+const fn usual(desktop: Desktop, code: bool) -> &'static [&'static str] {
+    match (desktop, code) {
+        (Desktop::Windows, false) => &["Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"],
+        (Desktop::Windows, true) => &["Cascadia Mono", "Consolas"],
+        (Desktop::MacOs, false) => &[MAC_INTERFACE],
+        (Desktop::MacOs, true) => &["SF Mono", "Menlo"],
+        (Desktop::Kde, false) => &["Noto Sans"],
+        (Desktop::Kde, true) => &["Hack", "Noto Sans Mono"],
+        (Desktop::Gnome | Desktop::Linux, false) => {
+            &["Adwaita Sans", "Cantarell", "Noto Sans", "DejaVu Sans"]
+        }
+        (Desktop::Gnome | Desktop::Linux, true) => {
+            &["Adwaita Mono", "Noto Sans Mono", "DejaVu Sans Mono"]
+        }
+    }
+}
+
+/// The names that `said`, a desktop's setting for a font, may mean, the
+/// longest first. KDE writes the name and then numbers after commas, GNOME
+/// the name, a style and a size with spaces between them, where nothing tells
+/// the style from the name.
+fn names_in(said: &str) -> Vec<String> {
+    let mut rest = said.split(',').next().unwrap_or_default().trim();
+    let mut names = Vec::new();
+    while !rest.is_empty() {
+        names.push(rest.to_owned());
+        rest = rest
+            .rsplit_once(' ')
+            .map_or("", |(name, _)| name.trim_end());
+    }
+    names
 }
 
 /// The family called `name` that no theme brings, however its letters are
@@ -180,6 +257,11 @@ pub(super) fn choices<'a>(
         description: about.to_owned(),
     };
     let own = choice(own, "Comes with Kyubi.");
+    let system = Choice {
+        value: SYSTEM.to_owned(),
+        label: "The system's own".to_owned(),
+        description: "The font that your desktop uses itself.".to_owned(),
+    };
     let mut themes: Vec<Choice> = Vec::new();
     for (theme, font) in brought {
         if themes.iter().all(|choice| choice.value != font) {
@@ -192,7 +274,7 @@ pub(super) fn choices<'a>(
         });
         others.map(|name| choice(name, "")).collect::<Vec<_>>()
     });
-    Some([vec![own], themes, installed].concat())
+    Some([vec![own, system], themes, installed].concat())
 }
 
 /// Stands in for the system's list in the tests, which have no fonts.
@@ -241,6 +323,54 @@ mod tests {
             assert_eq!((changed, faults), (true, Vec::new()));
             assert_eq!((&*interface(), &*code()), (SANS, MONO));
         });
+    }
+
+    /// `system` is what the desktop's settings name, and else the first
+    /// usual one that is there. Without either it is Kyubi's own, and that
+    /// is no fault.
+    #[gpui::test]
+    fn the_system_s_own_font_is_found(cx: &mut TestAppContext) {
+        let asked = wanted("system", "System");
+        let none = [None, None];
+        cx.update(|cx| {
+            let gnome = os_window::SystemWindow {
+                desktop: Desktop::Gnome,
+                fonts: [Some("Example Sans Bold 11".into()), None],
+                ..Default::default()
+            };
+            os_window::report(gnome, cx);
+            pretend_installed(&["Example Sans", "Cantarell", "DejaVu Sans Mono"]);
+            assert_eq!(set(&asked, &none, cx).faults, []);
+            assert_eq!(
+                (&*interface(), &*code()),
+                ("Example Sans", "DejaVu Sans Mono")
+            );
+            let windows = os_window::SystemWindow {
+                desktop: Desktop::Windows,
+                ..Default::default()
+            };
+            os_window::report(windows, cx);
+            pretend_installed(&["Segoe UI", "Consolas", "Segoe UI Variable Text"]);
+            assert_eq!(set(&asked, &none, cx).faults, []);
+            assert_eq!(
+                (&*interface(), &*code()),
+                ("Segoe UI Variable Text", "Consolas")
+            );
+            pretend_installed(&["Something Else"]);
+            assert_eq!(set(&asked, &none, cx).faults, []);
+            assert_eq!((&*interface(), &*code()), (SANS, MONO));
+        });
+    }
+
+    /// KDE's setting has numbers after the name.
+    #[test]
+    fn a_desktop_s_setting_has_more_than_the_name() {
+        assert_eq!(
+            names_in("Noto Sans,10,-1,5,50,0,0,0,0,0"),
+            ["Noto Sans", "Noto"]
+        );
+        assert_eq!(names_in("Cantarell 11"), ["Cantarell 11", "Cantarell"]);
+        assert!(names_in(" ").is_empty());
     }
 
     /// The settings' own defaults are the faces Kyubi brings.

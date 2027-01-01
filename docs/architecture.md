@@ -20847,8 +20847,9 @@ is its first phase.
 - **The system's text size multiplies the zoom** of Kyubi (D170), and
   the result stays from 50 to 300 percent. Everything grows, not the
   text alone, since Kyubi sizes everything by its text.
-- **Cues without colour** (**proposed**): where two marks differ by
-  their colour alone, the one for a mention is a ring and not a dot.
+- **Cues without colour** (**proposed**): a count of unread messages
+  with a mention among them has an `@` in front of it. Its colour alone
+  tells it from another count otherwise.
 - **`system` is a font.** As `appearance.fonts.interface` or `.code` it
   is the system's own: what the desktop's settings name, or the first
   that is installed of a short list for each system. Where none is,

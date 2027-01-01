@@ -428,7 +428,7 @@ fn the_emoji_of_the_selected_message_play(cx: &mut TestAppContext) {
     cx.update(|cx| crate::features::install(Modules::collect(), cx));
     let mut w = Window::new(cx);
     w.cx.update(|window, cx| {
-        cx.set_reduce_motion(false);
+        crate::os_window::pretend_less_motion(false, cx);
         window.activate_window();
     });
     super::motions::set(&w.workspace, w.cx, "hover");

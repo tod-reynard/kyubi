@@ -18740,3 +18740,22 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none in kyubi; fixed upstream in `zbus` 5.19.3
   and 6.12.0 and in `zgvariant` 2.1.0.
 - **Fixed by**: this entry's commit: the releases above.
+
+### B1580. 2027-01-01, a system that asks for less motion gets none of it
+
+- **Found by**: reading, for
+  [the research on native looks](research/2026-12-28-native-platform-design.md),
+  which notes that nothing outside the tests calls it.
+- **Where**: `kyubi_ui::workspace` (`apply_appearance`), unverified
+  shell.
+- **What goes wrong**: smooth scrolling, the network map and animated
+  pictures ask `App::reduce_motion`, and the documentation says that
+  they hold still where the system asks for less motion. GPUI 0.3.0 asks
+  no system for it and answers no until the program tells it, which
+  Kyubi never did.
+- **Since**: the first use of `reduce_motion`, in the network map.
+- **Would have caught it first**: a check that each value Kyubi reads
+  from GPUI and GPUI leaves to the program is set somewhere outside the
+  tests. Every test set it itself.
+- **Regression test**: `less_motion_reaches_gpui`.
+- **Fixed by**: this entry's commit (D1220).
