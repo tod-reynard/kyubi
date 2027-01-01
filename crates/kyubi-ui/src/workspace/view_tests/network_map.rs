@@ -32,7 +32,7 @@ use super::super::network_map::actions::{
     ResetLimits, SelectNode, SetAccountFilter, SetLabels, SetNumber, SetSizeMode, SetWindow,
     SizeModeArg, StepNext, StepNumber, StepPrev, StepSpaceNext, SyncMembers, Toggle,
     ToggleControls, ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople,
-    TogglePin, WindowArg,
+    TogglePin, WindowArg, ZoomIn,
 };
 use super::super::stage_tests::Config;
 use super::super::{PanelKind, Workspace};
@@ -40,6 +40,9 @@ use super::workspace_of;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
+
+/// Time and memory on a large made-up profile.
+mod scale;
 
 pub(super) struct SyncCall {
     had_turn: bool,
@@ -684,6 +687,40 @@ fn profile_step_back_and_account_removal_keep_map_clean(cx: &mut TestAppContext)
     let after = map_snap(&ws, cx);
     assert_eq!(after.account_filter, None);
     assert_eq!(after.accounts, 1);
+}
+
+/// D1280: a closed map, or one whose profile stepped back, holds nothing of
+/// what it showed, and opens as it was left.
+#[gpui::test]
+fn a_closed_map_holds_nothing_and_opens_as_it_was_left(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.dispatch_action(StepSpaceNext);
+    cx.dispatch_action(TogglePin);
+    cx.dispatch_action(ZoomIn);
+    cx.run_until_parked();
+    let before = map_snap(&ws, cx);
+    assert!(before.people > 0);
+    assert!(before.selected.as_ref().is_some_and(|node| node.pinned));
+    assert!(cx.update(|_, cx| ws.read(cx).network_map.holds_data()));
+
+    cx.dispatch_action(Toggle);
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| ws.read(cx).network_map.holds_data()));
+
+    // The accounts answer again, and the map is as it was.
+    for (log, snapshot) in logs.iter().zip([snap_for_acct_1(), snap_for_acct_2()]) {
+        let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        log.snapshot = Some(snapshot);
+    }
+    cx.dispatch_action(Toggle);
+    cx.run_until_parked();
+    assert_eq!(map_snap(&ws, cx), before);
+
+    ws.update_in(cx, Workspace::step_back);
+    assert!(!cx.update(|_, cx| ws.read(cx).network_map.holds_data()));
 }
 
 /// D1071: HUD/snapshot counts reflect partial member-list coverage, `SyncMembers`

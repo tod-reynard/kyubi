@@ -67,7 +67,7 @@ found is answered under I or V, which would have come before it.
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 16: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 46: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 25: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313 | no |
-| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 8: B11, B725, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
+| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 9: B11, B725, B781, B784, B788, B1013, B1014, B1110, B1640 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 8: B810, B811, B812, B813, B814, B932, B966, B1300 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 14: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015, B1314, B1336 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 27: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
@@ -85,7 +85,7 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 4: B95, B171, B172, B689 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 9: B178, B340, B341, B342, B343, B348, B1160, B1163, B1183 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 5: B1030, B1207, B1243, B1250, B1631 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
+| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 8: B1030, B1207, B1243, B1250, B1631, B1641, B1642, B1643 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
@@ -18781,6 +18781,73 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `changes_during_a_reading_lead_to_one_more` and
   `a_map_that_opens_again_waits_for_the_reading_on_its_way`.
 - **Fixed by**: this entry's commit (D1274).
+
+### B1640. 2027-01-01, a closed network map keeps all its memory
+
+- **Found by**: the owner, in the installed build: gigabytes stay in use
+  on a large profile.
+- **Where**: `kyubi_ui::workspace::network_map` (`NetworkMapUi`),
+  unverified shell.
+- **What goes wrong**: closing the panel, changing to another profile or
+  disconnecting one stopped the map's tasks and kept everything they had
+  made: each account's list of memberships with a name in each, the
+  graph, the names again, the layout and the canvas.
+- **Since**: the map's first commit (D1070).
+- **Would have caught it first**: the idle soak with a budget for memory
+  beside those for log events: after every view was opened and closed
+  once, the app holds about what it held before
+  ([S](#checks-the-entries-call-for)).
+- **Regression test**:
+  `a_closed_map_holds_nothing_and_opens_as_it_was_left`.
+- **Fixed by**: this entry's commit (D1280).
+
+### B1641. 2027-01-01, the lines of a large network map take most of a second and hundreds of megabytes to draw
+
+- **Found by**: the owner, and measured the same day
+  ([plans/network-map.md §4.3](plans/network-map.md#43-speed-and-memory)).
+- **Where**: `kyubi_ui::workspace::network_map::paint`, unverified
+  shell.
+- **What goes wrong**: every line between a person and a room was a
+  contour of a filled path, 512 in each. GPUI 0.3 sorts a path's curves
+  into tiles in every frame, and a tile keeps a copy of each curve that
+  crosses it. Nodes, too, were drawn outside of a layer, where GPUI
+  looks for the place of each among all before it.
+- **Since**: the map's first commit (D1070).
+- **Would have caught it first**: the load check, with the map open on a
+  profile of the largest limits ([H](#checks-the-entries-call-for)).
+- **Regression test**: none, as no test depends on time. The measurement
+  `network_map::scale` shows it.
+- **Fixed by**: this entry's commit (D1281).
+
+### B1642. 2027-01-01, the network map shakes instead of settling
+
+- **Found by**: an agent reading the code after the owner saw the map
+  use much processor time, then a measurement: after 240 steps the
+  fastest node still moved at the highest speed allowed.
+- **Where**: `kyubi_ui::workspace::network_map::sim`, unverified shell.
+- **What goes wrong**: a spring pulled its two ends alike, whatever else
+  was tied to them. A room of a thousand people was pulled a thousand
+  times in one step, overshot, and came back in the next.
+- **Since**: the map's first commit (D1070).
+- **Would have caught it first**: the load check, which would have seen
+  the map's frames go on ([H](#checks-the-entries-call-for)).
+- **Regression test**: `a_large_room_comes_to_rest`.
+- **Fixed by**: this entry's commit (D1280).
+
+### B1643. 2027-01-01, the window stands still while the network map is laid out
+
+- **Found by**: an agent reading the code, and measured the same day.
+- **Where**: `kyubi_ui::workspace::network_map`, unverified shell.
+- **What goes wrong**: the steps of the layout ran on the interface's
+  thread: 55 at once when the map opened, 160 after every change under
+  reduced motion, and one for each frame. With 20,000 people a step
+  takes 35 ms.
+- **Since**: the map's first commit (D1070).
+- **Would have caught it first**: the load check
+  ([H](#checks-the-entries-call-for)).
+- **Regression test**: none, as no test depends on time. The measurement
+  `network_map::scale` shows it.
+- **Fixed by**: this entry's commit (D1280).
 
 ### B1650. 2027-01-01, the controls of the network map move under the mouse
 

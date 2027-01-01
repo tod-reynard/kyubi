@@ -2521,6 +2521,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "network_map.max_lines": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 200000,
+      "title": "Lines at once",
+      "description": "Most lines between people and rooms drawn at the same time (0 to\n200000). Of more, each person's busiest line comes first, then others\nwith messages. More lines need more memory and a faster graphics card.",
+      "markdownDescription": "Most lines between people and rooms drawn at the same time (0 to\n200000). Of more, each person's busiest line comes first, then others\nwith messages. More lines need more memory and a faster graphics card.",
+      "default": 20000,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "network_map.max_people_per_room": {
       "type": "integer",
       "minimum": 0,
@@ -7865,6 +7877,18 @@ expression: s
           "description": "Animate incoming synced messages along edges while the map is open.\nOff whenever reduced motion is active.",
           "markdownDescription": "Animate incoming synced messages along edges while the map is open.\nOff whenever reduced motion is active.",
           "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "max_lines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200000,
+          "title": "Lines at once",
+          "description": "Most lines between people and rooms drawn at the same time (0 to\n200000). Of more, each person's busiest line comes first, then others\nwith messages. More lines need more memory and a faster graphics card.",
+          "markdownDescription": "Most lines between people and rooms drawn at the same time (0 to\n200000). Of more, each person's busiest line comes first, then others\nwith messages. More lines need more memory and a faster graphics card.",
+          "default": 20000,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

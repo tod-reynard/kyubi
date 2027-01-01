@@ -133,6 +133,7 @@ impl Workspace {
             self.network_map.wanted = None;
             self.select_network_node(Some(node), true, cx);
             self.network_map.followed = Some(node);
+            self.network_map.fitted_once = true;
             self.follow_network_node();
             self.network_map_acted(cx);
             return;
