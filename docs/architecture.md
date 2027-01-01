@@ -19700,7 +19700,7 @@ safe is where it runs and for how long, not trust in it. Three of its
 faults are reported (upstream wait `resvg-hostile-files`). Their fixes
 will not loosen the limits, since resvg does not bound its own work.
 
-### D931. How a received SVG picture is found, fetched and drawn (accepted; the choices listed as proposed are proposed)
+### D931. How a received SVG picture is found, fetched and drawn (accepted; that an SVG sent as a file is not drawn superseded by D1376 on 2027-01-01; the choices listed as proposed are proposed)
 
 [D930](#decision-records) says that kyubi draws the SVG pictures people
 send. This is how.
@@ -19877,6 +19877,95 @@ Reason: a name that browsers and drawing programs already use costs an
 author nothing to learn and works in other places. The colours never
 leave the computer: they go to a process that can reach nothing, and
 come back as pixels.
+
+### D1375. An SVG the user attaches is shown in the review and sent as a picture of it, or as a cleaned SVG at original quality (accepted; the choices listed as proposed are proposed)
+
+The owner attached an SVG on 2027-01-01 and saw no preview. Kyubi took
+it for a text, sent it as a file, and looked for nothing in it that
+gives its author away. Kyubi draws the SVG pictures that others send
+([D931](#decision-records)), so it could not send what it can show.
+
+- **What counts as one.** A file the user attaches, or forwards, that is
+  well-formed XML and whose root is `svg`. Its name decides nothing. A
+  compressed one is not looked into. A file that somebody sent is never
+  read for this: whether that is drawn stays with D931.
+- **By default a picture of it is sent**, drawn by the decoding process
+  under the rules for every SVG ([D930](#decision-records)) and then
+  written as every picture is that is written anew
+  ([D290](#decision-records)). It holds what the user saw and nothing
+  else: no editor's name, no path with a user's name in it, no hidden
+  layer. Every client shows it, while most show no SVG at all.
+- **At original quality the SVG itself is sent**, cleaned, with a small
+  picture of it as its thumbnail, which is what other clients show of
+  it. So the switch that the review has for a photo
+  (`privacy.attachments.original_quality`) chooses between the two, for
+  a room or for one send, and there is no setting beside it
+  (**proposed**).
+- **Cleaned by a list of what is kept.** The elements, attributes and
+  style properties that kyubi draws stay, and everything else goes:
+  `metadata`, titles and descriptions, comments, scripts, what Inkscape
+  and Illustrator keep for themselves, HTML in a `foreignObject`, and
+  animation. So the picture in the review, which is drawn from the
+  cleaned file, shows what the file shows. A name inside the file (`id`,
+  `class`) stays only where the file refers to it, since drawing
+  programs make them of the names of layers.
+- **It names nothing outside itself.** A reference stays when it points
+  into the file. An embedded JPEG, PNG, GIF or WebP stays and is cleaned
+  as a file of its own. Every other address goes, and with it paths on
+  the user's computer.
+- **What is left is named.** The cleaned file is parsed again, and what
+  the list would not keep is a finding, as for every file (AT-6). With
+  `privacy.attachments.strip` off the SVG goes as it is, once the user
+  has confirmed what was found.
+- **Parts that are not drawn can stay** at original quality: a hidden
+  layer, something outside the edge, and the coordinates under a shape
+  that covers them. The review says so. That is how a stripped PNG keeps
+  its hidden colours (D290).
+- **On white** (**proposed**), where the SVG draws no ground of its own.
+  Most are made for white paper, and a receiver's dark theme would hide
+  their black lines ([D933](#decision-records)).
+- **How large** (**proposed**). Twice the size the SVG gives itself, at
+  least 512 pixels and at most `privacy.attachments.max_dimension`, and
+  always as a lossless WebP, since JPEG blurs lines and letters.
+- **One that cannot be drawn goes as a file**, cleaned: too large, too
+  slow, or refused by the decoding process. The review says so.
+- **Read in the main process**, by `roxmltree` and `simplecss`, which
+  resvg brings along: it is the user's own file, as for every metadata
+  step ([D850](#decision-records)). A forwarded one is somebody else's.
+  Both are safe Rust without a picture decoder, and only 8 MiB are read
+  (**proposed**).
+
+The core decides what is kept and how large the picture is
+([verification.md](verification.md), component 232).
+
+Reason: the owner's wish and their rule for choices: a setting, with the
+private way as the default. A picture gives away least and is seen by
+most, and whoever wants to hand on the SVG has one switch for it.
+
+### D1376. An SVG that came as a file is drawn on its card, with its text a press away (accepted; the choices listed as proposed are proposed)
+
+Supersedes the sentence of [D931](#decision-records) by which an SVG
+sent as a file keeps its text card. Many clients send one so, since they
+take no SVG for a picture.
+
+- **Which file.** An `m.file` whose declared type is `image/svg+xml`, or
+  whose name ends in `.svg`, in any letter case. As everywhere that says
+  only whether kyubi looks: the first byte chooses the decoder (D931).
+- **By the rules of every drawing.** Fetched as the media settings allow
+  a picture to, at most as large as a drawing may be, drawn by the
+  decoding process in two seconds, once, in the reader's colours
+  ([D930](#decision-records) to [D933](#decision-records)).
+- **The card stays a file's**, with its name, its size and its buttons,
+  and the drawing stands where the first lines of a text do. Under it is
+  "Show text", and under the text "Show drawing": the same control, key
+  and action as for a code block (`timeline::ToggleDrawing`, D932). What
+  could not be drawn, or waits for a click, shows its text where that
+  may load, with the button that draws it.
+- **In the viewer** it opens as the drawing. `m` goes between it and the
+  text, as in a Markdown file ([D571](#decision-records)).
+
+Reason: whoever gets a diagram wants to see it, and whoever wants the
+source still has it.
 
 ### D940. The space rail is arranged by the user, and shares its order only when asked to (accepted; the choices listed as proposed are proposed)
 
