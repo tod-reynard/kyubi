@@ -744,7 +744,7 @@ impl Held {
         let text = match &text.says {
             Content::Message(message) => Some(QuoteText::of_message(keys, message)),
             Content::Sticker(sticker) => Some(QuoteText::of_sticker(sticker)),
-            Content::Poll => Some(QuoteText::of_poll(keys, &text.json)),
+            Content::Poll => Some(QuoteText::of_poll(&text.json)),
             Content::Encrypted => None,
             // No row is drawn of these.
             Content::Deleted | Content::Nothing => Some(QuoteText::Wordless),

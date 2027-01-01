@@ -20257,6 +20257,34 @@ Reason: two places that show one message on a line differ only by
 mistake. The quote's rules had been thought through, and the thread's
 line had none.
 
+### D1251. The composer shows the message that is answered, and leads to it (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked that a reply being written show the message
+it answers, cut short if need be. Until then the composer said only
+"Replying to" and a name, and of a stored draft's message not even what
+was wrong with it until the draft was sent.
+
+- **Two lines over the composer**: whom the reply goes to, and below it
+  the message on one line, as a quote shows it
+  ([D691, D696](#decision-records)), cut off where the room ends. With a
+  name alone, two messages of one person can't be told apart, and the
+  wrong one is answered unseen.
+- **They follow the message**: an edit changes the line, and after a
+  deletion it says that the message was deleted.
+- **They lead to it** (**proposed**), by a click, with `alt-o`
+  (`ctrl-alt-o` on macOS), from the composer's menu, the palette and
+  `kyubi-ctl do` (`composer::GoToReplied`). One that the room has not
+  loaded opens in an event panel ([D68](#decision-records)). Otherwise
+  the keys stay in the composer.
+- **A loaded message is read from its row**, never asked for, and its
+  HTML is parsed off the window's thread. One that is not loaded is
+  found as before ([D692](#decision-records)).
+- **The same for both**: a draft whose message is not loaded had a line
+  of its own making, which is gone.
+
+Reason: who answers in a busy room wants to see what they answer without
+leaving the text they are writing.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

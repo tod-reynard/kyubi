@@ -780,6 +780,10 @@ impl Workspace {
             at.is_some_and(|at| self.bell_at(at) != ReplyBell::Hidden && !self.reply_is_out(at)),
             &["composer::ToggleReplyBell"],
         );
+        needs(
+            at.is_some_and(|at| self.leads_to_answered(at)),
+            &["composer::GoToReplied"],
+        );
         idle
     }
 

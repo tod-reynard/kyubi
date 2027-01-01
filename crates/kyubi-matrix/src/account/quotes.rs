@@ -75,8 +75,8 @@ use super::notify::html_body;
 use super::one_line::{Lines, OneLine, Run, one_line};
 use super::readers::{MemberChanges, Members, next_members, person_in};
 use super::rows::{
-    self, Keys, Person, PoolEntry, PoolMark, ReplyPreview, RoomKey, RowKey, SPOILER_TEXT,
-    may_hold_spoiler, quoted_text,
+    self, ContentKind, Keys, Person, PoolEntry, PoolMark, ReplyPreview, RoomKey, RowContent,
+    RowKey, RowPool, SPOILER_TEXT, TimelineRow, may_hold_spoiler, quoted_text,
 };
 use crate::fault;
 use crate::key_pool::{self, PooledContent, Seat, item_own};
@@ -160,8 +160,59 @@ impl QuoteText {
     }
 
     /// What a poll says, given as the JSON of its event: its question.
-    pub(super) fn of_poll(keys: &Keys, json: &str) -> Self {
-        serde_json::from_str(json).map_or(Self::Wordless, |event| Self::of_event(keys, &event))
+    pub(super) fn of_poll(json: &str) -> Self {
+        match serde_json::from_str(json) {
+            Ok(AnySyncTimelineEvent::MessageLike(event)) => match event.original_content() {
+                Some(AnyMessageLikeEventContent::UnstablePollStart(poll)) => Self::of_start(&poll),
+                _ => Self::Wordless,
+            },
+            _ => Self::Wordless,
+        }
+    }
+
+    /// The question that a poll's event or an edit of it asks.
+    fn of_start(poll: &UnstablePollStartEventContent) -> Self {
+        let question = match poll {
+            UnstablePollStartEventContent::New(poll) => &poll.poll_start.question,
+            UnstablePollStartEventContent::Replacement(edit) => {
+                &edit.relates_to.new_content.poll_start.question
+            }
+            _ => return Self::Wordless,
+        };
+        Self::said(question.text.clone(), Self::Wordless)
+    }
+
+    /// What the message of `row` says, of the custom emoji that the row
+    /// shows. It parses the message's HTML.
+    fn of_row(row: &TimelineRow) -> Self {
+        let source = row.source.as_deref();
+        let body = match &row.content {
+            RowContent::Message { body, .. } | RowContent::UnknownMsgType { body, .. } => body,
+            RowContent::Typed {
+                kind: ContentKind::Poll,
+            } => {
+                let json = source.and_then(|s| s.latest_edit.as_ref().or(s.original.as_ref()));
+                return json.map_or(Self::Wordless, |json| Self::of_poll(json));
+            }
+            RowContent::Typed {
+                kind: ContentKind::LiveLocation,
+            } => return Self::Location,
+            _ => return Self::Wordless,
+        };
+        let html = row.rich_html();
+        let emoji = source.map_or(&[][..], |source| &*source.emoji);
+        let picture = |address: &str| {
+            let shown = emoji.iter().find(|emoji| &*emoji.uri == address);
+            shown.map(|emoji| emoji.preview)
+        };
+        let plain = || {
+            if html.is_some_and(|html| may_hold_spoiler(html)) {
+                SPOILER_TEXT.to_owned()
+            } else {
+                body.clone()
+            }
+        };
+        Self::of_line(html.map(|html| one_line(html, picture)), plain)
     }
 
     /// What a loaded item says.
@@ -206,16 +257,7 @@ impl QuoteText {
                 },
                 _ => Self::of_message(keys, &message.msgtype),
             },
-            Some(AnyMessageLikeEventContent::UnstablePollStart(poll)) => {
-                let question = match &poll {
-                    UnstablePollStartEventContent::New(poll) => &poll.poll_start.question,
-                    UnstablePollStartEventContent::Replacement(edit) => {
-                        &edit.relates_to.new_content.poll_start.question
-                    }
-                    _ => return Self::Wordless,
-                };
-                Self::said(question.text.clone(), Self::Wordless)
-            }
+            Some(AnyMessageLikeEventContent::UnstablePollStart(poll)) => Self::of_start(&poll),
             _ => Self::Wordless,
         }
     }
@@ -243,6 +285,47 @@ impl QuoteText {
                 Self::said(said.unwrap_or_default(), Self::Wordless)
             }
             PooledContent::Other => Self::Wordless,
+        }
+    }
+}
+
+impl ReplyPreview {
+    /// The message of `row`, as a quote of it would show it (D1251), from
+    /// what the row itself shows. It parses the row's HTML, so the window
+    /// doesn't call it on its own thread where there is any.
+    #[must_use]
+    pub fn of_row(row: &TimelineRow) -> Self {
+        let quote = Self::unread(row);
+        let text = matches!(quote.shown, QuoteShown::Own | QuoteShown::Pooled)
+            .then(|| QuoteText::of_row(row));
+        Self { text, ..quote }
+    }
+
+    /// As [`Self::of_row`], without what the message says: nothing is
+    /// parsed.
+    #[must_use]
+    pub fn unread(row: &TimelineRow) -> Self {
+        let (shown, by) = match (&row.content, row.pool) {
+            (RowContent::Other, _) => (QuoteShown::Deleted, None),
+            (RowContent::Undecryptable, _) => (QuoteShown::Undecryptable, None),
+            (_, Some(RowPool::Shown { by, room, .. })) => (QuoteShown::Pooled, Some((by, room))),
+            _ => (QuoteShown::Own, None),
+        };
+        if shown == QuoteShown::Deleted {
+            // Nobody hears whose a deleted message was, as in a quote.
+            return Self {
+                shown,
+                ..Self::default()
+            };
+        }
+        Self {
+            shown,
+            sender: row.sender,
+            sender_name: row.sender_name.clone(),
+            named_by_id: row.named_by_id(),
+            face: row.face,
+            by,
+            ..Self::default()
         }
     }
 }
@@ -950,6 +1033,14 @@ impl Quotes {
         };
         let shown = self.shown(keys, room, &event).shown;
         Some(Answered { shown, message })
+    }
+
+    /// The event of `room` that `row` stands for, if it is one of these.
+    pub(super) fn event_of(&self, room: RoomKey, row: RowKey) -> Option<OwnedEventId> {
+        let inner = self.lock();
+        let held = inner.held.iter();
+        let held = held.filter(|held| held.row == row && held.room == room);
+        held.map(|held| held.event.clone()).next()
     }
 
     /// Makes the account's runner and has it hear of what a sync brings.

@@ -42,7 +42,7 @@ impl Window<'_> {
     }
 
     /// Answers row `row` as *Reply* does, in the panel with the focus.
-    fn choose(&mut self, row: u64) {
+    pub(super) fn choose(&mut self, row: u64) {
         self.workspace.update_in(self.cx, |ws, window, cx| {
             let panel = ws.layout.focused_panel().raw();
             ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(row));
@@ -51,7 +51,7 @@ impl Window<'_> {
         self.cx.run_until_parked();
     }
 
-    fn press(&mut self, keys: &str) {
+    pub(super) fn press(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.cx.run_until_parked();
     }
@@ -175,7 +175,7 @@ fn there_is_no_bell_where_it_would_mean_nothing(cx: &mut TestAppContext) {
     );
     w.choose(6);
     assert_eq!(w.bell(panel), None);
-    assert_eq!(w.buttons(), ["cancel"]);
+    assert_eq!(w.buttons(), ["message", "cancel"]);
     w.press("alt-i");
     assert_eq!(
         refused(&mut w),
@@ -218,7 +218,7 @@ fn a_stored_reply_keeps_its_bell(cx: &mut TestAppContext) {
     w.asked().found = Some(quote(QuoteShown::Own, None));
     feed(&w.workspace, w.cx, push(&[2]));
     assert_eq!(w.bell(panel), Some("silent"));
-    assert_eq!(w.buttons(), ["bell", "cancel"]);
+    assert_eq!(w.buttons(), ["message", "bell", "cancel"]);
     w.rest();
     let mut changed = Draft {
         text: "yes!".into(),
@@ -339,7 +339,7 @@ fn the_cross_ends_the_reply(cx: &mut TestAppContext) {
     let (mut w, panel) = room(cx);
     w.typed("yes");
     w.choose(5);
-    assert_eq!(w.buttons(), ["bell", "cancel"]);
+    assert_eq!(w.buttons(), ["message", "bell", "cancel"]);
     click(w.cx, &format!("{}.reply.cancel", panel.raw()));
     assert_eq!((w.reply_to(panel), w.bell(panel)), (None, None));
     assert_eq!(w.buttons(), [""; 0]);

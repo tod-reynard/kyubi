@@ -2096,6 +2096,8 @@ mod bot_commands;
 /// (`bot_marks.rs`, `typing.rs`).
 mod bot_marks;
 
+/// The message a reply answers, over the composer (`answered.rs`, D1251).
+mod answered;
 /// The bell on a reply (`reply_bell.rs`, D695).
 mod reply_bell;
 
