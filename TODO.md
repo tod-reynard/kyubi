@@ -4257,18 +4257,6 @@ What M6 built is under Done. What is left of the rules in
       the request on origin, and finds that the next landing of the
       branch has its place.
 
-- [ ] Take out the shared CI runs once their days are over (D220, D229,
-      [architecture.md](docs/architecture.md#decision-records)). The
-      owner allows them until 2027-01-04, 00:00 UTC, when
-      `scripts/land.py` goes back to one feature a run by itself.
-      Intended outcome: nothing of them is left. Done when
-      `scripts/land_together.py`, its tests, the `--withdraw` option,
-      the `land/**` exceptions in `check.yml` and `check-verus.yml`, and
-      what AGENTS.md and
-      [testing-and-automation.md](docs/testing-and-automation.md) say of
-      them are gone, and no `land/*` branch is left on origin. If the
-      owner would rather keep them, a D-record says so instead.
-
 - [ ] A random walk of the workspace (family W of
       [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
       2026-12-19). Nine of the first seventeen bugs (B3, B5, B8, B9,
@@ -7321,6 +7309,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The shared CI runs stay
+      ([D1175](docs/architecture.md#decision-records)), decided
+      2027-01-01. The item was to take them out once their days were
+      over, or to have a D-record say that they stay. Instead the date
+      is gone, and with it the way to land one feature a run, in
+      `scripts/land.py`, its tests and
+      [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate).
+      Evidence: `just land-test`, which now starts each landing by the
+      command itself.
 
 - [x] A room that opens asks nothing about older messages that it takes
       by itself

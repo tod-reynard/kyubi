@@ -1178,6 +1178,27 @@ impl Workspace {
         shown
     }
 
+    /// Selects the row of timeline panel `panel` that the selection goes to
+    /// when `key`, a row the mirror holds, is one it may not rest on (TL-9):
+    /// the nearest after it, or else before it. Says whether there is one.
+    pub(super) fn select_beside(
+        &mut self,
+        panel: PanelId,
+        key: RowKey,
+        by: AskedBy,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
+            return false;
+        };
+        let rows = self.list_rows(account, room, cx);
+        let keys: Vec<u64> = rows.iter().map(|r| r.key).collect();
+        let beside = selection_after(&keys, &rows, Some(key.0));
+        beside
+            .and_then(|at| rows.get(at.place))
+            .is_some_and(|row| self.select_key(panel, RowKey(row.key), by, cx))
+    }
+
     /// Selects `key` in timeline panel `panel`, where the core finds a row
     /// of it the selection may rest on (TL-4), reveals it and steps the
     /// watch, whose request goes at once where `by` is the press itself. Says
