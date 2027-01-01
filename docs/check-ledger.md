@@ -11758,5 +11758,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Cause**: the tests called `reqwest::Client::builder` there.
 - **Bug**: none; no shipped code did.
 - **Follow-up**: the tests take their builder from `lib.rs`, the one
-  file that may name it. The list of allowed files stays as it was.
+  file that may name it. The function is listed as a site of the tests;
+  the first repair forgot that, and
+  `every_lint_exception_is_a_sanctioned_site` failed.
 - **Model**: Claude Opus 5.6 in Claude Code.

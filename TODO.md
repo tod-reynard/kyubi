@@ -7310,7 +7310,8 @@ to a verified rule begins with the verus-specifier.
       new databases give deleted space back, and the workarounds the
       plan lists are gone, but for the empty page of a thread, which
       0.21 still gives. Q64 is answered; its login is an item of its
-      own. Evidence: the tests the records name.
+      own. Evidence: the tests the records name, the `mock`, `real` and
+      `leak` tiers in a cloud thread and the `tor` tier on CI.
 
 - [x] Decline an invitation through the SDK again (B753), done
       2027-01-01 with matrix-sdk 0.21. `account/membership.rs` calls
