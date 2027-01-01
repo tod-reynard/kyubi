@@ -1694,8 +1694,13 @@ links.
   `kyubi-core`'s Matrix URI parser and opened in the app. matrix.to "is
   not meant to be interpreted as an available web service"
   ([spec v1.19 appendices](https://spec.matrix.org/v1.19/appendices/)),
-  so kyubi never fetches it. Permalinks kyubi generates are text and
-  contact nothing.
+  so kyubi never fetches it. Permalinks kyubi generates are text.
+- **The servers in a link** that Kyubi writes say nothing of the user
+  ([D1320](architecture.md#decision-records), since 2027-01-01): they
+  are those of the room's addresses, then of its most powerful member
+  and those with the most members, without the user's own. Where there
+  is no other, Kyubi asks first (`links.own_server`). Before 2027-01-01
+  a copied link nearly always named the user's own homeservers (B1680).
 - A web link opens in a browser of the user's choice, under every
   connection ([D900](architecture.md#decision-records); built
   2026-12-26). Kyubi asks in a panel that shows the full URL, unless the
@@ -2019,7 +2024,7 @@ is open.
 | 7 | Resolving the proxy's host name | the operating system: the system resolver | DNS, outside the proxy | The proxy's host name, to the local resolver | n/a: the host is `127.0.0.1` | warning; an IP literal avoids it | warning; an IP literal avoids it | n/a | as entered | P |
 | 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots alone | prevented | prevented | allowed; prevented while `network.direct.ipv4_only` is on (EG-29) | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
 | 9 | A link of a message opened in a browser | a browser of the user's choice, or the system's program for `mailto:` and `ftp:`, contacts a third party | outside kyubi | The real address (Tor Browser: that of a Tor exit), the browser's fingerprint, the URL and the time of the click, to the site | after a panel showing the full URL and warning that only Tor Browser stays on Tor, or unasked in Tor Browser or with `links.leave_unasked = tor` | the same | after a panel showing the full URL and warning that the browser bypasses the proxy, or unasked with `links.leave_unasked` at `proxy` or `tor` | after a panel showing the full URL, or unasked where `links.open_with` names a browser | per click | D900, D902 |
-| 10 | Permalinks: `matrix.to` and `matrix:` | none | none | Nothing: parsed locally, never fetched; a permalink `shift-y` copies is written from the store alone, its routing servers the SDK's `Room::route` over the room's server ACL and joined members (since 2026-12-13) ([Links and permalinks](#matrix-leak-controls)) | none | none | none | none | fixed | P |
+| 10 | Permalinks: `matrix.to` and `matrix:` | none | none | Nothing: parsed locally, never fetched; a permalink `shift-y` copies is written from the store (since 2026-12-13); where the client knows no server of the room but the user's own, the member list is read from the account's homeserver first (row 1, since 2027-01-01, D1320) ([Links and permalinks](#matrix-leak-controls)) | none | none | none | none | fixed | P |
 | 11 | Client-side URL previews or oEmbed | a third party | TCP | The address or exit, the full URL, the User-Agent and the time, to the site; oEmbed adds a second provider | isolated slot | isolated slot | proxy | direct | absent; if added, off and fetched only from the composer | P |
 | 12 | GIF search | a third party | TCP | The query, the address or exit, view and send timing, the shared app key. Giphy also asks clients for a stable per-user `customer_id` (search snippet only) | isolated slot | isolated slot | proxy | direct | absent; a picked GIF would be re-uploaded as `mxc://`, so recipients never contact the provider | P |
 | 13 | Map style and tiles, only from the homeserver's `m.tile_server` | a third party | TCP | The location shown (a high-zoom tile pins it to tens of metres, inferred) and the address or exit | isolated slot | isolated slot | proxy | direct | off; on click only; never a built-in key | P |
@@ -2299,7 +2304,7 @@ it.
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
 | 9 | `kyubi_ui::workspace::link_opener::hand_over` (since 2026-12-26, D900: the one call that starts a browser, the `open` of `kyubi-platform`'s `FoundBrowser`, or GPUI's `open_url` with a message's link, made only where the core's `may_open` allows it for what the user was told and the panel's policy as it stands then) |
-| 10 | `kyubi_matrix::account::links::permalink` (since 2026-12-13: writes a row's `matrix.to` permalink through the core's `of_event` and `format_matrix_to`, from the store alone; it sends nothing, and the UI puts the text on the clipboard only) |
+| 10 | `kyubi_matrix::account::links::permalink` (since 2026-12-13: writes a row's `matrix.to` permalink through the core's `of_event` and `format_matrix_to`, from the store; since 2027-01-01 `kyubi_matrix::account::link_servers::of_room` may read the room's member list for it from the account's homeserver (D1320); the UI puts the text on the clipboard only) |
 | 30 | `kyubi_automation::listen` |
 | 40 | `kyubi_matrix::account::login::browser_page` (the one call that registers a client with an authorization server, with `registration`'s metadata) |
 | 41 | `kyubi_matrix::account::login::send`, for a password and for single sign-on (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, for this device or another of the account's, after the warning and with the core's `NamePermit`) and `kyubi_matrix::account::device::remove_name` (with its `RemovalPermit`), on the account's own client |
@@ -4587,6 +4592,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: links | `matrix:` and matrix.to parsed locally, never fetched; `magnet:` only copied; local paths refused; an address that passes for another site's always asks | n/a | n/a | P, D900 |
 | `links.open_with` | `ask`: a panel at the link asks which browser opens it | room | replace | D900 |
 | `links.leave_unasked` | `never`: a link that would leave Tor or the account's proxy asks | room | replace | D902 |
+| `links.own_server` | `ask`: a copied link names the user's own homeserver only where the room's address is on it, or where no other server is there and the user agrees | room | replace | D1320 |
 | `links.browsers` | empty: each browser found is offered | profile | replace | D900 |
 | Fixed: client-side third-party fetches (previews, GIFs, map tiles) | None in the first release. If added: off by default, only on an explicit user action, isolated slot per destination under Tor | n/a | n/a | P |
 | `notifications.content` | `generic` | room | replace\* | P |

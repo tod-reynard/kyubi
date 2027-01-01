@@ -367,6 +367,8 @@ From
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`VS-`** is the prefix of the servers that a link names (component
+  221, module `link_servers`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -2160,6 +2162,9 @@ and for how long it is let work, and DS-6, which file is drawn.
 Component 153 (the decoding process) is on it too: DC-1, which process
 may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,
 DC-5, DC-12 and DC-13, which of its answers are believed.
+
+Component 221 (which servers a link names) is on it too: VS-3 and VS-5,
+when one of the user's own is named, and VS-6, when the user is asked.
 
 Component 173 (fonts a theme brings) is on it too: FT-2, that no such
 file is cleaned, drawn in or handed to the system without a yes.
