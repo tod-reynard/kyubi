@@ -11748,3 +11748,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test uses the stores on disk that kyubi gives an
   account.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, clippy on the avatars' queue, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: the proved queue of avatars and the window's
+  side of it (D1155).
+- **What failed**: six warnings in `kyubi-core::avatar_queue`
+  (`should_implement_trait`, `single_match_else`,
+  `semicolon_if_nothing_returned`, `collapsible_if`, twice `ptr_arg`)
+  and one in `kyubi-ui` (`wrong_self_convention`).
+- **Cause**: the module had been through Verus and `verusfmt` only.
+- **Bug**: none.
+- **Follow-up**: mended, two of them expected with a reason; the module
+  was proved again.
+- **Model**: Claude Opus 5.6 in Claude Code.

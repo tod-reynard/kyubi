@@ -553,6 +553,10 @@ impl Queue {
     /// - AV-3: of those that are ready it is one of the newest batch, and of
     ///   that batch the one that became ready first, which a random time decided
     ///   (D11).
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "it is no iterator: after `None` it may give a load again"
+    )]
     pub fn next(&mut self) -> (run: Option<Run>)
         ensures
             ({
@@ -594,27 +598,24 @@ impl Queue {
             assert(after[i as int] == self.waiting@[i as int]);
             if let Some(since) = self.waiting[i].ready {
                 best =
-                match best {
-                    Some(at) => {
-                        let one = self.waiting[at];
-                        assert(one == before[at as int]);
-                        let first = match one.ready {
-                            Some(its) => self.waiting[i].batch < one.batch || (self.waiting[i].batch
-                                == one.batch && since >= its),
-                            None => false,
-                        };
-                        if first {
-                            assert(spec_first(after, at as int));
-                            Some(at)
-                        } else {
-                            assert(spec_first(after, i as int));
-                            Some(i)
-                        }
-                    },
-                    None => {
+                if let Some(at) = best {
+                    let one = self.waiting[at];
+                    assert(one == before[at as int]);
+                    let first = match one.ready {
+                        Some(its) => self.waiting[i].batch < one.batch || (self.waiting[i].batch
+                            == one.batch && since >= its),
+                        None => false,
+                    };
+                    if first {
+                        assert(spec_first(after, at as int));
+                        Some(at)
+                    } else {
                         assert(spec_first(after, i as int));
                         Some(i)
-                    },
+                    }
+                } else {
+                    assert(spec_first(after, i as int));
+                    Some(i)
                 };
             } else {
                 assert(best is Some ==> spec_first(after, best->0 as int));
@@ -647,6 +648,7 @@ impl Queue {
     /// to ask for the want once more: it was asked for anew after this load
     /// read the rules, and did not come (AV-6). One that is no longer there
     /// changes nothing (AV-7).
+    #[expect(clippy::collapsible_if, reason = "Verus does not support `if let` chains")]
     pub fn ended(&mut self, run: Run, came: bool) -> (once_more: bool)
         ensures
             ({
@@ -671,8 +673,8 @@ impl Queue {
             use_type_invariant(&*self);
         }
         let ghost was = self@;
-        let waits = place(&self.waiting, run.want);
-        let goes = going_place(&self.going, run.want);
+        let waits = place(self.waiting.as_slice(), run.want);
+        let goes = going_place(self.going.as_slice(), run.want);
         let mut queue = Queue { waiting: Vec::new(), going: Vec::new(), clock: 0 };
         core::mem::swap(self, &mut queue);
         let clock = queue.clock;
@@ -683,11 +685,11 @@ impl Queue {
             if waiting[at].run.number == run.number {
                 assert(was.waiting[at as int].run == run);
                 once_more = waiting[at].again && !came;
-                let _over = waiting.remove(at);
                 proof {
                     lemma_without(was.waiting, at as int);
-                    assert(waiting@ == was.waiting.remove(at as int));
                 }
+                let _over = waiting.remove(at);
+                assert(waiting@ == was.waiting.remove(at as int));
             }
         } else if let Some(at) = goes {
             if going[at].run.number == run.number {
@@ -721,7 +723,7 @@ fn is_same(a: Want, b: Want) -> (same: bool)
 }
 
 /// The place where `want` waits.
-fn place(waiting: &Vec<Waiting>, want: Want) -> (at: Option<usize>)
+fn place(waiting: &[Waiting], want: Want) -> (at: Option<usize>)
     ensures
         match at {
             Some(at) => at < waiting.len() && waiting@[at as int].run.want == want,
@@ -745,7 +747,7 @@ fn place(waiting: &Vec<Waiting>, want: Want) -> (at: Option<usize>)
 }
 
 /// The place where `want` is fetched.
-fn going_place(going: &Vec<Going>, want: Want) -> (at: Option<usize>)
+fn going_place(going: &[Going], want: Want) -> (at: Option<usize>)
     ensures
         match at {
             Some(at) => at < going.len() && going@[at as int].run.want == want,
@@ -779,7 +781,7 @@ fn name(waiting: &mut Vec<Waiting>, going: &mut Vec<Going>, ask: Ask, now: u64)
         ),
 {
     let ghost was = Line { waiting: waiting@, going: going@, clock: now };
-    if let Some(at) = going_place(going, ask.want) {
+    if let Some(at) = going_place(going.as_slice(), ask.want) {
         assert(spec_goes(was, ask.want)) by {
             assert(was.going[at as int].run.want == ask.want);
         }
@@ -789,7 +791,7 @@ fn name(waiting: &mut Vec<Waiting>, going: &mut Vec<Going>, ask: Ask, now: u64)
         return;
     }
     assert(!spec_goes(was, ask.want));
-    if let Some(at) = place(waiting, ask.want) {
+    if let Some(at) = place(waiting.as_slice(), ask.want) {
         assert(spec_waits(was, ask.want)) by {
             assert(was.waiting[at as int].run.want == ask.want);
         }

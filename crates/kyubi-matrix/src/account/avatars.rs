@@ -19,7 +19,7 @@
 //!
 //! Which one is fetched next, and which no longer wait where too many do, is
 //! `kyubi_core::avatar_queue`'s to say (D1155): what the last frame drew goes
-//! first. Each load holds a [`Place`] in the account's [`Line`]. One whose
+//! first. Each load holds a `Place` in the account's `Line`. One whose
 //! image is in the store takes a place in a second line to be decoded, so it
 //! goes in the same order and never waits for the homeserver.
 //!

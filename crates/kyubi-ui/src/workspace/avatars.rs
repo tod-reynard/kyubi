@@ -116,7 +116,7 @@ impl AvatarsUi {
     /// What each account is to be told, one list for each frame, in their
     /// order: all that the frame drew and lacked, unless that is what the
     /// account was told last.
-    fn to_tell(&mut self) -> Vec<(usize, Vec<AvatarAsk>)> {
+    fn take_news(&mut self) -> Vec<(usize, Vec<AvatarAsk>)> {
         let mut frames: Vec<(u64, usize, Vec<AvatarAsk>)> = Vec::new();
         for Lacking {
             frame,
@@ -363,7 +363,7 @@ impl Portrait {
 impl Workspace {
     /// Gives each account's actor what the last frames drew and lacked.
     fn tell_lacking(&mut self) {
-        for (account, asks) in self.avatars.to_tell() {
+        for (account, asks) in self.avatars.take_news() {
             if let Some(model) = self.accounts.get(account).filter(|m| !m.removed) {
                 // A stopped account shows initials.
                 let _stopped = model.handle.command(Command::LoadAvatars { asks });
