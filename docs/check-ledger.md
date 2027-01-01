@@ -11734,3 +11734,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, the test of the HTTP/2 pings did not compile, slip
+
+- **Check**: type check of the tests of `kyubi-net`, run in a cloud
+  thread.
+- **Change under test**: the pings of D1170.
+- **What failed**: "no method named `start_paused` found for struct
+  `tokio::runtime::Builder`".
+- **Cause**: `start_paused` needs tokio's feature `test-util`, which
+  `kyubi-net` did not ask for. `kyubi-matrix` has it through matrix-sdk.
+- **Bug**: none.
+- **Follow-up**: the feature, for the tests alone.
+- **Model**: Claude Opus 5.6 in Claude Code.

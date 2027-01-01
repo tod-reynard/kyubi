@@ -69,8 +69,15 @@ Why each line, from source:
   L1423–1440).
 - `.referer(true)` is reqwest's default (L1400); it would send the
   previous URL on redirects.
+- Since 0.21.0 the SDK's own client sends HTTP/2 pings:
+  `http2_keep_alive_interval` 10 s, `http2_keep_alive_timeout` 5 s and
+  `http2_keep_alive_while_idle(true)` (`src/http_client/native.rs`
+  L199–269, read 2027-01-01). A client passed to `http_client` sends
+  none until you set the same three, and then a connection that died
+  with a network change hangs until a request times out. Over Tor or a
+  slow proxy the answer can take longer than 5 s.
 - To blend in with other matrix-sdk clients, leave the rustls
-  configuration, TLS provider and every `http2_*` option at what
+  configuration, TLS provider and every other `http2_*` option at what
   matrix-sdk's default features produce, and never call
   `http1_title_case_headers`. Every hyper client shares one HTTP/2
   fingerprint (hyper 1.11.0 defaults, measured for reqwest 0.11 to 0.13,

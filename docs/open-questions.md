@@ -7875,9 +7875,11 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q64. Device authorization grant.** matrix-sdk 0.20 has no public API
   to log in with the OAuth device authorization grant (MSC4341, spec
   v1.18); `request_device_authorization` is private and used only by QR
-  login. matrix-sdk 0.21.0 of 2026-12-17 has one,
-  `OAuth::login_with_device_code` (read 2026-12-23), so this waits only
-  for the bump (upstream wait `sdk-device-code`). [features-and-mscs.md]
+  login. *Answered 2027-01-01:* matrix-sdk 0.21.0, which kyubi is on
+  since ([D1172](architecture.md#decision-records)), has
+  `OAuth::login_with_device_code`. Building the login is an item of
+  [TODO.md](../TODO.md), "Log in with a code on another device".
+  [features-and-mscs.md]
 
 - **Q65. MatrixRTC event types in ruma.** ruma-events 0.36 has only
   `m.rtc.notification` and `m.rtc.decline`, so a calls module defines

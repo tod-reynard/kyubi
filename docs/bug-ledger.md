@@ -11153,7 +11153,8 @@ found is answered under I or V, which would have come before it.
   position does not advance, and the account gets no more updates until
   kyubi is started again. Upstream's 0.21.0 removes the state too (its
   source read on 2026-12-23). Until kyubi uses it, the actor sends the
-  requests of a decline itself.
+  requests of a decline itself. *2027-01-01:* kyubi is on 0.21.0 and
+  declines through the SDK again; the regression test passes.
 - **Since**: D280, which brought declining.
 - **Would have caught it first**: a random walk over a room's
   memberships (invited, joined, left, asked, banned) against the fake

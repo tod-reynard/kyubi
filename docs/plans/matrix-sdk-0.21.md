@@ -8,8 +8,31 @@ on 2026-12-17 at 06:26 UTC, and Cargo refuses it here until it is seven
 days old. `matrix-sdk-crypto` has no changelog, so its source was
 compared.
 
-The bump waits until the features in the landing queue are on master,
-since it touches files that many of them change.
+## Done on 2027-01-01
+
+The bump is made ([D1172](../architecture.md#decision-records)). The
+rest of this page is the plan as it was written. Where the work came out
+otherwise:
+
+- **Pings** go out on every route, Tor too, and over Tor the answer may
+  take 30 s ([D1170](../architecture.md#decision-records)). They keep no
+  circuit in use: the client's pool closes an unused connection all the
+  same.
+- **Old databases are converted**, after a test showed that the copy is
+  encrypted ([D1171](../architecture.md#decision-records)).
+- **The identity reset** needed no change in the core. Its
+  `check_answer` takes from the store whether the server took the keys,
+  so neither answer of `auth` counts as done by itself.
+- **The page of a thread that stays empty** is still worked around in
+  `account/threads.rs`. 0.21 skips empty chunks that come from the
+  store; the thread's answer from the homeserver with nothing new and no
+  gap is the same as before.
+- **Invitations** have no time now. The navigator goes by the order the
+  SDK gives its room list, so nothing bunches or moves there. The
+  switcher and the inbox put an invitation after what has a time where
+  two are otherwise equal.
+- **The login with a code from another device** is a piece of work of
+  its own ([TODO.md](../../TODO.md)).
 
 ## What has to change
 

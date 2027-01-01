@@ -99,11 +99,11 @@ impl Account {
     }
 }
 
-/// The literal `HttpSettings::make_client` falls back to, read from the
-/// matrix-sdk package that `cargo metadata` resolves for this workspace.
-/// Not `--offline`: metadata wants every locked package, the other
-/// platforms' too, and a fresh CI runner has fetched only its own.
-fn sdk_user_agent_literal() -> String {
+/// The source of matrix-sdk's own HTTP client, from the package that
+/// `cargo metadata` resolves for this workspace. Not `--offline`: metadata
+/// wants every locked package, the other platforms' too, and a fresh CI
+/// runner has fetched only its own.
+fn sdk_http_client_source() -> String {
     let cargo = option_env!("CARGO").unwrap_or("cargo");
     let output = std::process::Command::new(cargo)
         .args([
@@ -131,13 +131,18 @@ fn sdk_user_agent_literal() -> String {
     assert_eq!(sdk.len(), 1, "one matrix-sdk in the graph");
     assert_eq!(sdk[0]["version"], "0.21.0", "the pinned matrix-sdk");
     let manifest = PathBuf::from(sdk[0]["manifest_path"].as_str().expect("a manifest path"));
-    let source = std::fs::read_to_string(
+    std::fs::read_to_string(
         manifest
             .parent()
             .expect("the package directory")
             .join("src/http_client/native.rs"),
     )
-    .expect("the SDK's HTTP client source");
+    .expect("the SDK's HTTP client source")
+}
+
+/// The literal `HttpSettings::make_client` falls back to.
+fn sdk_user_agent_literal() -> String {
+    let source = sdk_http_client_source();
     let lines: Vec<&str> = source
         .lines()
         .filter(|line| line.contains("let user_agent ="))
@@ -155,6 +160,35 @@ fn sdk_user_agent_literal() -> String {
 #[test]
 fn pinned_user_agent_equals_the_sdk_source_literal() {
     assert_eq!(sdk_user_agent_literal(), SDK_DEFAULT_USER_AGENT);
+}
+
+/// D1170: the pings are the SDK's own, by its constants and the three
+/// options it sets, so a bump that changes them fails here.
+#[test]
+fn pinned_pings_equal_the_sdk_source_constants() {
+    let source = sdk_http_client_source();
+    for (name, pinned) in [
+        ("INTERVAL", kyubi_net::pings::EVERY),
+        ("TIMEOUT", kyubi_net::pings::ANSWER_WITHIN),
+    ] {
+        let constant = format!(
+            "const HTTP2_KEEP_ALIVE_{name}: Duration = Duration::from_secs({});",
+            pinned.as_secs()
+        );
+        assert_eq!(source.matches(&constant).count(), 1, "{constant}");
+    }
+    let options = source
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with(".http2_"));
+    assert_eq!(
+        options.collect::<Vec<_>>(),
+        [
+            ".http2_keep_alive_interval(HTTP2_KEEP_ALIVE_INTERVAL)",
+            ".http2_keep_alive_timeout(HTTP2_KEEP_ALIVE_TIMEOUT)",
+            ".http2_keep_alive_while_idle(true);",
+        ]
+    );
 }
 
 /// D23: kyubi's client and a plain matrix-sdk client send byte-identical

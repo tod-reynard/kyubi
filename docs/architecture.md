@@ -393,7 +393,7 @@ may be vendored with their notices. Kyubi's own licence is undecided
 (Q2). Choosing GPL-3.0 would not remove this rule until the licence is
 actually chosen.
 
-### D4. matrix-sdk 0.20 with matrix-sdk-ui, one `Client` per account (accepted)
+### D4. matrix-sdk 0.20 with matrix-sdk-ui, one `Client` per account (accepted; the version superseded by D1172 on 2027-01-01)
 
 Every account is a separate `matrix_sdk::Client` with its own store
 directory, store key, HTTP client and sync service. matrix-sdk has no
@@ -20233,6 +20233,65 @@ such threads alone.
   environment's setup script can have git put the guard in every clone.
 - **What it can't do**: the machine is Linux with about 4 cores, 16 GB
   of memory and 30 GB of disk, and may be deleted when idle.
+
+### D1170. Kyubi's connections send the HTTP/2 pings matrix-sdk 0.21 sends, and wait longer for the answer over Tor (accepted)
+
+2027-01-01. matrix-sdk 0.21.0's own HTTP client sends an HTTP/2 ping
+once nothing was read on a connection for 10 s, also while no request is
+open, and drops the connection when the answer takes longer than 5 s
+(`src/http_client/native.rs`). Kyubi builds its client itself
+([one constructor](#shape-of-the-system)), so without this record it
+would send none.
+
+- **The same pings on every route.** A homeserver sees them, and a
+  client without them would stand out among those on 0.21 (D23). They
+  also end the wait of minutes on a connection that died with a network
+  change.
+- **The wait is 5 s without a proxy and over the user's proxy, as the
+  SDK has it, and 30 s over Tor.** Nobody else sees how long Kyubi
+  waits. Over Tor the answer queues behind a download on the same
+  circuit, and a dropped connection takes every request on it along. 30
+  s is a guess, not a measurement.
+- **They keep no circuit in use that would otherwise rest.** A ping is
+  no use of a connection for the client's pool, which closes one 90 s
+  after its last request, seen at the next look up to 90 s later (read
+  in hyper-util 0.1.21). While a sync waits for its answer, the
+  connection is open with or without them.
+- **No setting.** Turned off or changed, the pings would single an
+  account out.
+- The choice is one literal for each route, so it stays in the shell
+  (D88): `kyubi-net`'s `pings.rs`. Its test holds the times against a
+  small HTTP/2 server, and a test of `kyubi-e2e` compares them with the
+  SDK's source.
+
+### D1171. Databases from before matrix-sdk 0.21 are written once more, so that they can shrink (accepted)
+
+2027-01-01. matrix-sdk-sqlite 0.21 makes new databases so that they give
+the space of what is deleted back to the disk. An older one does so only
+after `SqliteStoreConfig::convert_to_incremental_auto_vacuum(true)`.
+Kyubi sets it for all four stores of an account.
+
+- **Why:** without it a file never gets smaller, whatever is deleted
+  from it, and what a user removes leaves a file of the old size.
+- **What it does:** at the first start, SQLite copies each database next
+  to the original and puts the copy in its place. That start takes
+  longer and needs free space of the database's size. Where it fails,
+  the old file stays in use and the next start tries again.
+- **The copy is encrypted** like the file it replaces (D630): a test
+  looks at a converted file without the key and with it. Until it is in
+  place, the copy lies in the account's own directory as
+  `<name>-vacuum`.
+
+### D1172. matrix-sdk 0.21 in place of 0.20 (accepted)
+
+2027-01-01. This supersedes the version D4 names, and nothing else of
+it. [The plan](plans/matrix-sdk-0.21.md) says what the move changed. Two
+workarounds went: the requests of its own that Kyubi sent to decline an
+invitation (B753), and the second source of a room's member changes. A
+login with a code from another device can be built now (Q64). The
+patched copies of `matrix-sdk-base` (D1095), `matrix-sdk-crypto` (D444)
+and `libsqlite3-sys` (D630) stay, since 0.21.0 has nothing in their
+place.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

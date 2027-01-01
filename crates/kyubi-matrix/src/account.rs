@@ -856,12 +856,18 @@ fn store_locks() -> CrossProcessLockConfig {
 /// `sqlite_store_with_config_and_cache_path` does (matrix-sdk 0.20.1,
 /// `client/builder/mod.rs`, `build_store_config`), but that the message
 /// index stands between the event cache and its store.
+///
+/// A database from before matrix-sdk 0.21 is written once more the first
+/// time, so that it gives the disk space of what is deleted back (D1171).
+/// The copy gets the directory's key like any other file there
+/// (`tests/databases.rs`).
 async fn open_stores(
     spec: &ClientSpec<'_>,
     databases: databases::Held,
 ) -> Result<(StoreConfig, MessageIndex, Arc<SqliteCryptoStore>), BuildError> {
     let kept = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
-        .key(Some(spec.store_key.as_bytes()));
+        .key(Some(spec.store_key.as_bytes()))
+        .convert_to_incremental_auto_vacuum(true);
     let cached = kept.clone().path(&spec.dirs.cache);
     let (state, crypto, events, media) = tokio::try_join!(
         SqliteStateStore::open_with_config(&kept),

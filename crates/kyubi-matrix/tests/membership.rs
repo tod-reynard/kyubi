@@ -502,20 +502,22 @@ async fn declining_follows_no_predecessor() {
     }
 }
 
-/// Nothing depends on the homeserver forgetting a declined room: it is asked
-/// once, and the invitation is declined whatever it answers.
+/// Nothing depends on the homeserver forgetting a declined room: the
+/// invitation is declined whatever it answers, and the answer does not wait
+/// for the many minutes in which the SDK goes on asking.
 #[tokio::test]
-async fn a_room_is_asked_to_be_forgotten_once() {
+async fn a_homeserver_that_does_not_forget_holds_nothing_up() {
     let (server, client) = account().await;
     let forget = Mock::given(matchers::method("POST"))
         .and(matchers::path_regex("/forget$"))
         .respond_with(ResponseTemplate::new(500));
-    forget.expect(1).mount(server.server()).await;
+    forget.expect(1..).mount(server.server()).await;
     let keys = Keys::default();
     invited(&server, &client, ROOM, &[create_alone()]).await;
+    let declined = ask(&client, &keys, ROOM, MembershipAsk::Decline, false);
     assert_eq!(
-        ask(&client, &keys, ROOM, MembershipAsk::Decline, false).await,
-        Ok(MembershipChange::Left)
+        tokio::time::timeout(Duration::from_secs(30), declined).await,
+        Ok(Ok(MembershipChange::Left))
     );
     server.server().verify().await;
 }

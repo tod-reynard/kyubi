@@ -857,14 +857,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       homeserver's tests cover it; a real server's `limited` was tried
       by hand alone. Done when the test runs in the end-to-end tier.
 
-- [ ] Decline an invitation through the SDK again. Since B753 in
-      [docs/bug-ledger.md](docs/bug-ledger.md) kyubi sends the requests
-      of a decline itself, because matrix-sdk 0.20.1's `Room::leave` can
-      stop the account's sync afterwards. Done when kyubi uses
-      matrix-sdk 0.21 or later, `account/membership.rs` calls
-      `Room::leave` for an invitation too, and
-      `declining_twice_does_not_break_the_sync` still passes.
-
 - [ ] The inbox: what is left
   ([D430 to D439](docs/architecture.md#decision-records), built
   2026-12-22 and 2026-12-23). Each of these is missing, not broken; done
@@ -5870,15 +5862,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and (c) only with a message that says why the server was refused:
       today a failed handshake looks like a server out of reach.
 
-- [ ] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md)).
-      *Problem:* 0.21.0 of 2026-12-17 has the login with a code that Q64
-      waits for, and fixes events shown twice; the bump touches files
-      that many unlanded features change. *Intended outcome:* kyubi is
-      on 0.21, sends the HTTP/2 pings a plain SDK client sends (D23), or
-      a D-record says why not, and has lost the workarounds the plan
-      lists. *Done* when the plan's table is worked off, its checks pass
-      and Q64 is answered. Start once the landing queue is short.
-
 - [ ] Other protocols as apps inside the window, IRC first
       ([plan](docs/plans/protocol-apps.md),
       [research](docs/research/2026-12-26-other-protocols.md), D1140 and
@@ -5892,6 +5875,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       (one IRC channel in one panel) decides whether the rest is worth
       it. *Done* when step 5 of the plan is, or when Q1320 is answered
       with no.
+
+- [ ] Log in with a code on another device (Q64,
+      [D1172](docs/architecture.md#decision-records)). *Problem:* a
+      login through the browser happens on this computer, or its address
+      has to be copied there and back; Tor Browser on another device
+      can't be used. *Intended outcome:* kyubi shows an address and a
+      short code, the user types the code in any browser, and the login
+      goes on by itself, through `OAuth::login_with_device_code` of
+      matrix-sdk 0.21. It adds the grant type `device_code` to what
+      kyubi registers as an OAuth client, so the metadata is either the
+      same in every login or says which way was taken
+      ([D23](docs/architecture.md#decision-records)): decide that first.
+      *Done* when it works against a test server over each network
+      policy, can be stopped, has a time limit of its own as the other
+      OAuth calls have, and its requests are in the inventory of
+      [privacy-and-security.md](docs/privacy-and-security.md).
 
 - [ ] Setting up recovery can wait forever (B729, found 2026-12-26).
       *Problem:* matrix-sdk-crypto takes two locks in one order when it
@@ -7293,6 +7292,22 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md),
+      [D1170 to D1172](docs/architecture.md#decision-records)), done
+      2027-01-01. Kyubi sends the HTTP/2 pings a plain SDK client sends,
+      old databases are converted so that they can shrink, and the
+      workarounds the plan lists are gone, but for the empty page of a
+      thread, which 0.21 still gives. Q64 is answered; its login is an
+      item of its own. Evidence: the tests the records name.
+
+- [x] Decline an invitation through the SDK again (B753), done
+      2027-01-01 with matrix-sdk 0.21. `account/membership.rs` calls
+      `Room::leave` for an invitation too, and waits at most ten seconds
+      for the homeserver to forget the room. Evidence:
+      `declining_twice_does_not_break_the_sync` and
+      `a_homeserver_that_does_not_forget_holds_nothing_up` in
+      `tests/membership.rs`.
 
 - [x] A room that opens asks nothing about older messages that it takes
       by itself

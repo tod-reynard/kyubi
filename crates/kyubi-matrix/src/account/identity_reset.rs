@@ -12,10 +12,11 @@
 //! ended as an `Answer`. One request is out at a time, and each is
 //! answered exactly once, also when it could not be sent (IR-8).
 //!
-//! matrix-sdk's `Recovery::reset_identity()` is not called: it deletes the
-//! key backup before the server has taken the new keys. Here the backup is
-//! deleted by `delete_backup` alone, which the core asks for only after
-//! the server took them (IR-4).
+//! matrix-sdk's `Recovery::reset_identity()` is not called. Up to 0.20 it
+//! deleted the key backup before the server had taken the new keys; 0.21
+//! deletes it after, as Kyubi does. But it makes all its calls in one go,
+//! where here the core decides each (IR-4), a run can be stopped while the
+//! server waits for the user, and a step that failed can be tried again.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
