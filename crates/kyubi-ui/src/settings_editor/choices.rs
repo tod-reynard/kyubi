@@ -125,7 +125,10 @@ impl ChoiceList<'_> {
                             )
                         }),
                 )
-                .children(self.mark.map(|mark| mark(choice)))
+                .children(
+                    self.mark
+                        .map(|mark| div().flex_none().pt(scaled(3.)).child(mark(choice))),
+                )
         });
         // The focus is the editor's, and a list drawn over everything else
         // is no part of it in the tree, so the choice is spoken.

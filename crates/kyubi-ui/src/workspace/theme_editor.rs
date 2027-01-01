@@ -275,10 +275,12 @@ pub(super) fn lines(tab: TabArg) -> Vec<Line> {
 }
 
 /// Where the slider of `line` stands for `value`, which can be `auto`: for an
-/// opacity mostly solid, and for the corners of panels those of a sheet.
+/// opacity mostly solid, for the corners of panels those of a sheet, and for
+/// the outline of the focus as thick as a line.
 pub(super) fn number_of(line: Line, value: &Value) -> i64 {
     let auto = match line {
         Line::Setting("appearance.shape.panel_corners") => 8,
+        Line::Setting("appearance.shape.focus_line") => 1,
         _ => 100,
     };
     value.as_i64().unwrap_or(auto)
