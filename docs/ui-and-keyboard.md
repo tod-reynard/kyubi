@@ -2969,7 +2969,9 @@ rooms are a tree.
   several, that icon stands first and what is unread last (D451). The
   number counts the messages that notify at the room's level (D1145):
   all of them at "All messages", mentions and keywords otherwise. It has
-  the mentions' colour while one of them is a mention. A room with
+  the mentions' colour while one of them is a mention. Otherwise it has
+  the colour of the dot that would stand there, or always the mentions'
+  with `appearance.unread_counts` at `mention` (D1146). A room with
   nothing but other unread messages has a dot, in the room's colour
   (`room_list_unread`), unless its level is "Mentions and keywords, no
   unread dot". A room at "Mute" has neither.

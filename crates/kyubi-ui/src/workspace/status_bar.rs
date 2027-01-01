@@ -869,7 +869,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The number beside the log's icon (D814): as quiet as the inbox's
+    /// The number beside the log's icon (D814): as quiet as the tasks'
     /// with warnings alone, and in the danger colour behind an exclamation
     /// mark with an error among them.
     fn log_pill(&self, badge: LogBadge) -> gpui::Div {
@@ -881,7 +881,7 @@ impl Workspace {
                 t.background,
             )
         } else {
-            self.count_pill(badge.count, false)
+            self.count_pill(badge.count)
         }
     }
 

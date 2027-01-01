@@ -11689,3 +11689,18 @@ Backfilled on 2026-12-19 (issue 2).
   alone. Entries that the resolver re-pointed for other reasons were put
   back.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, a test that fills one of two lists of rooms, slip
+
+- **Check**: the interface tests on `on-ci.yml`, run 53153558195.
+- **Change under test**: counts in the colour of the unread dot (D1146).
+- **What failed**: `a_count_without_a_mention_has_the_dot_s_colour`,
+  which is new, set a room's counts in the account's list, and the rows
+  are drawn from the shown tab's.
+- **Cause**: the helper it borrows serves a test that looks only at the
+  rail.
+- **Bug**: none.
+- **Follow-up**: the test fills both. The run before, 53145893408, was
+  cancelled after an hour without an end and left no log; the same tests
+  took 10 minutes when started again, so nothing is known to be wrong.
+- **Model**: Claude Opus 5.6 in T3 Code.

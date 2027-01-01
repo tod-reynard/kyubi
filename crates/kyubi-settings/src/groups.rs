@@ -847,6 +847,18 @@ pub struct AppearanceCustom {
     pub dark_high_contrast: Scheme,
 }
 
+/// What a count of unread messages is drawn in while none of them is a
+/// mention (D1146).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnreadCounts {
+    /// The colour of the dot that stands there for other unread messages.
+    #[default]
+    Dot,
+    /// The colour of a count with a mention among it.
+    Mention,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -904,6 +916,13 @@ pub struct Appearance {
     /// at once. Off by itself while the system asks for less motion.
     #[setting(max_scope = "profile", keywords = ["scroll", "wheel", "mouse", "animation", "motion", "glide", "jump"])]
     pub smooth_scrolling: bool,
+
+    /// # Colour of unread counts
+    /// The colour of a count of unread messages while none of them mentions
+    /// you: the unread dot's, or the one that counts with a mention always
+    /// have.
+    #[setting(max_scope = "profile", keywords = ["badge", "counter", "number", "unread", "mention", "colour", "dot"])]
+    pub unread_counts: UnreadCounts,
 }
 
 impl Default for Appearance {
@@ -920,6 +939,7 @@ impl Default for Appearance {
             emoji: EmojiStyle::default(),
             icon_stroke: IconStroke::default(),
             smooth_scrolling: true,
+            unread_counts: UnreadCounts::default(),
         }
     }
 }

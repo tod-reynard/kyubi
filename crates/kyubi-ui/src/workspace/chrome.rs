@@ -842,7 +842,7 @@ impl Workspace {
     }
 
     /// The number or the dot of `marks` on a tab (D505), as on a room's row
-    /// in the room list (D501), named after `of` for the tests. The dot takes
+    /// in the room list (D1145), named after `of` for the tests. Both take
     /// the colour of `room`, whose tab it is, where the row's does.
     pub(super) fn tab_mark_of(
         &self,
@@ -850,15 +850,16 @@ impl Workspace {
         marks: RoomBadge,
         room: Option<(usize, RoomKey)>,
     ) -> Option<gpui::Div> {
+        let seed = room.and_then(|(account, room)| self.room_seed(account, room));
         if marks.count > 0 {
+            let own = seed.and_then(|seed| self.identity(Element::RoomListUnread, seed));
             let name = format!("{of}-count");
             return Some(
-                self.count_pill(marks.count, marks.mentions > 0)
+                self.unread_pill(marks.count, marks.mentions > 0, own)
                     .debug_selector(|| name),
             );
         }
         marks.unread.then(|| {
-            let seed = room.and_then(|(account, room)| self.room_seed(account, room));
             let name = format!("{of}-unread");
             self.own_dot(Element::RoomListUnread, seed)
                 .debug_selector(|| name)

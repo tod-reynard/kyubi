@@ -36,7 +36,7 @@ pub const COLOURS: [(Token, &str); Token::ALL.len()] = [
     (Token::Danger, "Errors"),
     (Token::Warning, "Warnings"),
     (Token::Success, "All is well"),
-    (Token::UnreadBadge, "Count of unread messages"),
+    (Token::UnreadBadge, "Quiet count"),
     (Token::HighlightBadge, "Count of mentions"),
     (Token::Spoiler, "Hidden spoilers"),
     (Token::HintLabelBackground, "Key hints"),

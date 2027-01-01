@@ -20194,6 +20194,25 @@ count, and amends D433 and D434.
 What is left is in the plan
 [Notifications and the inbox](plans/notifications-and-inbox.md).
 
+### D1146. A count without a mention has the unread dot's colour (accepted)
+
+2026-12-31, the owner's request after seeing D1145: the plain count,
+light text on a dark ground, was harder to read than the mentions'.
+
+- **The ground is the dot's colour and the text the background's**: the
+  colour of the room or space where its dots have that
+  (`appearance.identity_colours.room_list_unread` and
+  `.space_rail_unread`), and the muted grey elsewhere. Each of these is
+  readable as text on the background, so the background's colour is
+  readable on it. This goes for the rails, the room list, tabs, the
+  inbox, threads and the switcher.
+- **A count with a mention among it** keeps the mentions' colour.
+- **`appearance.unread_counts`** says `dot`, the default, or `mention`:
+  every count of unread messages in the mentions' colour, for whoever
+  doesn't want the two told apart.
+- **Counts of something else**, the running tasks and the log's
+  warnings, stay as quiet as they were, in the theme's `unread_badge`.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

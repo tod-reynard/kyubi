@@ -396,7 +396,7 @@ pub struct Tokens {
     pub success: Hsla,
     /// Behind a message that mentions the account.
     pub mention_highlight: Hsla,
-    /// A count of unread messages.
+    /// A quiet count, such as of running tasks.
     pub unread_badge: Hsla,
     /// A count of mentions.
     pub highlight_badge: Hsla,

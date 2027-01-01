@@ -875,6 +875,60 @@ fn a_space_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
     );
 }
 
+/// D1146: a count without a mention has the colour of the dot in its place,
+/// on a space of the rail and on a room's row: the space's or the room's, the
+/// muted grey with their switches off, and the mentions' colour where the
+/// setting says so.
+#[gpui::test]
+fn a_count_without_a_mention_has_the_dot_s_colour(cx: &mut TestAppContext) {
+    use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
+    use kyubi_settings::groups::UnreadCounts;
+    let (workspace, cx) = opened(cx);
+    let nav = navigator(&workspace, cx);
+    let (room, [space, own, muted, highlight]) = workspace.update(cx, |ws, _| {
+        let level = Level::All;
+        let from = LevelFrom::Room;
+        let model = ws.accounts.get_mut(0).expect("the account");
+        model.levels.insert(RoomKey(1), RoomLevel { level, from });
+        let room = ws.timeline_context(0, RoomKey(1)).raw();
+        let t = &ws.tokens;
+        let hues = [
+            t.hashed(SPACE),
+            t.hashed(ROOM),
+            t.text_muted,
+            t.highlight_badge,
+        ];
+        (room, hues)
+    });
+    let rail: &'static str = format!("navtab-{nav}-10-count").leak();
+    let row: &'static str = format!("navigator-{nav}-count-{room}").leak();
+    unread(&workspace, cx, 0);
+    // The rows are drawn from the tab's own list.
+    workspace.update(cx, |ws, _| {
+        let model = ws.accounts.get_mut(0).expect("the account");
+        let counted = |e: &RoomEntry| {
+            let same = model.rooms.iter().find(|held| held.room == e.room);
+            same.unwrap_or(e).clone()
+        };
+        model.tab_rooms = model.tab_rooms.iter().map(counted).collect();
+    });
+    let expect = |cx: &mut VisualTestContext, colours: bool, counts, wanted: [_; 2]| {
+        workspace.update(cx, |ws, cx| {
+            ws.identity_colours = identity::switches(colours);
+            ws.unread_counts = counts;
+            cx.notify();
+        });
+        draw(cx);
+        for (selector, colour) in [(rail, wanted[0]), (row, wanted[1])] {
+            let got = painted_over(cx, selector);
+            assert!(got.iter().any(|c| same(*c, colour)), "{selector}: {got:?}");
+        }
+    };
+    expect(cx, true, UnreadCounts::Dot, [space, own]);
+    expect(cx, false, UnreadCounts::Dot, [muted, muted]);
+    expect(cx, true, UnreadCounts::Mention, [highlight, highlight]);
+}
+
 /// The focused group's frame in a split centre is one pixel wide, scaled
 /// with the display, and solid (D141, superseding D128's dashes), in the
 /// colour D117 gives it mixed 40% into the theme's ordinary border: each

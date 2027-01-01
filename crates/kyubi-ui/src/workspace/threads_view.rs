@@ -416,7 +416,7 @@ impl Workspace {
             .children(
                 badge
                     .filter(|b| wants_reading(*b))
-                    .map(|b| self.count_pill(b.count, b.mentions > 0)),
+                    .map(|b| self.unread_pill(b.count, b.mentions > 0, None)),
             );
         let id = |name: &str| format!("kyubi.panel.{THREAD_VIEW}.{p}.{name}");
         let press = |name: &str, which, label, action: &str| {
@@ -772,7 +772,7 @@ impl Workspace {
                 whole_time::timed(drawn, format!("{id}-time"), "Last message", at)
             }))
             .when(unread, |d| {
-                d.child(self.count_pill(badge.count, badge.mentions > 0))
+                d.child(self.unread_pill(badge.count, badge.mentions > 0, None))
             });
         let foot = div()
             .flex()

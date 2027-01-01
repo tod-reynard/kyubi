@@ -219,7 +219,7 @@ expression: s
         "unread_badge": {
           "type": "string",
           "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-          "description": "A count of unread messages."
+          "description": "A quiet count, such as of running tasks, and a word beside a room."
         },
         "highlight_badge": {
           "type": "string",
@@ -372,7 +372,7 @@ expression: s
         "unread_badge": {
           "type": "string",
           "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-          "description": "A count of unread messages."
+          "description": "A quiet count, such as of running tasks, and a word beside a room."
         },
         "highlight_badge": {
           "type": "string",
@@ -525,7 +525,7 @@ expression: s
         "unread_badge": {
           "type": "string",
           "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-          "description": "A count of unread messages."
+          "description": "A quiet count, such as of running tasks, and a word beside a room."
         },
         "highlight_badge": {
           "type": "string",
@@ -678,7 +678,7 @@ expression: s
         "unread_badge": {
           "type": "string",
           "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-          "description": "A count of unread messages."
+          "description": "A quiet count, such as of running tasks, and a word beside a room."
         },
         "highlight_badge": {
           "type": "string",
@@ -1376,6 +1376,28 @@ expression: s
       "description": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under themes.",
       "markdownDescription": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under `themes`.",
       "default": "kyubi",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.unread_counts": {
+      "description": "The colour of a count of unread messages while none of them mentions\nyou: the unread dot's, or the one that counts with a mention always\nhave.",
+      "type": "string",
+      "enum": [
+        "dot",
+        "mention"
+      ],
+      "enumDescriptions": [
+        "The colour of the dot that stands there for other unread messages.",
+        "The colour of a count with a mention among it."
+      ],
+      "markdownEnumDescriptions": [
+        "The colour of the dot that stands there for other unread messages.",
+        "The colour of a count with a mention among it."
+      ],
+      "title": "Colour of unread counts",
+      "markdownDescription": "The colour of a count of unread messages while none of them mentions\nyou: the unread dot's, or the one that counts with a mention always\nhave.",
+      "default": "dot",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -4291,7 +4313,7 @@ expression: s
             "unread_badge": {
               "type": "string",
               "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-              "description": "A count of unread messages."
+              "description": "A quiet count, such as of running tasks, and a word beside a room."
             },
             "highlight_badge": {
               "type": "string",
@@ -4444,7 +4466,7 @@ expression: s
             "unread_badge": {
               "type": "string",
               "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-              "description": "A count of unread messages."
+              "description": "A quiet count, such as of running tasks, and a word beside a room."
             },
             "highlight_badge": {
               "type": "string",
@@ -4597,7 +4619,7 @@ expression: s
             "unread_badge": {
               "type": "string",
               "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-              "description": "A count of unread messages."
+              "description": "A quiet count, such as of running tasks, and a word beside a room."
             },
             "highlight_badge": {
               "type": "string",
@@ -4750,7 +4772,7 @@ expression: s
             "unread_badge": {
               "type": "string",
               "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-              "description": "A count of unread messages."
+              "description": "A quiet count, such as of running tasks, and a word beside a room."
             },
             "highlight_badge": {
               "type": "string",
@@ -5452,6 +5474,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "unread_counts": {
+          "description": "The colour of a count of unread messages while none of them mentions\nyou: the unread dot's, or the one that counts with a mention always\nhave.",
+          "type": "string",
+          "enum": [
+            "dot",
+            "mention"
+          ],
+          "enumDescriptions": [
+            "The colour of the dot that stands there for other unread messages.",
+            "The colour of a count with a mention among it."
+          ],
+          "markdownEnumDescriptions": [
+            "The colour of the dot that stands there for other unread messages.",
+            "The colour of a count with a mention among it."
+          ],
+          "title": "Colour of unread counts",
+          "markdownDescription": "The colour of a count of unread messages while none of them mentions\nyou: the unread dot's, or the one that counts with a mention always\nhave.",
+          "default": "dot",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "window.cards_opacity": {
           "anyOf": [
             {
@@ -5766,7 +5810,7 @@ expression: s
                 "unread_badge": {
                   "type": "string",
                   "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-                  "description": "A count of unread messages."
+                  "description": "A quiet count, such as of running tasks, and a word beside a room."
                 },
                 "highlight_badge": {
                   "type": "string",
@@ -5919,7 +5963,7 @@ expression: s
                 "unread_badge": {
                   "type": "string",
                   "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-                  "description": "A count of unread messages."
+                  "description": "A quiet count, such as of running tasks, and a word beside a room."
                 },
                 "highlight_badge": {
                   "type": "string",
@@ -6072,7 +6116,7 @@ expression: s
                 "unread_badge": {
                   "type": "string",
                   "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-                  "description": "A count of unread messages."
+                  "description": "A quiet count, such as of running tasks, and a word beside a room."
                 },
                 "highlight_badge": {
                   "type": "string",
@@ -6225,7 +6269,7 @@ expression: s
                 "unread_badge": {
                   "type": "string",
                   "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
-                  "description": "A count of unread messages."
+                  "description": "A quiet count, such as of running tasks, and a word beside a room."
                 },
                 "highlight_badge": {
                   "type": "string",

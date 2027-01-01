@@ -699,6 +699,9 @@ pub struct Workspace {
     theme_faults: Vec<crate::theme::library::Fault>,
     /// `appearance.focus_mark` (D117), as of the last read.
     focus_mark: kyubi_settings::groups::FocusMark,
+    /// The colour of counts without a mention (`appearance.unread_counts`,
+    /// D1146).
+    unread_counts: kyubi_settings::groups::UnreadCounts,
     /// The picture behind the window, where there is one (D1004).
     behind: crate::theme::behind::BehindWindow,
     /// The fonts of a theme that the settings name (D1006).
@@ -1179,6 +1182,7 @@ impl Workspace {
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
             theme_faults: Vec::new(),
             focus_mark: kyubi_settings::groups::FocusMark::default(),
+            unread_counts: kyubi_settings::groups::UnreadCounts::default(),
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
@@ -1557,6 +1561,7 @@ impl Workspace {
         self.status_bar = status_bar;
         let setting = &wanted.appearance;
         self.focus_mark = setting.focus_mark;
+        self.unread_counts = setting.unread_counts;
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
         let zoom = setting.zoom;

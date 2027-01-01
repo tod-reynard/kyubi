@@ -252,7 +252,7 @@ impl Workspace {
             .when(!shown, |d| d.hover(|d| d.bg(t.hover)))
             .child(title)
             .when(count > 0, |d| {
-                d.child(self.count_pill(count as u64, mention))
+                d.child(self.unread_pill(count as u64, mention, None))
             })
             .when(shown, |d| d.child(line))
     }
@@ -691,7 +691,11 @@ impl Workspace {
             body.push(self.mention_pill(mentions as u64).into_any_element());
         }
         if waits > 0 {
-            body.push(self.count_pill(waits as u64, false).into_any_element());
+            let own = self.identity(Element::RoomListUnread, entry.face.seed);
+            body.push(
+                self.unread_pill(waits as u64, false, own)
+                    .into_any_element(),
+            );
         }
         if marking {
             body.push(self.row_note("Marking read…"));
@@ -1112,7 +1116,7 @@ impl Workspace {
         )
         .child(icon(Icon::Inbox, 13.).text_color(ink))
         .when(waiting > 0, |d| {
-            d.child(self.count_pill(waiting as u64, mention))
+            d.child(self.unread_pill(waiting as u64, mention, None))
         })
         .into_any_element()
     }

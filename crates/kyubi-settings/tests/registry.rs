@@ -123,6 +123,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.emoji", json!("system")),
         ("appearance.icon_stroke", json!(100)),
         ("appearance.smooth_scrolling", json!(true)),
+        ("appearance.unread_counts", json!("dot")),
         ("appearance.status_bar.shown", json!(true)),
         ("appearance.status_bar.keys", json!(true)),
         ("appearance.status_bar.log", json!(true)),

@@ -26,7 +26,7 @@ use kyubi_core::room_tree::{self, Presence};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::{AccountRail, RoomRows};
+use kyubi_settings::groups::{AccountRail, RoomRows, UnreadCounts};
 
 use super::add_account::actions as add_account;
 use super::badges::Badged as _;
@@ -569,7 +569,7 @@ impl Workspace {
             .children(self.presence_dot(presence, open, (p, i + 1)))
             .when(waiting > 0, |d| {
                 let name = format!("rail-{p}-{}-count", i + 1);
-                d.child(self.corner_badge(waiting, mentions, name))
+                d.child(self.corner_badge(waiting, mentions, None, name))
             })
             .when(!marks.is_empty(), |d| d.child(shield))
     }
@@ -606,15 +606,26 @@ impl Workspace {
         )
     }
 
-    /// A count of what notifies on the top right corner of an avatar, in the
-    /// mentions' colour where one of them is one, named `name` for the tests.
-    fn corner_badge(&self, count: u64, mentions: bool, name: String) -> Div {
+    /// What a count of unread messages is drawn in, as its ground, its text
+    /// and the theme's colour that the ground is: the mentions' colours where
+    /// one of them is one, and else those of the unread dot in its place, with
+    /// the text in the background's colour (D1146). `own` is the identity
+    /// colour that the dot would have.
+    fn count_colours(&self, mentions: bool, own: Option<Hsla>) -> (Hsla, Hsla, Token) {
         let t = &self.tokens;
-        let (back, ink, token) = if mentions {
+        if mentions || self.unread_counts == UnreadCounts::Mention {
             (t.highlight_badge, t.on_accent, Token::HighlightBadge)
         } else {
-            (t.unread_badge, t.text, Token::UnreadBadge)
-        };
+            let back = own.unwrap_or(t.text_muted);
+            (back, t.background, Token::TextMuted)
+        }
+    }
+
+    /// A count of what notifies on the top right corner of an avatar, in
+    /// [`Self::count_colours`], named `name` for the tests.
+    fn corner_badge(&self, count: u64, mentions: bool, own: Option<Hsla>, name: String) -> Div {
+        let t = &self.tokens;
+        let (back, ink, token) = self.count_colours(mentions, own);
         Self::mark_edge(t.background)
             .top(scaled(-3.5))
             .right(scaled(-4.5))
@@ -638,16 +649,17 @@ impl Workspace {
             )
     }
 
-    /// An unread count at the end of a row: in the accent where it counts
-    /// mentions.
-    pub(super) fn count_pill(&self, count: u64, mentions: bool) -> Div {
+    /// A count of unread messages at the end of a row, in
+    /// [`Self::count_colours`].
+    pub(super) fn unread_pill(&self, count: u64, mentions: bool, own: Option<Hsla>) -> Div {
+        let (back, ink, token) = self.count_colours(mentions, own);
+        pill(count_text(count), back, ink).shows(token)
+    }
+
+    /// A count of something else, such as running tasks: a quiet one.
+    pub(super) fn count_pill(&self, count: u64) -> Div {
         let t = &self.tokens;
-        let (back, ink) = if mentions {
-            (t.highlight_badge, t.on_accent)
-        } else {
-            (t.unread_badge, t.text)
-        };
-        pill(count_text(count), back, ink)
+        pill(count_text(count), t.unread_badge, t.text).shows(Token::UnreadBadge)
     }
 
     /// A word at the end of a row, for a room the account is not in.
@@ -898,6 +910,7 @@ impl Workspace {
                     self.corner_badge(
                         mark.count,
                         mark.mentions > 0,
+                        seed.and_then(|seed| self.identity(Element::SpaceRailUnread, seed)),
                         format!("navtab-{p}-{key}-count"),
                     )
                     .top(scaled(0.))
@@ -1390,11 +1403,12 @@ impl Workspace {
             let select = navigator::Select { entry: k, under };
             self.sign_button((p, &place), (account, row.room), sign, select)
         });
-        // A number for what notifies, in the mentions' colour where one of them
-        // is one, and a dot for anything else unread (D1145).
+        // A number for what notifies, and a dot for anything else unread
+        // (D1145).
         let unread = if badge.count > 0 {
+            let own = room.and_then(|_| self.identity(Element::RoomListUnread, face.seed));
             Some(
-                self.count_pill(badge.count, badge.mentions > 0)
+                self.unread_pill(badge.count, badge.mentions > 0, own)
                     .debug_selector(|| format!("navigator-{p}-count-{place}")),
             )
         } else {

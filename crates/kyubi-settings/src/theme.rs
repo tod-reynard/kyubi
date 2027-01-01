@@ -139,7 +139,7 @@ tokens! {
     Warning "warning" "What needs care. Warnings about encryption keep Kyubi's own colour.",
     Success "success" "What went well. The lock of an encrypted room keeps Kyubi's own colour.",
     MentionHighlight "mention_highlight" "Behind a message that mentions you.",
-    UnreadBadge "unread_badge" "A count of unread messages.",
+    UnreadBadge "unread_badge" "A quiet count, such as of running tasks, and a word beside a room.",
     HighlightBadge "highlight_badge" "A count of mentions.",
     OwnMessage "own_message" "Behind your own messages.",
     Spoiler "spoiler" "A hidden spoiler.",

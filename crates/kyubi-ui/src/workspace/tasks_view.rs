@@ -546,7 +546,7 @@ impl Workspace {
             .key_tipped(tip)
             .child(icon(Icon::Tasks, 13.).text_color(ink))
             .when(summary.active > 0, |d| {
-                d.child(self.count_pill(summary.active as u64, false))
+                d.child(self.count_pill(summary.active as u64))
             })
             .when(summary.missed > 0, |d| {
                 d.child(icon(Icon::Warning, 12.).text_color(t.warning))
