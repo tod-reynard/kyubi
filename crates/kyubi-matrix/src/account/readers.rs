@@ -18,10 +18,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use matrix_sdk::Room;
-use matrix_sdk::deserialized_responses::AmbiguityChange;
 use matrix_sdk::ruma::events::receipt::Receipt;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
-use matrix_sdk::sync::RoomUpdate;
 use matrix_sdk_base::RoomMembersUpdate;
 use matrix_sdk_ui::timeline::{EventTimelineItem, TimelineItem};
 use tokio::sync::{broadcast, mpsc};
@@ -228,15 +226,13 @@ impl Members {
     }
 }
 
-/// The changes to a room's members, from both of the places matrix-sdk
-/// 0.20.1 says them: a member event that a sync brings is in the room's own
-/// sync updates, since `room_member_updates_sender` has it on `/v3/sync`
-/// alone, and a member list read whole is in that sender alone.
+/// The changes to a room's members, as `room_member_updates_sender` says them:
+/// the member events of a sync, a profile that changed outside of one, and a
+/// member list read whole.
 ///
-/// The room's sync updates come one for every sync of the room, in a channel
-/// of eight, so a task of its own takes them and keeps those that name a
-/// member: a forwarder that reads many profiles would lose some, and would
-/// then have to read every profile again.
+/// That channel holds ten, so a task of its own takes them: a forwarder that
+/// reads many profiles would lose some, and would then have to read every
+/// profile again.
 pub(super) struct MemberChanges(mpsc::UnboundedReceiver<Members>);
 
 impl MemberChanges {
@@ -244,9 +240,8 @@ impl MemberChanges {
     /// read, so that no change falls between.
     pub(super) fn of(room: &Room) -> Self {
         let (changes, kept) = mpsc::unbounded_channel();
-        let synced = room.subscribe_to_updates();
-        let lists = room.room_member_updates_sender.subscribe();
-        tokio::spawn(follow(synced, lists, changes).in_current_span());
+        let said = room.room_member_updates_sender.subscribe();
+        tokio::spawn(follow(said, changes).in_current_span());
         Self(kept)
     }
 
@@ -264,48 +259,27 @@ impl MemberChanges {
 /// Passes on the changes to the room's members until nobody takes them or
 /// the client is gone.
 async fn follow(
-    mut synced: broadcast::Receiver<RoomUpdate>,
-    mut lists: broadcast::Receiver<RoomMembersUpdate>,
+    mut said: broadcast::Receiver<RoomMembersUpdate>,
     changes: mpsc::UnboundedSender<Members>,
 ) {
     loop {
-        let change = tokio::select! {
+        let update = tokio::select! {
             () = changes.closed() => return,
-            update = synced.recv() => update.map(|update| members_in(&update)),
-            update = lists.recv() => update.map(|update| Some(match update {
-                RoomMembersUpdate::Partial(users) => Members::Some(users),
-                RoomMembersUpdate::FullReload => Members::Any,
-            })),
+            update = said.recv() => update,
         };
-        let change = match change {
-            Ok(Some(change)) => change,
-            Ok(None) => continue,
-            Err(broadcast::error::RecvError::Lagged(_)) => Members::Any,
+        let change = match update {
+            // Only the power levels changed, which no row shows.
+            Ok(RoomMembersUpdate::Partial { user_ids, .. }) if user_ids.is_empty() => continue,
+            Ok(RoomMembersUpdate::Partial { user_ids, .. }) => Members::Some(user_ids),
+            Ok(RoomMembersUpdate::FullReload) | Err(broadcast::error::RecvError::Lagged(_)) => {
+                Members::Any
+            }
             Err(broadcast::error::RecvError::Closed) => return,
         };
         if changes.send(change).is_err() {
             return;
         }
     }
-}
-
-/// The members whose names or avatars a sync's `update` of the room
-/// changed, if it changed any.
-fn members_in(update: &RoomUpdate) -> Option<Members> {
-    let RoomUpdate::Joined { updates, .. } = update else {
-        return None;
-    };
-    let named = updates
-        .ambiguity_changes
-        .values()
-        .flat_map(AmbiguityChange::user_ids)
-        .map(ToOwned::to_owned);
-    let pictured = updates
-        .avatar_changes
-        .iter()
-        .flat_map(|c| c.keys().cloned());
-    let users: BTreeSet<OwnedUserId> = named.chain(pictured).collect();
-    (!users.is_empty()).then_some(Members::Some(users))
 }
 
 /// The next change to the room's members, and `None` once there are no more

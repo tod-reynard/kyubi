@@ -642,7 +642,7 @@ pub(super) async fn fetched(
     // Not through `Client::media`, whose fetcher gives an encrypted file the
     // time a preview gets.
     let fetcher = AuthenticatedMedia::with_file_timeout(timeout);
-    let fetched = fetcher.fetch_media_content(client, request);
+    let fetched = fetcher.fetch_media_content(client, request, None);
     match tokio::time::timeout(timeout, fetched).await {
         Ok(Ok(bytes)) => Ok(bytes),
         Ok(Err(error)) if altered(&error) => {

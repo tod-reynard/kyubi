@@ -4,9 +4,9 @@ The SQLite bindings `rusqlite` and matrix-sdk use, built over a SQLite
 that can encrypt its pages (D630, D631 in
 [docs/architecture.md](../../docs/architecture.md#decision-records)).
 
-- **Origin:** `libsqlite3-sys` 0.39.1 from crates.io, whose
+- **Origin:** `libsqlite3-sys` 0.40.0 from crates.io, whose
   `.cargo_vcs_info.json` names `rusqlite/rusqlite` commit
-  `fb7c711f4e988db149f43cac68f7865b25d0b10e`. `src/error.rs`,
+  `812d63147ebea21c9c3de4db9e556f2e4e9f8161`. `src/error.rs`,
   `sqlite3/bindgen_bundled_version.rs` and `LICENSE` are byte for byte
   upstream's; `src/lib.rs` has one declaration more.
 - **Licence:** MIT, as upstream (`LICENSE`). The C code comes from the
@@ -16,9 +16,9 @@ that can encrypt its pages (D630, D631 in
   amalgamation instead of upstream's `sqlite3.c`, with upstream's
   options and kyubi's (`KYUBI` in that file); it refuses to link a
   system SQLite. `src/lib.rs` declares `sqlite3_key_v2`. The bindings
-  are upstream's for SQLite 3.53, and the library is a later 3.x, which
-  only adds to that interface. The manifest has only the features this
-  SQLite can have, and lint levels of its own.
+  are upstream's for SQLite 3.54.1, the version the amalgamation is made
+  from; a later 3.x would only add to that interface. The manifest has
+  only the features this SQLite can have, and lint levels of its own.
 - **How it takes effect:** `[patch.crates-io]` in the root `Cargo.toml`.
   `tor/` keeps its own SQLite (D5).
 - **Re-vendoring:** a bump of `rusqlite` or matrix-sdk that moves

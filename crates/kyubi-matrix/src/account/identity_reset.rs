@@ -551,7 +551,9 @@ async fn offer_again(client: &Client, asked: &Asked, given: Given, auth: AuthDat
         return CheckAnswer::Failed;
     }
     let end = match asked.handle.auth(auth).await {
-        Ok(()) => CheckEnd::Done,
+        // `false` is a wait that was stopped. Neither answer says that the
+        // server took the keys: the store does (IR-13).
+        Ok(true | false) => CheckEnd::Done,
         Err(Error::Timeout) => CheckEnd::TimedOut,
         Err(e) if e.as_uiaa_response().is_some_and(|i| i.auth_error.is_some()) => CheckEnd::Refused,
         Err(_) => CheckEnd::Failed,
