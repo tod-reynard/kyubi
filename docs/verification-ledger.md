@@ -89277,3 +89277,85 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, Room list (a direct chat drawn as a person), not verified
+
+- **Component and properties**:
+  [14. Room list](verification.md#14-room-list), RL-25 and RL-26, new,
+  for [D1380](architecture.md#decision-records): `room_face` with
+  `RoomFace` in `kyubi-core::room_list`. Specified and frozen; not
+  audited; not proved. The other properties are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D1380 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started.
+
+- **Size**: two specification functions, one struct, one exec function
+  of seven clauses whose stub is two lines, and two lemmas, one of ten
+  cases in values and one of three relations.
+
+- **Effort**: one session. Verus ran in the container on the module
+  (`cargo verus focus`, `--verify-only-module room_list`): 63 verified,
+  1 error, which is the stub of `room_face` failing its contract, as it
+  should. The two lemmas are proved with empty bodies.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RL-25: three clauses of `room_face` by cases,
+  and `lemma_rl25_faces_in_values`. RL-26: three clauses by the room's
+  own picture and the outline given, and
+  `lemma_rl26_whose_picture_is_shown`; the values carry it too.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification functions and the body
+  together. Of `spec_with_one_person`: (1) `others == 1`, somebody who
+  left no longer counts; (2) `others <= 2`, the account counted among
+  them; (3) `direct_with >= 1`, named for several; (4) `direct_with` or
+  (5) `others` not asked. Of the outline: (6) any picture of its own
+  makes it a room; (7) a picture of its own is not asked about; (8) a
+  person's picture that is not known counts as the same; (9)
+  `own == theirs` alone, without the case of no picture. Of the picture:
+  (10) the person's before the room's own; (11) the person's in any room
+  that has none; (12) none where the room has none; (13) a picture of
+  the room's own that is another is left out. Slips, the body alone:
+  (14) `<` for `<=` at one member; (15) `||` for `&&` between the two
+  counts; (16) the person's picture without asking for the chat. The
+  specifier tried all sixteen in Verus, on a thrown-away copy of the
+  contract and the lemmas outside the repository with a body of its own:
+  the rule as meant gave 0 errors, each misreading failed a literal
+  clause and a lemma, and each slip the contract. That is a check of the
+  specification and not the independent pass.
+
+- **Second check**: missing; an item of `TODO.md`.
+
+- **Human help**: none with the specification. The owner asked for the
+  feature.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1380 and D117, and
+  against matrix-sdk-base 0.20.1 for what `m.direct`'s people, the
+  counts of members and the service members are. The stub, which draws
+  every room as a room without a picture, fails the contract, and so
+  does one that gives the room's own picture and never a person's
+  outline. The readings are listed in the section. One is a gap of the
+  record: where the person `m.direct` names left and somebody else is in
+  the room, the room is drawn as the one who left, unless the caller
+  counts both. Not audited (D89). Not on the high-stakes list. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's; and what the shell
+  gives and draws, listed under the section's *Not proved*.
+
+- **Notes**: the caller is being written in the same change by the
+  session that wrote D1380.

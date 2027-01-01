@@ -4984,8 +4984,9 @@ impl fmt::Debug for crate::notify::Posted {
     }
 }
 
-// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-24):
-// interned accounts, rooms and spaces, power levels and flags.
+// The navigator's lists, space edits and how a room is drawn (RL-7, RL-8,
+// RL-10 to RL-26): interned accounts, rooms, spaces and pictures, power
+// levels and flags.
 impl fmt::Debug for crate::room_list::Tab {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -5023,6 +5024,15 @@ impl fmt::Debug for crate::room_list::RoomFacts {
             .field("left", &self.left)
             .field("is_space", &self.is_space)
             .field("direct", &self.direct)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::room_list::RoomFace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomFace")
+            .field("person", &self.person)
+            .field("picture", &self.picture)
             .finish()
     }
 }
