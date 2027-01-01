@@ -844,7 +844,7 @@ async fn a_form_that_is_not_taken_back_is_shown_again() {
     .await;
     let refused = json!({ "errcode": "M_FORBIDDEN", "error": "no" });
     redact("r2", ResponseTemplate::new(403).set_body_json(refused)).await;
-    let own = vec![(THUMB.to_owned(), 1, true, Vec::new())];
+    let own = vec![(THUMB.to_owned(), 1, true, vec!["Alice".to_owned()])];
     account.until("the reaction", |a| reacted(a) == own).await;
     let (room, acct) = (account.room, account.handle.acct());
     let message = |row: &&TimelineRow| matches!(&row.content, RowContent::Message { .. });

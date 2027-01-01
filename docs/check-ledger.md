@@ -11734,3 +11734,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, `readers::a_form_that_is_not_taken_back_is_shown_again` expects nobody's name, wrong check
+
+- **Check**: an integration test of `kyubi-matrix`, run with the whole
+  crate's on a cloud thread's machine before the landing.
+- **Change under test**: a reaction's people hold the account itself too
+  (D1230).
+- **What failed**: it waited 30 seconds for the account's own reaction
+  with an empty list of people, where the list now has the account's
+  name.
+- **Cause**: two of the file's three tests of that list were changed
+  with the code and this one was overlooked.
+- **Bug**: none.
+- **Follow-up**: it expects the name, in this entry's commit.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
