@@ -124,7 +124,9 @@ The decoding process (component 153) is `kyubi-core`'s `decoding`.
 Previews of rooms not joined (component 143) are `room_preview`'s: their
 properties are `RV-`, and `PreviewPermit` (one request of a preview) is
 one more of the capability tokens below. Text files (component 124) are
-`text_file`'s. Smooth scrolling (component 179) is `glide`'s.
+`text_file`'s. Smooth scrolling (component 179) is `glide`'s. How far
+the wheel scrolls (component 219) is `wheel`'s, and where a zoom is
+saved (component 220) is `appearance`'s.
 
 Changed identities (component 155) are `identity_change`'s.
 
@@ -360,6 +362,9 @@ From
   which account keeps a shared room (component 192).
 - **`TF-`** is the prefix of text files (component 124).
 - **`RA-`** is the prefix of how the rails are arranged (component 162).
+- **`WD-`** is the prefix of how far the wheel scrolls (component 219),
+  and **`ZW-`** of where a zoom is saved (component 220, in
+  `appearance`).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **`DL-`** is the prefix of deleting many messages (component 176).
 - **`OM-`** is the prefix of the account's own name and picture in one
