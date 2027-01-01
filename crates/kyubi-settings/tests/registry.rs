@@ -878,7 +878,7 @@ fn every_key_is_an_area_a_section_and_a_name() {
             "{}: add `{group}` to kyubi_settings::areas (docs/configuration.md, \"Where a setting goes\")",
             meta.key
         );
-        assert!(!name.is_empty());
+        assert_ne!(name, "");
     }
 }
 

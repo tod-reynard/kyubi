@@ -906,7 +906,7 @@ impl Default for Appearance {
 }
 
 /// How large everything is drawn.
-#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq, Default)]
 #[setting(group = "appearance.size")]
 pub struct InterfaceSize {
     /// How large everything in the window is drawn, in percent of its usual
@@ -915,16 +915,8 @@ pub struct InterfaceSize {
     pub zoom: Zoom,
 }
 
-impl Default for InterfaceSize {
-    fn default() -> Self {
-        Self {
-            zoom: Zoom::default(),
-        }
-    }
-}
-
 /// Emoji and the icons of buttons.
-#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq, Default)]
 #[setting(group = "appearance.icons")]
 pub struct Icons {
     /// # Emoji style
@@ -940,17 +932,8 @@ pub struct Icons {
     pub stroke: IconStroke,
 }
 
-impl Default for Icons {
-    fn default() -> Self {
-        Self {
-            emoji: EmojiStyle::default(),
-            stroke: IconStroke::default(),
-        }
-    }
-}
-
 /// The panels of the window.
-#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq, Default)]
 #[setting(group = "interface.panels")]
 pub struct Panels {
     /// # How the focused panel stands out
@@ -958,14 +941,6 @@ pub struct Panels {
     /// border while the window is split, or the others dimmed.
     #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
     pub focus_mark: FocusMark,
-}
-
-impl Default for Panels {
-    fn default() -> Self {
-        Self {
-            focus_mark: FocusMark::default(),
-        }
-    }
 }
 
 /// The bar at the foot of the window (D420).
@@ -2892,7 +2867,7 @@ impl Default for Attachments {
 }
 
 /// How images you send are made smaller.
-#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq, Default)]
 #[setting(group = "writing.images")]
 pub struct SentImages {
     /// # Largest image size
@@ -2909,15 +2884,6 @@ pub struct SentImages {
     /// whatever this says.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
     pub jpeg_quality: JpegQuality,
-}
-
-impl Default for SentImages {
-    fn default() -> Self {
-        Self {
-            max_dimension: MaxDimension::default(),
-            jpeg_quality: JpegQuality::default(),
-        }
-    }
 }
 
 /// Whether other programs can record the window.
