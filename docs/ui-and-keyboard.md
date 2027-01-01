@@ -2060,11 +2060,12 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   - *Devices* (`d`, `account::Devices {account, device}`). The list
     takes the page's place, and the panel's context says `devices`. Each
     row (`.devices.device.<n>`) has the device's name, whether it is
-    this one, whether it is verified, and when it was last seen. The
-    address the homeserver saw is hidden until "Show addresses" (`i`),
-    and neither the snapshot nor the accessibility tree has it. `device`
-    is the number the account gives a device while it runs, not a place
-    in the list.
+    this one, who vouches for it
+    ([D1300](architecture.md#decision-records)), and when it was last
+    seen. The address the homeserver saw is hidden until "Show
+    addresses" (`i`), and neither the snapshot nor the accessibility
+    tree has it. `device` is the number the account gives a device while
+    it runs, not a place in the list.
   - *Signing devices out*: one, or all but this one, after a question
     (`.deed`) that says what the devices lose, and with the account's
     password where the homeserver wants it. For an account that was
@@ -4875,11 +4876,12 @@ It shows, as the panel's account sees them: the banner; the picture and
 the name of their profile; the pronouns; the user ID, with a button that
 copies it; the status; the biography, as plain text; whether this
 account has verified them; what time it is for them; each of their
-devices, with whether it can read what this account sends and why not;
-and the profile fields kyubi does not know, folded. Where the profile
-has several accounts it names the one that trust and actions go through.
-A line names the room it was opened from only where the person is not in
-it.
+devices, with who vouches for it
+([D1300](architecture.md#decision-records)) and whether it can read what
+this account sends and why not; and the profile fields kyubi does not
+know, folded. Where the profile has several accounts it names the one
+that trust and actions go through. A line names the room it was opened
+from only where the person is not in it.
 
 Since 2026-12-23 it lists the **rooms you share** and, in a group of
 their own, the **spaces**, those of every account of the profile (D442),

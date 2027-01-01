@@ -44,6 +44,7 @@ use tokio::sync::oneshot;
 
 use super::avatars::Face;
 use super::encrypted_state::{room_avatar, room_name};
+use super::identities::Identities;
 use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::person::{self, CutText, Verified};
 use super::rows::{self, Keys, Person, RoomKey};
@@ -353,7 +354,13 @@ pub fn shown_name(name: &str) -> Option<String> {
 
 /// Reads the invitation to `room`, from the store alone. `None` where the
 /// account is not invited to the room, or its invitation cannot be read.
-pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<Invitation> {
+/// `identities` is what the account remembers of people's.
+pub async fn invitation(
+    client: &Client,
+    keys: &Keys,
+    identities: Option<&Identities>,
+    room: RoomKey,
+) -> Option<Invitation> {
     let sdk_room = room_of(client, keys, room)?;
     let details = sdk_room.invite_details().await.ok()?;
     let inviter = details.inviter.as_ref();
@@ -369,6 +376,12 @@ pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<I
         .await
         .ok()
         .flatten();
+    // The SDK forgets that it changed once a new verification is asked for
+    // (D873), and that is written before.
+    let owed = match identities {
+        Some(identities) => identities.owes(&details.inviter_id).await,
+        None => false,
+    };
     // Not `encryption_state`: for an invitation that is unknown even where its
     // stripped state has the event (matrix-sdk-base 0.20.1,
     // `RoomInfo::handle_stripped_state_event`).
@@ -382,7 +395,11 @@ pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<I
                 .and_then(shown_name),
             inviter.and_then(|member| member.avatar_url()),
         ),
-        verified: person::verified(identity.as_ref()),
+        verified: if owed {
+            Verified::Changed
+        } else {
+            person::verified(identity.as_ref())
+        },
         reason: reason.map(|reason| shown(reason, Words::Reason)),
         listed_reason: reason.map(|reason| shown(reason, Words::ListedReason)),
         space: sdk_room.is_space(),

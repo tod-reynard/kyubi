@@ -806,7 +806,8 @@ edits it. The core's part is component 121
   answer with what the crypto store says of each device, and gives the
   window numbers, not device IDs. Renaming is `Client::rename_device`,
   taking a name away the steps of [D545][dr], signing out
-  `Client::delete_devices`.
+  `Client::delete_devices`. When an identity changes, who vouches for
+  each device (D1300) is read again from the crypto store alone.
 - **Deactivating** is `Account::deactivate`, on the account's own
   client, with no identity server named.
 - **The server's challenge.** `delete_devices` and `deactivate` may
@@ -1938,9 +1939,12 @@ nothing is done and the notice says what is true now.
   as "verified before", and as "new key" where the person was broken, so
   the notice and the holding back stay as they were until the
   verification is through or the user goes on without, over a restart
-  too. The same is done before the account accepts a verification that
-  such a person asks for. Once the person is verified nothing is owed
-  any more, and the standing is "nothing to say".
+  too. Whatever else asks whether the person's identity changed has to
+  ask `Identities::owes` beside the SDK: the person panel, an
+  invitation, the sharing of older messages (D1300). The same is done
+  before the account accepts a verification that such a person asks for.
+  Once the person is verified nothing is owed any more, and the standing
+  is "nothing to say".
 
 The SDK leaves the old key remembered where somebody is verified without
 anything being taken back first, as when the user verified them on
@@ -2872,9 +2876,10 @@ It is refused when the room is not encrypted, its history is closed to
 new members (`joined` or `invited`), the person is not in the room or is
 an account Kyubi holds, the account or the person has no cross-signing
 identity, none of the person's devices is cross-signed, the person's
-identity changed after they were verified, or there is no key to share.
-The accounts Kyubi holds are those of every profile, also of one that
-was not opened since Kyubi started: their user IDs are read from their
+identity changed after they were verified (also while their new
+verification is only owed, D873), or there is no key to share. The
+accounts Kyubi holds are those of every profile, also of one that was
+not opened since Kyubi started: their user IDs are read from their
 stored sessions, and nothing of them starts. While one of them can't be
 read, because the keyring is locked, nothing goes to anybody and nothing
 is taken, since the person may be that account. Nothing goes to somebody

@@ -22531,7 +22531,8 @@ device is read as trust. So the mark and the words beside it part:
   - *not signed*: the person's identity did not sign it, or the account
     knows of no such identity;
   - *owner changed*: signed, but the person is no longer verified as
-    they were (D870);
+    they were (D870), until they are verified again or the user goes on
+    without (D873);
   - *own identity not verified*: signed by the account's own identity,
     which this device has not verified. Whoever can replace that
     identity at the homeserver can sign devices with theirs;
@@ -22556,7 +22557,13 @@ device is read as trust. So the mark and the words beside it part:
 
 - **The account's own devices follow the same rule** in the list of the
   account manager (D543), which called a device verified for the
-  signature alone.
+  signature alone. An open list is marked anew when an identity changes,
+  from the account's own store and without a request.
+
+- **Somebody whose new verification is still owed (D873) counts as
+  changed everywhere**, not only for what is sent: for their devices,
+  for an invitation of theirs, and for the sharing of older messages
+  (D1100), which went by matrix-sdk's word alone.
 
 - **"This device is verified" needs both halves**: the account's
   identity signed this device, and this device has verified that
@@ -22574,7 +22581,9 @@ user to pass over it, and hides the one device that somebody else added.
 Not chosen: a neutral mark for a device that is signed by a person the
 account never verified. Nearly every device of nearly every person is
 one, and what the user has to see among them is the one that is not
-signed.
+signed. Whether one whose owner was never verified and has a new
+identity is to be green before the user took note of that is
+[Q1490](open-questions.md#for-the-user).
 
 ### D1320. A copied link names the servers of the room, never the user's own unasked (accepted; the choices listed as proposed are proposed)
 

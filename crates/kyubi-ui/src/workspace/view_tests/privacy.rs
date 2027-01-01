@@ -688,7 +688,7 @@ fn a_device_leads_to_its_account(cx: &mut TestAppContext) {
         seen: None,
         address: None,
         this: number == 1,
-        signed: None,
+        trust: None,
     });
     let list = DeviceList {
         devices: listed.to_vec(),

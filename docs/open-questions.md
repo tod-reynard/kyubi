@@ -6390,6 +6390,18 @@ document in brackets at the end of an entry is the one that raised it.
   otherwise (2027-01-01): both together, so that the two never disagree.
   [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#5-one-message-several-accounts)
 
+- **Q1490. The mark of the devices of somebody never verified, whose
+  identity is a new one.** Such a person's devices are green once the
+  new identity signed them ([D1300](architecture.md#decision-records)),
+  though the account remembers another identity until the user takes
+  note of the change over the message field (D870, *reset*). (a) Green,
+  as it is: nobody ever compared the old identity either, and the notice
+  says what changed. (b) The warning shield until the user took note:
+  then the person panel says it too, but somebody the account shares no
+  encrypted room with has no notice to settle, so the panel needs a
+  button of its own for it. Recommended: (a). Raised 2027-01-01 by the
+  audit of component 217. [accounts-and-crypto.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

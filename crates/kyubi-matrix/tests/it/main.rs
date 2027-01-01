@@ -51,6 +51,8 @@ mod device_block;
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
+#[path = "../device_trust_props.rs"]
+mod device_trust_props;
 #[path = "../downloads.rs"]
 mod downloads;
 #[path = "../drawing_rules.rs"]

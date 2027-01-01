@@ -12,9 +12,7 @@
 //! Whether a device reads what the account sends is another question, and
 //! [`device_reads`](crate::person::device_reads) answers it.
 use crate::identity_reset::OwnDevice;
-#[cfg(verus_only)]
-use crate::person::Trust;
-use crate::person::{OwnIdentity, OwnerIdentity, PersonDevice};
+use crate::person::{OwnIdentity, OwnerIdentity, PersonDevice, Trust};
 use vstd::prelude::*;
 
 verus! {
@@ -136,9 +134,28 @@ pub fn device_trust(own: OwnIdentity, owner: OwnerIdentity, device: PersonDevice
         trust == DeviceTrust::Verified <==> device.trust != Trust::Blocked && device.signed && owner
             == OwnerIdentity::Current && own == OwnIdentity::Verified && device.verified,
 {
-    // The frozen spec's stub.
-    let _ = (own, owner, device);
-    DeviceTrust::NotSigned
+    if matches!(device.trust, Trust::Blocked) {
+        return DeviceTrust::Blocked;
+    }
+    if !device.signed {
+        return DeviceTrust::NotSigned;
+    }
+    match owner {
+        OwnerIdentity::Missing => DeviceTrust::NotSigned,
+        OwnerIdentity::Changed => DeviceTrust::OwnerChanged,
+        OwnerIdentity::Current => match own {
+            OwnIdentity::Verified => if device.verified {
+                DeviceTrust::Verified
+            } else {
+                DeviceTrust::Signed
+            },
+            OwnIdentity::Missing | OwnIdentity::Unverified => if device.own_user {
+                DeviceTrust::OwnUnverified
+            } else {
+                DeviceTrust::Signed
+            },
+        },
+    }
 }
 
 /// Decides whether the mark of a device is green.
@@ -152,9 +169,13 @@ pub fn vouched_for(trust: DeviceTrust) -> (green: bool)
         // DV-6.
         green <==> trust == DeviceTrust::Signed || trust == DeviceTrust::Verified,
 {
-    // The frozen spec's stub.
-    let _ = trust;
-    false
+    match trust {
+        DeviceTrust::Signed | DeviceTrust::Verified => true,
+        DeviceTrust::Blocked
+        | DeviceTrust::NotSigned
+        | DeviceTrust::OwnerChanged
+        | DeviceTrust::OwnUnverified => false,
+    }
 }
 
 /// Decides whether the device the account runs on is verified.
@@ -177,9 +198,12 @@ pub fn this_device(signed: OwnDevice, own: OwnIdentity) -> (this: ThisDevice)
         this == ThisDevice::NotVerified <==> signed == OwnDevice::Unverified || (signed
             == OwnDevice::Verified && own != OwnIdentity::Verified),
 {
-    // The frozen spec's stub.
-    let _ = (signed, own);
-    ThisDevice::Unknown
+    match (signed, own) {
+        (OwnDevice::Unknown, _) => ThisDevice::Unknown,
+        (OwnDevice::Verified, OwnIdentity::Verified) => ThisDevice::Verified,
+        (OwnDevice::Verified, OwnIdentity::Missing | OwnIdentity::Unverified)
+        | (OwnDevice::Unverified, _) => ThisDevice::NotVerified,
+    }
 }
 
 /// DV-6. When a mark is green, in the facts and not in the answers: never for
