@@ -18740,3 +18740,33 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none in kyubi; fixed upstream in `zbus` 5.19.3
   and 6.12.0 and in `zgvariant` 2.1.0.
 - **Fixed by**: this entry's commit: the releases above.
+
+### B1650. 2027-01-01, the controls of the network map move under the mouse
+
+- **Found by**: the owner, in the installed build on Windows.
+- **Where**: `kyubi_ui::workspace::network_map::view`, unverified shell.
+- **What goes wrong**: the "Max" buttons are drawn only while a limit is
+  not at its greatest, so − and + jump aside when it gets there. The
+  play button takes room in the row of the live signals, so that switch
+  stands out of line with those above it.
+- **Since**: the controls were built.
+- **Would have caught it first**: a check over every row of controls
+  that changes each value through its range and fails where another
+  control's bounds change, and one that controls of one kind in one
+  column share an edge.
+- **Regression test**: `nothing_moves_when_a_limit_is_at_its_end`.
+- **Fixed by**: this entry's commit (D1293).
+
+### B1651. 2027-01-01, the limits of the network map can't be put back, typed or held
+
+- **Found by**: the owner, in the installed build on Windows.
+- **Where**: the same.
+- **What goes wrong**: a limit is reached only by single presses of −
+  and +, each a fixed step, up to 20,000. "Reset forces" leaves the
+  limits out. Nothing says what they were.
+- **Since**: the controls were built.
+- **Would have caught it first**: a list of what every number in the
+  interface has to offer (type, step, go on while held, put back),
+  checked for each control with the role of a number.
+- **Regression test**: the other tests in `network_map_controls.rs`.
+- **Fixed by**: this entry's commit (D1293).

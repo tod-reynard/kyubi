@@ -96,13 +96,14 @@ of component 49) is `broadcast_spaces`'s. What a file gives away
 `long_message`'s. Deleting many messages (component 176) is `sweep`'s.
 The account's own name and picture in one room (component 182) are
 `own_member`'s. The profile network map (component 183) is
-`network_map`'s. The redacted source (component 188) is `source_copy`'s.
-The message index (component 157) is `message_index`'s. Beyond the two
-crates, [D18](../architecture.md#decision-records) has agents also try
-*verified islands*: synchronous kernels inside shell crates that touch
-library types. The principle is **decided**; the mechanics and the four
-candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
-`kyubi-media`) are **proposed** in
+`network_map`'s, and the numbers of its controls (component 215) are
+`map_controls`'s. The redacted source (component 188) is
+`source_copy`'s. The message index (component 157) is `message_index`'s.
+Beyond the two crates, [D18](../architecture.md#decision-records) has
+agents also try *verified islands*: synchronous kernels inside shell
+crates that touch library types. The principle is **decided**; the
+mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
+`kyubi-settings` and `kyubi-media`) are **proposed** in
 [verification.md, Verified islands](../verification.md#verified-islands).
 A crate that gains an island sets `verify = true`, pins `vstd` exactly
 as `kyubi-core` does, keeps everything but the island outside
@@ -365,7 +366,8 @@ From
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
-  module `network_map`).
+  module `network_map`), and **`MC-`** of the numbers of its controls
+  (component 215).
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A

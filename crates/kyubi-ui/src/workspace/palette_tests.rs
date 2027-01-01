@@ -144,6 +144,17 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("privacy::SelectLast", &[]),
     ("privacy::NextFilter", &["privacy::SetFilter"]),
     ("privacy::PrevFilter", &["privacy::SetFilter"]),
+    ("network_map::NextNumber", &[]),
+    ("network_map::PrevNumber", &[]),
+    ("network_map::LeaveNumbers", &[]),
+    // The keys themselves.
+    ("network_map::StepNumber", &["network_map::EditNumber"]),
+    ("network_map::ApplyNumber", &[]),
+    ("network_map::CancelNumber", &[]),
+    (
+        "network_map::ResetNumber",
+        &["network_map::ResetLimits", "network_map::ResetForces"],
+    ),
     ("network_map::StepNext", &[]),
     ("network_map::StepPrev", &[]),
     ("network_map::StepSpaceNext", &[]),

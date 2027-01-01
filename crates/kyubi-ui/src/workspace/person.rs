@@ -1887,6 +1887,13 @@ impl Workspace {
             label,
             Box::new(actions::Refresh),
         ))
+        .child(self.info_button(
+            at,
+            "map",
+            Icon::Globe,
+            "Show in network map",
+            Box::new(super::network_map::actions::ShowPerson),
+        ))
         .children(
             (!details.own)
                 .then(|| self.person_report(account, cx))

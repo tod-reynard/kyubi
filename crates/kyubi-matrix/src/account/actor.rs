@@ -1814,6 +1814,13 @@ pub trait AccountHandle: Send + Sync {
         None
     }
 
+    /// The number person `user` of this account has for every account of its
+    /// profile, so that the network map shows them once (D1070). None before
+    /// its actor runs and for somebody it does not know.
+    fn shared_user(&self, _user: UserKey) -> Option<u64> {
+        None
+    }
+
     /// The number the root of thread `thread` of this account has as an event
     /// for every account of its profile (D508). None before its actor runs
     /// and for a thread it does not know.
@@ -1939,6 +1946,11 @@ impl AccountHandle for ActorHandle {
     fn shared_room(&self, room: RoomKey) -> Option<u64> {
         let ids = self.numbers.0.get()?;
         self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        self.table.keys.user_id(user).map(|user| ids.user(&user))
     }
 
     fn shared_root(&self, thread: ThreadKey) -> Option<u64> {

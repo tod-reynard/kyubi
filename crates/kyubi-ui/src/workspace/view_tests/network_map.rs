@@ -20,26 +20,26 @@ use kyubi_matrix::account::network_map::{
     NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPersonInfo, NetworkPulse,
     NetworkRoomInfo,
 };
-use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
+use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::super::network_map::NetworkMapSnap;
 use super::super::network_map::actions::{
-    AdjustForce, CancelChooseAccount, CancelSyncMembers, ClearSelection, CycleLabels,
-    ForceParamArg, LabelsArg, NextSizeMode, NodeKindArg, Open, OpenSelected, OpenSelectedAs,
-    ResetForces, ResetLayout, SelectNode, SetAccountFilter, SetLabels, SetPeopleCaps, SetSizeMode,
-    SetWindow, SizeModeArg, StepNext, StepPrev, StepSpaceNext, SyncMembers, Toggle, ToggleControls,
-    ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin,
-    WindowArg,
+    CancelChooseAccount, CancelSyncMembers, ClearSelection, CycleLabels, LabelsArg, NextSizeMode,
+    NodeKindArg, NumberArg, Open, OpenSelected, OpenSelectedAs, ResetForces, ResetLayout,
+    ResetLimits, SelectNode, SetAccountFilter, SetLabels, SetNumber, SetSizeMode, SetWindow,
+    SizeModeArg, StepNext, StepNumber, StepPrev, StepSpaceNext, SyncMembers, Toggle,
+    ToggleControls, ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople,
+    TogglePin, WindowArg,
 };
 use super::super::{PanelKind, Workspace};
 use super::workspace_of;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
-struct SyncCall {
+pub(super) struct SyncCall {
     had_turn: bool,
     turn: Option<oneshot::Receiver<()>>,
     cancel: watch::Receiver<bool>,
@@ -47,7 +47,7 @@ struct SyncCall {
 }
 
 #[derive(Default)]
-struct Recorded {
+pub(super) struct Recorded {
     collects: usize,
     watch_calls: Vec<bool>,
     sync_calls: Vec<SyncCall>,
@@ -55,7 +55,7 @@ struct Recorded {
     gone: bool,
 }
 
-type Log = Arc<Mutex<Recorded>>;
+pub(super) type Log = Arc<Mutex<Recorded>>;
 
 struct FakeAccount {
     acct: AcctId,
@@ -101,6 +101,15 @@ impl AccountHandle for FakeAccount {
 
     fn busy(&self) -> usize {
         0
+    }
+
+    fn shared_room(&self, room: RoomKey) -> Option<u64> {
+        // As the snapshots here number them.
+        Some(room.0)
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        Some(user.0)
     }
 }
 
@@ -224,7 +233,7 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
     }
 }
 
-fn setup_two_accounts(
+pub(super) fn setup_two_accounts(
     cx: &mut TestAppContext,
 ) -> (Entity<Workspace>, Vec<Log>, &mut VisualTestContext) {
     let l1 = Arc::new(Mutex::new(Recorded {
@@ -249,7 +258,7 @@ fn setup_two_accounts(
     (ws, vec![l1, l2], vcx)
 }
 
-fn map_snap(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> NetworkMapSnap {
+pub(super) fn map_snap(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> NetworkMapSnap {
     fn find(node: &crate::snapshot::NodeSnap) -> Option<NetworkMapSnap> {
         match node {
             crate::snapshot::NodeSnap::Split { children, .. } => children.iter().find_map(find),
@@ -981,21 +990,17 @@ fn controls_forces_caps_and_background_task_cancellation(cx: &mut TestAppContext
 
     // Open Display & Forces popover, tweak forces & caps, and reset.
     cx.dispatch_action(ToggleControls);
-    cx.dispatch_action(AdjustForce {
-        param: ForceParamArg::Repel,
-        delta: 2,
+    cx.dispatch_action(StepNumber {
+        number: Some(NumberArg::RepelForce),
+        by: 2,
     });
-    cx.dispatch_action(SetPeopleCaps {
-        per_room: Some(1),
-        total: Some(1),
-    });
+    for number in [NumberArg::PeoplePerRoom, NumberArg::PeopleTotal] {
+        cx.dispatch_action(SetNumber { number, to: 1 });
+    }
     cx.run_until_parked();
     assert_eq!(map_snap(&ws, cx).people, 1);
 
-    cx.dispatch_action(SetPeopleCaps {
-        per_room: Some(500),
-        total: Some(5000),
-    });
+    cx.dispatch_action(ResetLimits);
     cx.dispatch_action(ResetForces);
     cx.run_until_parked();
     assert_eq!(map_snap(&ws, cx).people, 2);

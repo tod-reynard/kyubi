@@ -89277,3 +89277,58 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, The numbers of the map's controls, verified
+
+- **Component and properties**:
+  [component 215](verification.md#215-the-numbers-of-the-maps-controls),
+  MC-1 to MC-4, all proved.
+
+- **Kind**: core (`kyubi-core::map_controls`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof. The roles were not split: four functions
+  over whole numbers without state.
+
+- **Size**: 351 lines from `verus!` to its end, comments included; exec
+  and proof lines were not counted apart.
+
+- **Effort**: one session. Two runs: the first ended with one resource
+  limit, at `mark % step == 0` after nonlinear arithmetic, which
+  `lemma_mod_multiples_basic` settles; the second proved all 24
+  functions. The file needs nothing of the crate but `vstd`, so `verus`
+  checks it by itself in seconds, against five and a half minutes in the
+  crate.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 215 lists them.
+
+- **Mutants**: eleven run, all rejected. Slips: a number at the greatest
+  value becomes the least; the step at 20; + goes to the mark it is at;
+  − takes the step at the number and not at the one below; a slider
+  forgets the least number; curved and straight are swapped. Misreadings
+  in body and specification: − takes the step at the number; + adds a
+  step without going to a mark; curved and straight are swapped; 2,000
+  has the lower step; the slider's end is a mark and not the greatest
+  number.
+
+- **Second check**: partial; the view tests of the controls. An
+  independent property test is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: AUDITPLACEHOLDER
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: where the knob is drawn for a number (EX-1).
+
+- **Notes**: none.

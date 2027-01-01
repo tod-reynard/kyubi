@@ -688,6 +688,24 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::ResetLimits",
+        "Reset the network map's people limits to the settings",
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::EditNumber",
+        network_map_numbers,
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::Pan",
+        network_map_pans,
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::ToggleControls",
         "Show or hide network map display and force controls",
     ),
@@ -1521,6 +1539,20 @@ pub(crate) const ROWS: &[Row] = &[
         "Search the messages of this room",
     ),
     one(ROOM, ANYWHERE, "room_info::Open", "Show room info"),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "network_map::ShowRoom",
+        "Show this room in the network map",
+        "graph space",
+    ),
+    found_by(
+        MEMBERS,
+        ANYWHERE,
+        "network_map::ShowPerson",
+        "Show this person in the network map",
+        "graph member sender",
+    ),
     found_by(
         ROOM,
         IN_TIMELINE,
@@ -2993,6 +3025,53 @@ fn network_map_accounts(offer: &Offer) -> Vec<Filled> {
         )
     });
     std::iter::once(all).chain(each).collect()
+}
+
+fn network_map_numbers(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{EditNumber, NumberArg};
+    [
+        (
+            NumberArg::PeoplePerRoom,
+            "Type how many people each room shows in the network map",
+        ),
+        (
+            NumberArg::PeopleTotal,
+            "Type how many people the network map shows",
+        ),
+        (
+            NumberArg::CenterForce,
+            "Type the network map's center force",
+        ),
+        (NumberArg::RepelForce, "Type the network map's repel force"),
+        (NumberArg::LinkForce, "Type the network map's link force"),
+        (
+            NumberArg::LinkDistance,
+            "Type the network map's link distance",
+        ),
+        (
+            NumberArg::NodeSpacing,
+            "Type the network map's node spacing",
+        ),
+    ]
+    .into_iter()
+    .map(|(number, title)| {
+        let number = Some(number);
+        filled(EditNumber { number }, title)
+    })
+    .collect()
+}
+
+fn network_map_pans(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{DirectionArg, Pan};
+    [
+        (DirectionArg::Left, "Move the network map's view left"),
+        (DirectionArg::Right, "Move the network map's view right"),
+        (DirectionArg::Up, "Move the network map's view up"),
+        (DirectionArg::Down, "Move the network map's view down"),
+    ]
+    .into_iter()
+    .map(|(direction, title)| filled(Pan { direction }, title))
+    .collect()
 }
 
 fn network_map_size_modes(_: &Offer) -> Vec<Filled> {
