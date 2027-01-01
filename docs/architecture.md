@@ -21997,3 +21997,72 @@ with the next start.
 Reason: on 2026-12-26 the owner saw "Image could not be loaded. Try
 again" for a picture that nothing was wrong with (B1300). Only the log
 could have said why.
+
+### D1350. An account's page draws the Tor circuits it uses (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked to see an account's Tor circuit much as Tor
+Browser shows the one of a site.
+
+- **What is drawn.** For an account over kyubi's own Tor, the page in
+  the account manager has the way from this computer to the homeserver,
+  one stop under the other: the entry relay or the user's bridge, the
+  relays between, the exit, and the homeserver. To an onion homeserver
+  there is no exit. The last relay kyubi chose is where the two ways
+  meet, the relays the homeserver chose stand as one stop that nobody
+  here can see into, and the homeserver stands with the word onion.
+- **In use, and now.** A circuit is listed while a connection of the
+  account is open on it, the one of the newest connection first. While
+  the page is on screen and the window is in front, it is asked again
+  every few seconds (**proposed**: 3), since Tor changes circuits by
+  itself. None in use is said as that. What an earlier actor of the
+  account used is never shown as its circuit, so that after "New Tor
+  circuit" (D542) the old one cannot be taken for the new.
+- **Who is asked.** The helper alone, which asks arti in its own memory
+  (D1351). No relay, homeserver or anybody else learns that the user
+  looked. The country and the network of a relay come from the tables
+  that ship with kyubi (D980).
+- **What is hidden.** The country of each relay is drawn (**proposed**):
+  a relay is picked by its bandwidth and not by where the user is, and
+  the countries are what makes the picture worth looking at. Its IP
+  address and its network are hidden until the user presses them, as in
+  the dashboard (D983), for all stops of the account at once. They are
+  hidden again when the window loses the focus. The entry relay stays
+  the same for months, so its address on a screenshot could tie two of
+  them together.
+- **A bridge has no address here**, shown or hidden, and no country. A
+  bridge works as long as few know it, and the helper does not even tell
+  the window.
+- **Nothing is logged**, neither a relay nor its country, and neither is
+  in a snapshot, a label of an address, a `Debug` text or an error.
+- **Under `tor-external`** the page says that kyubi cannot see the
+  circuit. The user's own Tor tells it only through its control port,
+  with a password or a cookie, and there it tells the circuits of every
+  other program too. Kyubi does not ask for that.
+
+Reason: it lets a user see that the account does go through Tor, that
+two accounts do so on ways of their own, and what "New Tor circuit"
+changes and what not.
+
+### D1351. The helper tells which circuits a slot uses when it is asked (proposed)
+
+2027-01-01, for D1350. `DataStream::client_stream_ctrl` of arti 0.49.0
+gives the tunnel a stream is attached to, and `ClientTunnel::all_paths`
+the relays of its circuits with their addresses. The feature
+`stream-ctrl` of `tor-proto` switches the first on. It is none of arti's
+experimental features and brings no crate.
+
+- **Two messages** are added to the helper's protocol, whose version
+  stays 1 since the helper and kyubi are one release:
+  `circuits {ask, slot}` and the answer `circuits {ask, circuits}`. A
+  slot is only ever asked about by the account that holds its lease.
+- **The helper keeps no list of its own.** It holds a weak reference to
+  each open stream of a slot, so a circuit is neither kept open by being
+  listed nor listed once its last stream is gone.
+- **A first relay is called a bridge** wherever the helper was ever
+  given bridge lines. Its address stays in the helper then.
+- **The last word is arti's.** Two streams on one tunnel are one
+  circuit.
+
+Not taken: arti's RPC interface, which is a second listening socket with
+rights over every stream; and a push from the helper whenever a circuit
+changes, which would send relays over the pipe while nobody looks.
