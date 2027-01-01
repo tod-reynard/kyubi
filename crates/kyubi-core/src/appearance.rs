@@ -590,8 +590,13 @@ pub fn zoom_write(step: ZoomStep, now: u32, own: bool) -> (r: ZoomWrite)
         // ZW-4.
         r is TakeAway <==> step is Reset && own,
 {
-    let _ = (step, now, own);
-    ZoomWrite::Nothing
+    let next = zoom_after(now, step);
+    match step {
+        ZoomStep::Reset if own => ZoomWrite::TakeAway,
+        _ if next == now => ZoomWrite::Nothing,
+        _ if own => ZoomWrite::InProfile(next),
+        _ => ZoomWrite::InApplication(next),
+    }
 }
 
 /// ZW-6. Each reset takes one profile's zoom away, so that the one beneath it
@@ -604,6 +609,14 @@ pub proof fn lemma_zw6_resets_end_at_100(profiles: Seq<u32>, application: u32, p
         presses > profiles.len() ==> spec_resets(profiles, application, presses) == 100,
     decreases presses,
 {
+    if presses > 0 {
+        let left = (presses - 1) as nat;
+        if profiles.len() > 0 {
+            lemma_zw6_resets_end_at_100(profiles.drop_last(), application, left);
+        } else {
+            lemma_zw6_resets_end_at_100(profiles, 100, left);
+        }
+    }
 }
 
 /// ZW-1 to ZW-4 in values. Where no profile sets a zoom, 110 to 125 and back

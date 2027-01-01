@@ -15,6 +15,8 @@ use crate::glide::Way;
 #[cfg(verus_only)]
 use crate::glide::{UNIT, spec_held};
 #[cfg(verus_only)]
+use vstd::arithmetic::div_mod::lemma_fundamental_div_mod;
+#[cfg(verus_only)]
 use vstd::math::abs;
 use vstd::prelude::*;
 
@@ -149,8 +151,10 @@ pub fn in_lines(said: Way, view: i64, zoom: u32, speed: u32) -> (lines: Way)
         (view <= 0 || zoom == 0 || speed == 0) && abs(said.down as int) >= 1_024_000_000
             ==> lines.down == 0,
 {
-    let _ = (view, zoom, speed);
-    said
+    Way {
+        across: way_in_lines(said.across, view, zoom, speed),
+        down: way_in_lines(said.down, view, zoom, speed),
+    }
 }
 
 /// Decides how many pixels a way in lines is, in units of both, at a zoom and
@@ -185,8 +189,209 @@ pub fn in_pixels(lines: Way, zoom: u32, speed: u32) -> (pixels: Way)
         lines.down * (zoom * speed) >= 300 * 0x8000_0000_0000_0000 ==> pixels.down == i64::MAX,
         lines.down * (zoom * speed) <= -300 * 0x8000_0000_0000_0000 ==> pixels.down == i64::MIN,
 {
-    let _ = (zoom, speed);
-    lines
+    proof {
+        lemma_pixels(lines.across as int, zoom as int, speed as int);
+        lemma_pixels(lines.down as int, zoom as int, speed as int);
+    }
+    Way {
+        across: way_in_pixels(lines.across, zoom, speed),
+        down: way_in_pixels(lines.down, zoom, speed),
+    }
+}
+
+/// How long a way is.
+#[expect(clippy::cast_sign_loss, reason = "what is cast is not below 0")]
+fn length(way: i64) -> (far: u128)
+    ensures
+        far == abs(way as int),
+{
+    if way < 0 {
+        (-i128::from(way)) as u128
+    } else {
+        way as u128
+    }
+}
+
+/// A way of `far` units, up or down, or the longest that an `i64` holds.
+#[expect(clippy::cast_possible_truncation, reason = "`far` is within an i64 where it is cast")]
+fn held_way(up: bool, far: u128) -> (held: i64)
+    ensures
+        held == spec_held(
+            if up {
+                -far
+            } else {
+                far as int
+            },
+        ),
+{
+    if up {
+        if far >= 0x8000_0000_0000_0000 {
+            i64::MIN
+        } else {
+            -(far as i64)
+        }
+    } else if far > 0x7FFF_FFFF_FFFF_FFFF {
+        i64::MAX
+    } else {
+        far as i64
+    }
+}
+
+/// One of the two ways of [`in_lines`].
+fn way_in_lines(said: i64, view: i64, zoom: u32, speed: u32) -> (lines: i64)
+    ensures
+        lines == spec_lines(said as int, view as int, zoom as int, speed as int),
+        abs(said as int) < PAGES_FROM ==> lines == said,
+        said >= 0 ==> lines >= 0,
+        said <= 0 ==> lines <= 0,
+        (view <= 0 || zoom == 0 || speed == 0) && abs(said as int) >= PAGES_FROM ==> lines == 0,
+{
+    if -PAGES_FROM < said && said < PAGES_FROM {
+        return said;
+    }
+    proof {
+        lemma_scale(zoom, speed);
+    }
+    let scale = u128::from(zoom) * u128::from(speed);
+    if view <= 0 || scale == 0 {
+        return 0;
+    }
+    let far = length(said);
+    proof {
+        assert(far * (3 * view) <= 0x8000_0000_0000_0000 * (3 * 0x7FFF_FFFF_FFFF_FFFF))
+            by (nonlinear_arith)
+            requires
+                0 <= far <= 0x8000_0000_0000_0000,
+                0 <= view <= 0x7FFF_FFFF_FFFF_FFFF,
+        ;
+        assert((-far) * (3 * view) == -(far * (3 * view))) by (nonlinear_arith);
+        lemma_cut(said * (3 * view), 4 * SCREEN);
+    }
+    let page = far * (3 * length(view)) / (4 * SCREEN as u128);
+    held_way(said < 0, page * 300 / scale)
+}
+
+/// One of the two ways of [`in_pixels`].
+fn way_in_pixels(lines: i64, zoom: u32, speed: u32) -> (pixels: i64)
+    ensures
+        pixels == spec_held(spec_pixels(lines as int, zoom as int, speed as int)),
+{
+    let far = length(lines);
+    proof {
+        lemma_scale(zoom, speed);
+        assert(far * (zoom * speed) <= 0x8000_0000_0000_0000 * 0xFFFF_FFFE_0000_0001)
+            by (nonlinear_arith)
+            requires
+                0 <= far <= 0x8000_0000_0000_0000,
+                0 <= zoom * speed <= 0xFFFF_FFFE_0000_0001,
+        ;
+        assert((-far) * (zoom * speed) == -(far * (zoom * speed))) by (nonlinear_arith);
+    }
+    held_way(lines < 0, far * (u128::from(zoom) * u128::from(speed)) / 300)
+}
+
+/// How great a zoom and a speed are together.
+proof fn lemma_scale(zoom: u32, speed: u32)
+    ensures
+        0 <= zoom * speed <= 0xFFFF_FFFE_0000_0001,
+        zoom * speed == 0 <==> zoom == 0 || speed == 0,
+{
+    assert(0 <= zoom * speed <= 0xFFFF_FFFF * 0xFFFF_FFFF) by (nonlinear_arith)
+        requires
+            0 <= zoom <= 0xFFFF_FFFF,
+            0 <= speed <= 0xFFFF_FFFF,
+    ;
+    assert(zoom * speed == 0 <==> zoom == 0 || speed == 0) by (nonlinear_arith);
+}
+
+/// What [`spec_cut`] gives, without a division.
+proof fn lemma_cut(way: int, by: int)
+    requires
+        by > 0,
+    ensures
+        by * abs(spec_cut(way, by)) <= abs(way) < by * (abs(spec_cut(way, by)) + 1),
+        abs(spec_cut(way, by)) == (abs(way) as int) / by,
+        spec_cut(-way, by) == -spec_cut(way, by),
+        way >= 0 ==> spec_cut(way, by) >= 0,
+        way <= 0 ==> spec_cut(way, by) <= 0,
+{
+    let far = abs(way) as int;
+    lemma_fundamental_div_mod(far, by);
+    assert(by * (far / by + 1) == by * (far / by) + by) by (nonlinear_arith);
+}
+
+/// What is cut of a way the other way round is as long.
+proof fn lemma_cut_turned(way: int, times: int, by: int)
+    requires
+        by > 0,
+    ensures
+        spec_cut((-way) * times, by) == -spec_cut(way * times, by),
+{
+    assert((-way) * times == -(way * times)) by (nonlinear_arith);
+}
+
+/// What [`spec_pixels`] gives, without a division.
+proof fn lemma_pixels(lines: int, zoom: int, speed: int)
+    requires
+        zoom >= 0,
+        speed >= 0,
+    ensures
+        300 * abs(spec_pixels(lines, zoom, speed)) <= abs(lines) * (zoom * speed) < 300 * (abs(
+            spec_pixels(lines, zoom, speed),
+        ) + 1),
+        lines >= 0 ==> lines * (zoom * speed) >= 0 && spec_pixels(lines, zoom, speed) >= 0,
+        lines <= 0 ==> lines * (zoom * speed) <= 0 && spec_pixels(lines, zoom, speed) <= 0,
+{
+    let scale = zoom * speed;
+    assert((-lines) * scale == -(lines * scale)) by (nonlinear_arith);
+}
+
+/// How far a turn of pages goes, against the page before it is made into lines:
+/// never further, and less by under 1001 units.
+proof fn lemma_page(said: i64, view: i64, zoom: u32, speed: u32)
+    requires
+        abs(said as int) >= PAGES_FROM,
+        0 <= view <= 0x100_0000_0000,
+        spec_set(zoom as int, speed as int),
+    ensures
+        ({
+            let way = spec_scrolled(said as int, view as int, zoom as int, speed as int);
+            let page = spec_page(said as int, view as int);
+            &&& 4 * SCREEN * abs(page) <= 3 * abs(said as int) * view < 4 * SCREEN * (abs(page) + 1)
+            &&& abs(way) <= abs(page)
+            &&& 300 * (abs(page) - abs(way)) < zoom * speed + 300
+            &&& 500 <= zoom * speed <= 300_000
+            &&& said > 0 ==> way >= 0 && page >= 0
+            &&& said < 0 ==> way <= 0 && page <= 0
+        }),
+{
+    let far = abs(said as int);
+    let scale = zoom * speed;
+    let page = spec_page(said as int, view as int);
+    let lines = spec_page_lines(page, zoom as int, speed as int);
+    assert(500 <= scale <= 300_000) by (nonlinear_arith)
+        requires
+            50 <= zoom <= 300,
+            10 <= speed <= 1000,
+            scale == zoom * speed,
+    ;
+    assert(far * (3 * view) == 3 * far * view) by (nonlinear_arith);
+    assert((-far) * (3 * view) == -(far * (3 * view))) by (nonlinear_arith);
+    assert(0 <= far * (3 * view) <= 0x8000_0000_0000_0000 * 0x300_0000_0000) by (nonlinear_arith)
+        requires
+            0 <= far <= 0x8000_0000_0000_0000,
+            0 <= view <= 0x100_0000_0000,
+    ;
+    lemma_cut(said * (3 * view), 4 * SCREEN);
+    lemma_cut(page * 300, scale);
+    lemma_pixels(lines, zoom as int, speed as int);
+    // So the lines are held as they are: no more than 300/500 of a page.
+    assert(500 * abs(lines) <= scale * abs(lines)) by (nonlinear_arith)
+        requires
+            500 <= scale,
+            0 <= abs(lines),
+    ;
+    assert(scale * (abs(lines) + 1) == abs(lines) * scale + scale) by (nonlinear_arith);
 }
 
 /// WD-2. At every zoom and speed that the settings can have, and in a view of
@@ -209,6 +414,20 @@ pub proof fn lemma_wd2_a_page_is_a_page(said: i64, view: i64, zoom: u32, speed: 
             &&& said < 0 ==> way <= 0
         }),
 {
+    lemma_page(said, view, zoom, speed);
+    let way = abs(spec_scrolled(said as int, view as int, zoom as int, speed as int)) as int;
+    let page = abs(spec_page(said as int, view as int)) as int;
+    let asked = 3 * abs(said as int) * view;
+    let screen = 4 * (0xFFFF_FFFF * 1024);
+    assert(screen * way <= asked < screen * (way + 1024) && 300 * (asked - screen * way) < screen
+        * (zoom * speed + 600)) by (nonlinear_arith)
+        requires
+            0 < screen,
+            screen * page <= asked < screen * (page + 1),
+            way <= page,
+            page + 1 <= way + 1024,
+            300 * (page + 1 - way) < zoom * speed + 600,
+    ;
 }
 
 /// WD-2. Neither the zoom nor the speed changes a page, but by under a pixel.
@@ -235,6 +454,8 @@ pub proof fn lemma_wd2_zoom_and_speed_change_no_page(
             ),
         ) < 1024,
 {
+    lemma_page(said, view, zoom, speed);
+    lemma_page(said, view, other_zoom, other_speed);
 }
 
 /// WD-4. Up is as far as down: of lines in pixels, of pages, and of pages in
@@ -245,6 +466,8 @@ pub proof fn lemma_wd4_up_is_as_far_as_down(way: int, view: int, zoom: int, spee
         spec_page(-way, view) == -spec_page(way, view),
         spec_page_lines(-way, zoom, speed) == -spec_page_lines(way, zoom, speed),
 {
+    lemma_cut_turned(way, zoom * speed, 300);
+    lemma_cut_turned(way, 3 * view, 4 * SCREEN);
 }
 
 /// WD-5. Parts that all go one way scroll together no more than the whole at
@@ -263,6 +486,60 @@ pub proof fn lemma_wd5_parts_are_the_whole(parts: Seq<int>, zoom: u32, speed: u3
         }),
     decreases parts.len(),
 {
+    hide(spec_pixels);
+    lemma_pixels(0, zoom as int, speed as int);
+    if parts.len() > 0 {
+        let before = parts.drop_last();
+        lemma_wd5_parts_are_the_whole(before, zoom, speed);
+        lemma_together_keeps_the_way(before, zoom as int, speed as int);
+        lemma_pixels(spec_together(before), zoom as int, speed as int);
+        lemma_pixels(parts.last(), zoom as int, speed as int);
+        lemma_two_parts(spec_together(before), parts.last(), zoom as int, speed as int);
+    }
+}
+
+/// Two parts that go one way, against both at once.
+proof fn lemma_two_parts(first: int, last: int, zoom: int, speed: int)
+    requires
+        zoom >= 0,
+        speed >= 0,
+        (first >= 0 && last >= 0) || (first <= 0 && last <= 0),
+    ensures
+        ({
+            let whole = spec_pixels(first + last, zoom, speed);
+            let sent = spec_pixels(first, zoom, speed) + spec_pixels(last, zoom, speed);
+            &&& abs(sent) <= abs(whole) <= abs(sent) + 1
+            &&& first == 0 ==> whole == sent
+            &&& first + last >= 0 ==> sent >= 0 && whole >= 0
+            &&& first + last <= 0 ==> sent <= 0 && whole <= 0
+        }),
+{
+    let scale = zoom * speed;
+    lemma_pixels(first, zoom, speed);
+    lemma_pixels(last, zoom, speed);
+    lemma_pixels(first + last, zoom, speed);
+    assert((abs(first) + abs(last)) * scale == abs(first) * scale + abs(last) * scale)
+        by (nonlinear_arith);
+}
+
+/// Parts that all go one way go that way together, in lines and in pixels.
+proof fn lemma_together_keeps_the_way(parts: Seq<int>, zoom: int, speed: int)
+    requires
+        zoom >= 0,
+        speed >= 0,
+    ensures
+        (forall|i: int| 0 <= i < parts.len() ==> #[trigger] parts[i] >= 0) ==> spec_together(parts)
+            >= 0 && spec_together_pixels(parts, zoom, speed) >= 0,
+        (forall|i: int| 0 <= i < parts.len() ==> #[trigger] parts[i] <= 0) ==> spec_together(parts)
+            <= 0 && spec_together_pixels(parts, zoom, speed) <= 0,
+    decreases parts.len(),
+{
+    hide(spec_pixels);
+    if parts.len() > 0 {
+        let before = parts.drop_last();
+        lemma_together_keeps_the_way(before, zoom, speed);
+        lemma_pixels(parts.last(), zoom, speed);
+    }
 }
 
 /// WD-5. More lines are never fewer pixels, and neither is the same number of
@@ -287,6 +564,27 @@ pub proof fn lemma_wd5_more_is_never_less(
             spec_pixels(more as int, greater_zoom as int, greater_speed as int),
         ),
 {
+    let scale = zoom * speed;
+    let greater = greater_zoom * greater_speed;
+    assert(0 <= scale <= greater) by (nonlinear_arith)
+        requires
+            0 <= zoom <= greater_zoom,
+            0 <= speed <= greater_speed,
+            scale == zoom * speed,
+            greater == greater_zoom * greater_speed,
+    ;
+    assert(fewer * scale <= more * scale) by (nonlinear_arith)
+        requires
+            fewer <= more,
+            0 <= scale,
+    ;
+    assert(abs(more as int) * scale <= abs(more as int) * greater) by (nonlinear_arith)
+        requires
+            0 <= abs(more as int),
+            scale <= greater,
+    ;
+    lemma_pixels(more as int, zoom as int, speed as int);
+    lemma_pixels(more as int, greater_zoom as int, greater_speed as int);
 }
 
 /// WD-3 in values: three lines are 100 pixels, 200 at a zoom or a speed of 200
@@ -332,6 +630,9 @@ pub proof fn lemma_wd2_pages_in_values()
         SCREEN == u32::MAX * UNIT,
         SPEED_MIN == 10 && SPEED_DEFAULT == 100 && SPEED_MAX == 1000,
 {
+    assert(spec_scrolled(0x400_0000_0000, 819_200, 200, 100) == 600 * 1024) by (compute);
+    assert(spec_scrolled(0x400_0000_0000, 819_200, 50, 10) == 600 * 1024) by (compute);
+    assert(spec_scrolled(0x400_0000_0000, 819_200, 300, 1000) == 614_000) by (compute);
 }
 
 } // verus!

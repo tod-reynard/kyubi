@@ -369,8 +369,8 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
-| 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified 2027-01-01, not proved |
-| 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified 2027-01-01, not proved |
+| 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
+| 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -57201,9 +57201,9 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
 zoom and `mouse.wheel_speed`, and a wheel that Windows has scroll one
 screen at a time goes three quarters of the panel. What a turn comes to
 is arithmetic over plain numbers, so under D15 the core does it:
-`kyubi-core::wheel`, specified on 2027-01-01 by the verus-specifier
-(ledger entry "How far the wheel scrolls, and where a zoom is saved, not
-verified"). Not proved yet.
+`kyubi-core::wheel`, specified on 2027-01-01 by the verus-specifier,
+audited, and proved the same day by the verus-prover (ledger entry "How
+far the wheel scrolls, and where a zoom is saved, verified").
 
 *Sketch (as frozen):*
 
@@ -57292,7 +57292,7 @@ so does a turn that passes the glide.
    no "one screen at a time" for the sideways wheel, so this is for a
    number that should not come.
 5. **`alt` makes a page longer** as it does lines: D1310 leaves out only
-   the zoom and the speed.
+   the zoom and the speed. Since the audit D1310 says so itself.
 6. **A zoom or a speed of 0**, which the settings refuse, scrolls
    nothing.
 7. **A page that is shorter than a line does not glide.** `glide` takes
@@ -57316,8 +57316,9 @@ of its own, and else in the application's file. Which file a step
 writes, and what, is a choice over plain data, so under D15 the core
 makes it: `kyubi-core::appearance::zoom_write`, beside `zoom_after`
 ([74](#74-interface-zoom)), which stays as it is. Specified on
-2027-01-01 by the verus-specifier (ledger entry "How far the wheel
-scrolls, and where a zoom is saved, not verified"). Not proved yet.
+2027-01-01 by the verus-specifier, audited, and proved the same day by
+the verus-prover (ledger entry "How far the wheel scrolls, and where a
+zoom is saved, verified").
 
 *Sketch (as frozen):*
 
@@ -57328,8 +57329,8 @@ pub fn zoom_write(step: ZoomStep, now: u32, own: bool) -> (r: ZoomWrite);
 
 **The caller**, in the same change, is `kyubi-ui`'s `workspace/zoom.rs`.
 It finds out what sets the zoom in force, refuses the step where that is
-a policy, the command line or the session, and else asks `zoom_write`
-and carries out the answer.
+a policy, the command line or the session (D1311), and else asks
+`zoom_write` and carries out the answer.
 
 **What the specification assumes**, and does not check:
 
@@ -57378,8 +57379,7 @@ and carries out the answer.
    from 400 writes 300.
 4. **Each place that sets a zoom costs a reset.** Where a profile
    extends others that set one too, or its file sets one for all systems
-   and another for this one (D530), 100 may take more than the two
-   presses that D1311 names.
+   and another for this one (D530), 100 may take more than two presses.
 
 **Not proved.** That the shell finds the right file, and that the
 settings then give the zoom that was written, or the one beneath.

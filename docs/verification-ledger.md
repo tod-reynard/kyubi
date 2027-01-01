@@ -89278,7 +89278,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
-### 2027-01-01, How far the wheel scrolls, and where a zoom is saved, not verified
+### 2027-01-01, How far the wheel scrolls, and where a zoom is saved, verified
 
 - **Component and properties**:
   [219. How far the wheel scrolls](verification.md#219-how-far-the-wheel-scrolls),
@@ -89287,8 +89287,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   [D1310](architecture.md#decision-records); and
   [220. Where a zoom is saved](verification.md#220-where-a-zoom-is-saved),
   a new component, ZW-1 to ZW-6, in `kyubi-core::appearance`
-  (`zoom_write`, `ZoomWrite`), for D1311. Specified and frozen with stub
-  bodies; not audited; not proved. Components 74 and 179 are unchanged.
+  (`zoom_write`, `ZoomWrite`), for D1311. All proved; not proved: none.
+  Components 74 and 179 are unchanged.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -89298,23 +89298,52 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that wrote D1310 and D1311
   (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model; no subagent was started.
+  of 8. The bodies and proofs, `claude-opus-5-6`, as the verus-prover,
+  another subagent of that session, in the same container and at the
+  same setting. Nothing went back to the specifier. No switch of model;
+  neither started a subagent.
 
 - **Size**: 219: nine specification functions, seven lemmas with empty
   bodies and two exec functions, both stubs. 220: four specification
   functions, two lemmas with empty bodies, an enum and one exec
-  function, a stub.
+  function, a stub. The bodies and proofs added 320 lines, by `git diff`
+  and with comments: about 40 of exec code, among it four private
+  functions of `wheel`, and the rest proofs, among them seven private
+  lemmas, and contracts. The figures for 220 alone: 7 of exec code and 8
+  of proof.
 
-- **Effort**: one session, with Verus in its own container. The two
-  modules alone, in the crate: well formed, 29 verified and 10 errors,
-  all postconditions: the three stubs, and seven of the nine lemmas,
-  whose proofs are the prover's. `lemma_wd3_lines_in_values` and
-  `lemma_zw_writes_in_values` verify with empty bodies. One run before
-  it refused products of two literals as arguments of type `int`. Clippy
-  passes. Whether every clause can be proved was not tried. Component
-  220 was frozen twice: see *Spec review*.
+- **Effort**: the specification, one session, with Verus in its own
+  container. The two modules alone, in the crate: well formed, 29
+  verified and 10 errors, all postconditions: the three stubs, and seven
+  of the nine lemmas, whose proofs are the prover's.
+  `lemma_wd3_lines_in_values` and `lemma_zw_writes_in_values` verify
+  with empty bodies. One run before it refused products of two literals
+  as arguments of type `int`. Clippy passes. Component 220 was frozen
+  twice: see *Spec review*.
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  The proof, one session. `appearance` went through on its first run (23
+  verified). `wheel` went through on its seventh. The six before it:
+  1. Five type errors: `abs` gives a `nat`, and `vstd`'s lemmas on
+     division take an `int`.
+  2. `i64::unsigned_abs` has no specification in `vstd`.
+  3. Four errors: a lemma on a cut called where the zoom times the speed
+     may be 0; products by a screen that the solver does not compare by
+     itself (WD-2); the sum of two lengths times the scale (WD-5); three
+     of the values of WD-2, which `by (compute)` settles.
+  4. Two errors: the products of WD-4 all in one query, and WD-5 again.
+  5. The same two, with fewer products. After it each got lemmas of its
+     own, `lemma_cut_turned` and `lemma_two_parts`.
+  6. One error: WD-5 did not know that what the parts before scroll goes
+     the way of those parts.
+
+  Then 19 of 69 hints went, each tried without. The gate,
+  `just verus kyubi-core` (`--no-cheating`): 14,792 verified, 0 errors,
+  in 13 minutes with the libraries. `just api-check`: 0 findings. Clippy
+  and rustdoc of `kyubi-core` pass.
+
+- **Exec bugs a failed proof exposed**: none. That the product in a page
+  overflows an `i128` was known from the specifier, and the body was
+  written with a `u128`.
 
 - **Second statements**: those that sections 219 and 220 name with each
   property.
@@ -89353,7 +89382,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - ZW-6. Misreading: a reset without a profile's zoom writes nothing,
     for there is nothing to take away.
 
-  None was run. The independent pass (D84) is still to come.
+  Planned, not run by the prover (D84). The independent pass is still to
+  come: the open item of `TODO.md` on the components proved since
+  2026-12-17 names both.
 
 - **Second check**: missing, for both: open items of `TODO.md` ("The
   property test of how far the wheel scrolls" and "The property test of
@@ -89362,7 +89393,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Human help**: none with the specification. The owner's words are
   behind D1310 and D1311.
 
-- **Unsupported features met**: none.
+- **Unsupported features met**: `i64::unsigned_abs`, which `vstd` does
+  not specify. `wheel` has its own `length`, by way of an `i128`.
 
 - **Trusted assumptions added**: none.
 
@@ -89376,8 +89408,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   one answer that the clauses admit without the specification function,
   and it is that function's; and ZW-6 held in 50,000 random chains. The
   literal clauses of `in_lines` alone do not fix a page's length; the
-  lemmas of WD-2 do. Not yet audited (D89). Not on the high-stakes list:
-  both decide how something looks. Not reviewed by a person.
+  lemmas of WD-2 do. Not on the high-stakes list: both decide how
+  something looks. Not reviewed by a person.
   **Changed the same day, before the audit**: in the first freeze
   `zoom_write` also took the zoom beneath the profile's, and a reset
   took the profile's away only where that left 100. Of two profiles with
@@ -89385,12 +89417,22 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   application's again once that was no longer 100, which D1311 promised.
   D1311 was changed: a reset always takes the profile's away. `beneath`
   went, ZW-1 to ZW-4 were changed for it, and ZW-6 is new, for D1311's
-  "it always ends there".
+  "it always ends there". **Audited the same day** (D89), as frozen the
+  second time, by `claude-fable-5-2` as the verus-auditor. Two findings,
+  and no specification changed after them:
+  1. Weak: that a policy, the command line or the session holds the zoom
+     is no input of `zoom_write`, so the core does not say that nothing
+     is written then. Kept in the shell: its `held_by` maps where a
+     layer came from, and four other settings share it. D1311 states the
+     rule now.
+  2. Doubt: `alt` multiplies a page, which D1310 did not say. Kept, and
+     D1310 says it now.
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: the bodies and proofs, the verus-prover's; and
-  what sections 219 and 220 list under *Not proved*.
+- **Left unverified**: what sections 219 and 220 list under
+  *Not proved*, and that the shell writes nothing while the zoom is
+  held.
 
 - **Notes**: the product in a page needs a `u128`: for the longest turn
   and the highest view it is over what an `i128` holds.

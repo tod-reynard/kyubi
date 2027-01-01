@@ -1165,6 +1165,8 @@ What M6 built is under Done. What is left of the rules in
     thread's split, verified".
   - Component 181, "The poll form, not verified".
   - Component 144, "Asking to join, not verified", which holds the plan.
+  - Components 219 and 220, "How far the wheel scrolls, and where a zoom
+    is saved, verified".
 
 - [ ] The tests of when an account is connected (CW-1 to CW-18,
       component 146, and PD-15 and PD-16, component 126;
