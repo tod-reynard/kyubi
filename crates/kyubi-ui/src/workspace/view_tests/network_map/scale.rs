@@ -9,6 +9,7 @@
 //! `cargo test --release -p kyubi-ui --lib -- --ignored --nocapture
 //! network_map::scale` (docs/plans/network-map.md, "Speed and memory").
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use super::*;
@@ -49,7 +50,7 @@ impl Numbers {
 fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
     let mut numbers = Numbers(0x9E37_79B9 + account * 7919);
     let mut rooms = Vec::new();
-    let mut people = Vec::new();
+    let mut memberships = Vec::new();
     for space in 0..scale.spaces {
         let first = space * scale.rooms / scale.spaces;
         let end = (space + 1) * scale.rooms / scale.spaces;
@@ -81,11 +82,9 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
             if !seen.insert(person) {
                 continue;
             }
-            people.push(NetworkPersonInfo {
-                shared_id: 1_000_000 + person,
-                name: format!("Person number {person}"),
-                colour_seed: person * 977,
-                room_shared_id: shared_id,
+            memberships.push(NetworkMembership {
+                person: 1_000_000 + person,
+                room: shared_id,
                 msgs_in_window: if numbers.below(10) == 0 {
                     numbers.below(200)
                 } else {
@@ -114,10 +113,20 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
             )],
         });
     }
+    let known: BTreeSet<u64> = memberships.iter().map(|m| m.person).collect();
+    let people = known
+        .into_iter()
+        .map(|shared_id| NetworkPersonInfo {
+            shared_id,
+            name: format!("Person number {shared_id}").into(),
+            colour_seed: shared_id * 977,
+        })
+        .collect();
     NetworkMapSnapshot {
         own_user_id: 900 + account,
         rooms,
         people,
+        memberships,
         activity_partial: false,
     }
 }
@@ -170,7 +179,7 @@ fn measure(cx: &mut TestAppContext, name: &str, scale: &Scale) {
     let snapshots: Vec<_> = (0..scale.accounts)
         .map(|account| made_up(scale, account as u64))
         .collect();
-    let given: usize = snapshots.iter().map(|s| s.people.len()).sum();
+    let given: usize = snapshots.iter().map(|s| s.memberships.len()).sum();
     let handles: Vec<Arc<dyn AccountHandle>> = snapshots
         .into_iter()
         .map(|snapshot| {
@@ -209,7 +218,7 @@ fn measure(cx: &mut TestAppContext, name: &str, scale: &Scale) {
     let (mut held, mut behind) = (Vec::new(), Vec::new());
     for _ in 0..30 {
         let at = Instant::now();
-        let taken = ws.update(cx, |ws, cx| ws.step_network_map_by_hand(cx));
+        let taken = ws.update(cx, Workspace::step_network_map_by_hand);
         cx.run_until_parked();
         let Some(steps) = taken else { break };
         held.push(at.elapsed().saturating_sub(steps));

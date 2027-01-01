@@ -18,6 +18,7 @@
 //! `EX-1`.
 
 pub mod actions;
+mod building;
 mod draw;
 mod paint;
 pub(super) mod sim;
@@ -37,9 +38,8 @@ use kyubi_core::gate::SyncPhase;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, GraphNode, LabelMode, NetworkGraph, NodeKind, NodeRef,
-    OpenDecision, ParentClaim, PersonObs, RoomObs, SizeMode, SpaceEdgeKind, StepDir, build_graph,
-    canonical_hull_members, cycle_label_mode, next_size_mode, open_room_decision, step_selection,
-    window_days,
+    OpenDecision, RoomObs, SizeMode, SpaceEdgeKind, StepDir, cycle_label_mode, next_size_mode,
+    open_room_decision, step_selection, window_days,
 };
 use kyubi_core::tasks::Item as TaskItem;
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
@@ -54,8 +54,9 @@ use kyubi_settings::groups::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+use self::building::{Built, Parts, Told};
 use self::paint::NetworkMapCanvas;
-use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation, Wiring};
+use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation};
 use super::Workspace;
 use super::tasks::{About, What};
 use crate::accounts::Reader;
@@ -105,9 +106,8 @@ pub(super) struct RoomMeta {
 }
 
 /// UI metadata for a merged person node.
-#[derive(Clone, Default)]
 pub(super) struct PersonMeta {
-    pub(super) name: String,
+    pub(super) name: Arc<str>,
     pub(super) colour_seed: u64,
 }
 
@@ -237,7 +237,7 @@ pub(super) struct NetworkMapUi {
 
     /// Last collected per-account local snapshots (keyed by 0-based account index)
     /// tagged with the [`ActivityWindow`] whose cutoff produced their counts.
-    pub(super) snapshots: HashMap<usize, (ActivityWindow, NetworkMapSnapshot)>,
+    pub(super) snapshots: HashMap<usize, (ActivityWindow, Arc<NetworkMapSnapshot>)>,
     /// Verified graph output from `kyubi_core::network_map::build_graph`.
     pub(super) graph: NetworkGraph,
     /// Precomputed `room_id -> NodeKind` (Room vs. Space) for `O(1)` painting.
@@ -300,7 +300,7 @@ pub(super) struct NetworkMapUi {
     build_task: Option<Task<()>>,
     anim_task: Option<Task<()>>,
     generation: u64,
-    build_generation: u64,
+    pub(super) build_generation: u64,
 }
 
 impl NetworkMapUi {
@@ -716,10 +716,22 @@ impl Workspace {
         !self.network_map.backgrounded && (self.stage.is_none() || self.shown)
     }
 
+    /// Gives back what the map holds here, and has each account forget the
+    /// members it read for it.
+    fn release_network_map(&mut self) {
+        self.network_map.release();
+        for index in self.live_accounts() {
+            if let Some(account) = self.accounts.get(index) {
+                // One that has stopped holds nothing any more.
+                let _gone = account.handle.command(Command::LeaveNetworkMap);
+            }
+        }
+    }
+
     /// Gives back the map's memory when its last panel closes.
     pub(super) fn network_map_closed(&mut self) {
         self.cancel_network_member_sync();
-        self.network_map.release();
+        self.release_network_map();
     }
 
     /// Stops pulse watching and background tasks, and gives back the map's
@@ -727,7 +739,7 @@ impl Workspace {
     pub(super) fn network_map_step_back(&mut self, cx: &App) {
         self.network_map.backgrounded = true;
         self.cancel_network_member_sync();
-        self.network_map.release();
+        self.release_network_map();
         self.sync_network_pulse_watch(cx);
     }
 
@@ -746,7 +758,7 @@ impl Workspace {
     pub(super) fn network_map_stop_all(&mut self) {
         self.network_map.backgrounded = true;
         self.cancel_network_member_sync();
-        self.network_map.release();
+        self.release_network_map();
         for index in self.network_map.watching_pulses.drain() {
             if let Some(account) = self.accounts.get(index) {
                 let _gone = account
@@ -1495,13 +1507,34 @@ impl Workspace {
                 if this.network_map.generation != generation {
                     return;
                 }
+                let mut news = false;
                 for (index, snap) in arrived {
-                    this.network_map.snapshots.insert(index, (window, snap));
+                    news |= this.take_network_snapshot(index, window, snap);
                 }
-                this.rebuild_network_map_graph(cx);
-                cx.notify();
+                // Most readings of a busy account find what is known.
+                if news {
+                    this.rebuild_network_map_graph(cx);
+                    cx.notify();
+                }
             });
         }));
+    }
+
+    /// Keeps what account `index` told, and says whether it is news.
+    fn take_network_snapshot(
+        &mut self,
+        index: usize,
+        window: ActivityWindow,
+        told: NetworkMapSnapshot,
+    ) -> bool {
+        let snapshots = &mut self.network_map.snapshots;
+        let known = snapshots
+            .get(&index)
+            .is_some_and(|(of, known)| *of == window && **known == told);
+        if !known {
+            snapshots.insert(index, (window, Arc::new(told)));
+        }
+        !known
     }
 
     /// Rebuilds the verified `NetworkGraph` via `kyubi_core::network_map::build_graph`
@@ -1514,11 +1547,10 @@ impl Workspace {
         let whole = live
             .iter()
             .all(|index| self.network_map.snapshots.contains_key(index));
-        let mut active_accounts = Vec::with_capacity(live.len());
+        let mut told = Vec::with_capacity(live.len());
+        let mut accounts = Vec::with_capacity(live.len());
         let mut rooms = Vec::new();
-        let mut people = Vec::new();
         let mut room_meta: HashMap<u64, RoomMeta> = HashMap::new();
-        let mut person_meta: HashMap<u64, PersonMeta> = HashMap::new();
         let mut account_meta: HashMap<u64, AccountMeta> = HashMap::new();
         let mut activity_partial = false;
 
@@ -1538,75 +1570,31 @@ impl Workspace {
                     paused,
                 },
             );
+            let unknown_user = 1_000_000_000_u64.wrapping_add(acct_id_u64);
 
-            if let Some((snap_window, snap)) = self.network_map.snapshots.get(&index) {
-                let same_window = *snap_window == self.network_map.window;
-                activity_partial |= snap.activity_partial || !same_window;
-                let own_uid = if snap.own_user_id != 0 {
-                    snap.own_user_id
-                } else {
-                    1_000_000_000_u64.wrapping_add(acct_id_u64)
-                };
-                active_accounts.push(AccountObs {
+            if let Some((window, snapshot)) = self.network_map.snapshots.get(&index) {
+                let same_window = *window == self.network_map.window;
+                activity_partial |= snapshot.activity_partial || !same_window;
+                accounts.push(AccountObs {
                     account: acct_id_u64,
-                    user_id: own_uid,
+                    user_id: if snapshot.own_user_id == 0 {
+                        unknown_user
+                    } else {
+                        snapshot.own_user_id
+                    },
                 });
-                for r in &snap.rooms {
-                    let entry = room_meta.entry(r.shared_id).or_default();
-                    if entry.name.is_empty() {
-                        entry.name.clone_from(&r.name);
-                        entry.colour_seed = r.colour_seed;
-                    }
-                    entry.is_space |= r.is_space;
-                    entry.is_direct |= r.is_direct;
-                    entry.encrypted |= r.encrypted;
-                    entry.seen_by_accounts.insert(index);
-                    if r.members_synced {
-                        entry.members_synced_by.insert(index);
-                    }
-                    entry.keys.insert(index, r.room_key);
-
-                    rooms.push(RoomObs {
-                        account: acct_id_u64,
-                        room: r.shared_id,
-                        is_space: r.is_space,
-                        members: r.members,
-                        msgs_in_window: if same_window { r.msgs_in_window } else { 0 },
-                        observed_span_days: if same_window { r.observed_span_days } else { 1 },
-                        child_level: r.child_level,
-                        children: r.children.clone(),
-                        parents: r
-                            .parents
-                            .iter()
-                            .map(|&(space, canonical, sender_level)| ParentClaim {
-                                space,
-                                canonical,
-                                sender_level,
-                            })
-                            .collect(),
-                    });
-                }
-                for p in &snap.people {
-                    person_meta
-                        .entry(p.shared_id)
-                        .or_insert_with(|| PersonMeta {
-                            name: p.name.clone(),
-                            colour_seed: p.colour_seed,
-                        });
-                    people.push(PersonObs {
-                        account: acct_id_u64,
-                        person: p.shared_id,
-                        room: p.room_shared_id,
-                        msgs_in_window: if same_window { p.msgs_in_window } else { 0 },
-                    });
-                }
+                told.push(Told {
+                    index,
+                    same_window,
+                    snapshot: Arc::clone(snapshot),
+                });
             } else {
                 // Graceful fallback from already-mirrored joined rooms before the
                 // first async snapshot returns (zero extra requests).
                 activity_partial = true;
-                active_accounts.push(AccountObs {
+                accounts.push(AccountObs {
                     account: acct_id_u64,
-                    user_id: 1_000_000_000_u64.wrapping_add(acct_id_u64),
+                    user_id: unknown_user,
                 });
                 let space_ids: HashMap<u64, Vec<u64>> = acct
                     .space_children
@@ -1673,70 +1661,45 @@ impl Workspace {
         self.network_map.build_generation = self.network_map.build_generation.wrapping_add(1);
         let build_gen = self.network_map.build_generation;
         self.network_map.build_task = None;
-
-        // Run `build_graph` on the background executor for large member tables
-        // (>256 observations) so 352-room profiles never stutter the UI thread,
-        // while keeping small graphs & view tests synchronous.
-        if people.len() > 256 {
-            self.network_map.build_task = Some(cx.spawn(async move |this, cx| {
-                let (graph, caches) = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let graph = build_graph(&active_accounts, &rooms, &people, &filter);
-                        let caches =
-                            precompute_graph_caches(&graph, &active_accounts, &people, whole);
-                        (graph, caches)
-                    })
-                    .await;
-                let _gone = this.update(cx, |this, cx| {
-                    if this.network_map.build_generation != build_gen {
-                        return;
-                    }
-                    this.apply_rebuilt_network_graph(
-                        graph,
-                        caches,
-                        room_meta,
-                        person_meta,
-                        account_meta,
-                        activity_partial,
-                        cx,
-                    );
-                    cx.notify();
-                });
-            }));
-        } else {
-            let graph = build_graph(&active_accounts, &rooms, &people, &filter);
-            let caches = precompute_graph_caches(&graph, &active_accounts, &people, whole);
-            self.apply_rebuilt_network_graph(
-                graph,
-                caches,
-                room_meta,
-                person_meta,
-                account_meta,
-                activity_partial,
-                cx,
-            );
+        let parts = Parts {
+            told,
+            accounts,
+            rooms,
+            room_meta,
+            filter,
+            whole,
+        };
+        if parts.is_small() {
+            self.apply_rebuilt_network_graph(parts.build(), account_meta, activity_partial, cx);
+            return;
         }
+        self.network_map.build_task = Some(cx.spawn(async move |this, cx| {
+            let built = cx
+                .background_executor()
+                .spawn(async move { parts.build() })
+                .await;
+            let _gone = this.update(cx, |this, cx| {
+                if this.network_map.build_generation != build_gen {
+                    return;
+                }
+                this.apply_rebuilt_network_graph(built, account_meta, activity_partial, cx);
+                cx.notify();
+            });
+        }));
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "applies all outputs of one network-map build pass atomically"
-    )]
     fn apply_rebuilt_network_graph(
         &mut self,
-        graph: NetworkGraph,
-        caches: GraphCaches,
-        room_meta: HashMap<u64, RoomMeta>,
-        person_meta: HashMap<u64, PersonMeta>,
+        built: Built,
         account_meta: HashMap<u64, AccountMeta>,
         activity_partial: bool,
         cx: &mut Context<'_, Self>,
     ) {
         // Keep selection only if still present in the rebuilt graph.
         if let Some(sel) = self.network_map.selected
-            && caches.whole
-            && !graph
+            && built.whole
+            && !built
+                .graph
                 .nodes
                 .iter()
                 .any(|n| n.kind == sel.kind && n.id == sel.id)
@@ -1745,21 +1708,21 @@ impl Workspace {
             self.network_map.choosing_account = None;
         }
 
-        self.network_map.graph = graph;
-        self.network_map.room_kinds = caches.room_kinds;
-        self.network_map.canonical_hulls = caches.canonical_hulls;
+        self.network_map.graph = built.graph;
+        self.network_map.room_kinds = built.room_kinds;
+        self.network_map.canonical_hulls = built.canonical_hulls;
         self.network_map.colours.take();
-        self.network_map.observed_people = caches.observed_people;
-        self.network_map.room_meta = room_meta;
-        self.network_map.person_meta = person_meta;
+        self.network_map.observed_people = built.observed_people;
+        self.network_map.room_meta = built.room_meta;
+        self.network_map.person_meta = built.person_meta;
         self.network_map.account_meta = account_meta;
         self.network_map.activity_partial = activity_partial;
 
         self.network_map.sim.take_graph(
             &self.network_map.graph,
-            caches.wiring,
+            built.wiring,
             self.network_map.size_mode,
-            caches.whole,
+            built.whole,
         );
         self.fit_network_map_once();
         self.ensure_network_anim(cx);
@@ -2231,7 +2194,7 @@ impl Workspace {
                 .network_map
                 .person_meta
                 .get(&node.id)
-                .map(|m| m.name.clone())
+                .map(|m| m.name.to_string())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "Person".to_owned()),
             NodeKind::Account => self
@@ -2446,56 +2409,6 @@ impl Workspace {
         self.data_revision += 1;
         self.notify_network_canvas(cx);
         cx.notify();
-    }
-}
-
-/// Precomputed `O(1)` lookup caches built once per graph rebuild rather than
-/// once per 30 fps frame.
-struct GraphCaches {
-    room_kinds: HashMap<u64, NodeKind>,
-    canonical_hulls: Vec<(u64, Vec<NodeRef>)>,
-    observed_people: usize,
-    wiring: Wiring,
-    /// Whether every account has told what it knows.
-    whole: bool,
-}
-
-fn precompute_graph_caches(
-    graph: &NetworkGraph,
-    active_accounts: &[AccountObs],
-    people: &[PersonObs],
-    whole: bool,
-) -> GraphCaches {
-    let mut room_kinds: HashMap<u64, NodeKind> = HashMap::new();
-    let mut space_ids = Vec::new();
-    for n in &graph.nodes {
-        if matches!(n.kind, NodeKind::Room | NodeKind::Space) {
-            room_kinds.insert(n.id, n.kind);
-            if n.kind == NodeKind::Space {
-                space_ids.push(n.id);
-            }
-        }
-    }
-    let mut canonical_hulls = Vec::with_capacity(space_ids.len());
-    for space_id in space_ids {
-        let members = canonical_hull_members(graph, space_id);
-        if members.len() >= 2 {
-            canonical_hulls.push((space_id, members));
-        }
-    }
-    let own_users: HashSet<u64> = active_accounts.iter().map(|a| a.user_id).collect();
-    let mut observed: HashSet<u64> = HashSet::new();
-    for p in people {
-        if !own_users.contains(&p.person) && room_kinds.contains_key(&p.room) {
-            observed.insert(p.person);
-        }
-    }
-    GraphCaches {
-        room_kinds,
-        canonical_hulls,
-        observed_people: observed.len(),
-        wiring: Wiring::of(graph),
-        whole,
     }
 }
 

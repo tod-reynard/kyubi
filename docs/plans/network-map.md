@@ -243,14 +243,15 @@ actor's `AccountHandle` interface:
    - per-room top-K active senders (`sender`, message count) within the
      window. If `MessageIndex` is unavailable, read counts from the
      SDK's in-memory event cache only and mark coverage `Partial`.
-4. **Local members:** call `room.members_no_sync(RoomMemberships::JOIN)`
-   only (never `room.members()`) to attach display names and
-   identity-colour seeds for active senders and small rooms' cached
-   members.
+4. **Local members:** read each room's joined members from the state
+   store only (never `room.members()`), once while the map is open and
+   after that only the people who changed (D1282). Each person is told
+   once, and each membership as three numbers.
 
 Collection runs on the account's own tokio runtime only while a
-`NetworkMap` panel is open for its profile, and refreshes incrementally
-on room-list or space-state diffs (debounced, e.g. 500 ms).
+`NetworkMap` panel is open for its profile, and refreshes on room-list
+or space-state diffs (debounced, e.g. 500 ms). When the map closes the
+account forgets the members (`Command::LeaveNetworkMap`).
 
 ### 3.2 Profile-level unification and opaque handles
 

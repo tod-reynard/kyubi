@@ -85,7 +85,7 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 4: B95, B171, B172, B689 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 9: B178, B340, B341, B342, B343, B348, B1160, B1163, B1183 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 8: B1030, B1207, B1243, B1250, B1641, B1642, B1643, B1644 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
+| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 9: B1030, B1207, B1243, B1250, B1641, B1642, B1643, B1644, B1645 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
@@ -18823,3 +18823,20 @@ found is answered under I or V, which would have come before it.
   `network_map::scale` shows it.
 - **Fixed by**: this entry's commit. The colours are kept until the
   nodes or the theme change.
+
+### B1645. 2027-01-01, every change in a room has the network map read all members of all rooms again
+
+- **Found by**: an agent reading the code after the owner said that the
+  map is heavy on the processor.
+- **Where**: `kyubi_matrix::account::network_map`, unverified shell.
+- **What goes wrong**: while the map is open, each change of a room has
+  the account read, unseal and parse every joined member of every room,
+  and hand over a copy of the name for each membership. The interface's
+  thread then put them together, into two more copies.
+- **Since**: the map's first commit (D1070).
+- **Would have caught it first**: the load check
+  ([H](#checks-the-entries-call-for)).
+- **Regression test**: `a_reading_without_news_builds_nothing` for what
+  is built, `what_is_known_of_members_follows_every_sync` for what is
+  kept. None of the time; `network_map::a_large_account` measures it.
+- **Fixed by**: this entry's commit (D1282).
