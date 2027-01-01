@@ -6804,6 +6804,28 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       of FFmpeg is written but untried. *Done when* a sent video plays
       with its sound in the real app on both.
 
+- [ ] Jumps in a video without an index ([B1682](docs/bug-ledger.md)).
+      *Problem:* in an MPEG-TS file FFmpeg searches for a moment and not
+      for a picture that stands for itself, so after a jump nothing is
+      seen up to the next such picture, and in a short file nothing at
+      all (run by hand 2027-01-01, a jump to 1.5 s in a file of 2 s). No
+      test holds such a file, since `scripts/privacy_guard.py` takes no
+      `.ts`. *Intended outcome:* a jump there shows the place at once,
+      as in an MP4. Done when a test makes or holds an MPEG-TS file and
+      `it_goes_on_from_where_it_is_sent` and
+      `a_file_gives_the_same_from_its_start_again` in `kyubi-player`
+      hold for it.
+
+- [ ] A 4K video with a slow sound card ([B1683](docs/bug-ledger.md)).
+      *Problem:* the pictures that may wait (VP-17) can span less than
+      the card is behind, and then the clock stays before all of them
+      where no sound follows. By the audit's model that happens from 90
+      ms at 4K and 60 pictures a second. *Intended outcome:* such a
+      video plays to its end. Done when a proved rule says that the
+      clock reaches the first waiting picture whenever no more are asked
+      for, and a test in `kyubi-player` plays such a file with a card
+      that is 200 ms behind.
+
 - [ ] Save a played file without fetching it again (D300, D851).
       *Problem:* a video that has just played is in memory, and saving
       it asks the homeserver for all of it once more, which costs the
