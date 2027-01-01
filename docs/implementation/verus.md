@@ -137,7 +137,8 @@ to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
-found (component 193) are `emoji_search`'s.
+found (component 193) are `emoji_search`'s. Device trust (component 217)
+is `device_trust`'s.
 
 Received drawings (component 161) are `decoding`'s modules `drawing` and
 `code_block`.
@@ -367,6 +368,7 @@ From
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`DV-`** is the prefix of device trust (component 217).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
