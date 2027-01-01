@@ -18,7 +18,7 @@ use kyubi_settings::groups::KeymapPreset;
 
 use super::super::status_bar::Lead;
 use super::super::{Workspace, vim_actions};
-use super::{Bodies, MAC, MESSAGES, Queuing, feed, message_row, workspace_in};
+use super::{Bodies, MESSAGES, Queuing, feed, message_row, workspace_in};
 use crate::snapshot::{ModelSnap, VimSnap};
 
 const VIM: KeymapPreset = KeymapPreset::Vim;

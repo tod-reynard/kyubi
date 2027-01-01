@@ -18825,4 +18825,6 @@ found is answered under I or V, which would have come before it.
   less room.
 - **Regression test**: the same, now at 320 px too.
 - **Fixed by**: this entry's commit: the field lies over the space that
-  the bar's ends leave, and no longer sets its width.
+  the bar's ends leave, down to 60 px. In a window narrower still, the
+  last buttons go as before (`TODO.md`, "The window bar in a very narrow
+  window").

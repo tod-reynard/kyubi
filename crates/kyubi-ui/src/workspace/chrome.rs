@@ -59,6 +59,9 @@ const BAR_SWITCHER: &str = "kyubi.bar.switcher";
 const BAR_PALETTE: &str = "kyubi.bar.palette";
 /// The least width of that field while it is centred: its words.
 const BAR_FIELD_LEAST: f32 = 210.;
+/// The least width of the field between the bar's ends, in a window with no
+/// room to centre it: enough to see and to press.
+const BAR_FIELD_NARROW: f32 = 60.;
 /// What the mark and the name take at the bar's left, their spaces included.
 const BAR_NAME: f32 = 104.;
 /// What the window's own three buttons take, where kyubi draws them.
@@ -492,7 +495,8 @@ impl Workspace {
             // field lies over the space that the ends leave: its words would
             // push the buttons beside it out of a narrow window.
             (false, true) => {
-                let space = div().relative().flex_1().min_w_0().h_full();
+                let space = div().relative().flex_1().h_full();
+                let space = space.min_w(scaled(BAR_FIELD_NARROW));
                 let field = search.absolute().inset_0();
                 (Some(space.mx(scaled(8.)).child(field)), None)
             }

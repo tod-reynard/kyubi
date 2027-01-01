@@ -564,6 +564,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       only touch what is stored do not wait for the network. Done when a
       test with a slow homeserver sees a mute kept while a room opens.
 
+- [ ] The window bar in a very narrow window. The field in the middle
+      gives way down to 60 px (B1544), and the mark, the profile's
+      button, the buttons for back and forward and the icon buttons give
+      way to nothing. So in a window of some 320 px, or wider where
+      Kyubi draws the window's own buttons, the last of them lie past
+      its edge, the one that closes the window too. Decide what goes
+      first, for instance back and forward and then the profile's name.
+      Done when a view test finds every button that is drawn inside the
+      window from 320 px on, with the window's own buttons and a second
+      profile.
+
 ## Design language
 
 - [ ] Draw the bundled emoji faces in colour on macOS and Linux
