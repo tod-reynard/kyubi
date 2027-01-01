@@ -290,6 +290,12 @@ impl SameFile {
         )
     }
 
+    /// Whether its sender gave it a name.
+    #[must_use]
+    pub fn has_name(&self) -> bool {
+        !self.0.file.name.is_empty()
+    }
+
     /// The name it is sent under, named `mode`'s way.
     #[must_use]
     pub fn sent_name(&self, mode: NameMode, drawn: Option<Drawn>) -> Option<String> {

@@ -2969,7 +2969,8 @@ pub struct FailedInviteSnapshot {
 /// file's name or the caption.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AttachmentReviewSnapshot {
-    /// `preparing`, `ready` or `failed`.
+    /// `preparing`, `ready` or `failed`; of a file that is forwarded as it
+    /// is, `same`, or `fetching` while it is fetched for a new copy (D1372).
     pub stage: String,
     /// What the processing step did: `stripped`, `re_encoded`, `as_is`,
     /// `ask` or `refused`.

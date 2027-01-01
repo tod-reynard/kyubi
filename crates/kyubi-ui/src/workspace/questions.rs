@@ -123,6 +123,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(review::NextName),
         Box::new(review::ToggleOriginalQuality),
         Box::new(review::ConfirmFindings),
+        Box::new(review::MakeCopy),
         Box::new(review::ToggleReplyBell),
         Box::new(review::Send),
         Box::new(review::Cancel),

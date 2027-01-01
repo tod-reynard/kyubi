@@ -7053,6 +7053,11 @@ impl Render for Workspace {
                 },
             ))
             .on_action(
+                cx.listener(|this, _: &attachment_review::actions::MakeCopy, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::MakeCopy, w, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &attachment_review::actions::PlayPicture, w, cx| {
                     this.review_step(attachment_review::ReviewStep::PlayPicture, w, cx);
                 }),
