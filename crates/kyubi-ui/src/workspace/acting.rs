@@ -15,32 +15,40 @@
 //! what was shown, `moderate::Cancel` (`n`, `escape`) closes the question,
 //! and while requests go out it stops the rest. `enter` alone never acts.
 //!
-//! There is one question in a window. Closing its panel stops nothing that
-//! was sent for: the status bar then says how it ended.
+//! There is one question in a window. What was agreed to is a background
+//! task (`tasks.rs`, D680), which pauses it, cancels it and keeps what came
+//! of it: the question may go to the background, its panel may close and
+//! another command may ask meanwhile, and the work goes on.
 //!
 //! Names are other people's text and are drawn as such. A user ID is drawn
 //! and is in no label, snapshot or log (D92). The reason is the user's
 //! text: its field publishes no value, and the snapshot has its length.
 
 use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write as _;
 
 use gpui::{
     Context, Entity, Focusable as _, InteractiveElement, Subscription, UniformListScrollHandle,
     Window,
 };
 use gpui_base::input::{InputEvent, InputState};
-use kyubi_core::moderation::{Act, ActQuestion, Lasting};
+use kyubi_core::moderation::{Act, ActQuestion, Lasting, Refusal};
 use kyubi_core::navigator::Step;
+use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, Pair, Rights, Stopper, act_name, stopper,
 };
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
-use kyubi_matrix::account::rows::{Membership, RoomKey, UserKey};
+use kyubi_matrix::account::rows::{Membership, RoomKey, TimelineRow, UserKey};
 
 use super::reason_field::{one_line, reason_field, typed};
+use super::share_ahead::{Ahead, AheadSnap};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tasks::{About, What, failed_item, with_ways};
 use super::typed_in::TypedIn;
 use super::{PanelKind, Workspace, move_in};
 use crate::views::ViewKind;
@@ -127,6 +135,45 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
 /// for everyone comes after them.
 pub(super) const ROLES: [(&str, i64); 2] = [("Admin", 100), ("Moderator", 50)];
 
+/// A role in a room as a list of rooms or a menu says it (D443).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RoleWords {
+    /// The role's name, or the power level where that has none.
+    pub(super) short: String,
+    /// The same with the exact power level.
+    pub(super) exact: String,
+    /// Whether it is more than an ordinary member's.
+    pub(super) leads: bool,
+}
+
+/// What to call `role` with `power`, in a room where whoever has no level of
+/// their own has `everyone`. A power level that is none of the named
+/// ones is said as the number it is: rounded to a name, it would claim
+/// another level.
+pub(super) fn role_words(role: MemberRole, power: Power, everyone: i64) -> RoleWords {
+    let leads = role != MemberRole::User;
+    let Power::Level(level) = power else {
+        return RoleWords {
+            short: "Creator".to_owned(),
+            exact: "Creator".to_owned(),
+            leads,
+        };
+    };
+    let mut named = ROLES.into_iter().chain([("Member", everyone)]);
+    match named.find(|(_, of)| *of == level) {
+        Some((name, _)) => RoleWords {
+            short: name.to_owned(),
+            exact: format!("{name}, power level {level}"),
+            leads,
+        },
+        None => RoleWords {
+            short: format!("Power {level}"),
+            exact: format!("Power level {level}"),
+            leads,
+        },
+    }
+}
+
 /// Someone to act on, in one room.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Target {
@@ -146,6 +193,10 @@ pub(super) struct Wanted {
     pub(super) targets: Vec<Target>,
     /// The reason to start with; the question lets the user change it.
     pub(super) reason: String,
+    /// Whether it answers people who asked to join: nobody is let in who does
+    /// not ask any more (MO-24), nor by a press that was meant for somebody
+    /// before them in the list (IB-34).
+    pub(super) answers: bool,
     /// Whether the list came from a pattern or from "everywhere".
     pub(super) pattern: bool,
     /// Whether a command came with `--yes`.
@@ -159,6 +210,37 @@ pub(super) struct Wanted {
     /// The composer it was typed in, where it is a command. The command
     /// leaves it once this is under way.
     pub(super) typed: Option<TypedIn>,
+}
+
+impl Target {
+    /// The sender `user` of `row` in `room`, named as the row names them.
+    pub(super) fn sender(room: RoomKey, user: UserKey, row: &TimelineRow) -> Self {
+        let by_id = row.named_by_id();
+        Self {
+            room,
+            user,
+            name: (!by_id).then(|| row.sender_name.clone()),
+            id: by_id.then(|| row.sender_name.clone()),
+        }
+    }
+}
+
+impl Wanted {
+    /// `act` on people chosen one by one on screen, by account `account`.
+    pub(super) const fn chosen(account: usize, act: Act, targets: Vec<Target>) -> Self {
+        Self {
+            account,
+            act,
+            targets,
+            reason: String::new(),
+            answers: false,
+            pattern: false,
+            yes: false,
+            choose: false,
+            dry: false,
+            typed: None,
+        }
+    }
 }
 
 /// How far a question has come.
@@ -189,12 +271,26 @@ impl Stage {
 pub(super) struct Listed {
     pub(super) target: Target,
     pub(super) answer: Option<Answer>,
+    /// What the user agreed to about an account of their own, once they
+    /// went on with the question that said so (D821).
+    own: Option<OwnAsked>,
 }
 
 impl Listed {
     /// Whether agreeing sends this one.
     fn goes(&self) -> bool {
-        matches!(self.answer, Some(Answer::Ready | Answer::Asks(_)))
+        matches!(
+            self.answer,
+            Some(Answer::Ready | Answer::Asks(_) | Answer::AsksOwn(_))
+        )
+    }
+
+    /// What there is to ask of an account of the user's own.
+    const fn own_asked(&self) -> Option<OwnAsked> {
+        match self.answer {
+            Some(Answer::AsksOwn(asked)) => Some(asked),
+            _ => None,
+        }
     }
 
     /// Whether another try could do it. Somebody who is invited, if without
@@ -215,18 +311,29 @@ pub(super) struct Acting {
     sidebar: bool,
     pub(super) account: usize,
     pub(super) act: Act,
+    /// Whether it is about people who ask to join alone, so that it speaks
+    /// of their requests.
+    pub(super) asking: bool,
     /// Who was asked for, before the rooms of a space were taken in.
     asked_for: Vec<Target>,
     pub(super) listed: Vec<Listed>,
     /// The rooms of the space the list is about, where it is about one.
     pub(super) space_rooms: Vec<RoomKey>,
     pub(super) with_rooms: bool,
+    /// Whether it answers people who asked to join.
+    answers: bool,
     pattern: bool,
     yes: bool,
     /// Whether it only shows what would happen.
     pub(super) dry: bool,
     /// Whether invitations go out without the room's history (Q70).
     pub(super) unshared: bool,
+    /// What invitations to a space share ahead, once the account has said
+    /// what can go along (D1104).
+    ahead: Option<Ahead>,
+    /// Whether rooms could have shared something, but nobody invited has an
+    /// identity to share it with, so that the invitation alone goes out.
+    no_identity: bool,
     /// Whether what is typed as the power level is none, so that nothing is
     /// sent for the one before it.
     pub(super) no_level: bool,
@@ -238,7 +345,10 @@ pub(super) struct Acting {
     typed: Option<TypedIn>,
     /// The run whose answers count.
     run: u64,
+    /// Ends a run that only asks what would happen.
     stopper: Option<Stopper>,
+    /// The background task it became, or the one it asks about again.
+    task: Option<u64>,
     pub(super) reason: Entity<InputState>,
     /// The power level as a number, for a change of role.
     pub(super) level: Entity<InputState>,
@@ -249,6 +359,23 @@ pub(super) struct Acting {
 }
 
 impl Acting {
+    /// The background task its requests go out as, while they do.
+    pub(super) fn running(&self) -> Option<u64> {
+        self.task.filter(|_| self.stage == Stage::Acting)
+    }
+
+    /// What goes with its invitations, unless the user chose to send them
+    /// without older messages.
+    pub(super) fn ahead(&self) -> Option<&Ahead> {
+        self.ahead.as_ref().filter(|_| !self.unshared)
+    }
+
+    /// What goes with its invitations, while the user can choose it.
+    pub(super) fn ahead_to_choose(&self) -> Option<&Ahead> {
+        self.ahead()
+            .filter(|_| matches!(self.stage, Stage::Checking | Stage::Asked))
+    }
+
     /// How many people and how many rooms the list has.
     pub(super) fn totals(&self) -> (usize, usize) {
         totals(self.listed.iter().map(|l| &l.target))
@@ -305,6 +432,23 @@ impl Acting {
         said
     }
 
+    /// What there is to ask of the user's own accounts among the listed
+    /// ones: how many they are, the first question, and the user IDs that
+    /// the list has.
+    pub(super) fn own_accounts(&self) -> Option<(usize, OwnAsked, Vec<&str>)> {
+        let own = || {
+            let asked = |l: &'_ Listed| l.own_asked();
+            self.listed.iter().filter_map(move |l| Some((l, asked(l)?)))
+        };
+        let (_first, asked) = own().next()?;
+        let mut seen = BTreeSet::new();
+        let ids = own()
+            .filter(|(l, _)| seen.insert(l.target.user.0))
+            .filter_map(|(l, _)| l.target.id.as_deref())
+            .collect();
+        Some((seen.len(), asked, ids))
+    }
+
     /// The power levels offered by name, highest first.
     pub(super) fn roles(&self) -> Vec<(&'static str, i64)> {
         ROLES
@@ -315,7 +459,7 @@ impl Acting {
 }
 
 /// How many different people and rooms are in a list.
-fn totals<'a>(targets: impl Iterator<Item = &'a Target>) -> (usize, usize) {
+pub(super) fn totals<'a>(targets: impl Iterator<Item = &'a Target>) -> (usize, usize) {
     let (mut people, mut rooms) = (BTreeSet::new(), BTreeSet::new());
     for target in targets {
         people.insert(target.user.0);
@@ -329,11 +473,19 @@ pub(super) fn counted(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// What follows it where the older messages of a space's rooms could not go
+/// along with the invitation.
+const NO_IDENTITY: &str =
+    ", without older messages: Kyubi found no encryption identity to share them with";
+
 /// What the status bar says once `act` was done to everybody: `done` of
-/// them, of `people` people in `rooms` rooms.
-fn done_text(act: Act, people: usize, rooms: usize) -> String {
+/// them, of `people` people in `rooms` rooms. `asking` says that they had
+/// asked to join.
+fn done_text(act: Act, asking: bool, people: usize, rooms: usize) -> String {
     let who = counted(people, "person", "people");
     let done = match act {
+        Act::Invite if asking => format!("Let in {who}"),
+        Act::Remove if asking => format!("Turned down {who}"),
         Act::Invite => format!("Invited {who}"),
         Act::Remove => format!("Removed {who}"),
         Act::Ban => format!("Banned {who}"),
@@ -349,9 +501,9 @@ fn done_text(act: Act, people: usize, rooms: usize) -> String {
 
 /// Why something was not done to someone, in a few words.
 pub(super) fn answer_text(answer: Answer) -> String {
-    use kyubi_core::moderation::Refusal;
     match answer {
         Answer::Ready | Answer::Asks(_) => String::new(),
+        Answer::AsksOwn(_) => "Another account of yours".to_owned(),
         Answer::Done => "Done".to_owned(),
         Answer::Refused(refusal) => match refusal {
             Refusal::NotInRoom => "You are not in this room".to_owned(),
@@ -366,27 +518,59 @@ pub(super) fn answer_text(answer: Answer) -> String {
             Refusal::AlreadyBanned => "Banned already".to_owned(),
             Refusal::NotBanned => "Not banned".to_owned(),
             Refusal::Unchanged => "Has this role".to_owned(),
+            Refusal::NotAsking => "Does not ask to join any more".to_owned(),
         },
         Answer::Failed(failure) => match failure {
             Failure::UnknownRoom => "You do not have this room",
             Failure::UnknownPerson => "No such person",
+            Failure::NoSuchMessage => "The message is not there any more",
             Failure::Unreadable => "The room could not be read",
             Failure::NotAllowed => "The homeserver does not allow it",
             Failure::TooManyTries => "The homeserver wants a longer pause",
             Failure::Refused => "The homeserver could not do it",
+            Failure::NotEncrypted => "Not sent: it could not be encrypted",
             Failure::Unclear => "No answer; it may be done",
             Failure::HistoryUnshared => {
                 "The invitation with the earlier messages did not go through"
             }
             Failure::ReasonNotSent => "Invited, but the reason could not be sent",
+            Failure::ReasonForInvitation => "An invitation is accepted without a reason",
+            Failure::ReasonForJoined => "You are in this room already",
             Failure::Stopped => "Not sent",
             Failure::HeldBack(HeldBack::ReadOnly) => "You keep this room read-only",
             Failure::HeldBack(HeldBack::Unread) => {
                 "Whether you keep this room read-only could not be read"
             }
+            // Of a message; no act of this question is held back for it.
+            Failure::HeldBack(
+                HeldBack::IdentityBroken
+                | HeldBack::VerificationLapsed
+                | HeldBack::IdentityUnread
+                | HeldBack::IdentityMoved,
+            ) => "The room holds back what is encrypted",
         }
         .to_owned(),
     }
+}
+
+/// Whether an answer says that the act was carried out.
+fn was_done(answer: Answer) -> bool {
+    step_of(answer).0 == Item::Done
+}
+
+/// How an answer leaves its step of the background task, and why where it
+/// was not done, or not all of it.
+fn step_of(answer: Answer) -> (Item, Option<String>) {
+    let item = match answer {
+        Answer::Done => Item::Done,
+        Answer::Refused(_) => Item::Refused,
+        // The room changed since the user agreed: asking again asks this.
+        Answer::Ready | Answer::Asks(_) | Answer::AsksOwn(_) => {
+            return (Item::Failed, Some("It has a question for you".to_owned()));
+        }
+        Answer::Failed(failure) => failed_item(failure),
+    };
+    (item, (answer != Answer::Done).then(|| answer_text(answer)))
 }
 
 /// The view model of the open question: nobody by name.
@@ -412,6 +596,9 @@ pub struct ActingSnap {
     pub space_rooms: Option<bool>,
     /// How many characters the reason has.
     pub reason_chars: usize,
+    /// What goes with invitations to a space, where the account has rooms
+    /// whose older messages can.
+    pub ahead: Option<AheadSnap>,
 }
 
 /// What the window keeps of the question.
@@ -430,6 +617,31 @@ pub(super) struct ActingUi {
 impl ActingUi {
     pub(super) const fn pending(&self) -> usize {
         self.pending
+    }
+
+    /// The account is asked about what an invitation can share.
+    pub(super) const fn raise(&mut self) {
+        self.pending += 1;
+    }
+
+    pub(super) const fn lower(&mut self) {
+        self.pending = self.pending.saturating_sub(1);
+    }
+
+    /// What goes with the invitations of panel `panel`'s question, while the
+    /// user can choose it.
+    pub(super) fn ahead_to_choose(&mut self, panel: u64) -> Option<&mut Ahead> {
+        self.question(panel)?.ahead_to_choose()?;
+        self.question.as_mut()?.ahead.as_mut()
+    }
+
+    /// The key context of panel `panel`'s question.
+    pub(super) fn key_context(&self, panel: u64) -> &'static str {
+        match self.question(panel).and_then(Acting::ahead_to_choose) {
+            Some(ahead) if ahead.open => "Acting ahead ahead_rooms",
+            Some(_) => "Acting ahead",
+            None => "Acting",
+        }
     }
 
     /// The question drawn in panel `panel`.
@@ -481,6 +693,23 @@ impl ActingUi {
     }
 }
 
+/// Whether `answer` leaves nothing to do about somebody: it is done, or, of
+/// an answer to a request, they were let in, turned down or banned by
+/// another, or withdrew.
+fn is_settled(answers: bool, answer: Option<Answer>) -> bool {
+    match answer {
+        Some(Answer::Done) => true,
+        Some(Answer::Refused(
+            Refusal::NotAsking
+            | Refusal::NotThere
+            | Refusal::AlreadyIn
+            | Refusal::IsBanned
+            | Refusal::AlreadyBanned,
+        )) => answers,
+        _ => false,
+    }
+}
+
 impl Workspace {
     /// Acts on people, asking first where the core wants it (D470). The
     /// question opens in the focused panel. For screens and commands alike.
@@ -495,19 +724,13 @@ impl Workspace {
             self.status = Some(StatusLine::refused("Refused: nobody is chosen"));
             return;
         }
-        if self
-            .acting
-            .question
-            .as_ref()
-            .is_some_and(|q| q.stage == Stage::Acting)
-        {
-            // One that was not drawn is now, for its count and its button.
-            self.show_acting(window, cx);
+        if wanted.answers && wanted.act == Act::Invite && !self.takes_answer(cx) {
             self.status = Some(StatusLine::refused(
-                "Refused: the last one is still under way; wait for it or stop it",
+                "Refused: the list moved just now; look again, then press",
             ));
             return;
         }
+        // One that is under way goes on in the background tasks.
         self.acting.forget();
         // A dry run stays in its composer, to be run without the flag.
         let command = wanted.typed.map(|typed| {
@@ -547,28 +770,47 @@ impl Workspace {
         // the question is drawn only if one comes back. The core answers for
         // both the same way. Several are drawn from the start, to be counted
         // and stopped.
+        // An answer that takes a reason has its question at once: what is
+        // typed until the homeserver has said something would be commands of
+        // the list (B1412).
         let several = wanted.targets.len() > 1;
-        let straight = !wanted.choose && !wanted.dry && (wanted.targets.len() == 1 || wanted.yes);
+        let spaces = if wanted.dry {
+            Vec::new()
+        } else {
+            self.spaces_invited_to(wanted.account, wanted.act, &wanted.targets)
+        };
+        let people: BTreeSet<u64> = wanted.targets.iter().map(|t| t.user.0).collect();
+        let people = people.into_iter().map(UserKey).collect();
+        let account = wanted.account;
+        let straight = !wanted.choose
+            && !wanted.dry
+            && (wanted.targets.len() == 1 || wanted.yes)
+            && !(wanted.answers && wanted.act != Act::Invite);
         self.acting.question = Some(Acting {
             id,
             panel,
             sidebar: self.active_sidebar(panel).is_some(),
             account: wanted.account,
             act: wanted.act,
+            asking: self.all_ask(wanted.account, &wanted.targets),
             space_rooms: self.rooms_under(wanted.account, &wanted.targets),
             with_rooms: false,
             listed: listed(&wanted.targets),
             asked_for: wanted.targets,
+            answers: wanted.answers,
             pattern: wanted.pattern,
             yes: wanted.yes,
             dry: wanted.dry,
             unshared: false,
+            ahead: None,
+            no_identity: false,
             no_level: false,
             stage: Stage::Checking,
             shown: false,
             typed: command,
             run: 0,
             stopper: None,
+            task: None,
             reason,
             level,
             everyone,
@@ -577,15 +819,86 @@ impl Workspace {
         });
         self.status = None;
         self.notice = None;
-        if straight {
-            if several {
-                self.show_acting(window, cx);
-            }
-            self.run_acting(false, window, cx);
-        } else {
+        if several || !straight {
             self.show_acting(window, cx);
-            self.run_acting(true, window, cx);
         }
+        if spaces.is_empty() {
+            self.run_acting(!straight, window, cx);
+        } else {
+            if !several && straight {
+                self.status = Some("Looking at what the invitation can share…".into());
+            }
+            self.look_ahead((id, straight), account, (spaces, people), window, cx);
+        }
+    }
+
+    /// The account has said what the invitations of question `id` can share.
+    /// Where that is something, the question opens for it, unless a command
+    /// came with `--yes`: then all of it goes, and later messages are treated
+    /// as the setting says. `straight` says that nothing else needs the
+    /// question.
+    pub(super) fn looked_ahead(
+        &mut self,
+        (id, straight): (u64, bool),
+        (ahead, no_identity): (Option<Ahead>, bool),
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(question) = self.acting.question.as_mut().filter(|q| q.id == id) else {
+            return;
+        };
+        let straight = straight && (question.yes || ahead.is_none());
+        question.ahead = ahead;
+        question.no_identity = no_identity;
+        let hidden = !question.shown;
+        if hidden {
+            self.status = None;
+        }
+        self.data_revision += 1;
+        cx.notify();
+        if hidden && !straight {
+            self.show_acting(window, cx);
+        }
+        self.run_acting(!straight, window, cx);
+    }
+
+    /// Asks again about those that the background task `task` did not reach,
+    /// which leaves the list once the user agrees. What they chose of an
+    /// invitation's history (`unshared`) stays chosen.
+    pub(super) fn act_on_the_rest(
+        &mut self,
+        task: u64,
+        (wanted, unshared): (Wanted, bool),
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.act_on_people(wanted, window, cx);
+        if let Some(question) = self.acting.question.as_mut() {
+            question.task = Some(task);
+            question.unshared = unshared;
+        }
+    }
+
+    /// Closes the question of panel `panel` while its requests go out, which
+    /// they do from the background tasks then.
+    pub(super) fn leave_acting(
+        &mut self,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let question = self.acting.question(panel);
+        if question.is_some_and(|q| q.running().is_some()) {
+            self.close_acting(window, cx);
+        }
+    }
+
+    /// Whether each of `targets` asks to join their room, as far as the
+    /// window knows.
+    fn all_ask(&self, account: usize, targets: &[Target]) -> bool {
+        targets
+            .iter()
+            .all(|t| self.asks_to_join(account, t.room, t.user))
     }
 
     /// The rooms of the space the targets are in, those nested deeper
@@ -635,12 +948,22 @@ impl Workspace {
     /// question of a command may come after an answer of the homeserver: it
     /// leaves the keys to whoever writes on meanwhile, whose `y` would answer
     /// it.
+    ///
+    /// About people who ask to join it begins in the field for the reason
+    /// (D1080, B1412): a reason typed at the buttons answers it by its first
+    /// `y` or `n`, and an `a` after that lets in whoever is next in the list.
     fn show_acting(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(question) = self.acting.question.as_ref() else {
             return;
         };
         let panel = question.panel;
         let waits = !question.shown;
+        let begins_in_field = waits
+            && question.asking
+            && match question.act {
+                Act::Remove | Act::Ban => true,
+                Act::SetLevel(_) | Act::Invite | Act::Unban => false,
+            };
         let writes = question
             .typed
             .as_ref()
@@ -654,6 +977,9 @@ impl Workspace {
         } else if self.layout.focused_panel().raw() == panel {
             self.activate_sidebar(panel, false);
             self.sync_focus(window, cx);
+            if begins_in_field {
+                self.focus_acting_field(window, cx);
+            }
         }
         cx.notify();
     }
@@ -677,6 +1003,15 @@ impl Workspace {
             })
             .map(|(at, _)| at)
             .collect();
+        // Going on agrees to what the question said of an account of the
+        // user's own. What a run only asks starts anew.
+        for listed in &mut question.listed {
+            listed.own = if dry {
+                None
+            } else {
+                listed.own_asked().or(listed.own)
+            };
+        }
         let pairs = places
             .iter()
             .filter_map(|at| question.listed.get(*at))
@@ -687,18 +1022,35 @@ impl Workspace {
                     Some(Answer::Asks(asked)) if !dry => Some(asked),
                     _ => None,
                 },
+                own: l.own,
             })
             .collect();
         let reason = typed(&question.reason, cx);
+        let (pattern, before) = (question.pattern, question.task);
+        let unshared = question.unshared;
+        // What an earlier run did not do and this one does not try stays on
+        // the list with it.
+        let others: Vec<(Target, Answer)> = question
+            .listed
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !places.contains(at))
+            .filter_map(|(_, l)| Some((l.target.clone(), l.answer?)))
+            .collect();
         let batch = Batch {
             act: question.act,
             pairs,
-            reason,
+            reason: reason.clone(),
+            answers: question.answers,
             pattern: question.pattern,
             yes: question.yes,
-            unshared: question.unshared,
+            unshared,
+            ahead: question
+                .ahead()
+                .filter(|_| !dry)
+                .map_or_else(Vec::new, Ahead::choices),
         };
-        let (stopper, stop) = stopper();
+        let (mut stopper, stop) = stopper();
         let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(if dry {
             ModerationCommand::Plan {
@@ -714,7 +1066,6 @@ impl Workspace {
             }
         });
         question.run = run;
-        question.stopper = Some(stopper);
         question.stage = if dry { Stage::Checking } else { Stage::Acting };
         for at in &places {
             if let Some(listed) = question.listed.get_mut(*at) {
@@ -722,30 +1073,89 @@ impl Workspace {
             }
         }
         let (id, act, account) = (question.id, question.act, question.account);
+        let answers_requests = question.answers;
         let targets: Vec<Target> = places
             .iter()
             .filter_map(|at| question.listed.get(*at).map(|l| l.target.clone()))
             .collect();
-        self.data_revision += 1;
-        cx.notify();
+        let mut ways = stopper.ways();
         let sent = self
             .accounts
             .get(account)
             .filter(|m| !m.removed)
             .is_some_and(|m| m.handle.command(command).is_ok());
+        self.data_revision += 1;
+        cx.notify();
         if !sent {
             self.acting.question = None;
-            self.status = Some(StatusLine::refused("Refused: the account has stopped"));
+            self.status = Some(StatusLine::refused("Refused: the account is not connected"));
             self.sync_focus(window, cx);
             return;
         }
         self.acting.pending += 1;
+        let task = if dry {
+            if let Some(question) = self.acting.question.as_mut() {
+                question.stopper = Some(stopper);
+            }
+            None
+        } else {
+            let what = What::People {
+                act,
+                reason,
+                pattern,
+                unshared,
+                answers: answers_requests,
+            };
+            // What is asked about again is this task's from here on.
+            let mut left = Vec::new();
+            if let Some(before) = before {
+                left = self.people_left(before);
+                self.drop_task(before, cx);
+            }
+            let others: Vec<_> = others
+                .into_iter()
+                .filter(|(target, _)| left.contains(&(target.room, target.user)))
+                .collect();
+            let steps = targets
+                .iter()
+                .chain(others.iter().map(|(target, _)| target));
+            let steps = steps.cloned().map(About::Person).collect();
+            let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
+            for (at, (_, answer)) in others.into_iter().enumerate() {
+                let (item, why) = step_of(answer);
+                self.task_heard(task, targets.len() + at, item, why, cx);
+            }
+            if let Some(question) = self.acting.question.as_mut() {
+                question.task = Some(task);
+            }
+            Some(task)
+        };
         cx.spawn_in(window, async move |this, cx| {
             let mut told: Vec<Option<Answer>> = vec![None; targets.len()];
-            while let Some((at, answer)) = come.recv().await {
-                let mut new = vec![(at, answer)];
+            loop {
+                let next = match (&mut ways, task) {
+                    (Some(ways), Some(task)) => {
+                        with_ways(ways, come.recv(), |new| {
+                            let _updated =
+                                this.update(cx, |this, cx| this.task_ways(task, &new, cx));
+                        })
+                        .await
+                    }
+                    _ => come.recv().await,
+                };
+                let Some(first) = next else {
+                    break;
+                };
+                let mut new = vec![first];
                 while let Ok(more) = come.try_recv() {
                     new.push(more);
+                }
+                // What was reported of these came before them.
+                let mut late = Vec::new();
+                if let Some(ways) = &mut ways {
+                    while let Ok(way) = ways.try_recv() {
+                        late.push(way);
+                    }
                 }
                 for (at, answer) in &new {
                     if let Some(slot) = told.get_mut(*at) {
@@ -754,13 +1164,29 @@ impl Workspace {
                 }
                 let _updated = this.update(cx, |this, cx| {
                     this.acting_answers(id, run, &places, &new);
+                    if let Some(task) = task {
+                        this.task_ways(task, &late, cx);
+                        for (at, answer) in &new {
+                            let (item, why) = step_of(*answer);
+                            this.task_heard(task, *at, item, why, cx);
+                        }
+                    }
                     cx.notify();
                 });
             }
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.acting.pending = this.acting.pending.saturating_sub(1);
+                if let Some(task) = task {
+                    this.task_gone(task, cx);
+                }
                 if !dry {
-                    this.reread_members(account, &targets, &told, cx);
+                    let done = targets
+                        .iter()
+                        .zip(&told)
+                        .filter(|(_, answer)| is_settled(answers_requests, **answer))
+                        .map(|(target, _)| (target.room, target.user));
+                    this.requests_answered(account, &done.collect::<Vec<_>>());
+                    this.reread_members(account, answers_requests, &targets, &told, cx);
                 }
                 if this
                     .acting
@@ -803,6 +1229,7 @@ impl Workspace {
     fn reread_members(
         &mut self,
         account: usize,
+        answers: bool,
         targets: &[Target],
         told: &[Option<Answer>],
         cx: &mut Context<'_, Self>,
@@ -810,7 +1237,7 @@ impl Workspace {
         let rooms: BTreeSet<u64> = targets
             .iter()
             .zip(told)
-            .filter(|(_, answer)| **answer == Some(Answer::Done))
+            .filter(|(_, answer)| answer.is_some_and(was_done) || is_settled(answers, **answer))
             .map(|(target, _)| target.room.0)
             .collect();
         for room in rooms {
@@ -832,18 +1259,36 @@ impl Workspace {
             return;
         };
         question.stopper = None;
-        for listed in &mut question.listed {
+        let task = question.task.and_then(|task| self.tasks.task(task));
+        for (at, place) in went.iter().enumerate() {
             // The account stopped before it answered for this one.
-            listed.answer.get_or_insert(Answer::Failed(if dry {
-                Failure::Unreadable
-            } else {
-                Failure::Unclear
-            }));
+            let unsent = task.and_then(|t| t.step(at)) == Some(Item::NotSent);
+            if let Some(listed) = question.listed.get_mut(*place) {
+                listed.answer.get_or_insert(Answer::Failed(if dry {
+                    Failure::Unreadable
+                } else if unsent {
+                    Failure::Stopped
+                } else {
+                    Failure::Unclear
+                }));
+            }
         }
         let asks = question
             .listed
             .iter()
-            .any(|l| matches!(l.answer, Some(Answer::Asks(_))));
+            .any(|l| matches!(l.answer, Some(Answer::Asks(_) | Answer::AsksOwn(_))));
+        // The question speaks of what each person is now, as the core judged
+        // it, and not of what the list said: somebody who has joined
+        // meanwhile would be removed, not turned down.
+        let knocks = |l: &Listed| match l.answer {
+            Some(Answer::Asks(q)) => Some(q.membership == Some(Membership::Knocked)),
+            _ => None,
+        };
+        if question.listed.iter().any(|l| knocks(l) == Some(false)) {
+            question.asking = false;
+        } else if question.listed.iter().all(|l| knocks(l) == Some(true)) {
+            question.asking = true;
+        }
         question.stage = if dry || asks {
             Stage::Asked
         } else {
@@ -855,7 +1300,11 @@ impl Workspace {
             if all.all(|l| done(&l)) {
                 let (people, rooms) =
                     totals(question.listed.iter().filter(done).map(|l| &l.target));
-                self.notice = Some(done_text(question.act, people, rooms).into());
+                let mut text = done_text(question.act, question.asking, people, rooms);
+                if question.no_identity {
+                    text.push_str(NO_IDENTITY);
+                }
+                self.notice = Some(text.into());
                 self.close_acting(window, cx);
                 return;
             }
@@ -883,16 +1332,30 @@ impl Workspace {
         let done: Vec<&Target> = targets
             .iter()
             .zip(told)
-            .filter(|(_, answer)| **answer == Some(Answer::Done))
+            .filter(|(_, answer)| answer.is_some_and(was_done))
             .map(|(target, _)| target)
             .collect();
-        let missed = targets.len() - done.len();
+        // What a cancel left out is not a failure of its own.
+        let unsent = Some(Answer::Failed(Failure::Stopped));
+        let unsent = told.iter().filter(|answer| **answer == unsent).count();
+        let missed = targets.len() - done.len() - unsent;
+        let unsaid = Some(Answer::Failed(Failure::ReasonNotSent));
+        let unsaid = told.iter().filter(|answer| **answer == unsaid).count();
         let (people, rooms) = totals(done.into_iter());
-        let text = done_text(act, people, rooms);
-        if missed == 0 {
+        let mut text = done_text(act, false, people, rooms);
+        if missed > 0 {
+            let _ok = write!(text, "; {missed} not done");
+        }
+        if unsent > 0 {
+            let _ok = write!(text, "; {unsent} not sent");
+        }
+        if unsaid > 0 {
+            let _ok = write!(text, "; the reason was not sent to {unsaid}");
+        }
+        if missed + unsent + unsaid == 0 {
             self.notice = Some(text.into());
         } else {
-            self.status = Some(StatusLine::failed(format!("{text}; {missed} not done")));
+            self.status = Some(StatusLine::failed(text));
         }
     }
 
@@ -933,7 +1396,12 @@ impl Workspace {
         };
         match question.stage {
             Stage::Asked if question.dry => self.close_acting(window, cx),
-            Stage::Asked if question.going() > 0 => self.run_acting(false, window, cx),
+            Stage::Asked if question.going() > 0 => {
+                // The field goes while requests are out, and the keys with
+                // it: `escape` stops them from the buttons.
+                self.sync_focus(window, cx);
+                self.run_acting(false, window, cx);
+            }
             Stage::Finished if question.retries() => self.run_acting(true, window, cx),
             Stage::Checking | Stage::Acting => {
                 self.status = Some(StatusLine::refused(
@@ -975,10 +1443,8 @@ impl Workspace {
         let Some(question) = self.acting.question(panel) else {
             return;
         };
-        if question.stage == Stage::Acting {
-            if let Some(stopper) = &question.stopper {
-                stopper.stop();
-            }
+        if let Some(task) = question.running() {
+            self.end_task(task, cx);
         } else {
             self.close_acting(window, cx);
         }
@@ -1091,6 +1557,8 @@ impl Workspace {
             Some(rights) => self.acting.rights.insert(at, rights),
             None => self.acting.rights.remove(&at),
         };
+        // The bar over the messages offers acts on their senders by it.
+        self.count_messages_in(at.0, at.1);
     }
 
     /// Reads what `account` may do in `room` from the account's store, for
@@ -1150,6 +1618,7 @@ impl Workspace {
             dry_run: q.dry,
             space_rooms: (!q.space_rooms.is_empty()).then_some(q.with_rooms),
             reason_chars: q.reason.read(cx).value().chars().count(),
+            ahead: q.ahead().map(Ahead::snap),
         })
     }
 
@@ -1185,6 +1654,7 @@ fn listed(targets: &[Target]) -> Vec<Listed> {
         .map(|target| Listed {
             target: target.clone(),
             answer: None,
+            own: None,
         })
         .collect()
 }
@@ -1215,8 +1685,53 @@ mod tests {
     fn a_list_is_counted_by_people_and_by_rooms() {
         let list = [target(1, 1), target(2, 1), target(1, 2)];
         assert_eq!(totals(list.iter()), (2, 2));
-        assert_eq!(done_text(Act::Ban, 2, 2), "Banned 2 people in 2 rooms");
-        assert_eq!(done_text(Act::Remove, 1, 1), "Removed 1 person");
+        assert_eq!(
+            done_text(Act::Ban, true, 2, 2),
+            "Banned 2 people in 2 rooms"
+        );
+        assert_eq!(done_text(Act::Remove, false, 1, 1), "Removed 1 person");
+        assert_eq!(done_text(Act::Remove, true, 1, 1), "Turned down 1 person");
+        assert_eq!(done_text(Act::Invite, true, 2, 1), "Let in 2 people");
+    }
+
+    /// A role is called by its name only where the level is that role's own;
+    /// the exact level is always said beside it (D443).
+    #[test]
+    fn a_level_without_a_name_is_said_as_its_number() {
+        use MemberRole::{Administrator, Creator, Moderator, User};
+        let words = |role, power, everyone| {
+            let words = role_words(role, power, everyone);
+            (words.short, words.exact, words.leads)
+        };
+        for (role, level, everyone, short, exact, leads) in [
+            (
+                Administrator,
+                100,
+                0,
+                "Admin",
+                "Admin, power level 100",
+                true,
+            ),
+            (Administrator, 101, 0, "Power 101", "Power level 101", true),
+            (
+                Moderator,
+                50,
+                0,
+                "Moderator",
+                "Moderator, power level 50",
+                true,
+            ),
+            (Moderator, 75, 0, "Power 75", "Power level 75", true),
+            (User, 30, 0, "Power 30", "Power level 30", false),
+            (User, 0, 0, "Member", "Member, power level 0", false),
+            (User, -1, 0, "Power -1", "Power level -1", false),
+            (User, 10, 10, "Member", "Member, power level 10", false),
+        ] {
+            let expected = (short.to_owned(), exact.to_owned(), leads);
+            assert_eq!(words(role, Power::Level(level), everyone), expected);
+        }
+        let creator = ("Creator".to_owned(), "Creator".to_owned(), true);
+        assert_eq!(words(Creator, Power::Creator, 0), creator);
     }
 
     #[test]

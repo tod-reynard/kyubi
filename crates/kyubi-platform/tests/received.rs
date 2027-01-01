@@ -129,3 +129,20 @@ fn macos_quarantines_without_an_address() {
     assert_eq!(parts.len(), 4, "{value}");
     assert_eq!((parts[0], parts[2], parts[3]), ("0081", "kyubi", ""));
 }
+
+/// A disk with no named streams, such as an exFAT one, takes the file and has
+/// no room for the mark (D304). `KYUBI_STREAMLESS` names a folder on one.
+/// `diskpart` makes one as an administrator: `create vdisk
+/// file=C:\plain.vhdx maximum=256`, `attach vdisk`, `create partition
+/// primary`, `format fs=exfat quick`, `assign letter=P`.
+#[cfg(windows)]
+#[test]
+#[ignore = "needs a disk without named streams; run it as its comment says"]
+fn a_disk_without_streams_takes_the_file() {
+    let folder = std::env::var_os("KYUBI_STREAMLESS").expect("a folder on such a disk");
+    let target = PathBuf::from(folder).join("a.txt");
+    let mark = write_received(&target, b"fox", true, &Writes::default()).expect("it is written");
+    assert_eq!(mark, InternetMark::NoRoom);
+    assert_eq!(read(&target), b"fox");
+    std::fs::remove_file(&target).expect("the file goes");
+}

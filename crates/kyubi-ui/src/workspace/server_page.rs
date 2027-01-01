@@ -25,7 +25,7 @@ use super::questions::Answer;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{Workspace, link_opener};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
 
 /// Where a panel is with the server's page.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -304,7 +304,7 @@ impl Workspace {
                             div()
                                 .p(scaled(8.))
                                 .rounded(RADIUS_CONTROL)
-                                .border_1()
+                                .border(OUTLINE)
                                 .border_color(t.divider)
                                 .bg(t.background)
                                 .text_size(scaled(12.))

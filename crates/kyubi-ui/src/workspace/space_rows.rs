@@ -15,6 +15,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Div, FontWeight, IntoElement, ParentElement, Role,
     SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::*, relative,
 };
+use kyubi_core::knocking::WayIn;
 use kyubi_core::layout::PanelId;
 use kyubi_core::space::{JoinAnswer, SelectedChild, join_answer};
 use kyubi_matrix::account::avatars::Face;
@@ -22,14 +23,14 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::{JoinRule, Membership, SpaceChild};
 
 use super::identity::Element;
-use super::navigator_view::{id_line, id_tip};
+use super::navigator_view::id_line;
 use super::questions::module_action;
-use super::space_browser::{actions, core_membership};
+use super::space_browser::{actions, core_membership, way_of};
 use super::{PanelKind, Workspace};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{Reader, Text};
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
 
 /// The height of the header, as a timeline's.
 const HEADER: f32 = 48.;
@@ -113,6 +114,16 @@ pub(super) const fn standing(membership: Membership, rule: JoinRule) -> &'static
     }
 }
 
+/// What the button of a row is called that joins its room, or asks to; none
+/// where the account asked already or is banned.
+const fn join_word(way: WayIn) -> Option<&'static str> {
+    match way {
+        WayIn::Ask => Some("Ask to join"),
+        WayIn::Join | WayIn::Invitation => Some("Join"),
+        WayIn::Open | WayIn::Waiting | WayIn::Barred | WayIn::Closed => None,
+    }
+}
+
 /// The parts that say something, with a dot between them.
 pub(super) fn dotted(parts: &[&str]) -> String {
     let said: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
@@ -126,9 +137,7 @@ impl Workspace {
     pub(super) fn child_face(&self, account: usize, room: RoomKey) -> Option<Face> {
         let model = self.accounts.get(account)?;
         let space = model.strip.iter().find(|s| s.space == room);
-        space
-            .map(|s| s.face)
-            .or_else(|| Self::timeline_entry(model, room).map(|e| e.face))
+        space.map(|s| s.face).or_else(|| model.room_face(room))
     }
 
     /// A press on the row of `entry` in list `list` of space browser
@@ -185,7 +194,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(9.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
                 div()
@@ -198,9 +207,10 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .gap(scaled(9.))
-                    .children(room.zip(face).map(|(room, face)| {
-                        self.room_avatar(account, room, face, name, 24., Element::TitleBarAvatar)
-                    }))
+                    .children(
+                        room.zip(face)
+                            .map(|(room, face)| self.room_face(account, room, face, name, 24.)),
+                    )
                     .child(
                         div()
                             .debug_selector(|| format!("sbheader-{p}-name"))
@@ -229,8 +239,8 @@ impl Workspace {
                                 .flex_row()
                                 .items_center()
                                 .gap(scaled(6.))
-                                .tooltip(id_tip(format!("Browsed as {short}"), own.as_slice()))
-                                .child(self.account_avatar(account, 18., Element::TitleBarAvatar))
+                                .tooltip(self.id_tip(format!("Browsed as {short}"), own.as_slice()))
+                                .child(self.account_face(account, 18.))
                                 .child(
                                     id_line(
                                         short.clone(),
@@ -305,6 +315,7 @@ impl Workspace {
             is_space: c.is_space,
             membership: core_membership(c.membership),
         })) == JoinAnswer::AskJoin;
+        let word = join_word(way_of(c)).filter(|_| joins);
         let face = self.child_face(account, c.room).unwrap_or(c.face);
         // Drawn indentation stops deepening past 16 levels.
         let indent = f32::from(u8::try_from(row.depth.min(16)).unwrap_or(16));
@@ -331,28 +342,28 @@ impl Workspace {
                     .unwrap_or(t.text),
             )
             .child(crate::emoji::text(c.name.clone()));
-        let join = joins
-            .then(|| module_action(Press::Join.action(), cx))
-            .flatten()
-            .map(|action| {
-                let tip = self.key_tip(super::key_tip::Words::say("Join"), Some(p), action);
+        let join = word
+            .and_then(|word| Some((word, module_action(Press::Join.action(), cx)?)))
+            .map(|(word, action)| {
+                let tip = self.key_tip(super::key_tip::Words::say(word), Some(p), action);
                 div()
                     .id(SharedString::from(format!("sbjoin-{p}-{place}")))
                     .role(Role::Button)
-                    .aria_label("Join")
+                    .aria_label(word)
                     .debug_selector(|| format!("{base}.join"))
                     .tooltip(tip)
                     .pressable(format!("{base}.join"), press(Press::Join))
                     .cursor_pointer()
                     .flex_none()
                     .px(scaled(10.))
-                    .py(scaled(3.))
+                    .py(spaced(3.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
+                    .stands_out(false)
                     .border_color(t.border)
                     .text_size(scaled(12.))
                     .hover(|d| d.bg(t.hover))
-                    .child("Join")
+                    .child(word)
             });
         div()
             .id(SharedString::from(match list {
@@ -383,7 +394,7 @@ impl Workspace {
             .flex_none()
             .min_h(scaled(46.))
             .mx(scaled(6.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .pr(scaled(8.))
             .pl(scaled(6. + STEP * indent))
             .flex()
@@ -394,7 +405,7 @@ impl Workspace {
             .when(row.selected, |d| d.bg(t.selection))
             .when(!row.selected, |d| d.hover(|d| d.bg(t.hover)))
             .child(fold)
-            .child(self.room_avatar(account, c.room, face, &c.name, 28., Element::RoomListAvatar))
+            .child(self.room_face(account, c.room, face, &c.name, 28.))
             .child(
                 div()
                     .flex_1()
@@ -502,7 +513,8 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{dotted, members_text, standing};
+    use super::{dotted, join_word, members_text, standing};
+    use kyubi_core::knocking::WayIn;
     use kyubi_matrix::account::spaces::{JoinRule, Membership};
 
     #[test]
@@ -519,5 +531,15 @@ mod tests {
             "7 members · anyone can join"
         );
         assert_eq!(line(0, Membership::Left, JoinRule::Other), "0 members");
+    }
+
+    #[test]
+    fn the_button_says_whether_it_joins_or_asks() {
+        assert_eq!(join_word(WayIn::Ask), Some("Ask to join"));
+        assert_eq!(join_word(WayIn::Join), Some("Join"));
+        assert_eq!(join_word(WayIn::Invitation), Some("Join"));
+        for none in [WayIn::Waiting, WayIn::Barred, WayIn::Open, WayIn::Closed] {
+            assert_eq!(join_word(none), None);
+        }
     }
 }

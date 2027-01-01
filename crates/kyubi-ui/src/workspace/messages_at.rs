@@ -64,6 +64,11 @@ impl Workspace {
         })
     }
 
+    /// [`Self::messages_at`] of the panel numbered `panel`.
+    pub(super) fn messages_in(&self, panel: u64) -> Option<MessagesAt> {
+        self.messages_at(self.panel_numbered(panel)?)
+    }
+
     /// The loaded rows of `at`, oldest first.
     pub(super) fn rows_at(&self, at: MessagesAt) -> Option<&Vector<TimelineRow>> {
         match at.thread {

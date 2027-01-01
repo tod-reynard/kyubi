@@ -52,6 +52,7 @@ use std::time::Duration;
 
 use gpui::{AppContext as _, Context, Entity, Focusable as _, Role, Window};
 use gpui_base::input::{InputAccessibility, InputState};
+use kyubi_core::identity_change::Seen;
 use kyubi_core::key_verification::{self, FlowAction, FlowStep};
 use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
@@ -144,6 +145,9 @@ pub mod actions {
             Cancel,
             /// Ask the account's other devices to verify this one.
             VerifyDevice,
+            /// Take note that the account's own identity was replaced: it
+            /// was the user, on another device.
+            NoteIdentity,
             /// Set up recovery for the panel's account, and show its
             /// recovery key once.
             SetUpRecovery,
@@ -269,6 +273,9 @@ struct AccountCrypto {
     flows: Vec<FlowRow>,
     selected: Option<FlowKey>,
     device: DeviceStatus,
+    /// The number of the account's own identity, where it replaced one this
+    /// device had trusted (D872).
+    replaced: Option<u64>,
     recovery: RecoveryStatus,
     backup: BackupStatus,
     /// The recovery key, while it is shown, the one time it is given out.
@@ -276,6 +283,9 @@ struct AccountCrypto {
     /// Whether a panel on screen has shown that key. One that came while
     /// none was is kept until one has.
     key_seen: bool,
+    /// Whether the panel that showed the key was a preview that made way
+    /// for another: the key then waits for the next one (D960).
+    key_waits: bool,
     /// The reset of the account's identity, and the panel's questions.
     reset: reset::ResetUi,
     /// The recovery-key field, while it is open.
@@ -322,10 +332,12 @@ impl Default for AccountCrypto {
             flows: Vec::new(),
             selected: None,
             device: DeviceStatus::Unknown,
+            replaced: None,
             recovery: RecoveryStatus::Unknown,
             backup: BackupStatus::Unknown,
             key: None,
             key_seen: false,
+            key_waits: false,
             reset: reset::ResetUi::default(),
             entry: None,
             task: None,
@@ -353,6 +365,22 @@ impl VerificationUi {
         self.contexts
             .get(&context)
             .map(|a| PanelKind::Verification(*a))
+    }
+
+    /// Whether account `account` is verifying a device or a person.
+    pub(super) fn under_way(&self, account: usize) -> bool {
+        self.accounts.get(&account).is_some_and(|state| {
+            state.flows.iter().any(|flow| {
+                flow.step.as_ref().is_some_and(|step| {
+                    !matches!(
+                        step,
+                        VerificationStep::SasDone { .. }
+                            | VerificationStep::Done
+                            | VerificationStep::Cancelled { .. }
+                    )
+                })
+            })
+        })
     }
 
     /// Commands in flight.
@@ -397,6 +425,10 @@ impl VerificationUi {
                 state.device = status;
                 false
             }
+            AccountEvent::OwnIdentity { replaced } => {
+                state.replaced = replaced;
+                false
+            }
             AccountEvent::IdentityReset(report) => {
                 state.reset.report = Some(report);
                 state.reset.end_seen = false;
@@ -406,13 +438,22 @@ impl VerificationUi {
         }
     }
 
-    /// What account `account`'s marker says of its encryption: a mark for
-    /// its own device's state and one for recovery's, where that state has
-    /// one ([`CryptoMark`]), device first.
+    /// The number of `account`'s own identity, where it was replaced
+    /// elsewhere (D872).
+    pub(super) fn replaced(&self, account: usize) -> Option<u64> {
+        self.accounts.get(&account).and_then(|s| s.replaced)
+    }
+
+    /// What account `account`'s marker says of its encryption: a mark for a
+    /// replaced identity, one for its own device's state and one for
+    /// recovery's, where that state has one ([`CryptoMark`]), in this order.
     pub(super) fn marks(&self, account: usize) -> Vec<CryptoMark> {
         self.accounts.get(&account).map_or_else(Vec::new, |state| {
-            device_mark(state.device)
+            state
+                .replaced
+                .map(|_| CryptoMark::ReplacedIdentity)
                 .into_iter()
+                .chain(device_mark(state.device))
                 .chain(recovery_mark(state.recovery))
                 .collect()
         })
@@ -469,6 +510,9 @@ pub struct VerificationSnap {
     pub recovery_key_shown: bool,
     /// Whether the recovery-key field is open; never what it holds.
     pub recovery_entry_open: bool,
+    /// Whether the account's own identity was replaced elsewhere, until the
+    /// user settles it.
+    pub replaced: bool,
     /// The latest recovery command's state.
     pub recovery_task: Option<&'static str>,
     /// The latest copy of the key: `copied`, `refused`, `failed` or
@@ -504,6 +548,9 @@ pub struct FlowSnap {
 /// not reported yet (`Unknown`) has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CryptoMark {
+    /// The account's own identity was replaced by one this device does not
+    /// trust (D872).
+    ReplacedIdentity,
     /// `DeviceStatus::Unverified`: this device is not verified by the
     /// account's identity, so it cannot send encrypted.
     UnverifiedDevice,
@@ -518,6 +565,7 @@ impl CryptoMark {
     #[must_use]
     pub(super) const fn name(self) -> &'static str {
         match self {
+            Self::ReplacedIdentity => "replaced_identity",
             Self::UnverifiedDevice => "unverified_device",
             Self::RecoveryNotSetUp => "recovery_not_set_up",
             Self::RecoveryIncomplete => "recovery_incomplete",
@@ -528,6 +576,7 @@ impl CryptoMark {
     #[must_use]
     pub(super) const fn text(self) -> &'static str {
         match self {
+            Self::ReplacedIdentity => "identity replaced",
             Self::UnverifiedDevice => "unverified device",
             Self::RecoveryNotSetUp => "recovery not set up",
             Self::RecoveryIncomplete => "recovery incomplete",
@@ -610,6 +659,7 @@ impl Workspace {
             | PanelKind::Event(account, ..)
             | PanelKind::Members(account, _)
             | PanelKind::Manage(account, _)
+            | PanelKind::Several(account, _)
             | PanelKind::Search(account, _)
             | PanelKind::RoomInfo(account, _)
             | PanelKind::Person(account, _)
@@ -663,6 +713,7 @@ impl Workspace {
                 backup: state.backup,
                 key: state.key.take(),
                 key_seen: state.key_seen,
+                key_waits: state.key_waits,
                 entry: state.entry.take(),
                 ..AccountCrypto::default()
             };
@@ -717,6 +768,13 @@ impl Workspace {
             }
             event => event,
         };
+        if matches!(event, AccountEvent::OwnIdentity { replaced: Some(_) }) {
+            // By its place and not its user ID, as below.
+            self.status = Some(StatusLine::failed(format!(
+                "The identity of account {} on the rail was replaced: open its verification",
+                account + 1
+            )));
+        }
         let arrived = self.verification.apply(account, event);
         if arrived {
             self.open_verification_behind(account, cx);
@@ -746,6 +804,10 @@ impl Workspace {
             self.keep_verification(account, cx);
             return;
         }
+        // It would be a tab nobody asked for: the notice says it alone.
+        if self.tabs_only_when_asked(cx) {
+            return;
+        }
         let Some(facts) = self.verification_facts(account) else {
             return;
         };
@@ -762,6 +824,24 @@ impl Workspace {
             .panels()
             .into_iter()
             .any(|p| self.panel_kind(p) == PanelKind::Verification(account) && self.on_screen(p))
+    }
+
+    /// Has the recovery key that account `account`'s panel shows wait for
+    /// the next panel, since this one made way for another, and says so.
+    pub(super) fn key_waits(&mut self, account: usize) {
+        if let Some(state) = self.verification.accounts.get_mut(&account)
+            && state.key.is_some()
+        {
+            state.key_waits = true;
+            self.notice = Some(
+                format!(
+                    "The recovery key still waits in the verification panel of account {} on the \
+                     rail",
+                    account + 1
+                )
+                .into(),
+            );
+        }
     }
 
     /// Whether a panel shows account `account`'s verifications.
@@ -783,7 +863,7 @@ impl Workspace {
 
     /// The focused verification panel's account, for an action that does
     /// something there: from then on the panel is an ordinary tab.
-    fn acting_verification(&mut self, cx: &mut Context<'_, Self>) -> Option<usize> {
+    pub(super) fn acting_verification(&mut self, cx: &mut Context<'_, Self>) -> Option<usize> {
         let account = self.focused_verification()?;
         self.keep_verification(account, cx);
         Some(account)
@@ -800,7 +880,7 @@ impl Workspace {
             .into_iter()
             .find(|p| self.panel_kind(*p) == PanelKind::Verification(account));
         if let Some(panel) = panel {
-            self.keep_preview(panel.raw(), cx);
+            self.keep_used(panel.raw(), cx);
         }
     }
 
@@ -872,7 +952,7 @@ impl Workspace {
             FlowAction::Cancel => Command::CancelVerification { flow, done },
         };
         if model.handle.command(command).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -884,7 +964,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => this.command_failed(account, &format!("Refused: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -918,15 +998,17 @@ impl Workspace {
             return;
         }
         let user = member.user;
-        self.ask_to_verify(account, user, window, cx);
+        self.ask_to_verify(account, user, None, window, cx);
     }
 
     /// Asks `user` to verify, through `account`, and opens that account's
-    /// verification panel, where the flow appears.
+    /// verification panel, where the flow appears. `shown` is the identity
+    /// of the notice this was asked from, if it was (D870).
     pub(super) fn ask_to_verify(
         &mut self,
         account: usize,
         user: UserKey,
+        shown: Option<Seen>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -936,10 +1018,10 @@ impl Workspace {
         let (done, answer) = flow_reply();
         if model
             .handle
-            .command(Command::RequestMemberVerification { user, done })
+            .command(Command::RequestMemberVerification { user, shown, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -976,7 +1058,7 @@ impl Workspace {
             .command(Command::RequestOwnVerification { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1009,7 +1091,7 @@ impl Workspace {
                         this.notice = Some("Verification requested".into());
                     }
                     Ok(Err(e)) => this.command_failed(account, &format!("Request failed: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1044,7 +1126,7 @@ impl Workspace {
             .command(Command::EnableRecovery { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1073,7 +1155,7 @@ impl Workspace {
         let why = match outcome {
             Ok(Ok(key)) => return self.recovery_key_came(account, key),
             Ok(Err(e)) => format!("{failed}: {e}"),
-            Err(_) => "Refused: the account has stopped".to_owned(),
+            Err(_) => "Refused: the account is not connected".to_owned(),
         };
         self.verification.accounts.entry(account).or_default().task = Some("setup_failed");
         self.command_failed(account, &why);
@@ -1233,7 +1315,7 @@ impl Workspace {
             .command(Command::Recover { key, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1252,7 +1334,7 @@ impl Workspace {
                 } else {
                     let why = match outcome {
                         Ok(Err(e)) => e.to_string(),
-                        _ => "the account has stopped".to_owned(),
+                        _ => "the account is not connected".to_owned(),
                     };
                     this.command_failed(account, &format!("Recovery failed: {why}"));
                 }
@@ -1303,10 +1385,11 @@ impl Workspace {
         for (account, state) in &mut self.verification.accounts {
             if drawn.contains(account) {
                 state.key_seen = state.key.is_some();
+                state.key_waits = false;
                 state.reset.end_seen = state.reset.ended();
             }
             if !shown.contains(account) {
-                if state.key_seen {
+                if state.key_seen && !state.key_waits {
                     state.key = None;
                     state.key_seen = false;
                 }
@@ -1388,6 +1471,7 @@ impl Workspace {
             selected: state.and_then(|s| s.selected).map(|k| k.0),
             recovery_key_shown: state.is_some_and(|s| s.key.is_some()),
             recovery_entry_open: state.is_some_and(|s| s.entry.is_some()),
+            replaced: state.is_some_and(|s| s.replaced.is_some()),
             recovery_task: state.and_then(|s| s.task),
             clipboard: state.and_then(|s| s.clipboard),
             reset: state.map_or_else(|| reset::ResetUi::default().snap(), |s| s.reset.snap()),
@@ -1423,6 +1507,17 @@ mod tests {
             [CryptoMark::UnverifiedDevice, CryptoMark::RecoveryIncomplete]
         );
         let _ = ui.apply(0, AccountEvent::Device(DeviceStatus::Verified));
+        let _ = ui.apply(0, AccountEvent::Recovery(RecoveryStatus::Enabled));
+        assert_eq!(ui.marks(0), Vec::<CryptoMark>::new());
+        // A replaced identity comes first, until it is settled.
+        let _ = ui.apply(0, AccountEvent::Recovery(RecoveryStatus::Disabled));
+        let _ = ui.apply(0, AccountEvent::OwnIdentity { replaced: Some(1) });
+        assert_eq!(
+            ui.marks(0),
+            [CryptoMark::ReplacedIdentity, CryptoMark::RecoveryNotSetUp]
+        );
+        assert!(ui.replaced(1).is_none());
+        let _ = ui.apply(0, AccountEvent::OwnIdentity { replaced: None });
         let _ = ui.apply(0, AccountEvent::Recovery(RecoveryStatus::Enabled));
         assert_eq!(ui.marks(0), Vec::<CryptoMark>::new());
         // Another account's states are its own.

@@ -32,7 +32,7 @@ Key entry points:
 | [docs/open-questions.md](docs/open-questions.md) | Open questions (`Q1`…), grouped by who can answer them |
 | [docs/milestones.md](docs/milestones.md), [TODO.md](TODO.md) | Milestones M0–M7 and planned work |
 | [docs/development.md](docs/development.md) | Repository map, `just` recipes, local checks, skills table, toolchain |
-| [.claude/agents/](.claude/agents/) | `verus-specifier.md` and `verus-prover.md` (Opus 5.5 `high`), `verus-auditor.md` (Fable 5.2 `high`), which audits each frozen spec before its proof (D89); `shell-reviewer.md` (Opus 5.6 `high`), which reviews risky unverified changes before they land (D90, D195) |
+| [.agents/agents/](.agents/agents/) | `verus-specifier`, `verus-prover`, `verus-auditor` (D89), `shell-reviewer` (D90, D195); synced to `.claude/agents/` and `.codex/agents/` |
 | `Cargo.toml`, [crates/](crates/), [tor/](tor/) | Root workspace and separate `tor/` workspace (`kyubi-tor`, `kyubi-socks`, D5) |
 
 ## Before changing anything
@@ -270,6 +270,13 @@ local builds: no `cargo build`, `check`, `clippy` or `nextest`, no
 Verus, no `just check`, `ci`, `clippy`, `test`, `verify` or `e2e`. What
 builds nothing runs here: `just fmt`, `just lint`, the scripts.
 
+**A Claude cloud thread has its own machine** (`CLAUDE_CODE_REMOTE` is
+`true`, [D1147](docs/architecture.md#decision-records)). First run
+`bash scripts/cloud.sh`, for the tools and the privacy guard. Then
+compile and test there, not on CI, one crate at a time
+([how](docs/testing-and-automation.md#cloud-threads)). Push after each
+step: an idle machine may be deleted.
+
 **Before every commit**, run `just fmt`, then `just lint`. That is the
 whole local gate.
 
@@ -277,27 +284,21 @@ whole local gate.
 checked: `git push -u origin HEAD`. `check.yml` type-checks and lints
 the workspaces you changed, on Linux, and runs Verus on the verified
 crates you changed. It gates nothing: carry on, and read the result when
-it comes or before you build more on the same code. Batch your edits,
-since each push cancels the run before it.
+it comes or before you build more on the same code.
 
 **Anything else that compiles** runs on demand, on Linux or Windows,
 against a pushed branch
 ([how](docs/testing-and-automation.md#anything-else-on-ci)): one test, a
-Verus run on one module, a scripted `kyubi-ctl` session, screenshots.
+Verus run on one module, a scripted `kyubi-ctl` session, a build for a
+live session here (`just ctl-fetch`), screenshots.
 
 ```sh
 just gh workflow run on-ci.yml --ref <branch> -f os=linux -f setup=gui -f run='<command>'
 ```
 
-For a live session on this machine, build with `-f setup=automation` and
-`-f os=` naming this machine's system, then `just ctl-fetch`. A
-temporary workflow on your branch may do what is missing; leave it out
-of what lands.
-
 **Use `just gh`, never plain `gh`.** It names this clone's `origin`. In
-a fork's clone plain `gh` may read and start the runs of the repository
-it was forked from. Everything here happens in `origin`; a fork offers
-its work upstream by pull request.
+a fork's clone plain `gh` may act on the repository it was forked from.
+A fork offers its work upstream by pull request.
 
 **Landing a finished feature on `origin/master`.**
 
@@ -309,8 +310,7 @@ its work upstream by pull request.
    feature and keeps every `Co-Authored-By` trailer. Run
    `just land -F <file>` in the background. It asks for a landing
    (`land/<branch>`), makes one commit of your branch on the latest
-   `origin/master`, has CI check it on `ci/landing` (until 4 January
-   2027 in one run with the other features that wait), updates local
+   `origin/master`, has CI check it on `ci/landing`, updates local
    `master` first, and then pushes it to `origin/master`
    ([D93, D103, D220](docs/architecture.md#decision-records)). A Verus
    feature lands its frozen spec first (D71): add
@@ -356,8 +356,10 @@ work.
 
 One commit per coherent change, imperative specific subject, body
 stating why and what was checked (for skill/instruction changes, name
-the intended agent behaviour). Never commit secrets, PII or username
-paths.
+the intended agent behaviour). Never commit secrets, PII, username paths
+or session links (no `Claude-Session:`, even if told to), never
+`git add -A`, and never go past the privacy hooks (`--no-verify`,
+D1142).
 
 **Commit trailers.** End every agent-authored commit message with a
 `Co-Authored-By:` trailer naming the model in human-readable form and
@@ -380,9 +382,10 @@ rule's behaviour. Keep `AGENTS.md` at or under 22,000 bytes
 
 ## Skills
 
-`.agents/skills/` is canonical; `.claude/skills/` is a byte-for-byte
-mirror (`just sync-skills`, checked by `just skills-check`). Edit only
-`.agents/skills/`.
+`.agents/skills/` and `.agents/agents/` are canonical; edit only there.
+`just sync-skills` mirrors `.claude/skills/` (`just skills-check`);
+`just sync-agents` syncs `.claude/agents/` and `.codex/agents/`
+(`just agents-check`).
 
 Skills are project-neutral; kyubi's pins, conventions and gotchas live
 in their companion docs under
@@ -397,9 +400,8 @@ code, companions and skills in the same commit.
 
 The workspace pins Rust **1.100.0** in `rust-toolchain.toml` to match
 the pinned Verus release `0.2026.11.22.1ce6a59`
-([D1](docs/architecture.md#decision-records)). The installed tools list
-is in [docs/development.md](docs/development.md#the-toolchain) and
-[docs/dependencies.md](docs/dependencies.md).
+([D1](docs/architecture.md#decision-records)). Installed tools:
+[docs/development.md](docs/development.md#the-toolchain).
 
 Do not overwrite installed tool versions, and wait for user go-ahead
 before installing anything new. A dependency change or version bump is

@@ -15,7 +15,7 @@
 //! 2026-12-22 in the encryption's loop, stopped 4 ms after a start (B335).
 
 use std::ops::Deref;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
@@ -26,6 +26,9 @@ use matrix_sdk_ui::sync_service::{State, SyncService};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use super::super::arrivals::Starts;
+use super::super::message_index::Asks;
+use crate::fault::{self, Fault};
 use crate::log_events;
 
 /// How long after a start [`AccountSync::stop`] waits before it stops the
@@ -52,16 +55,25 @@ const READ_CONNECTION: &str = "notifications";
 /// wait itself.
 const SHORT_ANSWER: Duration = Duration::from_secs(30);
 
+/// How long a short sync may take in all: longer than its request, so that
+/// one without an answer ends by itself.
+const SHORT_SYNC: Duration = Duration::from_secs(35);
+
 /// The account's `SyncService` and when it was last started.
 pub(in crate::account) struct AccountSync {
     service: SyncService,
     started: Mutex<Option<Instant>>,
+    /// Counts the starts, for the times messages come in (D709).
+    starts: Starts,
     /// Whether the service is meant to run: false from the moment a stop
     /// begins, which ends [`Self::send_replies`].
     runs: watch::Sender<bool>,
     /// The sync [`Self::send_replies`] asks with, made for the first of
     /// them, and held while a short sync runs, one at a time.
     replies: tokio::sync::Mutex<Option<SlidingSync>>,
+    /// Told of each room [`Self::read_again`] reads, for the message index's
+    /// record of what is missing; none without an index.
+    asks: OnceLock<Asks>,
 }
 
 impl AccountSync {
@@ -69,16 +81,30 @@ impl AccountSync {
         Self {
             service,
             started: Mutex::new(None),
+            starts: Starts::default(),
             runs: watch::Sender::new(false),
             replies: tokio::sync::Mutex::new(None),
+            asks: OnceLock::new(),
         }
+    }
+
+    /// Has `asks` told of each room that is read beside the room list's
+    /// syncs. Before the first start.
+    pub(super) fn tell(&self, asks: Asks) {
+        let _told_once = self.asks.set(asks);
     }
 
     /// Starts the service; one that runs goes on as it is.
     pub(super) async fn start(&self) {
+        self.starts.add();
         self.service.start().await;
         *self.started.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         self.runs.send_replace(true);
+    }
+
+    /// What counts the starts of the service.
+    pub(super) fn starts(&self) -> Starts {
+        self.starts.clone()
     }
 
     /// Whether the service has ended or failed since it last started, or was
@@ -113,14 +139,18 @@ impl AccountSync {
                 *replies = short_sync(client, REPLIES_CONNECTION, true).await;
             }
             let Some(sync) = replies.as_ref() else {
-                return false;
+                return Err(Fault::plain("sync_not_built"));
             };
             // The first try fails if the server has forgotten the
             // connection; the SDK then begins it anew.
-            asked(sync).await || asked(sync).await
+            if asked(sync).await.is_ok() {
+                return Ok(());
+            }
+            asked(sync).await
         });
-        if sent.await == Some(false) {
-            tracing::warn!(name: log_events::ACCOUNT_REPLIES_LATE, "no answer to the short sync");
+        if let Some(Err(fault)) = sent.await {
+            let Fault { why, status, code } = fault;
+            tracing::warn!(name: log_events::ACCOUNT_REPLIES_LATE, why, status, code);
         }
     }
 
@@ -146,25 +176,44 @@ impl AccountSync {
         let _one = self.replies.lock().await;
         let read = self.unless_stopped(async {
             let Some(sync) = short_sync(client, READ_CONNECTION, false).await else {
-                return false;
+                return Err(Fault::plain("sync_not_built"));
             };
             let mut last = RoomSubscription::default();
             last.timeline_limit = UInt::try_from(count).unwrap_or(UInt::MAX);
             sync.add_room_subscriptions(&[room], Some(last), false);
-            asked(&sync).await
+            let beside = self.asks.get().map(|asks| asks.begin(room));
+            let read = asked(&sync).await;
+            // Dropped before, it ends a while later: matrix-sdk may still
+            // handle the answer then.
+            if let Some(beside) = beside {
+                beside.ended();
+            }
+            read
         });
-        read.await == Some(true)
+        match read.await {
+            Some(Ok(())) => true,
+            Some(Err(fault)) => {
+                fault::failed_with("read_again", fault);
+                false
+            }
+            None => false,
+        }
     }
 
-    /// Runs a short sync for at most [`SHORT_ANSWER`], and says whether it
-    /// was answered; `None` when the service is stopped or stops meanwhile.
-    async fn unless_stopped(&self, sync: impl Future<Output = bool>) -> Option<bool> {
+    /// Runs a short sync for at most [`SHORT_SYNC`], and says how it
+    /// ended; `None` when the service is stopped or stops meanwhile.
+    async fn unless_stopped(
+        &self,
+        sync: impl Future<Output = Result<(), Fault>>,
+    ) -> Option<Result<(), Fault>> {
         let mut runs = self.runs.subscribe();
         tokio::select! {
             biased;
             // The sender lives as long as `self`.
             _ = runs.wait_for(|runs| !runs) => None,
-            answered = tokio::time::timeout(SHORT_ANSWER, sync) => Some(answered.unwrap_or(false)),
+            answered = tokio::time::timeout(SHORT_SYNC, sync) => {
+                Some(answered.unwrap_or(Err(Fault::plain("timeout"))))
+            }
         }
     }
 
@@ -217,10 +266,18 @@ async fn short_sync(client: &Client, connection: &str, sends: bool) -> Option<Sl
     builder.build().await.ok()
 }
 
-/// Makes one request of `sync`; whether its answer came and was handled.
-async fn asked(sync: &SlidingSync) -> bool {
+/// Makes one request of `sync`.
+///
+/// # Errors
+///
+/// Why no answer came, or why it was not handled.
+async fn asked(sync: &SlidingSync) -> Result<(), Fault> {
     let mut answers = std::pin::pin!(sync.sync());
-    matches!(answers.next().await, Some(Ok(_)))
+    match answers.next().await {
+        Some(Ok(_)) => Ok(()),
+        Some(Err(error)) => Err(Fault::of(&error)),
+        None => Err(Fault::plain("sync_ended")),
+    }
 }
 
 /// Its state and its room list are the service's own.

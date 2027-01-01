@@ -498,7 +498,13 @@ pub(super) proof fn lemma_part_word(
             mentions,
             reader,
             at,
-        ) is Rest,
+        ) is Rest || at + 1 == part.len() && spec_everybody(
+            table.arguments,
+            part,
+            mentions,
+            reader.args.len() as int,
+            at,
+        ),
         spec_word(table, text, mentions, reader, at) matches WordStep::Next(next) ==> next.at
             > part.len() && next.args.len() > reader.args.len() ==> spec_word(
             table,

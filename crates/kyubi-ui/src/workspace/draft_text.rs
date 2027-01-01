@@ -95,6 +95,22 @@ pub(super) fn behind(before: &str, mut draft: DraftText) -> DraftText {
     draft
 }
 
+/// The end of `draft` that reads `text`, with the mentions in it.
+pub(super) fn ending(draft: &DraftText, text: &str) -> Option<DraftText> {
+    let start = draft.text.strip_suffix(text)?.len();
+    let mentions = draft.mentions.iter().filter_map(|mention| {
+        Some(DraftMention {
+            range: mention.range.start.checked_sub(start)?..mention.range.end.checked_sub(start)?,
+            to: mention.to.clone(),
+        })
+    });
+    Some(DraftText {
+        text: text.to_owned(),
+        mentions: mentions.collect(),
+        ..DraftText::default()
+    })
+}
+
 impl Workspace {
     /// What `composer`, one of account `account`'s, holds.
     pub(super) fn draft_in(

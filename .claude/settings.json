@@ -1,0 +1,17 @@
+{
+  "attribution": {
+    "sessionUrl": false
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --no-project --quiet python -B scripts/privacy_guard.py install"
+          }
+        ]
+      }
+    ]
+  }
+}

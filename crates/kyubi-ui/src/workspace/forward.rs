@@ -33,14 +33,17 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::{NotFetched, ReceivedFile};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, TimelineRow, may_hold_spoiler};
+use kyubi_matrix::account::rows::{
+    RoomKey, RowContent, RowKey, RowPool, TimelineRow, may_hold_spoiler,
+};
 use tokio::sync::oneshot;
 
 use super::Workspace;
 use super::broadcast::ForwardRoom;
-use super::focused_row::{MessagePanel, PanelRow};
+use super::focused_row::MessagePanel;
 use super::media::file_of;
-use super::send_as::PendingSend;
+use super::row_actions::TimelineUi;
+use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::switcher::{Destination, How};
@@ -111,11 +114,20 @@ struct Waiting {
     _task: Task<()>,
 }
 
+/// What is forwarded: one message of a panel, or several texts of it, which
+/// go as one (D1011).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Picked {
+    pub(super) at: MessagePanel,
+    /// In the room's order.
+    rows: Vec<RowKey>,
+}
+
 /// The window's forward.
 #[derive(Default)]
 pub(super) struct ForwardUi {
-    /// The message a room is being asked for.
-    picked: Option<PanelRow>,
+    /// What a room is being asked for.
+    picked: Option<Picked>,
     /// The file on its way. A second one takes its place.
     fetching: Option<Fetching>,
     /// The text on its way. A second one takes its place.
@@ -164,6 +176,21 @@ fn forwarded(row: &TimelineRow) -> Forwarded {
     )
 }
 
+/// What of `rows` is forwarded: of several, only texts are.
+fn forwarded_all(rows: &[TimelineRow]) -> Forwarded {
+    match rows {
+        [row] => forwarded(row),
+        rows if !rows.is_empty() && rows.iter().all(is_text) => Forwarded::Text,
+        _ => Forwarded::Nothing,
+    }
+}
+
+/// Whether `row`'s message can be forwarded as a text, by itself or with
+/// others.
+pub(super) fn is_text(row: &TimelineRow) -> bool {
+    forwarded(row) == Forwarded::Text
+}
+
 /// Whether `row`'s message may hide something its row does not show.
 fn hides(row: &TimelineRow) -> bool {
     let html = row.rich_html();
@@ -199,6 +226,13 @@ fn draft_of(row: &TimelineRow, markdown: bool) -> Option<String> {
     unnamed_draft(body, html.map(|html| &**html), hides(row), markdown)
 }
 
+/// The drafts of `rows` as one, by [`draft_of`], with an empty line between
+/// two.
+fn drafts_of(rows: &[TimelineRow], markdown: bool) -> Option<String> {
+    let drafts: Option<Vec<String>> = rows.iter().map(|row| draft_of(row, markdown)).collect();
+    Some(drafts?.join("\n\n"))
+}
+
 /// The composer's text once `text` is put behind `draft`. A text that begins
 /// the draft is escaped where the composer would take it for a command
 /// (SL-2).
@@ -213,24 +247,32 @@ pub(super) fn behind(draft: &str, text: &str) -> String {
     }
 }
 
-/// `row`'s text as it goes to several rooms: one that has no formatting as
-/// it is, and any other as the Markdown that gives it again, whatever a
+/// The text of `rows` as it goes to several rooms: where none has any
+/// formatting as it is, and any other as the Markdown that gives it again, whatever a
 /// room's own `composer.markdown` says of what is typed there (D235). Whom
 /// it mentions is only a name (D410). `None` where it would show what the
 /// message hides.
-fn text_for_several(row: &TimelineRow) -> Option<DraftText> {
-    let RowContent::Message { body, .. } = &row.content else {
-        return None;
-    };
-    let html = row.rich_html().map(|html| &**html);
-    let (text, read_as) = if html.is_none() && !hides(row) {
-        (body.clone(), ReadAs::Typed)
+fn text_for_several(rows: &[TimelineRow]) -> Option<DraftText> {
+    let plain = |row: &TimelineRow| row.rich_html().is_none() && !hides(row);
+    let plain = rows.iter().all(plain);
+    let texts = rows.iter().map(|row| {
+        let RowContent::Message { body, .. } = &row.content else {
+            return None;
+        };
+        if plain {
+            return Some(body.clone());
+        }
+        nameless_draft(body, row.rich_html().map(|html| &**html), hides(row))
+    });
+    let texts: Vec<String> = texts.collect::<Option<_>>()?;
+    let read_as = if plain {
+        ReadAs::Typed
     } else {
-        (nameless_draft(body, html, hides(row))?, ReadAs::Markdown)
+        ReadAs::Markdown
     };
     Some(DraftText {
         read_as,
-        ..DraftText::from(text)
+        ..DraftText::from(texts.join("\n\n"))
     })
 }
 
@@ -262,49 +304,68 @@ impl Workspace {
 
     /// `timeline::Forward`: asks which room the selected message goes to.
     pub(super) fn forward_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.act_on_ticked(MessageAct::Forward, window, cx) {
+            return;
+        }
         let found = match self.message_row(None, None) {
             Ok(found) => found,
             Err(why) => return self.say(why, cx),
         };
-        self.choose_rooms(found, Vec::new(), window, cx);
+        let picked = Picked {
+            at: found.at,
+            rows: vec![found.row],
+        };
+        self.choose_rooms(picked, Vec::new(), window, cx);
     }
 
-    /// Asks which rooms the message `found` goes to, with `ticked` ticked.
+    /// Asks which rooms the texts `rows` of timeline panel `panel` go to, as
+    /// one message.
+    pub(super) fn forward_several(
+        &mut self,
+        panel: u64,
+        rows: Vec<RowKey>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let at = self.panel_numbered(panel);
+        if let Some(at) = at.and_then(|panel| self.message_panel(panel)) {
+            self.choose_rooms(Picked { at, rows }, Vec::new(), window, cx);
+        }
+    }
+
+    /// Asks which rooms `picked` goes to, with `ticked` ticked.
     pub(super) fn choose_rooms(
         &mut self,
-        found: PanelRow,
+        picked: Picked,
         ticked: Vec<(usize, RoomKey)>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        // Rows may have come before it since it was picked.
-        let Some((found, row)) = self.picked_row(Some(found)) else {
+        let Some(rows) = self.picked_rows(&picked) else {
             return self.say(GONE, cx);
         };
-        let what = forwarded(&row);
-        if let Some(why) = refusal(what) {
+        if let Some(why) = refusal(forwarded_all(&rows)) {
             return self.say(why, cx);
         }
         self.status = None;
         self.open_palette_with(None, crate::palette::Listing::Forward, window, cx);
-        self.forwards.picked = Some(found);
-        if let Some(panel) = self.panel_numbered(found.at.panel)
-            && self.sends_to_rooms(found.at.account, found.at.room)
+        let at = picked.at;
+        self.forwards.picked = Some(picked);
+        if let Some(panel) = self.panel_numbered(at.panel)
+            && self.sends_to_rooms(at.account, at.room)
         {
-            self.list_rooms(panel, found.at.account, ticked, window, cx);
+            self.list_rooms(panel, at.account, ticked, window, cx);
         }
     }
 
-    /// The message a room is being asked for, as it is now. Its panel may
-    /// show another room by now, and the row stand in another place or be
-    /// gone.
-    fn picked_row(&self, picked: Option<PanelRow>) -> Option<(PanelRow, TimelineRow)> {
-        let picked = picked?;
-        let now = self
-            .message_row(Some(picked.at.panel), Some(picked.row.0))
-            .ok()?;
-        let row = self.row_at(now).filter(|_| now.at == picked.at)?;
-        Some((now, row.clone()))
+    /// What a room is being asked for, as it is now; none once its panel
+    /// shows another room or one of the messages is gone.
+    fn picked_rows(&self, picked: &Picked) -> Option<Vec<TimelineRow>> {
+        let rows = self
+            .rows_of(picked.at)
+            .filter(|_| self.still_at(picked.at))?;
+        let now = |key: &RowKey| rows.iter().find(|row| row.key == *key).cloned();
+        picked.rows.iter().map(now).collect()
     }
 
     /// How many rooms are ticked in the list; none where it ticks none.
@@ -328,17 +389,13 @@ impl Workspace {
         }
     }
 
-    /// Why the text `text` of the message `picked` is not sent any more, if
-    /// the message was deleted or changed since.
-    pub(super) fn no_longer_says(
-        &self,
-        picked: PanelRow,
-        text: &DraftText,
-    ) -> Option<&'static str> {
-        match self.picked_row(Some(picked)) {
+    /// Why the text `text` of what was `picked` is not sent any more, if a
+    /// message was deleted or changed since.
+    pub(super) fn no_longer_says(&self, picked: &Picked, text: &DraftText) -> Option<&'static str> {
+        match self.picked_rows(picked) {
             None => Some(GONE),
-            Some((_, row)) if refusal(forwarded(&row)).is_some() => Some(GONE),
-            Some((_, row)) => (text_for_several(&row).as_ref() != Some(text)).then_some(CHANGED),
+            Some(rows) if refusal(forwarded_all(&rows)).is_some() => Some(GONE),
+            Some(rows) => (text_for_several(&rows).as_ref() != Some(text)).then_some(CHANGED),
         }
     }
 
@@ -355,13 +412,14 @@ impl Workspace {
         };
         let first = rooms.iter().find(receives).or(rooms.first());
         let first = first.map(|room| (room.account, room.room));
-        let picked = self.picked_row(self.forwards.picked);
+        let picked = self.forwards.picked.clone();
+        let picked = picked.and_then(|picked| Some((self.picked_rows(&picked)?, picked)));
         self.close_palette(window, cx);
         self.status = None;
-        let Some((found, row)) = picked else {
+        let Some((rows, picked)) = picked else {
             return self.say(GONE, cx);
         };
-        let what = forwarded(&row);
+        let what = forwarded_all(&rows);
         if let Some(why) = refusal(what) {
             return self.say(why, cx);
         }
@@ -370,31 +428,34 @@ impl Workspace {
                 return;
             };
             // One room's review sends to that room by itself.
-            let rooms = if rooms.len() > 1 { rooms } else { Vec::new() };
+            let to = if rooms.len() > 1 { rooms } else { Vec::new() };
             let here = How::Here;
-            return self.put_into((found.at, &row), first, here, rooms, window, cx);
+            return self.put_into((picked.at, rows), first, here, to, window, cx);
         }
-        let Some(text) = text_for_several(&row) else {
+        let Some(text) = text_for_several(&rows) else {
             return self.say(HIDES, cx);
         };
         if text.text.trim().is_empty() {
             return self.say(NOTHING, cx);
         }
-        if let Some(panel) = self.panel_numbered(found.at.panel) {
+        if let Some(panel) = self.panel_numbered(picked.at.panel) {
             let targets = rooms.iter().map(|room| room.target).collect();
-            self.forward_text(panel, found, text, targets, window, cx);
+            self.forward_text(panel, picked, text, targets, window, cx);
         }
     }
 
     /// What the message being forwarded is, in one line, and whether it is
     /// a file. What it hides stays hidden.
     pub(super) fn forwarding(&self) -> Option<(String, bool)> {
-        let (_, row) = self.picked_row(self.forwards.picked)?;
-        let file = file_of(&row);
+        let rows = self.picked_rows(self.forwards.picked.as_ref()?)?;
+        let [row] = rows.as_slice() else {
+            return Some((super::several_messages::messages(rows.len()), false));
+        };
+        let file = file_of(row);
         let RowContent::Message { body, .. } = &row.content else {
             return None;
         };
-        let text = if hides(&row) {
+        let text = if hides(row) {
             "[Spoiler]"
         } else {
             let mut lines = body.lines();
@@ -420,35 +481,36 @@ impl Workspace {
         let Destination::Room(account, room) = to else {
             return;
         };
-        let Some((found, row)) = self.picked_row(picked) else {
+        let picked = picked.and_then(|picked| Some((picked.at, self.picked_rows(&picked)?)));
+        let Some((from, rows)) = picked else {
             return self.say(GONE, cx);
         };
-        let what = forwarded(&row);
+        let what = forwarded_all(&rows);
         if let Some(why) = refusal(what) {
             return self.say(why, cx);
         }
         // One room, which nothing is sent to before its composer or its
         // review sends it.
         let to = (account, room);
-        self.put_into((found.at, &row), to, how, Vec::new(), window, cx);
+        self.put_into((from, rows), to, how, Vec::new(), window, cx);
     }
 
-    /// Opens the room `to`, and puts `row` of `from` there: a text into its
+    /// Opens the room `to`, and puts `rows` of `from` there: texts into its
     /// composer, and a file into its review, which sends it to `rooms` where
     /// there are any.
     fn put_into(
         &mut self,
-        (from, row): (MessagePanel, &TimelineRow),
+        (from, rows): (MessagePanel, Vec<TimelineRow>),
         (account, room): (usize, RoomKey),
         how: How,
         rooms: Vec<ForwardRoom>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let what = forwarded(row);
+        let what = forwarded_all(&rows);
         // A caption is sent as it stands, whatever the room's composer reads.
         let caption = if what == (Forwarded::File { caption: true }) {
-            let Some(caption) = draft_of(row, false) else {
+            let Some(caption) = drafts_of(&rows, false) else {
                 return self.say(HIDES, cx);
             };
             Some(caption)
@@ -470,22 +532,25 @@ impl Workspace {
         }
         match self.place(what, at) {
             Placed::Draft if self.may_place(account, room) => {
-                self.place_text(at, row, window, cx);
+                self.place_text(at, &rows, window, cx);
             }
-            Placed::Draft => self.wait_to_forward(from.account, at, row.clone(), window, cx),
+            Placed::Draft => self.wait_to_forward(from.account, at, rows, window, cx),
             Placed::Review => {
-                self.fetch_to_forward((from, row), at, caption, rooms, window, cx);
+                if let Some(row) = rows.first() {
+                    self.fetch_to_forward((from, row), at, caption, rooms, window, cx);
+                }
             }
             refused => self.say_not_placed(refused, cx),
         }
     }
 
-    /// Keeps the text of `row`, a message of account `from`, until the settings of the room `at` shows are read.
+    /// Keeps the text of `rows`, messages of account `from`, until the
+    /// settings of the room `at` shows are read.
     fn wait_to_forward(
         &mut self,
         from: usize,
         at: MessagePanel,
-        row: TimelineRow,
+        rows: Vec<TimelineRow>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -506,7 +571,7 @@ impl Workspace {
                     return;
                 }
                 match this.place(Forwarded::Text, at) {
-                    Placed::Draft => this.place_text(at, &row, window, cx),
+                    Placed::Draft => this.place_text(at, &rows, window, cx),
                     refused => this.say_not_placed(refused, cx),
                 }
             });
@@ -570,7 +635,7 @@ impl Workspace {
         let asks = self
             .timeline_ui
             .get(&at.panel)
-            .is_some_and(|ui| matches!(ui.send_confirm, Some(PendingSend::Text { .. })));
+            .is_some_and(TimelineUi::asks_to_send);
         let waits = asks
             || self
                 .panel_numbered(at.panel)
@@ -599,12 +664,12 @@ impl Workspace {
         self.say(text, cx);
     }
 
-    /// Puts `row`'s text into the composer of `at`, behind the draft there,
-    /// unless that would show what the message hides.
+    /// Puts the text of `rows` into the composer of `at`, behind the draft
+    /// there, unless that would show what a message hides.
     fn place_text(
         &mut self,
         at: MessagePanel,
-        row: &TimelineRow,
+        rows: &[TimelineRow],
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -614,7 +679,7 @@ impl Workspace {
         let markdown = self
             .features
             .composer_markdown(at.account, at.room, LookupFor::Room);
-        let Some(text) = draft_of(row, markdown) else {
+        let Some(text) = drafts_of(rows, markdown) else {
             return self.say(HIDES, cx);
         };
         // A panel opened just now shows the room's draft first.
@@ -625,12 +690,12 @@ impl Workspace {
         let mentions = before.mentions.iter();
         let mentions = mentions.filter(|mention| mention.range.end <= kept);
         draft.mentions = mentions.cloned().collect();
-        if hides(row) && !hides_behind(&before, &text, &draft, markdown) {
+        if rows.iter().any(hides) && !hides_behind(&before, &text, &draft, markdown) {
             return self.say(HIDES_BEHIND, cx);
         }
         self.put_draft(&composer, at.account, &draft, window, cx);
         // A draft keeps the panel (D99).
-        self.keep_preview(at.panel, cx);
+        self.keep_used(at.panel, cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -660,7 +725,7 @@ impl Workspace {
                 model.handle.command(fetch).is_ok()
             });
         if !asked {
-            return self.say("Refused: the account has stopped", cx);
+            return self.say("Refused: the account is not connected", cx);
         }
         let task = cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
@@ -675,7 +740,7 @@ impl Workspace {
         });
         // Another room must not take the panel's place before the file is
         // there.
-        self.keep_preview(to.panel, cx);
+        self.keep_used(to.panel, cx);
         self.say("Fetching the file to forward", cx);
     }
 
@@ -698,7 +763,7 @@ impl Workspace {
         let file = match answer {
             Ok(Ok(file)) => file,
             Ok(Err(why)) => return self.say(failed(&why), cx),
-            Err(_stopped) => return self.say(failed(&"the account has stopped"), cx),
+            Err(_stopped) => return self.say(failed(&"the account is not connected"), cx),
         };
         if !self.still_at(to) {
             return self.say(failed(&"its room is no longer open"), cx);
@@ -713,11 +778,15 @@ impl Workspace {
             Placed::Review => {}
             refused => return self.say_not_placed(refused, cx),
         }
-        let (bytes, name) = file.into_parts();
+        let (bytes, name) = match file.into_parts() {
+            Ok(parts) => parts,
+            Err(why) => return self.say(failed(&why), cx),
+        };
         self.open_review(to.panel, bytes, name, window, cx);
         let review = self.review_dialogs.dialogs.get_mut(&to.panel);
         if let Some(review) = review {
             review.rooms = rooms;
+            review.forwarded = true;
         }
         if let Some(caption) = caption
             && let Some(review) = self.review_dialogs.dialogs.get(&to.panel)

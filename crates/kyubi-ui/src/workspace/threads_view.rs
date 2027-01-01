@@ -22,11 +22,13 @@ use gpui::{
 };
 use gpui_base::ElementExt as _;
 use kyubi_core::layout::PanelId;
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules::{self, Subscription, ThreadFilter};
 use kyubi_matrix::account::rows::{Person, RoomKey};
 use kyubi_matrix::account::threads::{ThreadEntry, ThreadKey, subscription_name};
 
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
@@ -39,13 +41,14 @@ use super::thread_rows::replies_text;
 use super::threads::{
     THREAD_LIST_VIEW, THREAD_VIEW, actions, badge_text, paging_name, room_badge_text, wants_reading,
 };
-use super::timeline_view::{ComposerPlace, ROW_ABOUT};
+use super::timeline_view::{ComposerPlace, ROW_ABOUT, RoundEdge, account_edge};
+use super::whole_time;
 use super::{PanelKind, Workspace};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 
 /// The height of the strip under a thread view's header, the member
 /// list's.
@@ -61,13 +64,13 @@ pub(super) struct Head {
 
 /// What a listed thread's entry is called in the accessibility tree,
 /// without a user ID (D92); `open` says that a thread panel shows it.
-pub(super) fn entry_label(e: &ThreadEntry, open: bool) -> String {
+pub(super) fn entry_label(e: &ThreadEntry, setting: RoomMentions, open: bool) -> String {
     let mut label = format!(
         "{}: {}, {}, {}",
         label_of(&e.root),
         e.root_body,
         replies_text(e.replies),
-        badge_text(thread_rules::thread_badge(e.info.facts()))
+        badge_text(thread_rules::thread_badge(e.info.facts(setting)))
     );
     if thread_rules::subscription_offered(e.info.subscription) {
         label.push_str(", ");
@@ -98,10 +101,10 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(self.tokens.divider)
             .text_size(scaled(12.5))
-            .children(account.map(|a| self.account_avatar(a, 16., Element::TabAccountAvatar)))
+            .children(account.map(|a| self.account_face(a, 16.)))
             .child(what)
             .child(
                 div()
@@ -126,7 +129,7 @@ impl Workspace {
         action: Box<dyn Action>,
     ) -> gpui::Stateful<Div> {
         let t = &self.tokens;
-        let tip = self.key_tip(
+        let tip = self.badge_tip(
             super::key_tip::Words::say(label),
             Some(panel),
             action.boxed_clone(),
@@ -137,11 +140,11 @@ impl Workspace {
             .aria_label(label)
             .debug_selector(|| id.clone())
             .pressable(id, a11y::click_handler(Some(panel), action))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.))
             .text_color(if on { t.text } else { t.text_muted })
@@ -165,6 +168,7 @@ impl Workspace {
         let Some(model) = self.accounts.get(account) else {
             return div().into_any_element();
         };
+        self.ready_quick_reactions((account, room), Some(&thread), cx);
         let room_name = model.room_name(room);
         // The list holds one item for each row of the thread's mirror,
         // drawn or not, and draws each by its place, as a timeline panel's
@@ -175,19 +179,20 @@ impl Workspace {
         let awaited = (positions.1 == 0)
             .then(|| self.say_awaited(p, model.state, "Loading the thread\u{2026}"))
             .flatten();
-        let runs = Rc::new(self.threads.runs(p, &positions.0));
+        let runs = Rc::new(self.threads.runs(p, &positions.0, &self.arrived));
         let rows = self.threads.list_of(p).cloned().map(|state| {
             list(
                 state,
                 cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
-                    this.render_thread_row(
+                    let row = this.render_thread_row(
                         panel,
                         (account, room, thread),
                         ix,
                         &modules,
                         (&positions, &runs),
                         cx,
-                    )
+                    );
+                    this.threads.drawn_row(p, ix, row)
                 }),
             )
             // The feed's column gives the list the height left over.
@@ -206,10 +211,18 @@ impl Workspace {
             .map(|(drawn, label)| {
                 let id = format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm");
                 let text = crate::accounts::Text { drawn, label };
-                div()
-                    .flex_none()
-                    .px(scaled(14.))
-                    .child(self.ask_send(p, &id, text, model))
+                div().flex_none().px(scaled(14.)).child(self.ask_send(
+                    p,
+                    &id,
+                    text,
+                    model,
+                    self.thread_waiting_bot(panel),
+                ))
+            })
+            .or_else(|| {
+                let id = format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm");
+                let long = self.render_long_ask(p, &id)?;
+                Some(div().flex_none().px(scaled(14.)).child(long))
             });
         let composer = self
             .threads
@@ -243,27 +256,59 @@ impl Workspace {
             )
             .children(send_confirm)
             .children(
-                self.render_held(p)
+                self.render_identity(p)
                     .into_iter()
+                    .chain(self.render_held(p))
                     .chain(self.render_deletion(p))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
+            .children(self.render_who_reacted(panel))
+            .children(self.render_emoji_card(panel))
+            .children(self.render_links_card(panel, cx))
+            // One taller than the panel scrolls, as in a timeline.
+            .children(self.render_review(p, model, cx).map(|review| {
+                scrolled(
+                    format!("asked-{p}-scroll"),
+                    div().min_h_0(),
+                    div()
+                        .id(SharedString::from(format!("asked-{p}")))
+                        .flex()
+                        .flex_col()
+                        .px(scaled(14.))
+                        .child(review),
+                )
+            }))
             .children(self.render_emoji_picker(p, false))
+            .child(
+                // One taller than the panel scrolls, so its answers and the
+                // composer stay in reach.
+                scrolled(
+                    format!("thread-asked-{p}-scroll"),
+                    div().min_h_0(),
+                    div()
+                        .id(SharedString::from(format!("thread-asked-{p}")))
+                        .flex()
+                        .flex_col()
+                        .px(scaled(14.))
+                        .children(self.render_link_ask(p, false))
+                        .children(self.render_button_form(p, cx)),
+                ),
+            )
             .children(
                 // As wide as the composer they ask for.
-                self.render_link_ask(p, false)
+                self.render_rooms_question(p, THREAD_VIEW)
                     .into_iter()
-                    .chain(self.render_who_reacted(panel))
-                    .chain(self.render_emoji_card(panel))
-                    .chain(self.render_rooms_question(p, THREAD_VIEW))
                     .chain(self.render_paste_ask(THREAD_VIEW, panel))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
-            .children(if self.reads_only(panel) {
+            .children(if self.is_out_of(panel) {
+                self.render_put_out(THREAD_VIEW, panel)
+            } else if self.reads_only(panel) {
                 Some(self.render_read_only(THREAD_VIEW, p, account))
             } else {
                 composer
             })
+            .map(|d| self.takes_files(d, panel, cx))
             .into_any_element()
     }
 
@@ -312,7 +357,7 @@ impl Workspace {
             .threads
             .info(account, room, thread)
             .map(|(_, info)| *info);
-        let badge = info.map(|i| thread_rules::thread_badge(i.facts()));
+        let badge = info.map(|i| thread_rules::thread_badge(i.facts(model.room_mentions(room))));
         let subscription = info
             .map(|i| i.subscription)
             .filter(|s| thread_rules::subscription_offered(*s));
@@ -371,7 +416,7 @@ impl Workspace {
             .children(
                 badge
                     .filter(|b| wants_reading(*b))
-                    .map(|b| self.count_pill(b.count, b.mentions > 0)),
+                    .map(|b| self.unread_pill(b.count, b.mentions > 0, None)),
             );
         let id = |name: &str| format!("kyubi.panel.{THREAD_VIEW}.{p}.{name}");
         let press = |name: &str, which, label, action: &str| {
@@ -426,7 +471,9 @@ impl Workspace {
             .truncate()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colour)
-            .when(!named, |d| d.font_family(MONO).text_size(scaled(11.)))
+            .when(!named, |d| {
+                d.font_family(fonts::code()).text_size(scaled(11.))
+            })
             .child(if named {
                 crate::emoji::text(plain_name(&person.name))
             } else {
@@ -526,7 +573,7 @@ impl Workspace {
                 div()
                     .flex()
                     .justify_center()
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .child(self.strip_button(
                         format!("{}.more", self.threads_id(p)),
                         "Show older threads",
@@ -545,7 +592,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .px(scaled(12.))
-                    .py(scaled(8.))
+                    .py(spaced(8.))
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(text)
@@ -560,7 +607,7 @@ impl Workspace {
                         .aria_label(format!("Threads of {room_name}"))
                         .flex()
                         .flex_col()
-                        .pt(scaled(4.))
+                        .pt(spaced(4.))
                         .children(rows)
                         .children(more),
                 )
@@ -576,7 +623,7 @@ impl Workspace {
         let model = self.accounts.get(account)?;
         let count = self.shown_entries(p, account, room).len();
         let list = self.threads.list(account, room);
-        let badge = list.map(super::threads::ListData::room_badge);
+        let badge = list.map(|list| list.room_badge(self.room_mentions(account, room)));
         let filter = self.threads.filter(p);
         let filter_text = match filter {
             ThreadFilter::All => "Showing every thread",
@@ -674,7 +721,7 @@ impl Workspace {
                 .aria_toggled(true.into())
                 .pressable(id, |_, _, _| {})
                 .px(scaled(8.))
-                .py(scaled(3.))
+                .py(spaced(3.))
                 .rounded(RADIUS_CONTROL)
                 .text_size(scaled(12.))
                 .text_color(t.text)
@@ -698,7 +745,8 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
-        let badge = thread_rules::thread_badge(e.info.facts());
+        let setting = self.room_mentions(account, room);
+        let badge = thread_rules::thread_badge(e.info.facts(setting));
         let key = e.thread.0;
         let select = Box::new(actions::Select { thread: key });
         let (me, thread) = (cx.weak_entity(), e.thread);
@@ -714,15 +762,17 @@ impl Workspace {
             .gap(scaled(8.))
             .child(self.writer_name(&e.root).flex_1().text_size(scaled(12.5)))
             .children(labels::lately(e.last_activity).map(|time| {
-                div()
+                let drawn = div()
                     .flex_none()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(10.5))
                     .text_color(t.text_muted)
-                    .child(time)
+                    .child(time);
+                let at = Some(e.last_activity);
+                whole_time::timed(drawn, format!("{id}-time"), "Last message", at)
             }))
             .when(unread, |d| {
-                d.child(self.count_pill(badge.count, badge.mentions > 0))
+                d.child(self.unread_pill(badge.count, badge.mentions > 0, None))
             });
         let foot = div()
             .flex()
@@ -762,7 +812,7 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("thread-entry-{p}-{key}")))
             .role(Role::ListItem)
-            .aria_label(entry_label(e, open))
+            .aria_label(entry_label(e, setting, open))
             .aria_selected(selected)
             .when(
                 selected && held,
@@ -796,7 +846,7 @@ impl Workspace {
             .flex_none()
             .mx(scaled(6.))
             .px(scaled(6.))
-            .py(scaled(6.))
+            .py(spaced(6.))
             .flex()
             .flex_row()
             .gap(scaled(9.))
@@ -807,25 +857,11 @@ impl Workspace {
                 d.when(open, |d| d.bg(t.hover)).hover(|d| d.bg(t.hover))
             })
             .when(open, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(scaled(6.))
-                        .bottom(scaled(6.))
-                        .w(scaled(2.5))
-                        .rounded(RADIUS_CONTROL)
-                        .bg(t.accent),
-                )
+                d.child(account_edge(t.accent, 2.5, RoundEdge::CONTROL, || {
+                    format!("thread-entry-{p}-{key}-edge")
+                }))
             })
-            .child(self.person_avatar(
-                account,
-                room,
-                e.root.face,
-                &e.root.name,
-                ENTRY_AVATAR,
-                Some(Element::TimelineAvatars),
-            ))
+            .child(self.sender_face(account, room, e.root.face, &e.root.name, ENTRY_AVATAR))
             .child(
                 div()
                     .flex_1()

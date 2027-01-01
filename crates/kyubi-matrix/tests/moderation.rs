@@ -9,15 +9,22 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use kyubi_core::moderation::{Act, ActQuestion, EditRefusal, LevelRefusal, Refusal};
-use kyubi_matrix::account::moderation::{Answer, Batch, Failure, Pair, run_batch, stopper};
+use kyubi_matrix::account::actor::Busy;
+use kyubi_matrix::account::moderation::{
+    Answer, Batch, Failure, Moderation, ModerationCommand, Pair, Way, run_batch, stopper,
+};
+use kyubi_matrix::account::own_users::OwnUsers;
+use kyubi_matrix::account::reach::{OwnAsked, ReachStep, Reaches};
 use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelChange, LevelName, Question, RoomChange, RoomEdit, ServersEdit, run_edits,
 };
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
+use kyubi_matrix::account::steer::Turns;
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
@@ -35,6 +42,8 @@ const ROOM: &str = "!room:a.example";
 const ADA: &str = "@ada:a.example";
 const BEN: &str = "@ben:b.example";
 const CLEO: &str = "@cleo:c.example";
+/// The user of a mock server's client.
+const OWN: &str = "@example:localhost";
 const NEW: &str = "@new:d.example";
 
 /// The content of each state event, by room, type and key.
@@ -54,6 +63,8 @@ struct Held {
     refuses: Arc<Mutex<bool>>,
     /// Whether an act with a reason is refused.
     refuses_reasons: Arc<Mutex<bool>>,
+    /// Whether an act is done and its answer lost on the way.
+    loses_answers: Arc<Mutex<bool>>,
     /// As `pauses`, for the acts with a reason alone.
     pauses_reasons: Arc<Mutex<u32>>,
 }
@@ -84,7 +95,13 @@ impl Respond for Held {
             return match part(1) {
                 "state" => {
                     let key = (part(0).into(), part(2).into(), part(3).into());
+                    let whole = request.url.query() == Some("format=event");
                     match self.state.lock().expect("lock").get(&key) {
+                        Some(content) if whole => ok(json!({
+                            "type": part(2), "state_key": part(3), "content": content,
+                            "sender": OWN, "event_id": "$sent", "origin_server_ts": 1,
+                            "room_id": part(0),
+                        })),
                         Some(content) => ok(content.clone()),
                         None => ResponseTemplate::new(404)
                             .set_body_json(json!({"errcode": "M_NOT_FOUND", "error": "none"})),
@@ -127,7 +144,12 @@ impl Respond for Held {
             "" => "list".to_owned(),
             act => act.to_owned(),
         };
-        self.sent.lock().expect("lock").push((what, body));
+        self.sent.lock().expect("lock").push((what, body.clone()));
+        if *self.loses_answers.lock().expect("lock") {
+            let user = body["user_id"].as_str().unwrap_or_default();
+            self.set("m.room.member", user, json!({ "membership": "invite" }));
+            return ResponseTemplate::new(502);
+        }
         ok(json!({ "event_id": "$sent" }))
     }
 }
@@ -179,7 +201,10 @@ impl Held {
 }
 
 struct Fixture {
-    _server: MatrixMockServer,
+    server: MatrixMockServer,
+    /// The accounts kyubi holds.
+    own_users: OwnUsers,
+    reaches: Reaches,
     client: Client,
     keys: Keys,
     /// What says whether the room is read-only for the account (D350).
@@ -231,9 +256,13 @@ async fn fixture_with(more: impl FnOnce(&Held)) -> Fixture {
     }
     server.sync_room(&client, builder).await;
     let keys = Keys::default();
+    let acct = AcctId::new_random();
+    let own_users = OwnUsers::new();
     Fixture {
-        _server: server,
-        gate: ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None),
+        server,
+        gate: ReadOnly::new(client.clone(), keys.clone(), acct, None),
+        reaches: Reaches::new(acct, Some(own_users.profile("default")), keys.clone()),
+        own_users,
         client,
         keys,
         held,
@@ -262,12 +291,15 @@ impl Fixture {
                     room: self.room(),
                     user: self.user(user),
                     agreed: *agreed,
+                    own: None,
                 })
                 .collect(),
             reason: Reason::given(" spam "),
+            answers: false,
             pattern: false,
             yes: false,
             unshared: false,
+            ahead: Vec::new(),
         }
     }
 
@@ -277,7 +309,7 @@ impl Fixture {
         run_batch(
             &self.client,
             &self.keys,
-            &self.gate,
+            (&self.gate, &self.reaches),
             batch,
             dry,
             stop,
@@ -463,6 +495,50 @@ async fn somebody_let_in_meanwhile_is_not_turned_down() {
     assert_eq!(f.held.sent(), []);
 }
 
+/// An invitation to another account of the user, in whichever profile, is
+/// asked about first, also with `--yes` and in a dry run, and reaches no
+/// homeserver before (D821). The others of the batch go on, and the answer
+/// serves the pair it was given for.
+#[tokio::test]
+async fn an_account_of_the_users_own_is_asked_about_first() {
+    let f = fixture().await;
+    let user = UserId::parse(NEW).expect("user ID");
+    f.own_users.record(AcctId::new_random(), "another", &user);
+    let mut batch = f.batch(Act::Invite, &[(NEW, None)]);
+    batch.yes = true;
+    let requests = async || {
+        let all = f.server.server().received_requests().await;
+        all.unwrap_or_default().len()
+    };
+    let before = requests().await;
+    let mut asked = None;
+    for dry in [true, false] {
+        let answers = f.run(&batch, dry).await;
+        let [Answer::AsksOwn(own)] = answers[..] else {
+            unreachable!("asked about first: {answers:?}");
+        };
+        assert_eq!((own.user(), own.unread()), (f.user(NEW), false));
+        asked = Some(own);
+    }
+    assert_eq!(requests().await, before, "nobody is asked about them");
+
+    // The yes to a direct chat is none to an invitation, nor is another
+    // account's.
+    let acct = AcctId::new_random();
+    for other in [
+        OwnAsked::new(acct, f.user(NEW), ReachStep::Invite, false),
+        OwnAsked::new(acct, f.user(NEW), ReachStep::DirectChat, false),
+    ] {
+        batch.pairs[0].own = Some(other);
+        let answers = f.run(&batch, false).await;
+        assert!(matches!(answers[..], [Answer::AsksOwn(_)]), "{answers:?}");
+    }
+    assert_eq!(f.held.sent(), []);
+    batch.pairs[0].own = asked;
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
+    assert_eq!(f.held.sent().len(), 1);
+}
+
 /// One person is invited, or has a ban lifted, without a question. An
 /// invitation waits for a pause as every act does.
 #[tokio::test]
@@ -482,6 +558,25 @@ async fn an_invitation_and_a_lifted_ban_are_one_request_each() {
     let sent = f.held.sent();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, "unban");
+}
+
+/// An answer to a request lets in who still asks, and nobody who withdrew or
+/// was turned down meanwhile, whatever the list said (MO-24, B1413).
+#[tokio::test]
+async fn an_answer_lets_in_only_who_still_asks() {
+    let f = fixture().await;
+    let mut batch = f.batch(Act::Invite, &[(NEW, None)]);
+    batch.answers = true;
+    let gone = Answer::Refused(Refusal::NotAsking);
+    assert_eq!(f.run(&batch, false).await, [gone]);
+    f.held
+        .set("m.room.member", NEW, json!({ "membership": "leave" }));
+    assert_eq!(f.run(&batch, false).await, [gone]);
+    assert_eq!(f.held.sent(), []);
+    f.held
+        .set("m.room.member", NEW, json!({ "membership": "knock" }));
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
+    assert_eq!(f.held.sent().len(), 1);
 }
 
 /// In an encrypted room an invitation that shares the history says so when
@@ -511,6 +606,60 @@ async fn an_invitation_can_go_without_the_history() {
     *f.held.refuses.lock().expect("lock") = false;
     assert_eq!(f.run(&batch, false).await, [Answer::Done]);
     assert_eq!(f.held.sent().len(), 1);
+}
+
+/// Two commands that change the levels of one room at the same time take
+/// turns, and neither writes over what the other wrote (D681).
+#[tokio::test]
+async fn two_changes_of_levels_keep_each_other() {
+    let f = fixture().await;
+    let asked = f.asked(Act::SetLevel(25), &[BEN, CLEO]).await;
+    let (events, _heard) = mpsc::unbounded_channel();
+    let mut moderation = Moderation::new(
+        f.client.clone(),
+        AcctId::new_random(),
+        f.keys.clone(),
+        (f.gate.clone(), f.reaches.clone()),
+        events,
+        Busy::default(),
+        Turns::default(),
+    );
+    let mut runs = Vec::new();
+    for (user, agreed) in [(BEN, asked[0]), (CLEO, asked[1])] {
+        let (steers, stop) = stopper();
+        let (answers, heard) = mpsc::unbounded_channel();
+        let batch = f.batch(Act::SetLevel(25), &[(user, agreed)]);
+        moderation.command(ModerationCommand::Act {
+            batch,
+            stop,
+            answers,
+        });
+        runs.push((steers, heard));
+    }
+    for (_steers, heard) in &mut runs {
+        assert_eq!(heard.recv().await, Some((0, Answer::Done)));
+    }
+    let levels = f.held.get("m.room.power_levels");
+    let of = |user: &str| levels["users"][user].as_i64();
+    assert_eq!((of(BEN), of(CLEO)), (Some(25), Some(25)));
+}
+
+/// Where the answer to an invitation with the history was lost, the room
+/// says whether the person is invited.
+#[tokio::test]
+async fn an_invitation_whose_answer_was_lost_is_done() {
+    let f = fixture_with(|held| {
+        held.set(
+            "m.room.encryption",
+            "",
+            json!({ "algorithm": "m.megolm.v1.aes-sha2" }),
+        );
+    })
+    .await;
+    *f.held.loses_answers.lock().expect("lock") = true;
+    let mut batch = f.batch(Act::Invite, &[(NEW, None)]);
+    batch.reason = None;
+    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
 }
 
 /// The SDK's invitation, which shares the history, takes no reason. So the
@@ -579,7 +728,8 @@ async fn a_stop_sends_nothing_more() {
     let (answers, mut heard) = mpsc::unbounded_channel();
     let (stopper, stop) = stopper();
     stopper.stop();
-    run_batch(&f.client, &f.keys, &f.gate, &batch, false, stop, &answers).await;
+    let guards = (&f.gate, &f.reaches);
+    run_batch(&f.client, &f.keys, guards, &batch, false, stop, &answers).await;
     for at in 0..2 {
         assert_eq!(
             heard.recv().await,
@@ -587,6 +737,42 @@ async fn a_stop_sends_nothing_more() {
         );
     }
     assert_eq!(f.held.sent(), []);
+}
+
+/// While the user has a batch paused nothing is sent, and what they agreed
+/// to is judged again when it goes on: one of the two was let go meanwhile
+/// (D681). The view hears of each request that is on its way, and of the one
+/// the homeserver put off.
+#[tokio::test]
+async fn a_paused_batch_is_judged_again() {
+    let f = fixture().await;
+    let asked = f.asked(Act::Remove, &[BEN, CLEO]).await;
+    let batch = f.batch(Act::Remove, &[(BEN, asked[0]), (CLEO, asked[1])]);
+    let (answers, mut heard) = mpsc::unbounded_channel();
+    let (mut stopper, stop) = stopper();
+    let mut ways = stopper.ways().expect("asked for once");
+    stopper.hold();
+    let guards = (&f.gate, &f.reaches);
+    let run = run_batch(&f.client, &f.keys, guards, &batch, false, stop, &answers);
+    let ((), ()) = tokio::join!(run, async {
+        let quiet = tokio::time::timeout(Duration::from_millis(80), heard.recv());
+        assert!(quiet.await.is_err(), "it is paused");
+        assert_eq!(f.held.sent(), []);
+        f.held
+            .set("m.room.member", BEN, json!({ "membership": "leave" }));
+        *f.held.pauses.lock().expect("lock") = 1;
+        stopper.go_on();
+        assert_eq!(
+            heard.recv().await,
+            Some((0, Answer::Refused(Refusal::NotThere)))
+        );
+        assert_eq!(heard.recv().await, Some((1, Answer::Done)));
+    });
+    for way in [Way::Out, Way::PutOff, Way::Out] {
+        assert_eq!(ways.recv().await, Some((1, way)));
+    }
+    assert_eq!(ways.recv().await, None);
+    assert_eq!(f.held.sent().len(), 1);
 }
 
 /// In a room the user keeps read-only (D350) no act and no edit is sent,
@@ -748,6 +934,47 @@ async fn settings_are_one_request_each() {
     );
 }
 
+/// A topic is Markdown and is written in every form over what the event
+/// holds, a clear one has no form left, and one that could not be sent
+/// without showing what it hides is not sent (D950).
+#[tokio::test]
+async fn a_topic_is_written_in_every_form() {
+    const TOPIC: &str = "m.room.topic";
+    let f = fixture_with(|held| {
+        held.set(
+            TOPIC,
+            "",
+            json!({
+                "topic": "old",
+                "m.topic": { "m.text": [{ "body": "old" }] },
+                "org.unknown": "kept",
+            }),
+        );
+    })
+    .await;
+    let set = |topic: &str| RoomEdit::Topic(topic.to_owned());
+    assert_eq!(
+        f.edit(set(" *Tea* and trains\n"), None).await,
+        EditAnswer::Done
+    );
+    let written = json!({
+        "topic": "*Tea* and trains",
+        "m.topic": { "m.text": [
+            { "body": "<em>Tea</em> and trains", "mimetype": "text/html" },
+            { "body": "*Tea* and trains" },
+        ] },
+        "org.unknown": "kept",
+    });
+    assert_eq!(f.held.sent(), [(TOPIC.into(), written)]);
+    let hidden = format!("||{}||", "a word ".repeat(9_000));
+    assert_eq!(f.edit(set(&hidden), None).await, EditAnswer::SpoilerTooLong);
+    assert_eq!(f.held.sent(), []);
+    assert_eq!(f.edit(set(" "), None).await, EditAnswer::Done);
+    let sent = f.held.sent();
+    assert_eq!(sent[0].1["topic"], "");
+    assert_eq!(sent[0].1["m.topic"], json!({ "m.text": [{ "body": "" }] }));
+}
+
 /// A new join rule lets in the rooms the user was shown, and none that an
 /// earlier rule left behind unused. The rooms a restricted rule names
 /// already stay, and so does what else is in the event.
@@ -839,4 +1066,111 @@ async fn a_setting_is_compared_with_the_homeservers() {
         f.edit(RoomEdit::Encrypt, None).await,
         EditAnswer::Refused(EditRefusal::Unchanged)
     );
+}
+
+/// Turns the room's encryption on, with its state too, and has the
+/// homeserver ask `level` for encrypted state.
+fn sealed(held: &Held, level: u64) {
+    held.set(
+        "m.room.encryption",
+        "",
+        json!({
+            "algorithm": "m.megolm.v1.aes-sha2",
+            "io.element.msc4362.encrypt_state_events": true,
+        }),
+    );
+    held.set("m.room.name", "", json!({ "name": "The old den" }));
+    let mut levels = held.get("m.room.power_levels");
+    levels["events"]["m.room.encrypted"] = json!(level);
+    held.set("m.room.power_levels", "", levels);
+}
+
+/// In a room whose state is encrypted a name and a topic leave encrypted,
+/// under the type and key they are, and what a homeserver acts on leaves as
+/// it is (ST-5, D1092). The next change starts from the encrypted value.
+#[tokio::test]
+async fn a_name_leaves_encrypted_where_the_rooms_state_is() {
+    let f = fixture_with(|held| sealed(held, 50)).await;
+    f.server.mock_crypto_endpoints_preset().await;
+    for edit in [
+        RoomEdit::Name("The den".into()),
+        RoomEdit::Topic("Red foxes".into()),
+        RoomEdit::Name("The burrow".into()),
+    ] {
+        assert_eq!(f.edit(edit, None).await, EditAnswer::Done);
+        let sent = f.held.sent();
+        assert_eq!(sent.len(), 1);
+        for (kind, body) in sent {
+            assert_eq!(kind, "m.room.encrypted");
+            assert_eq!(body["algorithm"], "m.megolm.v1.aes-sha2");
+            let body = body.to_string();
+            // With their spaces: a short word alone turns up in a ciphertext
+            // by chance, which has none.
+            for said in ["The den", "Red foxes", "The burrow"] {
+                assert!(!body.contains(said), "{body}");
+            }
+        }
+    }
+    let state = f.held.state.lock().expect("lock").clone();
+    let sealed = state
+        .keys()
+        .filter(|(_, kind, _)| kind == "m.room.encrypted");
+    let sealed: Vec<_> = sealed.map(|(_, _, key)| key.as_str()).collect();
+    assert_eq!(sealed, ["m.room.name:", "m.room.topic:"]);
+    assert_eq!(f.held.get("m.room.name"), json!({ "name": "The old den" }));
+
+    let edit = f.edit(deny("bad.example"), None).await;
+    assert_eq!(edit, EditAnswer::Done);
+    let sent = f.held.sent();
+    assert_eq!(
+        sent.first().map(|(kind, _)| &**kind),
+        Some("m.room.server_acl")
+    );
+}
+
+/// There the homeserver asks for the level of encrypted events, whatever
+/// the room asks for a name.
+#[tokio::test]
+async fn an_encrypted_name_needs_the_level_of_encrypted_events() {
+    let f = fixture_with(|held| sealed(held, 60)).await;
+    let edit = f.edit(RoomEdit::Name("The den".into()), None).await;
+    assert_eq!(edit, EditAnswer::Refused(EditRefusal::Level(60)));
+    assert_eq!(f.held.sent(), []);
+}
+
+/// Nothing leaves for a change that was given up on while the SDK still made
+/// ready to encrypt it: it would undo a newer one.
+#[tokio::test]
+async fn an_encrypted_name_given_up_on_does_not_go_out_later() {
+    let f = fixture_with(|held| sealed(held, 50)).await;
+    f.server.mock_crypto_endpoints_preset().await;
+    let slow = ResponseTemplate::new(200)
+        .set_body_json(json!({ "chunk": f.held.members(ROOM) }))
+        .set_delay(Duration::from_millis(600));
+    Mock::given(path_regex("/members$"))
+        .respond_with(slow)
+        .with_priority(1)
+        .mount(f.server.server())
+        .await;
+    let edit = f.edit(RoomEdit::Name("The den".into()), None);
+    let given_up = tokio::time::timeout(Duration::from_millis(300), edit).await;
+    given_up.expect_err("the keys are not asked for yet");
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(f.held.sent(), []);
+
+    let edit = f.edit(RoomEdit::Name("The burrow".into()), None).await;
+    assert_eq!(edit, EditAnswer::Done);
+    assert_eq!(f.held.sent().len(), 1);
+}
+
+/// Whether a room's state is encrypted is asked of the homeserver too, whose
+/// syncs may be behind; what this account can't encrypt yet isn't sent.
+#[tokio::test]
+async fn a_name_is_not_sent_in_the_clear_before_a_sync_says_so() {
+    let megolm = json!({ "algorithm": "m.megolm.v1.aes-sha2" });
+    let f = fixture_with(|held| held.set("m.room.encryption", "", megolm)).await;
+    sealed(&f.held, 50);
+    let edit = f.edit(RoomEdit::Name("The den".into()), None).await;
+    assert_eq!(edit, EditAnswer::Failed(Failure::NotEncrypted));
+    assert_eq!(f.held.sent(), []);
 }

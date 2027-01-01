@@ -15,7 +15,7 @@ use kyubi_core::egress::Transport;
 use kyubi_core::gate::CoreGate;
 
 /// How far along the standards track a module's identifiers are. It
-/// documents what `features.<id>` defaults to (features-and-mscs.md, Flag
+/// documents what `labs.<id>` defaults to (features-and-mscs.md, Flag
 /// tier); the flag macro takes the default itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Maturity {

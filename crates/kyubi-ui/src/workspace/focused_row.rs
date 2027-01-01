@@ -81,7 +81,7 @@ impl Workspace {
     }
 
     /// The row selected in `at`.
-    fn selected_row_in(&self, at: MessagePanel) -> Option<RowKey> {
+    pub(super) fn selected_row_in(&self, at: MessagePanel) -> Option<RowKey> {
         match at.shows {
             Shows::Room => self.timeline_ui.get(&at.panel)?.selected,
             Shows::Thread(_) => self.threads.selected_row(at.panel),
@@ -120,11 +120,11 @@ impl Workspace {
         };
         let at = self
             .message_panel(panel)
-            .ok_or("Refused: the focused panel shows no messages")?;
+            .ok_or("Refused: go to a room first")?;
         let row = row
             .map(RowKey)
             .or_else(|| self.selected_row_in(at))
-            .ok_or("Refused: no message selected")?;
+            .ok_or("Refused: select a message first")?;
         let place = self
             .rows_of(at)
             .and_then(|rows| rows.iter().position(|r| r.key == row))
@@ -193,7 +193,8 @@ impl Workspace {
     }
 
     /// Forgets which rows' spoilers and `details` the panels that show
-    /// `shows` of (`account`, `room`) have opened: its timeline is opened
+    /// `shows` of (`account`, `room`) have opened, and which drawings they
+    /// show as code: its timeline is opened
     /// again, and a key may name another row there.
     pub(super) fn forget_revealed(&mut self, account: usize, room: RoomKey, shows: Shows) {
         for panel in self.layout.panels() {
@@ -203,6 +204,7 @@ impl Workspace {
             {
                 ui.spoilers.clear();
                 ui.details.clear();
+                ui.codes.clear();
             }
         }
     }

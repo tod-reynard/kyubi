@@ -96,6 +96,7 @@ use super::poll_start::{AnswerRef, ballot, parse_start};
 use super::rows::{ContentKind, Keys, RoomKey, RowContent, RowKey, TimelineRow, UserKey};
 use super::send_as::{SendAs, Target};
 use super::threads::ThreadKey;
+use crate::fault;
 use crate::log_events;
 
 /// The stable start type, which matrix-sdk-ui keeps as `Other`.
@@ -359,7 +360,7 @@ pub enum PollError {
     #[error("the send was not checked")]
     NoPermit,
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 
@@ -1467,11 +1468,12 @@ impl std::fmt::Debug for Polls {
 }
 
 fn logged(command: &'static str, result: Result<(), PollError>) -> Result<(), PollError> {
-    tracing::info!(
+    log_events::ended!(
+        result.is_ok(), info | warn,
         name: log_events::ACCOUNT_POLL_SENT,
         command,
         ok = result.is_ok(),
-        reason = result.as_ref().err().map_or("", PollError::reason),
+        reason = result.as_ref().err().map_or("", PollError::reason)
     );
     result
 }
@@ -1556,7 +1558,10 @@ async fn create(
         .send(content)
         .await
         .map(|_handle| ())
-        .map_err(|_refused| PollError::Queue)
+        .map_err(|error| {
+            fault::failed("poll_send", &error);
+            PollError::Queue
+        })
 }
 
 /// Queues a response through the room's send queue, under the send-as
@@ -1580,7 +1585,10 @@ async fn respond(
         .send(content)
         .await
         .map(|handle| handle.transaction_id().to_owned())
-        .map_err(|_refused| PollError::Queue)
+        .map_err(|error| {
+            fault::failed("poll_send", &error);
+            PollError::Queue
+        })
 }
 
 /// Queues an end event through the room's send queue, under the send-as
@@ -1606,7 +1614,10 @@ async fn end(
         .send(content)
         .await
         .map(|_handle| ())
-        .map_err(|_refused| PollError::Queue)
+        .map_err(|error| {
+            fault::failed("poll_send", &error);
+            PollError::Queue
+        })
 }
 
 /// What a task of the aggregator's ends with.
@@ -1722,7 +1733,12 @@ impl Aggregator {
     async fn outcome(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::Ended { run, ok, pages } => {
-                tracing::info!(name: log_events::ACCOUNT_POLL_BACKFILLED, ok, pages);
+                log_events::ended!(
+                    ok, debug | warn,
+                    name: log_events::ACCOUNT_POLL_BACKFILLED,
+                    ok,
+                    pages
+                );
                 // A fresh seed for this one call (D11, PL-21).
                 let seed = fresh_seed();
                 // Read before the lock is taken, as for a live event. A room
@@ -1778,7 +1794,7 @@ impl Aggregator {
 
     /// Starts the back-fill `run` names.
     fn start(&mut self, run: Run, asked: Asked) {
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_POLL_BACKFILL_ASKED,
             by = asked.name(),
             run = run.run,
@@ -1790,7 +1806,7 @@ impl Aggregator {
 
     /// Arms one timer for a wait the core gave the back-fill `run`.
     fn arm(&mut self, run: &Run, wait: RetryWait) {
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_POLL_BACKFILL_WAITING,
             secs = wait.secs,
             failure = wait.failure,
@@ -1812,7 +1828,7 @@ impl Aggregator {
     /// Arms one timer for a wait the core gave the poll of the back-fill
     /// `run` when sync came back.
     fn arm_return(&mut self, run: Run, wait: ReturnWait) {
-        tracing::info!(name: log_events::ACCOUNT_POLL_RETURN_WAITING, secs = wait.secs);
+        tracing::debug!(name: log_events::ACCOUNT_POLL_RETURN_WAITING, secs = wait.secs);
         let waits = Arc::clone(&self.waits);
         let room = run.room.clone();
         let task = async move {

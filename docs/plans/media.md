@@ -143,7 +143,11 @@ draws a neutral tile with the file's type and size, and asks
    click too, except that an image known to be within 8 MiB is fetched
    in place of a thumbnail that is not
    ([verification.md §82](../verification.md#82-image-previews));
-3. the full file only for the media viewer.
+3. the full file only for the media viewer;
+4. for a drawing, that is an image that says it is `image/svg+xml`, the
+   drawing itself, encrypted or not and whatever thumbnail there is, up
+   to 1 MiB, and nothing above that, clicked or not
+   ([D931](../architecture.md#decision-records)).
 
 The actor decodes in `kyubi-media` on tokio's blocking pool (as
 `avatar_png` does for avatars), under `image::Limits` (maximum width,
@@ -153,7 +157,9 @@ pixels. The window keeps a decoded-thumbnail cache per window with a
 byte budget, least recently drawn first out, and drops a panel's images
 when it closes (settling Q59 on the way). Animated GIF and WebP draw
 their first frame and play while the row is selected or hovered, as
-Nheko's "animate on hover"; a setting may make them always play.
+Nheko's "animate on hover"; a setting may make them always play. *Built
+2026-12-26, with APNG beside them
+([D750 to D752](../architecture.md#decision-records)).*
 
 **Remote servers.** `own_server` comes from the item's `mxc://` server
 name (`own_media_server`), so `privacy.media.autoload_other_servers`
@@ -365,7 +371,7 @@ plan contacts a third party.
 - **Q355.** Preview sizes and limits: the largest encrypted file kyubi
   downloads whole to make a preview without a click, the decode limits,
   the per-window image budget, and whether animations play on hover or
-  always.
+  always (answered 2026-12-23, D750).
 
 ## Work
 

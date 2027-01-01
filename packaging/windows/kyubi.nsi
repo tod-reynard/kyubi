@@ -78,6 +78,8 @@ VIAddVersionKey "LegalCopyright" "The Kyubi contributors, GPL-3.0-or-later"
 ; Each file of the program, once.
 !macro EachFile DO
   !insertmacro ${DO} "kyubi.exe"
+  !insertmacro ${DO} "kyubi-decoder.exe"
+  !insertmacro ${DO} "kyubi-player.exe"
   !insertmacro ${DO} "kyubi-tor.exe"
   !insertmacro ${DO} "commit"
   !insertmacro ${DO} "kyubi.png"
@@ -89,11 +91,40 @@ VIAddVersionKey "LegalCopyright" "The Kyubi contributors, GPL-3.0-or-later"
 !macro DeleteOfAppInstall
   Delete "$INSTDIR\SHA256SUMS"
   Delete "$INSTDIR\kyubi.pdb"
+  Delete "$INSTDIR\kyubi_decoder.pdb"
+  Delete "$INSTDIR\kyubi_player.pdb"
   Delete "$INSTDIR\kyubi_tor.pdb"
   ; It knows this one directory. Elsewhere such names are the user's own.
   ${If} $INSTDIR == "$LOCALAPPDATA\Programs\Kyubi"
     RMDir /r "$INSTDIR\previous"
     RMDir /r "$INSTDIR\old"
+  ${EndIf}
+!macroend
+
+; A key that says what opens a kind of link, where that is the program
+; removed here. Kyubi writes them itself, where its settings say so (D712,
+; crates/kyubi/src/links/windows.rs); another program's stay.
+!macro DeleteLinkClass CLASS
+  ReadRegStr $R0 HKCU "Software\Classes\${CLASS}\shell\open\command" ""
+  StrCpy $R1 '"$INSTDIR\kyubi.exe" '
+  StrLen $R2 $R1
+  StrCpy $R0 $R0 $R2
+  ${If} $R0 == $R1
+    DeleteRegKey HKCU "Software\Classes\${CLASS}"
+    StrCpy $R3 1
+  ${EndIf}
+!macroend
+
+!macro DeleteLinkTypes
+  !insertmacro DeleteLinkClass "matrix"
+  !insertmacro DeleteLinkClass "kyubi"
+  StrCpy $R3 0
+  !insertmacro DeleteLinkClass "Kyubi.Link"
+  ; These two lead to Kyubi.Link and hold no path of their own.
+  ${If} $R3 == 1
+    DeleteRegValue HKCU "Software\RegisteredApplications" "Kyubi"
+    DeleteRegKey HKCU "Software\Kyubi\Capabilities"
+    DeleteRegKey /ifempty HKCU "Software\Kyubi"
   ${EndIf}
 !macroend
 
@@ -105,6 +136,8 @@ VIAddVersionKey "LegalCopyright" "The Kyubi contributors, GPL-3.0-or-later"
     again:
     StrCpy $R0 0
     !insertmacro CheckFree "kyubi.exe"
+    !insertmacro CheckFree "kyubi-decoder.exe"
+    !insertmacro CheckFree "kyubi-player.exe"
     !insertmacro CheckFree "kyubi-tor.exe"
     ${If} $R0 == 0
       Return
@@ -247,4 +280,5 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Kyubi.lnk"
   DeleteRegKey HKCU "${APP_ID_KEY}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  !insertmacro DeleteLinkTypes
 SectionEnd

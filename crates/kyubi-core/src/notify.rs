@@ -2130,4 +2130,30 @@ pub proof fn lemma_nt19_only_a_process_that_chose_to_post_delivers(
 {
 }
 
+/// NT-31. Whether a notification that is decided is handed to the desktop.
+pub closed spec fn spec_handed_over(merges: bool, replaces: bool, same: bool) -> bool {
+    !merges || replaces && !same
+}
+
+/// Decides whether a notification that [`decide_notification`] answers is
+/// handed to the desktop, so that a message pops up once. `merges` is whether
+/// one was shown for its event, `replaces` whether the desktop puts a later one
+/// in the place of an earlier one, and `same` whether it says what the shown
+/// one does beside the accounts.
+///
+/// NT-31: the first for an event always; a later one only where it takes the
+/// place of the shown one and says something else, as where another account's
+/// settings let it say less. The function has no precondition and never
+/// panics.
+pub fn handed_over(merges: bool, replaces: bool, same: bool) -> (out: bool)
+    ensures
+        out == spec_handed_over(merges, replaces, same),
+        !merges ==> out,
+        merges && !replaces ==> !out,
+        merges && same ==> !out,
+        merges && replaces && !same ==> out,
+{
+    !merges || replaces && !same
+}
+
 } // verus!

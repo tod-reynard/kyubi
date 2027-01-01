@@ -2037,6 +2037,7 @@ pub proof fn lemma_at37_no_listed_extension_is_interpreted(mime: Option<MimeKey>
 /// for what was sniffed, the saved name has that extension, as it was
 /// written, and nothing after it; where the name begins with a full stop, it
 /// is the cut name and the type's own extension after it (AT-36).
+#[verifier::spinoff_prover]
 pub proof fn lemma_at38_a_cut_keeps_the_extension(sniffed: Sniffed, offered: Seq<char>)
     ensures
         ({
@@ -2076,13 +2077,27 @@ pub proof fn lemma_at38_a_cut_keeps_the_extension(sniffed: Sniffed, offered: Seq
         lemma_cut_front(cleaned);
         lemma_unreserved_front(cut);
         assert(cut.subrange(0, cut.len() as int) =~= cut);
-        // A `_` before a name leaves its extension as it is.
-        lemma_last_dot(cut);
-        let at = spec_last_dot(cut)->0;
-        assert(cut =~= (cut.subrange(0, at) + seq!['.']) + ext);
-        lemma_ext(seq!['_'] + cut.subrange(0, at), ext);
-        assert(seq!['_'] + cut =~= ((seq!['_'] + cut.subrange(0, at)) + seq!['.']) + ext);
+        lemma_unreserved_extension(cut);
     }
+}
+
+/// A `_` before a name leaves its extension as it is.
+proof fn lemma_unreserved_extension(name: Seq<char>)
+    requires
+        0 < spec_name_extension(name).len(),
+    ensures
+        spec_name_extension(spec_unreserved(name)) == spec_name_extension(name),
+{
+    hide(spec_reserved);
+    let ext = spec_name_extension(name);
+    lemma_last_dot(name);
+    let at = spec_last_dot(name)->0;
+    assert(name =~= (name.subrange(0, at) + seq!['.']) + ext);
+    assert forall|k: int| 0 <= k < ext.len() implies #[trigger] ext[k] != '.' by {
+        assert(ext[k] == name[at + 1 + k]);
+    }
+    lemma_ext(seq!['_'] + name.subrange(0, at), ext);
+    assert(seq!['_'] + name =~= ((seq!['_'] + name.subrange(0, at)) + seq!['.']) + ext);
 }
 
 /// AT-19. No saved name is one the shell interprets, whatever was sniffed
@@ -5074,6 +5089,7 @@ proof fn lemma_neutral(sniffed: Sniffed)
 
 /// The characters of a cut name are characters of the name: when every
 /// character of the name stays, every one of the cut name does.
+#[verifier::spinoff_prover]
 proof fn lemma_cut_chars(name: Seq<char>)
     requires
         forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]),

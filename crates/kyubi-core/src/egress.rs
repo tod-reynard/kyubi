@@ -22,7 +22,7 @@
 //!
 //! The submodule `link` holds the section's "Link actions", properties LA-1
 //! to LA-7: [`link_action`] says what a click on a link does. The submodule
-//! `open` holds LA-8 to LA-11: [`link_opens`] says what a Matrix link
+//! `open` holds LA-8 to LA-12: [`link_opens`] says what a Matrix link
 //! opens, and [`link_action_for`] what a click does in a panel whose
 //! network policy the shell may not know.
 //!
@@ -36,7 +36,7 @@
 //! [`own_media_server`] whether an item's server is the account's own.
 //!
 //! The submodule `preview` holds a component of its own, 82, "Image
-//! previews", properties PI-1 to PI-9: [`preview_fetch`] says which file an
+//! previews", properties PI-1 to PI-10: [`preview_fetch`] says which file an
 //! image message's preview is made from, [`preview_limit`] how large that
 //! file may be, and [`preview_over`] what the preview is when it is larger.
 use vstd::prelude::*;
@@ -52,12 +52,20 @@ mod slots;
 pub use ice::{IceUri, ice_keeps, ice_kept};
 pub use link::{LinkAction, LinkFacts, LinkModel, link_action};
 #[cfg(verus_only)]
+pub(crate) use link::{file, ftp, lemma_la5_words_are_their_ascii_bytes, magnet, mailto};
+pub(crate) use link::{is_file, is_ftp, is_magnet, is_mailto};
+#[cfg(verus_only)]
 pub use link::{
     lemma_la6_confirm_agrees_with_the_route, lemma_la7_the_answer_is_a_function_of_the_link,
     spec_link_action,
 };
-pub use media::{MediaItem, MediaKind, media_loads, own_media_server, preview_requested};
-pub use open::{HeldRoom, LinkOpens, PanelPolicy, link_action_for, link_opens};
+pub use media::{
+    LinkLookUp, MediaItem, MediaKind, link_looked_up, media_loads, own_media_server,
+    preview_requested,
+};
+pub use open::{
+    HeldRoom, LinkOpens, LinkShows, PanelPolicy, link_action_for, link_opens, link_shows,
+};
 pub use preview::{
     PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES, PreviewFetch, PreviewFile, PreviewImage, PreviewOver,
     SenderThumbnail, preview_fetch, preview_limit, preview_over,

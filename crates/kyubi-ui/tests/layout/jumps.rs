@@ -370,7 +370,7 @@ impl Walk {
         }
     }
 
-    /// The centre's groups, the one looked at last first.
+    /// The centre's groups that were looked at, the last one first.
     fn centre(&self, layout: &Layout) -> Vec<NodeId> {
         self.recent
             .iter()
@@ -529,7 +529,11 @@ fn check_jump(layout: &mut Layout, walk: &mut Walk, back: bool) {
             .position(|p| layout.is_preview(*p))?;
         Some((*g, at))
     });
-    let (last, (last_shows, active)) = (centre[0], shown(layout, centre[0]));
+    // Nobody has looked at the empty group that takes the place of a centre
+    // whose last panel went to a dock with the focus.
+    let last = centre.first().copied();
+    let last = last.unwrap_or_else(|| layout.reading_order(Region::Centre)[0]);
+    let (last_shows, active) = shown(layout, last);
 
     let there = layout.jump(back).unwrap().unwrap();
     walk.at = entry + 1;

@@ -47,7 +47,9 @@ use gpui::{
     SharedString, Stateful, Styled, Toggled, Window, div, prelude::*,
 };
 use gpui_base::input::InputState;
-use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
+use kyubi_core::knocking::{WayIn, way_in};
+use kyubi_core::layout::{AcctRef, PanelAccounts, PanelFacts, PanelId, PanelRole};
+use kyubi_core::membership::JoinRule as CoreRule;
 use kyubi_core::navigator::Step;
 use kyubi_core::room_list::Membership as CoreMembership;
 use kyubi_core::space::{
@@ -59,14 +61,16 @@ use kyubi_core::space::{
 use kyubi_feature_api::actions::ActionEntry;
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{Command, Tab};
+use kyubi_matrix::account::knocking::Place;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::{
-    ChildPreview, HierarchyError, HierarchyUpdate, LeaveRoom, Membership, Paging, SpaceChild,
-    SpaceRef, SpaceTarget, join_reply, space_reply,
+    ChildPreview, HierarchyError, HierarchyUpdate, JoinRule, LeaveRoom, Membership, Paging,
+    SpaceChild, SpaceRef, SpaceTarget, join_reply, space_reply,
 };
 use kyubi_matrix::reason::Reason;
 
 use super::key_tip::key_cap;
+use super::knocking::{From, Wish};
 use super::questions::Answer;
 use super::reason_field::{chars, reason_field, typed};
 use super::space_edit::{EditKind, EditUi};
@@ -74,13 +78,14 @@ use super::space_rows::{BrowserRow, dotted, members_text, standing};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_view::click_all;
+use super::typed_in::Stand;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::scroll::scrolled;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// What the box says that writes the room's `m.space.parent` (D81).
@@ -88,6 +93,20 @@ const HOME_SPACE: &str = "Also make this space the room's home space";
 
 /// The ID of the module whose resolution enables the view.
 pub(super) const MODULE: &str = "spaces";
+
+/// A child's join rule as the core names it; `None` where the homeserver
+/// gave none that is known.
+pub(super) const fn core_rule(rule: JoinRule) -> Option<CoreRule> {
+    match rule {
+        JoinRule::Public => Some(CoreRule::Public),
+        JoinRule::Invite => Some(CoreRule::Invite),
+        JoinRule::Knock => Some(CoreRule::Knock),
+        JoinRule::Restricted => Some(CoreRule::Restricted),
+        JoinRule::KnockRestricted => Some(CoreRule::KnockRestricted),
+        JoinRule::Private => Some(CoreRule::Private),
+        JoinRule::Other => None,
+    }
+}
 
 /// A child's membership as the core names it (SH-15): the variant of the
 /// same name, and none for a room the account's client does not hold.
@@ -100,6 +119,15 @@ pub(super) const fn core_membership(membership: Membership) -> Option<CoreMember
         Membership::Banned => Some(CoreMembership::Banned),
         Membership::None => None,
     }
+}
+
+/// How the browser's account gets into `child`, before anything is tried.
+pub(super) fn way_of(child: &SpaceChild) -> WayIn {
+    way_in(
+        core_rule(child.join_rule),
+        core_membership(child.membership),
+        false,
+    )
 }
 
 /// The browser's absolute selects (D25): what selecting a row or a room of
@@ -353,6 +381,15 @@ impl LeaveUi {
             .map(|(r, _)| r.room)
             .collect()
     }
+}
+
+/// The button that opens the room's messages (D730).
+fn read_first() -> Answer {
+    Answer::plain(
+        "read",
+        "Read messages".to_owned(),
+        super::room_preview::actions::Open,
+    )
 }
 
 impl BrowserUi {
@@ -730,9 +767,9 @@ impl Workspace {
                 }
                 Ok(())
             }
-            (HostRequest::JoinSpaceChild, Some(context)) => self.browser_join(context, cx),
+            (HostRequest::JoinSpaceChild, Some(context)) => self.browser_join(context, window, cx),
             (HostRequest::ConfirmJoinSpaceChild, Some(context)) => {
-                self.browser_confirm_join(context, cx)
+                self.browser_confirm_join(context, window, cx)
             }
             (HostRequest::CancelJoinSpaceChild, Some(context)) => {
                 self.browser_cancel_join(context, cx);
@@ -839,10 +876,7 @@ impl Workspace {
             _ => None,
         };
         let Some((account, space)) = target else {
-            self.refuse(
-                "Refused: choose a space tab in the navigator, or a subspace in a space browser",
-                cx,
-            );
+            self.refuse("Refused: choose a space in the room list first", cx);
             return Err(HostError::NothingSelected);
         };
         self.open_browser(panel, account, space, window, cx)
@@ -850,7 +884,7 @@ impl Workspace {
 
     /// Opens, or focuses, the browser of (`account`, `space`) from `from`,
     /// and loads its first page through that account.
-    fn open_browser(
+    pub(super) fn open_browser(
         &mut self,
         from: PanelId,
         account: usize,
@@ -898,7 +932,7 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_like_a_room(from, facts, window, cx);
         if fresh {
             self.start_browser(context, SpaceTarget::Room(space), cx);
         }
@@ -1065,7 +1099,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         if let Some(ui) = self.browsers.get_mut(&context) {
@@ -1129,7 +1163,7 @@ impl Workspace {
             .command(Command::PageHierarchy { browser, permit })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         if let Some(expansion) = self
@@ -1156,7 +1190,7 @@ impl Workspace {
             return Err(HostError::NotHere);
         };
         let Some(selected) = ui.selected() else {
-            self.refuse("Refused: no room selected", cx);
+            self.refuse("Refused: select a room first", cx);
             return Err(HostError::NothingSelected);
         };
         // What `Expand` does on the row is the core's answer (SH-13).
@@ -1190,7 +1224,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         self.next_context += 2;
@@ -1213,7 +1247,7 @@ impl Workspace {
             return Err(HostError::NotHere);
         };
         let Some(selected) = ui.selected() else {
-            self.refuse("Refused: no room selected", cx);
+            self.refuse("Refused: select a room first", cx);
             return Err(HostError::NothingSelected);
         };
         // What `Collapse` on the row drops, and whether the selection
@@ -1367,11 +1401,11 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let PanelKind::SpaceBrowser(context) = self.panel_kind(self.layout.focused_panel()) else {
-            self.refuse("Refused: the focused panel is no space browser", cx);
+            self.refuse("Refused: go to a space's list of rooms first", cx);
             return false;
         };
         let Some(leaving) = self.browsers.get(&context).map(|ui| ui.leave.is_some()) else {
-            self.refuse("Refused: the focused panel is no space browser", cx);
+            self.refuse("Refused: go to a space's list of rooms first", cx);
             return false;
         };
         if leaving {
@@ -1412,7 +1446,7 @@ impl Workspace {
     /// as `j` and `k` move through its rooms. It chooses nothing.
     pub(super) fn browser_select_leave_room(&mut self, room: u64, cx: &mut Context<'_, Self>) {
         let PanelKind::SpaceBrowser(context) = self.panel_kind(self.layout.focused_panel()) else {
-            self.refuse("Refused: the focused panel is no space browser", cx);
+            self.refuse("Refused: go to a space's list of rooms first", cx);
             return;
         };
         let at = self.browsers.get(&context).and_then(|ui| {
@@ -1479,16 +1513,16 @@ impl Workspace {
                 self.open_browser(from, account, child.room, window, cx)
             }
             (OpenAnswer::Timeline, Some((account, child))) => {
-                self.open_room(account, child.room, OpenKind::Target, window, cx);
+                self.show_room(account, child.room, window, cx);
                 Ok(())
             }
             (OpenAnswer::AskJoin, Some((_, child))) => {
-                self.ask_join(context, child.room, cx);
+                self.ask_join(context, &child, window, cx);
                 Ok(())
             }
             // The core answers `NothingSelected` exactly when no row is.
             (OpenAnswer::NothingSelected, _) | (_, None) => {
-                self.refuse("Refused: no room selected", cx);
+                self.refuse("Refused: select a room first", cx);
                 Err(HostError::NothingSelected)
             }
         }
@@ -1497,11 +1531,16 @@ impl Workspace {
     /// `spaces::Join`: does what the core's `join_answer` says (SH-15):
     /// asks before joining, showing the account, and refuses a room the
     /// account has joined.
-    fn browser_join(&mut self, context: u64, cx: &mut Context<'_, Self>) -> Result<(), HostError> {
+    fn browser_join(
+        &mut self,
+        context: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
         let (found, selected) = self.selected_child(context);
         match (join_answer(selected), found) {
             (JoinAnswer::AskJoin, Some((_, child))) => {
-                self.ask_join(context, child.room, cx);
+                self.ask_join(context, &child, window, cx);
                 Ok(())
             }
             (JoinAnswer::AlreadyJoined, Some(_)) => {
@@ -1510,19 +1549,80 @@ impl Workspace {
             }
             // The core answers `NothingSelected` exactly when no row is.
             (JoinAnswer::NothingSelected, _) | (_, None) => {
-                self.refuse("Refused: no room selected", cx);
+                self.refuse("Refused: select a room first", cx);
                 Err(HostError::NothingSelected)
             }
         }
     }
 
-    fn ask_join(&mut self, context: u64, room: RoomKey, cx: &mut Context<'_, Self>) {
+    /// Asks before `child` is joined; for one that lets people in on request
+    /// alone, before that request (D740). A request that waits already is
+    /// shown.
+    fn ask_join(
+        &mut self,
+        context: u64,
+        child: &SpaceChild,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let room = child.room;
+        let Some(ui) = self.browsers.get(&context) else {
+            return;
+        };
+        let (account, list) = (ui.account, ui.list_of(room));
+        match way_of(child) {
+            WayIn::Ask => {
+                return self.knock_child(context, account, (room, list), None, window, cx);
+            }
+            WayIn::Waiting => {
+                return self.show_room(account, room, window, cx);
+            }
+            WayIn::Barred => {
+                return self.refuse("Refused: this account is banned from the room", cx);
+            }
+            WayIn::Open | WayIn::Invitation | WayIn::Join | WayIn::Closed => {}
+        }
         if let Some(ui) = self.browsers.get_mut(&context) {
             ui.confirm = Some(room);
         }
         self.status = None;
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Asks to join child `room` that `list` holds, from the browser
+    /// `context`.
+    fn knock_child(
+        &mut self,
+        context: u64,
+        account: usize,
+        (room, list): (RoomKey, HeldBy),
+        // Where the user was when they pressed Join, if a join was refused.
+        refused: Option<Stand>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let browser = match list {
+            HeldBy::Own => context,
+            HeldBy::Expansion(number) => number,
+            HeldBy::Nothing => {
+                return self.refuse("Refused: the room is no longer listed", cx);
+            }
+        };
+        let Some(panel) = self.browser_panel(context) else {
+            return;
+        };
+        let wish = Wish {
+            panel: panel.raw(),
+            account,
+            place: Place::Child { browser, room },
+            join_refused: refused.is_some(),
+            reason: String::new(),
+            from: From::Panel(Box::new(
+                refused.unwrap_or_else(|| self.stand(panel, window, cx)),
+            )),
+        };
+        self.ask_to_knock(wish, window, cx);
     }
 
     /// `spaces::CancelJoin`.
@@ -1539,6 +1639,7 @@ impl Workspace {
     fn browser_confirm_join(
         &mut self,
         context: u64,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
         let Some((account, room, list)) = self.browsers.get_mut(&context).and_then(|ui| {
@@ -1571,20 +1672,26 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         self.data_revision += 1;
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        let stand = self
+            .browser_panel(context)
+            .map(|p| self.stand(p, window, cx));
+        cx.spawn_in(window, async move |this, cx| {
             let outcome = joined.await;
-            let _updated = this.update(cx, |this, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 // A join is no edit: success is a notice, and a failure
                 // the status line's refusal.
-                if matches!(outcome, Ok(Ok(()))) {
-                    this.notice = Some("Joined".into());
-                } else {
-                    this.status = Some(StatusLine::failed("Join failed"));
+                match outcome {
+                    Ok(Ok(())) => this.notice = Some("Joined".into()),
+                    // It may be a room that takes requests to join.
+                    Ok(Err(HierarchyError::Forbidden)) if stand.is_some() => {
+                        this.knock_child(context, account, (room, list), stand, window, cx);
+                    }
+                    _ => this.status = Some(StatusLine::failed("Join failed")),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1592,6 +1699,23 @@ impl Workspace {
         })
         .detach();
         Ok(())
+    }
+
+    /// The room of browser `context` that is asked about, or whose summary
+    /// it shows, or else the selected one, with the browser's account and
+    /// the number of the list that holds it.
+    pub(super) fn browser_room(&self, context: u64) -> Option<(usize, u64, RoomKey)> {
+        let ui = self.browsers.get(&context)?;
+        let room = ui
+            .confirm
+            .or_else(|| ui.preview.as_ref().map(|preview| preview.room))
+            .or_else(|| ui.selected().map(|s| s.child.room))?;
+        let browser = match ui.list_of(room) {
+            HeldBy::Own => context,
+            HeldBy::Expansion(number) => number,
+            HeldBy::Nothing => return None,
+        };
+        Some((ui.account, browser, room))
     }
 
     /// `spaces::Preview`: asks the browser's own account for a summary of
@@ -1606,7 +1730,7 @@ impl Workspace {
             .get(&context)
             .and_then(|ui| ui.selected().map(|s| (ui.account, s.child.room, s.list)))
         else {
-            self.refuse("Refused: no room selected", cx);
+            self.refuse("Refused: select a room first", cx);
             return Err(HostError::NothingSelected);
         };
         let Some(model) = self.accounts.get(account) else {
@@ -1622,7 +1746,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         if let Some(ui) = self.browsers.get_mut(&context) {
@@ -1703,7 +1827,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         let panel = [self.layout.focused_panel()]
@@ -1822,7 +1946,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         cx.spawn(async move |this, cx| {
@@ -1947,7 +2071,7 @@ impl Workspace {
                 expanded: Vec::new(),
             },
         );
-        self.edit(window, cx, |l| l.replace_context(panel, facts));
+        self.edited_in_place(panel, window, cx, |l| l.replace_context(panel, facts));
         if self.revision == before {
             self.browsers.remove(&new_context);
             return Err(HostError::NotHere);
@@ -2251,6 +2375,7 @@ impl Workspace {
                 let id = format!("{base}.confirm");
                 let answers = vec![
                     Answer::module("join", "Join", true, "spaces::ConfirmJoin", cx),
+                    Some(read_first()),
                     Answer::module("cancel", "Cancel", false, "spaces::CancelJoin", cx),
                 ];
                 self.question(
@@ -2274,6 +2399,7 @@ impl Workspace {
             let title = s.name.clone().unwrap_or_else(|| "Unnamed room".to_owned());
             let id = format!("{base}.preview");
             let close = Answer::module("close", "Close", false, "spaces::ClosePreview", cx);
+            let answers = [Some(read_first()), close];
             self.question(
                 Role::Group,
                 &id,
@@ -2286,7 +2412,7 @@ impl Workspace {
             )
             .child(self.question_note(text))
             .children(s.topic.clone().map(crate::emoji::text))
-            .child(self.answers(p, &id, close.into_iter().collect(), &[]))
+            .child(self.answers(p, &id, answers.into_iter().flatten().collect(), &[]))
         });
         let leaving = leave.map(|(loading, rooms, chosen, cursor, places)| {
             let size = rooms.len();
@@ -2322,7 +2448,7 @@ impl Workspace {
                         .pressable(format!("{base}.leave.{k}"), click_all(p, press))
                         .cursor_pointer()
                         .px(scaled(6.))
-                        .py(scaled(3.))
+                        .py(spaced(3.))
                         .rounded(RADIUS_CONTROL)
                         .flex()
                         .flex_row()
@@ -2440,7 +2566,7 @@ impl Workspace {
                         .aria_label(format!("Rooms of {space_name}, as {label}"))
                         .flex()
                         .flex_col()
-                        .py(scaled(6.))
+                        .py(spaced(6.))
                         .children(entries),
                 )
                 .follow(Some(selection)),
@@ -2453,7 +2579,7 @@ impl Workspace {
                         div()
                             .flex_none()
                             .px(scaled(12.))
-                            .pb(scaled(8.))
+                            .pb(spaced(8.))
                             .child(asked)
                     }),
             )
@@ -2467,7 +2593,7 @@ impl Workspace {
                     .text_size(scaled(12.))
                     .flex_none()
                     .px(scaled(12.))
-                    .when(more.is_some() || !footer.is_empty(), |d| d.pb(scaled(8.)))
+                    .when(more.is_some() || !footer.is_empty(), |d| d.pb(spaced(8.)))
                     .flex()
                     .flex_row()
                     .items_center()

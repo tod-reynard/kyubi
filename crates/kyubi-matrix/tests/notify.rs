@@ -1132,7 +1132,8 @@ proptest! {
 
 /// Mock-server tests of the facts the actor reports for an event the push
 /// rules flag (D62). Every identifier is synthetic.
-mod facts {
+pub(crate) mod facts {
+    use std::cell::Cell;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1142,13 +1143,17 @@ mod facts {
     use kyubi_matrix::account::Threading;
     use kyubi_matrix::account::actor::AccountEvent;
     use kyubi_matrix::account::levels::Levels;
+    use kyubi_matrix::account::mark_read::{MarkRead, MarkReader, ReadRoom};
     use kyubi_matrix::account::notify::{
         NotifyFacts, ProfileIds, ReadPart, ThreadsActive, Watch, watch_from,
     };
+    use kyubi_matrix::account::own_deleted::{self, OwnDeleted};
+    use kyubi_matrix::account::own_reads::{KeptNews, KeptReceipt};
     use kyubi_matrix::account::own_users::{OwnUsers, ProfileUsers};
     use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
     use kyubi_matrix::account::rows::Keys;
-    use kyubi_matrix::storage::AcctId;
+    use kyubi_matrix::account::unread::SentReceipts;
+    use kyubi_matrix::storage::{AcctId, StoreKey};
     use matrix_sdk::Client;
     use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
     use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent, AnyTimelineEvent};
@@ -1163,6 +1168,7 @@ mod facts {
     use tokio::sync::mpsc;
 
     use crate::mock_server::Server;
+    use crate::restore::MemoryStore;
 
     const SENDER: &str = "@carol:hs.test";
     /// The mock client's own user, `MockClientBuilder`'s default.
@@ -1236,6 +1242,7 @@ mod facts {
             ("notifications.quiet_days", json!(["monday"])),
             ("notifications.quiet_whole_days", json!([])),
             ("notifications.level", json!("mentions")),
+            ("notifications.room_mentions", json!("mention")),
             ("notifications.direct_level", json!("all")),
             ("notifications.show_encrypted_text", json!(true)),
             ("notifications.show_room", json!(false)),
@@ -1250,7 +1257,7 @@ mod facts {
         let request = match request {
             RoomRequest::Rooms(lookup) => {
                 let level = RoomsOwn {
-                    value: values["notifications.level"].clone(),
+                    value: values[lookup.key.as_str()].clone(),
                     own: false,
                     locked: false,
                 };
@@ -1339,11 +1346,15 @@ mod facts {
     /// read or somebody deleted by then does not.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_mention_notifies_when_its_key_comes_late() {
-        for gone in ["", "read", "deleted"] {
+        for gone in ["", "read", "kept", "deleted"] {
             let server = Server::new().await;
             let ids = ProfileIds::default();
             let route = Some(at_level("mentions"));
-            let (client, mut rx) = account(&server, &ids, route, synced()).await;
+            let (news, kept) = KeptNews::new();
+            let threads = ThreadsActive::default();
+            let start = Some(0);
+            let account = account_with(&server, &ids, route, synced(), start, threads, None, kept);
+            let (client, mut rx) = account.await;
             let carol = Carol::new().await;
             server
                 .sync_room(
@@ -1370,6 +1381,34 @@ mod facts {
                         .sync_room(&client, after.add_receipt(receipt.into_event()))
                         .await;
                 }
+                // D522: read here, and no homeserver was told.
+                "kept" => {
+                    let keys = Keys::default();
+                    let read = ReadRoom {
+                        room: keys.room(room()),
+                        threads: Vec::new(),
+                    };
+                    let (done, mut marked) = mpsc::unbounded_channel();
+                    let reader = MarkReader {
+                        client: client.clone(),
+                        keys,
+                        ids: Some(ids.clone()),
+                        settings: None,
+                        threaded: true,
+                        news: Some(news.clone()),
+                        sent: SentReceipts::default(),
+                    };
+                    reader
+                        .run(MarkRead {
+                            rooms: vec![read],
+                            turn: None,
+                            stop: None,
+                            done,
+                        })
+                        .await;
+                    let marked = marked.recv().await.expect("an answer");
+                    assert!(marked.read.is_ok(), "it is read");
+                }
                 "deleted" => {
                     let redaction = factory
                         .redaction(event_id!("$mention:hs.test"))
@@ -1391,6 +1430,53 @@ mod facts {
                 assert!(told.is_none(), "{gone}");
             }
             assert!(next(&mut rx).await.is_none(), "the other one does not");
+        }
+    }
+
+    /// What the inbox alone is told until a quiet while, and "notified" for
+    /// what is not told to it alone.
+    async fn unread(rx: &mut mpsc::UnboundedReceiver<AccountEvent>) -> Vec<(String, bool)> {
+        let mut all = Vec::new();
+        while let Ok(Some(event)) = tokio::time::timeout(Duration::from_secs(1), rx.recv()).await {
+            match event {
+                AccountEvent::Unread(facts) => all.push((facts.body, facts.push_highlight)),
+                AccountEvent::Notification(_) => all.push(("notified".to_owned(), false)),
+                _ => {}
+            }
+        }
+        all
+    }
+
+    /// D434: a mention that waited before the session started and comes
+    /// before its key reaches the inbox once it is decrypted, and notifies
+    /// nobody. Where the room is at "All messages" it is there before, without
+    /// its text.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_mention_that_waited_is_not_lost_for_want_of_its_key() {
+        for (level, before) in [("mentions", vec![]), ("all", vec![(String::new(), false)])] {
+            let server = Server::new().await;
+            let ids = ProfileIds::default();
+            let (states, mut told) = mpsc::unbounded_channel();
+            let states_come = futures_util::stream::poll_fn(move |cx| told.poll_recv(cx));
+            let route = Some(at_level(level));
+            let (client, mut rx) = account(&server, &ids, route, states_come).await;
+            let carol = Carol::new().await;
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_state_event(encryption())
+                        .add_timeline_event(carol.says("$mention:hs.test", true).await),
+                )
+                .await;
+            for state in [ListState::SettingUp, ListState::Running] {
+                states.send(state).expect("the task listens");
+            }
+            assert_eq!(unread(&mut rx).await, before, "{level}");
+            carol.gives_keys(&client).await;
+            let mention = ("$mention:hs.test".to_owned(), true);
+            assert_eq!(unread(&mut rx).await, [mention], "{level}");
         }
     }
 
@@ -1616,6 +1702,123 @@ mod facts {
         }
     }
 
+    /// D506: a message to everyone is reported as a mention or as an ordinary
+    /// message, as the setting says, and as one to everyone alone. One that
+    /// names the account too is a mention either way.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_to_everyone_counts_as_the_setting_says() {
+        let said = |name: &str, mentions: Value| -> Raw<AnySyncTimelineEvent> {
+            serde_json::from_value(json!({
+                "type": "m.room.message", "event_id": format!("${name}:hs.test"),
+                "sender": SENDER, "origin_server_ts": 1_000,
+                "content": { "msgtype": "m.text", "body": name, "m.mentions": mentions },
+            }))
+            .expect("a raw event")
+        };
+        let plain = ("plain", false, false);
+        let both = ("both", true, false);
+        for (level, setting, expected) in [
+            ("mentions", "mention", vec![("all", true, true), both]),
+            ("mentions", "message", vec![both]),
+            ("all", "message", vec![plain, ("all", false, true), both]),
+            ("mute", "mention", vec![]),
+        ] {
+            let server = Server::new().await;
+            let ids = ProfileIds::default();
+            let mut values = values_at(level);
+            values.insert("notifications.room_mentions", json!(setting));
+            let (client, mut rx) = account(&server, &ids, Some(lookups(values)), synced()).await;
+            // Without it the SDK takes nobody to have the power to do so.
+            let create = state(json!({
+                "type": "m.room.create", "state_key": "", "event_id": "$create:hs.test",
+                "sender": SENDER, "origin_server_ts": 0,
+                "content": { "creator": SENDER, "room_version": "10" },
+            }));
+            let power = state(json!({
+                "type": "m.room.power_levels", "state_key": "", "event_id": "$power:hs.test",
+                "sender": SENDER, "origin_server_ts": 0, "content": { "users": { SENDER: 100 } },
+            }));
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_state_event(create)
+                        .add_state_event(power)
+                        .add_timeline_event(said("plain", json!({})))
+                        .add_timeline_event(said("all", json!({ "room": true })))
+                        .add_timeline_event(said(
+                            "both",
+                            json!({ "room": true, "user_ids": [OWN] }),
+                        )),
+                )
+                .await;
+            let mut heard = Vec::new();
+            while let Some(facts) = next(&mut rx).await {
+                assert_eq!(facts.loud, facts.push_highlight);
+                heard.push((facts.body, facts.push_highlight, facts.everyone));
+            }
+            let heard: Vec<_> = heard.iter().map(|(b, h, e)| (b.as_str(), *h, *e)).collect();
+            assert_eq!(heard, expected, "{level} {setting}");
+        }
+    }
+
+    /// D509 (B505): a reply from a client that quotes the answered message in
+    /// the text, and does not say whom it mentions, notifies as a mention
+    /// where it answers the account, and not where it answers somebody whose
+    /// user ID holds the account's name.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reply_to_a_namesake_is_no_mention() {
+        let server = Server::new().await;
+        let ids = ProfileIds::default();
+        let route = Some(at_level("mentions"));
+        let (client, mut rx) = account(&server, &ids, route, synced()).await;
+        let own = client.user_id().expect("logged in");
+        let mut rules = serde_json::to_value(Ruleset::server_default(own)).expect("the defaults");
+        rules["content"] = json!([{
+            "rule_id": ".m.rule.contains_user_name", "default": true, "enabled": true,
+            "pattern": own.localpart(), "actions": ["notify", { "set_tweak": "highlight" }],
+        }]);
+        let rules = json!({ "type": "m.push_rules", "content": { "global": rules } });
+        server
+            .mock_sync()
+            .ok_and_run(&client, |builder| {
+                builder.add_custom_global_account_data(rules);
+            })
+            .await;
+        let namesake = format!("@{}:other.test", own.localpart());
+        let event = |sender: &str, name: &str, content: Value| -> Raw<AnySyncTimelineEvent> {
+            serde_json::from_value(json!({
+                "type": "m.room.message", "event_id": format!("${name}:hs.test"),
+                "sender": sender, "origin_server_ts": 1_000, "content": content,
+            }))
+            .expect("a raw event")
+        };
+        let text = |body: &str| json!({ "msgtype": "m.text", "body": body });
+        let reply = |to: &str, author: &str, body: &str| {
+            let mut content = text(&format!("> <{author}> tea?\n\n{body}"));
+            content["m.relates_to"] =
+                json!({ "m.in_reply_to": { "event_id": format!("${to}:hs.test") } });
+            content
+        };
+        let to_namesake = reply("theirs", &namesake, "to the namesake");
+        let to_own = reply("mine", own.as_str(), "to the account");
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_timeline_event(event(own.as_str(), "mine", text("tea?")))
+                    .add_timeline_event(event(&namesake, "theirs", text("tea?")))
+                    .add_timeline_event(event(SENDER, "first", to_namesake))
+                    .add_timeline_event(event(SENDER, "second", to_own)),
+            )
+            .await;
+        let told = next(&mut rx).await.expect("the answer notifies");
+        assert!(told.push_highlight && told.body.contains("to the account"));
+        assert!(next(&mut rx).await.is_none(), "the other does not");
+    }
+
     /// The states of a room list whose first sync has completed, and
     /// that reports nothing more.
     fn synced() -> impl Stream<Item = ListState> + Send + 'static {
@@ -1664,6 +1867,7 @@ mod facts {
             Some(0),
             ThreadsActive::default(),
             Some(own_users.profile("p")),
+            KeptNews::new().1,
         )
         .await;
         server
@@ -1715,9 +1919,24 @@ mod facts {
         assert!(facts.thread.is_some());
     }
 
+    thread_local! {
+        /// Where the next account made on this thread hears that older
+        /// messages of a room are wanted.
+        static FURTHER: Cell<Option<mpsc::UnboundedReceiver<kyubi_matrix::account::rows::RoomKey>>> =
+            const { Cell::new(None) };
+    }
+
+    /// Has the next account made on this thread, which is the test's own,
+    /// take what the user asks for from `further`.
+    pub(crate) fn ask_next_account_through(
+        further: mpsc::UnboundedReceiver<kyubi_matrix::account::rows::RoomKey>,
+    ) {
+        FURTHER.set(Some(further));
+    }
+
     /// [`account`], for a session that started at `started`, with the
     /// threads module's answers in `threads`.
-    async fn account_from(
+    pub(crate) async fn account_from(
         server: &MatrixMockServer,
         ids: &ProfileIds,
         route: Option<RoomSettingsLookups>,
@@ -1725,10 +1944,13 @@ mod facts {
         started: Option<u64>,
         threads: ThreadsActive,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
-        account_with(server, ids, route, states, started, threads, None).await
+        let (_, kept) = KeptNews::new();
+        account_with(server, ids, route, states, started, threads, None, kept).await
     }
 
-    /// [`account_from`], with the manager's list of the profile's accounts.
+    /// [`account_from`], with the manager's list of the profile's accounts
+    /// and the receipts that are kept here.
+    #[expect(clippy::too_many_arguments, reason = "what a test chooses")]
     async fn account_with(
         server: &MatrixMockServer,
         ids: &ProfileIds,
@@ -1737,10 +1959,27 @@ mod facts {
         started: Option<u64>,
         threads: ThreadsActive,
         own_users: Option<ProfileUsers>,
+        kept: mpsc::UnboundedReceiver<KeptReceipt>,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
         let client = server.client_builder().build().await;
         let (events, rx) = mpsc::unbounded_channel();
+        let further = FURTHER
+            .take()
+            .unwrap_or_else(|| mpsc::unbounded_channel().1);
         let acct = AcctId::new_random();
+        let key = StoreKey::create(&MemoryStore::default(), acct).expect("a store key");
+        let (_, hears, _, follow) = OwnDeleted::start(own_deleted::Parts {
+            client: client.clone(),
+            acct,
+            keys: Keys::default(),
+            ids: ids.clone(),
+            own_users: own_users.clone(),
+            lookups: None,
+            events: events.clone(),
+            key: Arc::new(key),
+        })
+        .await;
+        tokio::spawn(follow);
         let task = watch_from(
             Watch {
                 acct,
@@ -1754,7 +1993,11 @@ mod facts {
                 threading: Threading::On {
                     subscriptions: false,
                 },
+                quiet: None,
+                further,
                 events,
+                kept,
+                deletions: Some(hears),
             },
             states,
             started,
@@ -2192,8 +2435,9 @@ mod facts {
         let root = ids.event(room(), event_id!("$root:hs.test"));
         let first = next(&mut rx).await.expect("the root is reported");
         assert_eq!((first.event, first.at, first.root), (root, 1_000, None));
+        assert_eq!(first.in_thread, None);
         let reply = next(&mut rx).await.expect("the reply is reported");
-        assert_eq!(reply.root, Some(root));
+        assert_eq!((reply.root, reply.in_thread), (Some(root), Some(root)));
 
         let receipts = EventFactory::new()
             .read_receipts()
@@ -2439,6 +2683,57 @@ mod facts {
         let secret = ids.event(room(), event_id!("$secret:hs.test"));
         assert_eq!((missed.event, missed.body.as_str()), (secret, ""));
         assert_eq!(texts(&mut rx).await, ["newest"]);
+    }
+
+    /// D1081: a deletion that a cut sync left out is heard of as one that a
+    /// sync brings.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_missed_deletion_of_an_own_message_is_told() {
+        let own = user_id!("@example:localhost");
+        let newest = event_id!("$newest:hs.test");
+        let read = EventFactory::new()
+            .read_receipts()
+            .add(newest, own, ReceiptType::Read, ReceiptThread::Unthreaded)
+            .into_event();
+        for part in [cut_short("newest"), cut_short("newest").add_receipt(read)] {
+            a_missed_deletion(part).await;
+        }
+    }
+
+    async fn a_missed_deletion(part: JoinedRoomBuilder) {
+        let server = Server::new().await;
+        let ids = ProfileIds::default();
+        let (client, mut rx) = account_in_a_room(&server, &ids).await;
+        let mine = JoinedRoomBuilder::new(room());
+        let mine = mine.add_timeline_event(message("$mine:hs.test", "@example:localhost", "mine"));
+        server.sync_room(&client, mine).await;
+        let deletion = json!({
+            "type": "m.room.redaction",
+            "event_id": "$deletion:hs.test",
+            "sender": SENDER,
+            "origin_server_ts": 1_000,
+            "redacts": "$mine:hs.test",
+            "content": { "redacts": "$mine:hs.test", "reason": "Off topic" },
+        });
+        let deletion = serde_json::from_value(deletion).expect("a raw event");
+        server
+            .mock_room_messages()
+            .ok(older(vec![deletion, said("heard")], "start"))
+            .expect(1)
+            .mount()
+            .await;
+        server.sync_room(&client, part).await;
+        let told = async {
+            loop {
+                if let Some(AccountEvent::DeletedByOthers(list)) = rx.recv().await {
+                    break list;
+                }
+            }
+        };
+        let told = tokio::time::timeout(Duration::from_secs(10), told).await;
+        let list = told.expect("it is told");
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert_eq!(list[0].event, ids.event(room(), event_id!("$mine:hs.test")));
     }
 
     /// D432: what the user has read by then, on another device, is not

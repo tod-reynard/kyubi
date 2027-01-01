@@ -51,14 +51,14 @@ function Start-Kyubi([string]$what) {
 }
 
 function Stop-Kyubi {
-    Get-Process kyubi, kyubi-tor -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process kyubi, kyubi-decoder, kyubi-tor -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 2
 }
 
 Expect (-not (Test-Path $app)) 'the machine is not clean'
 
 Expect ((Invoke-Setup $Old '/S') -eq 0) 'the installer of the version before failed'
-foreach ($file in 'kyubi.exe', 'kyubi-tor.exe', 'commit', 'LICENSE.txt', 'THIRD-PARTY.txt', 'uninstall.exe') {
+foreach ($file in 'kyubi.exe', 'kyubi-decoder.exe', 'kyubi-tor.exe', 'commit', 'LICENSE.txt', 'THIRD-PARTY.txt', 'uninstall.exe') {
     Expect (Test-Path (Join-Path $app $file)) "$file is not installed"
 }
 $line = Get-ItemProperty $uninstallKey
@@ -108,6 +108,21 @@ $helper.StandardInput.Close()
 Expect ($helper.WaitForExit(15000)) 'the Tor helper does not end with its program'
 Ok 'the Tor helper starts and ends'
 
+# The decoder says what it can reach before it wants a file (D850). Started
+# by hand it is only half confined, so what it says is not judged here.
+$start = New-Object Diagnostics.ProcessStartInfo (Join-Path $app 'kyubi-decoder.exe')
+$start.Arguments = "--parent $PID"
+$start.UseShellExecute = $false
+$start.RedirectStandardInput = $true
+$start.RedirectStandardOutput = $true
+$decoder = [Diagnostics.Process]::Start($start)
+$decoder.StandardInput.Close()
+Expect ($decoder.WaitForExit(15000)) 'the decoder does not end'
+$hello = New-Object IO.MemoryStream
+$decoder.StandardOutput.BaseStream.CopyTo($hello)
+Expect ($hello.Length -eq 5) "the decoder said $($hello.Length) bytes and ended with $($decoder.ExitCode)"
+Ok 'the decoder of received pictures starts and ends'
+
 # The user's own files, in each place kyubi keeps them.
 $kept = @{}
 foreach ($file in 'kyubi\config\settings.jsonc', 'kyubi\data\of-the-user') {
@@ -126,9 +141,12 @@ if (-not $NoWindow) {
     Ok 'an update waits until kyubi is closed'
     Stop-Kyubi
 }
-foreach ($file in Get-ChildItem -Recurse -File (Join-Path $env:APPDATA 'kyubi')) {
+# Kyubi moved the data out of the roaming folder at its start (D792).
+$places = (Join-Path $env:APPDATA 'kyubi'), (Join-Path $env:LOCALAPPDATA 'kyubi\data')
+foreach ($file in Get-ChildItem -Recurse -File ($places | Where-Object { Test-Path $_ })) {
     $kept[$file.FullName] = (Get-FileHash $file.FullName).Hash
 }
+Expect (@($kept.Keys -like '*\of-the-user').Count -eq 1) 'the user''s data is not where kyubi keeps it'
 $oldCommit = Get-Content (Join-Path $app 'commit')
 # What `just app-install` leaves beside the program.
 New-Item -ItemType Directory (Join-Path $app 'previous') | Out-Null
@@ -149,7 +167,34 @@ if (-not $NoWindow) {
     Stop-Kyubi
 }
 
+# What kyubi writes itself where its settings say that it opens links (D712):
+# here all of it but `matrix:`, which another program has.
+function Set-LinkClass($name, $command) {
+    $key = New-Item -Force "HKCU:\Software\Classes\$name\shell\open\command"
+    $key | Set-ItemProperty -Name '(default)' -Value $command
+}
+$starts = "`"$(Join-Path $app 'kyubi.exe')`" --open-link `"%1`""
+$another = '"C:\Another program\kyubi.exe" "%1"'
+Set-LinkClass 'Kyubi.Link' $starts
+Set-LinkClass 'kyubi' $starts
+Set-LinkClass 'matrix' $another
+$capabilities = 'HKCU:\Software\Kyubi\Capabilities'
+New-Item -Force "$capabilities\URLAssociations" |
+    Set-ItemProperty -Name 'kyubi' -Value 'Kyubi.Link'
+$programs = 'HKCU:\Software\RegisteredApplications'
+if (-not (Test-Path $programs)) { New-Item $programs | Out-Null }
+Set-ItemProperty $programs -Name 'Kyubi' -Value 'Software\Kyubi\Capabilities'
+
 Expect ((Invoke-Setup (Join-Path $app 'uninstall.exe') '/S', "_?=$app") -eq 0) 'the removal failed'
+foreach ($name in 'Kyubi.Link', 'kyubi') {
+    Expect (-not (Test-Path "HKCU:\Software\Classes\$name")) "the removal left the link type $name"
+}
+Expect (-not (Test-Path $capabilities)) 'the removal left what kyubi says of its links'
+Expect ('Kyubi' -notin (Get-Item $programs).Property) 'the removal left kyubi among the programs for links'
+$opens = (Get-Item 'HKCU:\Software\Classes\matrix\shell\open\command').GetValue('')
+Expect ($opens -eq $another) 'the removal took the links of another program'
+Remove-Item -Recurse 'HKCU:\Software\Classes\matrix'
+Ok 'the link types that start it are gone, and those of another program stay'
 # In place it cannot delete itself; Windows' own list runs it without `_?=`.
 $left = @(Get-ChildItem $app -ErrorAction SilentlyContinue | Where-Object Name -NE 'uninstall.exe')
 Expect ($left.Count -eq 0) "the removal left $(($left | ForEach-Object Name) -join ', ')"

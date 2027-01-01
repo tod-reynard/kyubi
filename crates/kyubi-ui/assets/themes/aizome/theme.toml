@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Indigo dye and ripe persimmon, hues that lie opposite each other, so that the
+# one marks what the other surrounds.
+# Its high-contrast schemes are made by Kyubi from these two.
+
+name = "Aizome"
+description = "Indigo and persimmon, two hues that lie opposite."
+author = "The Kyubi contributors"
+licence = "GPL-3.0-or-later"
+
+[light]
+background = "#e4e8f0"
+surface = "#f4f6fb"
+surface_raised = "#fafcff"
+overlay = "#fafcff"
+border = "#7d8290"
+divider = "#d7dae2"
+text = "#17203a"
+text_muted = "#4c5875"
+text_disabled = "#8f97ab"
+link = "#283f92"
+code_background = "#e9ecf3"
+accent = "#a24e10"
+on_accent = "#ffffff"
+focus_ring = "#a24e10"
+selection = "#cfd5e8"
+hover = "#e7e9ef"
+danger = "#a5292b"
+warning = "#715403"
+success = "#236536"
+mention_highlight = "#f1e4dd"
+unread_badge = "#dee1e8"
+highlight_badge = "#a24e10"
+own_message = "#eceff4"
+spoiler = "#c8cbd4"
+hint_label_background = "#17203a"
+hint_label_text = "#f4f6fb"
+identity = [
+  "#8f3734",
+  "#854302",
+  "#695200",
+  "#3c5e01",
+  "#02613e",
+  "#055f5f",
+  "#345298",
+  "#783d7c",
+]
+
+[dark]
+background = "#0b101e"
+surface = "#111828"
+surface_raised = "#1a2236"
+overlay = "#1f273c"
+border = "#6d7381"
+divider = "#2c3342"
+text = "#e3e8f2"
+text_muted = "#a4aec5"
+text_disabled = "#697286"
+link = "#9fb9fc"
+code_background = "#0d1221"
+accent = "#ed914c"
+on_accent = "#180e08"
+focus_ring = "#ed914c"
+selection = "#2b354e"
+hover = "#1e2434"
+danger = "#fa8785"
+warning = "#e4c062"
+success = "#77d199"
+mention_highlight = "#32292c"
+unread_badge = "#262d3c"
+highlight_badge = "#ed914c"
+own_message = "#181f2f"
+spoiler = "#3b4250"
+hint_label_background = "#e3e8f2"
+hint_label_text = "#111828"
+identity = [
+  "#f4a19a",
+  "#eda97c",
+  "#d3b86d",
+  "#a5c883",
+  "#7fcfa4",
+  "#62cfce",
+  "#9bbafb",
+  "#dca4de",
+]
+
+[shape]
+corners = 10
+gaps = 8

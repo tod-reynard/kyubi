@@ -25,14 +25,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    Action, App, BorderStyle, Bounds, ClickEvent, Entity, FocusHandle, Focusable as _, Global,
-    Hsla, IntoElement, KeybindingKeystroke, OperatingSystem, ParentElement, Pixels, SharedString,
+    Action, App, BorderStyle, Bounds, ClickEvent, Entity, FocusHandle, Focusable, Global, Hsla,
+    IntoElement, KeybindingKeystroke, OperatingSystem, ParentElement, Pixels, SharedString,
     StatefulInteractiveElement, Styled, Window, WindowId, canvas, outline, px,
 };
-use gpui_base::input::InputState;
 
 use crate::actions::ActivatePanel;
-use crate::theme::RADIUS_CONTROL;
+use crate::theme::shape::sunken_edges;
+use crate::theme::{FOCUS, OUTLINE, RADIUS_CONTROL, Tokens, scaled};
 
 /// What pressing an element does: what its click handler does.
 pub type Press = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -144,21 +144,60 @@ pub fn field_target(id: impl Into<SharedString>, focus: FocusHandle) -> impl Int
     hint_target(id, press, None)
 }
 
-/// The border of a text field: while the field has the keys the theme's
+/// The border of a text field, with the edges of one that is sunk in where
+/// the theme raises those of buttons: while the field has the keys the theme's
 /// `ring`, as every other field has it, which is quiet where the mouse put
-/// the focus there (D495), else `idle`. Its parent is the field's own box,
+/// the focus there (D495), else a quiet line. Its parent is the field's own box,
 /// which draws no border itself, since GPUI would draw that one over it.
 /// It is painted by where the focus is then, so the box needs no state.
-pub fn field_border(field: &Entity<InputState>, idle: Hsla) -> impl IntoElement {
+pub fn field_border<F: Focusable>(field: &Entity<F>, t: &Tokens) -> impl IntoElement {
     let field = field.clone();
+    let (idle, focus) = (t.divider, t.focus_ring);
     canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
             let keyed = field.read(cx).focus_handle(cx).is_focused(window);
             let ring = gpui_component::Theme::global(cx).colors.ring;
             let color = if keyed { ring } else { idle };
-            let corners = RADIUS_CONTROL.to_pixels(window.rem_size());
-            window.paint_quad(outline(bounds, color, BorderStyle::Solid).corner_radii(corners));
+            // No rounder than the field is high, as GPUI holds an element's own.
+            let corners = gpui::Corners::all(RADIUS_CONTROL.to_pixels(window.rem_size()))
+                .clamp_radii_for_quad_size(bounds.size);
+            let line = if color == focus { FOCUS } else { OUTLINE }.thick();
+            window.paint_inset_shadows(bounds, corners, &sunken_edges());
+            window.paint_quad(
+                outline(bounds, color, BorderStyle::Solid)
+                    .corner_radii(corners)
+                    .border_widths(line),
+            );
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// The focus ring of a control that is no text field, a little way outside
+/// it: drawn in `color` while `keys` has the focus and the last input was a
+/// key, as after `tab`. The control draws no other outline that could be
+/// taken for it. The ring's parent is the control itself, positioned
+/// `relative`.
+pub fn ring_around(keys: &FocusHandle, color: Hsla) -> impl IntoElement {
+    let keys = keys.clone();
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            if !keys.is_focused(window) || !window.last_input_was_keyboard() {
+                return;
+            }
+            let rem = window.rem_size();
+            let around = scaled(3.).to_pixels(rem);
+            let corners = RADIUS_CONTROL.to_pixels(rem) + around;
+            window.paint_quad(
+                outline(bounds.dilate(around), color, BorderStyle::Solid)
+                    .corner_radii(corners)
+                    .border_widths(scaled(1.5).to_pixels(rem)),
+            );
         },
     )
     .absolute()
@@ -406,7 +445,7 @@ mod tests {
     /// itself.
     #[test]
     fn every_click_handler_is_a_hint_target() {
-        const LISTED: [(&str, usize, &str); 5] = [
+        const LISTED: [(&str, usize, &str); 7] = [
             ("a11y.rs", 1, "Pressable itself"),
             (
                 "workspace/timeline_view.rs",
@@ -416,6 +455,12 @@ mod tests {
             ),
             ("workspace/chrome.rs", 1, "the lone view's grip, likewise"),
             (
+                "workspace/tick.rs",
+                1,
+                "the box of a list's row, which the keys tick too: a second label on every row \
+                 would hide the first",
+            ),
+            (
                 "workspace/dividers.rs",
                 1,
                 "a divider's handle, whose double click evens the split as `workspace::Equalize` does",
@@ -424,6 +469,11 @@ mod tests {
                 "workspace/manage_view.rs",
                 1,
                 "what stands around a line's controls, each of which is a target itself",
+            ),
+            (
+                "workspace/several_view.rs",
+                2,
+                "likewise: a line's controls stand beside its name, or under it",
             ),
         ];
         // Split, so that this file does not hold it.
@@ -445,5 +495,67 @@ mod tests {
                 "{path}: a click handler outside `Pressable`"
             );
         }
+    }
+    /// GPUI draws an icon in the colour set on the icon itself and draws
+    /// nothing without one: it takes none from what it stands in (B822). So
+    /// each place that makes one names its colour there.
+    #[test]
+    fn every_icon_has_a_colour() {
+        // Split, so that this file does not hold it.
+        let needle = ["icon", "("].concat();
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut all = Vec::new();
+        sources(&src, "", &mut all);
+        let mut seen = 0;
+        for (path, text) in all {
+            if path.ends_with("tests.rs") || path.contains("tests/") || path == "assets.rs" {
+                continue;
+            }
+            // A file's own tests draw nothing.
+            let text = text
+                .split("#[cfg(test)]\nmod tests {")
+                .next()
+                .unwrap_or_default();
+            for (at, _) in text.match_indices(needle.as_str()) {
+                let (before, call) = text.split_at(at);
+                let line = before.lines().last().unwrap_or_default();
+                let before = before.trim_end_matches("assets::");
+                let own = before.ends_with(|c: char| c.is_alphanumeric() || "_.".contains(c));
+                if own || before.ends_with("fn ") || line.trim_start().starts_with("//") {
+                    continue;
+                }
+                seen += 1;
+                // The calls on the icon, up to what is not one.
+                let mut coloured = false;
+                let mut rest = after_brackets(call);
+                while let Some(call) = rest.trim_start().strip_prefix('.') {
+                    coloured |= call.starts_with("text_color(");
+                    rest = after_brackets(call);
+                }
+                let line = before.matches('\n').count() + 1;
+                assert!(coloured, "{path}:{line}: an icon without a colour");
+            }
+        }
+        assert!(seen > 50, "the icons were read: {seen}");
+    }
+
+    /// What follows the first brackets in `text` and all that is in them.
+    fn after_brackets(text: &str) -> &str {
+        let mut open = 0_usize;
+        let end = text.find(|c: char| match c {
+            '(' => {
+                open += 1;
+                false
+            }
+            ')' => {
+                open = open.saturating_sub(1);
+                open == 0
+            }
+            _ => false,
+        });
+        text.split_at(end.expect("brackets that close"))
+            .1
+            .strip_prefix(')')
+            .unwrap_or_default()
     }
 }

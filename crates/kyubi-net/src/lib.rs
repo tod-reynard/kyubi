@@ -11,7 +11,8 @@
 //! matrix-sdk 0.20.0 builds for itself (`HttpSettings::make_client` in
 //! `src/http_client/native.rs`): the same User-Agent, TLS 1.2 at least and
 //! reqwest's defaults otherwise, so a homeserver sees a plain
-//! matrix-rust-sdk client (D23). Kyubi adds what D20 and the privacy design
+//! matrix-rust-sdk client (D23), but for the key exchange its TLS
+//! handshakes offer first ([`KeyExchange`], D720). Kyubi adds what D20 and the privacy design
 //! require: exactly one `.no_proxy()` for a direct route, so reqwest never
 //! reads a proxy from the environment or the OS, no `Referer`, and a
 //! redirect policy that asks the core on every hop (EG-16 to EG-20).
@@ -43,6 +44,8 @@
     reason = "kyubi-net is the one crate that builds and names reqwest::Client (architecture boundary 3)"
 )]
 
+mod downloads;
+pub mod failure;
 mod gate;
 #[cfg(feature = "leak-harness")]
 pub mod leak_harness;
@@ -50,6 +53,7 @@ pub mod log_events;
 mod loopback;
 mod redirect;
 mod socks;
+mod tls;
 pub mod tor;
 
 use std::fmt;
@@ -58,10 +62,12 @@ use std::net::{IpAddr, Ipv4Addr};
 use kyubi_core::egress::{AddressFamily, Destination, EgressPermit, OsFetch, Route, Slot};
 use kyubi_core::network::{EnvFindings, Environment};
 
+pub use downloads::{DownloadError, Downloads};
 pub use gate::{ConnectGate, GateClosed};
 pub use loopback::LoopbackListener;
 pub use redirect::HopRefused;
 pub use socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots, TorAccess};
+pub use tls::KeyExchange;
 
 /// The User-Agent matrix-sdk 0.20.0 sends when it builds its own HTTP
 /// client: the literal in `HttpSettings::make_client`
@@ -164,6 +170,15 @@ impl HttpClient {
         self.verifier
     }
 
+    /// The same client for reading a file in pieces: same route, same
+    /// connections, same redirect policy. matrix-sdk gives a file only as a
+    /// whole, however long it is.
+    pub fn downloads(&self) -> Downloads {
+        Downloads {
+            inner: self.inner.clone(),
+        }
+    }
+
     /// The reqwest client, for `matrix_sdk::ClientBuilder::http_client`.
     /// Consuming `self` keeps one permit to one client.
     pub fn into_reqwest(self) -> reqwest::Client {
@@ -193,6 +208,9 @@ pub struct ClientInputs<'a> {
     /// a password, so it is in no `Debug` output. Ignored for any other
     /// route.
     pub proxy: Option<&'a str>,
+    /// The resolved `network.key_exchange` (D720): which key exchange the
+    /// client's TLS handshakes offer first, on every route.
+    pub key_exchange: KeyExchange,
 }
 
 impl fmt::Debug for ClientInputs<'_> {
@@ -201,6 +219,7 @@ impl fmt::Debug for ClientInputs<'_> {
             .field("tor", &self.tor)
             .field("gate", &self.gate)
             .field("proxy", &self.proxy.is_some())
+            .field("key_exchange", &self.key_exchange)
             .finish_non_exhaustive()
     }
 }
@@ -224,6 +243,13 @@ pub enum ClientError {
     /// revocation fetches under the client's policy and address family.
     #[error("the revocation permit does not match the client's permit")]
     MismatchedPermit,
+    /// The bundled roots make no certificate verifier.
+    #[error("the bundled certificate roots could not be used")]
+    Roots(#[source] rustls::client::VerifierBuilderError),
+    /// rustls refused the TLS configuration, or the platform's certificate
+    /// verifier could not be made.
+    #[error("the TLS configuration could not be made")]
+    Tls(#[source] rustls::Error),
     /// reqwest refused the configuration.
     #[error("the HTTP client could not be built")]
     Build(#[source] reqwest::Error),
@@ -247,7 +273,8 @@ pub enum ClientError {
 ///
 /// Every client sends [`SDK_DEFAULT_USER_AGENT`], requires TLS 1.2 or later
 /// (as matrix-sdk's own client does), sends no `Referer`, and uses rustls,
-/// the only TLS backend the workspace enables. No client-wide timeout is
+/// the only TLS backend the workspace enables, with the key exchange order
+/// of [`ClientInputs::key_exchange`] (D720). No client-wide timeout is
 /// set: matrix-sdk applies each request's `RequestConfig::timeout` to a
 /// custom client itself (Q41).
 ///
@@ -257,8 +284,9 @@ pub enum ClientError {
 /// [`ClientError::NoSocksEndpoint`] for a Tor permit without
 /// [`ClientInputs::tor`]; [`ClientError::NoProxy`] for a user-proxy permit
 /// without a usable [`ClientInputs::proxy`]; [`ClientError::MismatchedPermit`] for a
-/// revocation permit of another kind, policy or address family; [`ClientError::Build`] if
-/// reqwest refuses the configuration.
+/// revocation permit of another kind, policy or address family;
+/// [`ClientError::Roots`], [`ClientError::Tls`] or [`ClientError::Build`] if
+/// rustls or reqwest refuses the configuration.
 #[expect(
     clippy::disallowed_methods,
     reason = "the one sanctioned reqwest::Client constructor (architecture boundary 3)"
@@ -287,7 +315,7 @@ pub fn make_http_client(
     };
     let builder = reqwest::Client::builder()
         .user_agent(SDK_DEFAULT_USER_AGENT)
-        .tls_version_min(reqwest::tls::Version::TLS_1_2)
+        .tls_backend_preconfigured(tls::config(inputs.key_exchange, verifier)?)
         .referer(false)
         .redirect(redirect);
     let builder = match route {
@@ -320,10 +348,6 @@ pub fn make_http_client(
             builder
         }
     };
-    let builder = match verifier {
-        Verifier::Platform => builder,
-        Verifier::BundledRoots => builder.tls_certs_only(bundled_roots()?),
-    };
     // EG-15, D43: an IPv4 permit binds every socket to the IPv4 wildcard.
     // With only an IPv4 local address, hyper-util 0.1.21 keeps only IPv4
     // destinations (`SocketAddrs::split_by_preference` in
@@ -339,15 +363,6 @@ pub fn make_http_client(
         route,
         verifier,
     })
-}
-
-/// The Mozilla root store `webpki-root-certs` bundles, as reqwest
-/// certificates.
-fn bundled_roots() -> Result<Vec<reqwest::Certificate>, ClientError> {
-    webpki_root_certs::TLS_SERVER_ROOT_CERTS
-        .iter()
-        .map(|der| reqwest::Certificate::from_der(der).map_err(ClientError::Build))
-        .collect()
 }
 
 #[cfg(test)]

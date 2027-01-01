@@ -68,6 +68,7 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
             latest_edit: None,
             encrypted: false,
             shield: Shield::None,
+            shared: None,
             html: Some(Arc::from(html)),
             caption_html: None,
             addressed: None,
@@ -85,6 +86,7 @@ pub(in crate::workspace) fn html_row(key: u64, body: &str, html: &str) -> Timeli
         pinned: false,
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
+        everyone: false,
         edited: false,
         reply: None,
         reactions: Vec::new(),
@@ -194,12 +196,14 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         Some(RichSnap {
             shortened: false,
             image: None,
+            motion: None,
             file: None,
             text: None,
             metadata: None,
             quote: None,
             spoilers: Some("masked"),
             details: Vec::new(),
+            drawings: Vec::new(),
         })
     );
     assert_eq!(
@@ -207,12 +211,14 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         Some(RichSnap {
             shortened: true,
             image: None,
+            motion: None,
             file: None,
             text: None,
             metadata: None,
             quote: None,
             spoilers: None,
             details: Vec::new(),
+            drawings: Vec::new(),
         })
     );
 }

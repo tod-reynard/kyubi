@@ -14,17 +14,23 @@ use kyubi_core::exposure::{CheckOwn, TraceKind, value_shown};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::downloads::FileKey;
 use kyubi_matrix::account::edits::RedactRights;
-use kyubi_matrix::account::file_facts::{FileAnswer, FileFacts, FileWant, Found};
+use kyubi_matrix::account::file_facts::{
+    FileAnswer, FileFacts, FileWant, Found, OlderPhotos, OlderPhotosAsk,
+};
+use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::members::{ChatError, ChatOutcome, MembersCommand};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
+use kyubi_matrix::account::reach::{OwnAsked, ReachStep};
 use kyubi_matrix::account::rows::{
-    FileKind, RoomKey, RowFile, RowImage, SendState, TimelineRow, UserKey,
+    FileKind, RoomKey, RowFile, RowImage, RowKey, SendState, TimelineRow, UserKey,
 };
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
 use super::super::file_facts::MediaExposure;
-use super::super::file_facts::actions::{HideWarning, ShowDetails, ShowExposed, TellSender};
+use super::super::file_facts::actions::{
+    CheckOlderPhotos, HideWarning, ShowDetails, ShowExposed, StopCheckingPhotos, TellSender,
+};
 use super::super::media_viewer::actions as viewer;
 use super::super::row_notes::Kind;
 use super::super::{PanelKind, Workspace};
@@ -35,6 +41,9 @@ use crate::snapshot::MetadataSnap;
 /// What a made-up picture says of its place.
 const SECRET: &str = "12.34, 56.78";
 
+/// The reply to where a message is.
+type Located = oneshot::Sender<Option<(RoomKey, LinkedEvent)>>;
+
 /// What the actor was asked for.
 #[derive(Default)]
 struct Asked {
@@ -42,6 +51,12 @@ struct Asked {
     images: Vec<oneshot::Sender<PreviewAnswer>>,
     /// Each chat asked for: the member, whether to start one, and the reply.
     chats: VecDeque<(u64, bool, oneshot::Sender<ChatOutcome>)>,
+    /// What each chat to start was agreed with, of an account of the
+    /// user's own.
+    agreed: Vec<Option<OwnAsked>>,
+    older: Vec<OlderPhotosAsk>,
+    /// Each file whose message was asked for, and the reply.
+    located: Vec<(FileKey, Located)>,
 }
 
 struct Holding {
@@ -58,11 +73,14 @@ impl AccountHandle for Holding {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         match command {
             Command::LookAtFiles { wants } => asked.looks.extend(wants),
+            Command::OlderPhotos(ask) => asked.older.push(ask),
+            Command::LocateFile { file, done, .. } => asked.located.push((file, done)),
             Command::ViewImage { done, .. } => asked.images.push(done),
             Command::Members(MembersCommand::OpenChat { member, done }) => {
                 asked.chats.push_back((member.0, false, done));
             }
-            Command::Members(MembersCommand::StartChat { member, done }) => {
+            Command::Members(MembersCommand::StartChat { member, own, done }) => {
+                asked.agreed.push(own);
                 asked.chats.push_back((member.0, true, done));
             }
             _ => {}
@@ -77,7 +95,7 @@ impl AccountHandle for Holding {
 
 /// A message of somebody else, or of the account's own, with a picture whose
 /// keys are its row's.
-fn photo(key: u64, own: bool) -> TimelineRow {
+pub(super) fn photo(key: u64, own: bool) -> TimelineRow {
     let mut row = html_row(key, "fox.jpg", "");
     row.own = own;
     row.sender = Some(UserKey(if own { 1 } else { 9 }));
@@ -89,6 +107,7 @@ fn photo(key: u64, own: bool) -> TimelineRow {
             kind: FileKind::Image,
             name: Arc::from("fox.jpg"),
             bytes: Some(2_000_000),
+            length: None,
             captioned: false,
             text: kyubi_core::text_file::TextClaim::Nothing,
         });
@@ -98,13 +117,16 @@ fn photo(key: u64, own: bool) -> TimelineRow {
             bytes: Some(2_000_000),
             captioned: false,
             sticker: false,
+            moves: None,
+            kind: kyubi_core::animation::ImageKind::Jpeg,
+            drawing: false,
         });
     }
     row
 }
 
 /// What the actor answers of a file that holds `kinds`.
-fn holds(own: bool, kinds: &[TraceKind]) -> FileFacts {
+pub(super) fn holds(own: bool, kinds: &[TraceKind]) -> FileFacts {
     FileFacts {
         own,
         found: kinds
@@ -122,6 +144,7 @@ fn holds(own: bool, kinds: &[TraceKind]) -> FileFacts {
         check_own: Some(CheckOwn::Fetch),
         mark: Some(false),
         may_delete: false,
+        sent: None,
     }
 }
 
@@ -378,6 +401,7 @@ fn a_picture_that_came_is_looked_at_again(cx: &mut TestAppContext) {
             width: 4,
             height: 2,
             rgba: vec![200; 32],
+            moves: None,
         })
     };
     shown.event(AccountEvent::Preview {
@@ -488,7 +512,7 @@ fn a_moderator_sees_a_note(cx: &mut TestAppContext) {
                 .timelines
                 .get(&RoomKey(1));
             let row = rows.and_then(|rows| rows.iter().find(|row| row.key.0 == 3));
-            ws.row_notes(panel, Reader::Eye, row.expect("the row is loaded"))
+            ws.row_notes(panel, Reader::Eye, row.expect("the row is loaded"), false)
                 .into_iter()
                 .filter(|note| note.kind == Kind::Exposed)
                 .map(|note| note.text)
@@ -531,7 +555,7 @@ fn the_sender_is_told_by_a_draft(cx: &mut TestAppContext) {
     assert_eq!((member, starts), (9, false));
     shown.keys("g w");
     assert_eq!(shown.chats(), 0, "one at a time");
-    done.send(Err(ChatError::NoChat))
+    done.send(Err(ChatError::NoChat(None)))
         .expect("the answer is waited for");
     shown.settle();
     assert_eq!(shown.snap(3).map(|snap| snap.asks_chat), Some(true));
@@ -549,6 +573,35 @@ fn the_sender_is_told_by_a_draft(cx: &mut TestAppContext) {
     assert!(text.contains("location"));
     assert!(!text.contains("12.34") && !text.contains("fox.jpg"));
     assert!(shown.status().starts_with("Not sent yet"));
+}
+
+/// A sender who is another account of the user's own is asked about in the
+/// details, and only doing it again agrees to that (D821).
+#[gpui::test]
+fn a_sender_of_the_users_own_is_asked_about(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.answer(3, FileAnswer::Facts(holds(false, &[TraceKind::Place])));
+    shown.keys("g m");
+    shown.keys("g w");
+    let question = OwnAsked::new(
+        AcctId::new_random(),
+        UserKey(9),
+        ReachStep::DirectChat,
+        false,
+    );
+    let (.., done) = shown.chat();
+    done.send(Err(ChatError::NoChat(Some(question))))
+        .expect("the answer is waited for");
+    shown.settle();
+    assert_eq!(shown.snap(3).map(|snap| snap.asks_chat), Some(true));
+    assert!(shown.status().contains("another account of yours"));
+    assert_eq!(shown.chats(), 0, "nothing more is asked for");
+
+    shown.keys("g w");
+    let (member, starts, _done) = shown.chat();
+    assert_eq!((member, starts), (9, true));
+    let agreed = shown.asked.lock().expect("lock").agreed.clone();
+    assert_eq!(agreed, [Some(question)]);
 }
 
 /// Closing the details takes the question back, and an answer that comes
@@ -581,6 +634,32 @@ fn there_is_nobody_to_tell_of_an_own_picture(cx: &mut TestAppContext) {
     assert_eq!(shown.chats(), 0);
 }
 
+/// The button under an own picture that tells too much asks to delete that
+/// message alone, whatever else is ticked.
+#[gpui::test]
+fn the_button_deletes_its_own_message(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 5);
+    shown.workspace.update(shown.cx, |ws, cx| {
+        let rights = RedactRights {
+            own: true,
+            others: true,
+        };
+        ws.accounts[0].redact_rights.insert(RoomKey(1), rights);
+        cx.notify();
+    });
+    shown.answer(4, FileAnswer::Facts(holds(true, &[TraceKind::Place])));
+    shown.keys("space");
+    let button = format!("metadata.delete-{}-4", shown.panel);
+    shown.click(&button);
+    let panel = shown.panel;
+    shown.workspace.read_with(shown.cx, |ws, cx| {
+        assert!(ws.messages_ticked(panel), "message 5 still is");
+        assert!(ws.edits.is_asking(panel), "one message is asked about");
+        assert_eq!(ws.snapshot(cx).deleting, None);
+        assert_eq!(ws.timeline_ui[&panel].selected, Some(RowKey(4)));
+    });
+}
+
 /// The dashboard's tally counts the account's own files that were looked
 /// at, and leaves out one whose message was deleted since; its action goes
 /// to the newest.
@@ -604,9 +683,11 @@ fn own_files_are_counted_and_gone_to(cx: &mut TestAppContext) {
         others: 0,
     };
     assert_eq!(counted(&mut shown), Some(one));
-    shown.run(ShowExposed { account: Some(1) });
+    shown.run(ShowExposed { account: Some(2) });
     assert!(!shown.draws("metadata", 4), "that account has none");
-    shown.run(ShowExposed::default());
+    shown.run(ShowExposed { account: Some(0) });
+    assert!(!shown.draws("metadata", 4), "there is no such account");
+    shown.run(ShowExposed { account: Some(1) });
     assert!(shown.draws("metadata", 4));
 
     shown.workspace.update(shown.cx, |ws, cx| {
@@ -619,6 +700,99 @@ fn own_files_are_counted_and_gone_to(cx: &mut TestAppContext) {
         cx.notify();
     });
     assert_eq!(counted(&mut shown), None);
+}
+
+/// The dashboard's check of older photos: an action starts it once and
+/// another stops it, also before the account has answered; the numbers are
+/// the account's, and the end is said once, with what is not checked.
+#[gpui::test]
+fn older_photos_are_checked_on_request(cx: &mut TestAppContext) {
+    use OlderPhotosAsk::{Check, Count, Stop};
+    let mut shown = shown(cx, 4);
+    let asked = |shown: &Shown<'_>| {
+        let mut asked = shown.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut asked.older)
+    };
+    let older = |shown: &mut Shown<'_>| {
+        let workspace = shown.workspace.clone();
+        shown.cx.update(|_, cx| workspace.read(cx).older_photos(0))
+    };
+    let runs = |left| OlderPhotos {
+        missing: None,
+        left,
+        running: true,
+    };
+    let ended = |missing| OlderPhotos {
+        missing: Some(missing),
+        left: 0,
+        running: false,
+    };
+    shown.run(StopCheckingPhotos::default());
+    assert!(shown.status().starts_with("No older photos"));
+    assert_eq!((asked(&shown), older(&mut shown)), (Vec::new(), None));
+    shown
+        .workspace
+        .update(shown.cx, |ws, _| ws.count_older_photos(0));
+    assert_eq!(asked(&shown), [Count]);
+    shown.event(AccountEvent::OlderPhotos(ended(3)));
+    assert_eq!(older(&mut shown), Some(ended(3)));
+
+    shown.run(CheckOlderPhotos { account: Some(2) });
+    assert!(shown.status().starts_with("Refused"));
+    shown.run(CheckOlderPhotos::default());
+    assert_eq!(asked(&shown), [Check]);
+    assert!(shown.status().contains("your homeserver sees"));
+    shown.run(CheckOlderPhotos::default());
+    assert!(shown.status().ends_with("already"));
+    shown.run(StopCheckingPhotos { account: Some(2) });
+    assert_eq!(asked(&shown), []);
+    shown.run(StopCheckingPhotos::default());
+    assert_eq!(asked(&shown), [Stop], "before the account has answered");
+
+    shown.event(AccountEvent::OlderPhotos(runs(3)));
+    shown.answer(4, FileAnswer::Facts(holds(true, &[TraceKind::Place])));
+    shown.event(AccountEvent::OlderPhotos(runs(2)));
+    assert!(shown.status().starts_with("Stopped"));
+    shown.event(AccountEvent::OlderPhotos(ended(2)));
+    let said = "The check has ended. 1 file of yours gives something away. \
+                2 photos were not downloaded, so they are not checked";
+    assert_eq!(shown.status(), said);
+    shown.run(StopCheckingPhotos::default());
+    shown.event(AccountEvent::OlderPhotos(ended(2)));
+    assert!(shown.status().starts_with("No older photos"));
+}
+
+/// A file that a check found in a message no timeline has shown is gone to
+/// all the same: the account says where it is. Where it was deleted since,
+/// it is not counted any more.
+#[gpui::test]
+fn a_file_found_further_back_is_gone_to(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 5);
+    let mut found = holds(true, &[TraceKind::Place]);
+    found.sent = Some(1);
+    shown.answer(90, FileAnswer::Facts(found));
+    let reply = |shown: &Shown<'_>| {
+        let mut asked = shown.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.located.pop().expect("the account is asked")
+    };
+    shown.run(ShowExposed::default());
+    let (file, done) = reply(&shown);
+    assert_eq!(file, FileKey(90));
+    let place = (RoomKey(1), LinkedEvent::NotLoaded(7));
+    done.send(Some(place)).expect("the answer is waited for");
+    shown.settle();
+    let kind = shown
+        .workspace
+        .read_with(shown.cx, |ws, _| ws.panel_kind(ws.layout.focused_panel()));
+    assert!(matches!(kind, PanelKind::Event(0, ..)));
+
+    shown.run(ShowExposed::default());
+    let (_, done) = reply(&shown);
+    done.send(None).expect("the answer is waited for");
+    shown.settle();
+    assert!(shown.status().starts_with("That message is not here"));
+    shown.run(ShowExposed::default());
+    assert!(shown.status().starts_with("No file of yours"));
 }
 
 /// Nothing of an account's files is left once it is removed.

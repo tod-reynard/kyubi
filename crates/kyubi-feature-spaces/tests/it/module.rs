@@ -82,7 +82,7 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    // Kyubi is not whole without spaces, so nothing turns them off (D650).
+    // Kyubi supports spaces, so nothing turns them off (D651).
     assert_eq!(found[0].flag_key, None);
     assert_eq!(Spaces.settings().len(), 0);
     assert_eq!(Spaces.info().mscs, &[1772, 2946]);

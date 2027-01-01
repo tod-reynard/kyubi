@@ -24,12 +24,16 @@ use gpui::{
     Entity, FocusHandle, Focusable as _, Modifiers, MouseButton, TestAppContext, VisualTestContext,
 };
 use gpui_base::input;
+use kyubi_core::gate::{GateReason, Resolution, ServerTier};
+use kyubi_core::knocking::WayIn;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::membership::{LeaveNotice, Return};
 use kyubi_core::moderation::Act;
+use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::edits::RedactRights;
+use kyubi_matrix::account::knocking::{KnockCommand, Looked};
 use kyubi_matrix::account::membership::MembershipChange;
 use kyubi_matrix::account::moderation::ModerationCommand;
 use kyubi_matrix::account::polls::PollCommand;
@@ -48,6 +52,7 @@ use super::super::membership::actions as room;
 use super::super::room_info::actions as info;
 use super::super::{Workspace, message_edit_actions};
 use super::attaching::picture;
+use super::bot_buttons;
 use super::search::details;
 use super::source::{message, reset};
 use super::workspace_of;
@@ -242,6 +247,17 @@ impl AccountHandle for Ready {
                 return Ok(());
             }
             Command::ChangeMembership(_) => "a leave",
+            Command::Knock(KnockCommand::Look { done, .. }) => {
+                let _answered = done.send(Ok(Looked {
+                    room: Some(RoomKey(2)),
+                    name: None,
+                    way: WayIn::Ask,
+                }));
+                return Ok(());
+            }
+            Command::Knock(KnockCommand::Ask { .. }) => "a request to join",
+            Command::SendToBot(_) => "a button's command",
+            Command::Moderation(ModerationCommand::DeleteMessages { .. }) => "deletions",
             Command::SendText { .. } => "a message",
             Command::Threads(ThreadCommand::Send { .. }) => "a thread's reply",
             Command::SendAttachment { .. } => "a file",
@@ -380,6 +396,12 @@ enum Field {
     InviteReason,
     /// The reason in the question before the room is left.
     LeaveReason,
+    /// The reason in the question before several messages are deleted.
+    DeletionsReason,
+    /// The reason in the question before a room is asked to let one in.
+    KnockReason,
+    /// A value that a bot's button asks for (D921).
+    ButtonValue,
     /// The filter of the member list beside the messages.
     MemberFilter,
     EmojiFilter,
@@ -400,7 +422,10 @@ impl Field {
             Self::PowerLevel => Self::InvitedUser,
             Self::InvitedUser => Self::InviteReason,
             Self::InviteReason => Self::LeaveReason,
-            Self::LeaveReason => Self::MemberFilter,
+            Self::LeaveReason => Self::DeletionsReason,
+            Self::DeletionsReason => Self::KnockReason,
+            Self::KnockReason => Self::ButtonValue,
+            Self::ButtonValue => Self::MemberFilter,
             Self::MemberFilter => Self::EmojiFilter,
             Self::EmojiFilter => return None,
         })
@@ -420,8 +445,14 @@ impl Field {
                 Self::Composer | Self::Edit => State::Area(ws.composers[&p].clone()),
                 Self::ThreadComposer => State::Area(ws.thread_composer(at).expect("a thread")),
                 Self::Caption => State::Area(ws.review_dialogs.dialogs[&p].caption.clone()),
-                Self::PollQuestion => State::Line(ws.poll_dialogs.dialogs[&p].question.clone()),
-                Self::PollAnswer => State::Line(ws.poll_dialogs.dialogs[&p].answer.clone()),
+                Self::PollQuestion => {
+                    let mut fields = ws.poll_dialogs.dialogs[&p].inputs();
+                    State::Line(fields.next().expect("a question").clone())
+                }
+                Self::PollAnswer => {
+                    let mut fields = ws.poll_dialogs.dialogs[&p].inputs();
+                    State::Line(fields.nth(1).expect("an answer").clone())
+                }
                 Self::ReportReason => State::Line(ws.reason_input(p).expect("a report")),
                 Self::DeletionReason => State::Reason(
                     workspace.clone(),
@@ -433,7 +464,16 @@ impl Field {
                 }
                 Self::InvitedUser => State::Line(ws.invite_input(p).expect("an invite")),
                 Self::InviteReason => State::Line(ws.invite_reason(p).expect("an invite")),
-                Self::LeaveReason => State::Line(ws.shown_reason(at).expect("a question").clone()),
+                Self::LeaveReason | Self::DeletionsReason => {
+                    State::Line(ws.shown_reason(at).expect("a question").clone())
+                }
+                Self::KnockReason => {
+                    State::Line(ws.knocking.question(p).expect("a question").reason.clone())
+                }
+                Self::ButtonValue => {
+                    let mut fields = ws.buttons.forms[&p].inputs();
+                    State::Line(fields.next().expect("a form").clone())
+                }
                 Self::MemberFilter => State::Line(ws.member_filter(p).expect("a member list")),
                 Self::EmojiFilter => State::Line(ws.emoji_filter(cx).expect("an emoji picker")),
             }
@@ -443,11 +483,15 @@ impl Field {
     /// Opens the field in the focused timeline panel of [`PASTES`].
     fn open(self, workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
         let p = panel(workspace, cx);
+        let by = |user: u64, row: TimelineRow| TimelineRow {
+            sender: Some(UserKey(user)),
+            ..row
+        };
         let own = TimelineRow {
             own: true,
-            ..message(6)
+            ..by(1, message(6))
         };
-        reset(workspace, cx, vec![message(5), own]);
+        reset(workspace, cx, vec![by(2, message(5)), own]);
         let select = |cx: &mut VisualTestContext, row: u64| {
             workspace.update(cx, |ws, _| {
                 ws.timeline_ui.entry(p).or_default().selected = Some(RowKey(row));
@@ -483,6 +527,21 @@ impl Field {
                 workspace.update_in(cx, Workspace::open_invite);
             }
             Self::LeaveReason => act(cx, room::Leave),
+            Self::DeletionsReason => {
+                workspace.update_in(cx, |ws, window, cx| {
+                    let own = ws.handle_for(ws.layout.focused_panel(), cx);
+                    window.focus(&own, cx);
+                });
+                select(cx, 6);
+                press(cx, "x k x");
+                act(cx, message_edit_actions::DeleteMessage);
+            }
+            Self::KnockReason => {
+                focus(workspace, cx, Self::Composer);
+                cx.simulate_input("/knock #garden:example.org");
+                press(cx, "enter");
+            }
+            Self::ButtonValue => open_form(workspace, cx),
             Self::MemberFilter => {
                 act(cx, members::FocusMembers);
                 act(cx, members::FocusFilter);
@@ -493,6 +552,37 @@ impl Field {
         }
         cx.run_until_parked();
     }
+}
+
+/// Opens the form of a bot's button, which asks for a word.
+fn open_form(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    let asks = json!([{
+        "id": "form",
+        "label": "Paint",
+        "action": {
+            "type": "command",
+            "command": "paint",
+            "parameters": [{
+                "key": "color",
+                "schema": { "schema_type": "primitive", "type": "string" },
+            }],
+        },
+    }]);
+    reset(workspace, cx, vec![bot_buttons::message(5, &asks)]);
+    workspace.update(cx, |ws, cx| {
+        let active = Resolution {
+            active: true,
+            tier: ServerTier::Unstable,
+            reason: GateReason::Active(ServerTier::Unstable),
+        };
+        let module = (ModuleId::new("bots"), active);
+        ws.features
+            .set_room_resolutions(PASTES, RoomKey(1), vec![module]);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    act(cx, accounts::SelectRow { row: 5 });
+    press(cx, "b 1");
 }
 
 /// Has the focused panel ask before `act` on a member of room 1.
@@ -507,6 +597,7 @@ fn choose_act(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, act: Ac
             id: None,
         }],
         reason: String::new(),
+        answers: false,
         pattern: false,
         yes: false,
         choose: true,
@@ -621,6 +712,14 @@ fn pastes_into(
             "only a no is asked again",
             question(workspace, cx).is_none() == yes,
         );
+        if yes && !matches!(field, Field::MemberFilter | Field::EmojiFilter) {
+            // The clipboard holds these words already, as another's copy.
+            let noted = cx.update(|_, cx| paste_check::noted(cx));
+            act(cx, input::SelectAll);
+            act(cx, input::Copy);
+            let copied = cx.update(|_, cx| paste_check::noted(cx)) != noted;
+            check("a copy from it is this account's", copied);
+        }
         press(cx, "escape");
         let sent = std::mem::take(&mut *sent.lock().expect("lock"));
         check("nothing is sent", sent.is_empty());
@@ -670,6 +769,9 @@ each_field_asks! {
     an_invited_user_asks: InvitedUser;
     an_invitations_reason_asks: InviteReason;
     a_leavings_reason_asks: LeaveReason;
+    a_deletion_of_severals_reason_asks: DeletionsReason;
+    a_knocks_reason_asks: KnockReason;
+    a_buttons_value_asks: ButtonValue;
     a_member_filter_asks: MemberFilter;
     an_emoji_filter_asks: EmojiFilter;
 }

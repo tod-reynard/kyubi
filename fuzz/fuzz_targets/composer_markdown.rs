@@ -15,6 +15,8 @@
 
 #![no_main]
 
+use std::time::{Duration, Instant};
+
 use libfuzzer_sys::fuzz_target;
 
 #[expect(
@@ -73,13 +75,16 @@ fn check(draft: &str, message: &Outgoing) {
             assert!(html.len() + message.body.len() <= markdown::MAX_FORMATTED);
             // The message search reads it back.
             let _ = markdown::without_spoilers(html);
+            // A room's topic is read back within bounds.
+            let until = Instant::now() + Duration::from_millis(500);
+            let _ = markdown::said_within(html, 10_000, until);
             // A mention's stand-in is for the parser alone.
             let stand_in = |c: &char| ('\u{F0000}'..='\u{FFFFD}').contains(c);
             if !draft.contains(|c| stand_in(&c)) {
                 assert!(!html.contains(|c| stand_in(&c)), "a stand-in is left");
                 assert!(!message.body.contains(|c| stand_in(&c)), "in the body");
             }
-            if html.contains("<span data-mx-spoiler>") {
+            if message.hides() {
                 assert!(message.body.contains("[Spoiler]"), "a spoiler unsaid");
             } else {
                 assert_eq!(message.body, draft, "the body is the draft");

@@ -20,18 +20,21 @@
 //! colour the view gives them.
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::sync::{PoisonError, RwLock};
 
 use gpui::{App, AssetSource, SharedString, Styled, Svg, rems, svg};
 use kyubi_matrix::log_events;
 use kyubi_settings::groups::IconStroke;
+use kyubi_settings::theme::ThemeIcon;
 
 /// The family name of the bundled sans-serif face.
 pub const SANS: &str = "Source Sans 3";
-/// The family name of the bundled monospace face, which every Matrix
-/// identifier drawn as text is drawn in (D123): a face that tells
-/// look-alike characters apart and gives every character one width, which
-/// `tests::the_monospace_face_tells_look_alike_characters_apart` checks.
+/// The family name of the bundled monospace face, the default font of code
+/// and of Matrix identifiers (D123, D1009): it tells look-alike characters
+/// apart and gives every character one width, which `tests::the_monospace_face_tells_look_alike_characters_apart` checks.
 pub const MONO: &str = "Source Code Pro";
 /// The family name of the bundled Twemoji face (D133).
 pub const TWEMOJI: &str = "Twemoji";
@@ -98,8 +101,7 @@ macro_rules! icons {
         }
 
         impl Icon {
-            /// Every icon, for the test that each loads.
-            #[cfg(test)]
+            /// Every icon.
             const ALL: &'static [Self] = &[$(Self::$name,)*];
 
             /// The asset path GPUI asks [`Assets`] for.
@@ -124,8 +126,12 @@ icons! {
     /// The kamon mark: the nine-tails monochrome mark
     /// (`docs/design/brand/kyubi-icon-mono.svg`).
     Kamon => "kamon",
+    /// A bell: a reply notifies the person it answers.
+    Bell => "lucide/bell",
     /// A bell struck through: notifications are held back.
     BellOff => "lucide/bell-off",
+    /// A ringing bell: every message notifies (D507).
+    BellRing => "lucide/bell-ring",
     /// A magnifier.
     Search => "lucide/search",
     /// A closed padlock: encrypted.
@@ -140,6 +146,14 @@ icons! {
     ShieldWarning => "lucide/shield-alert",
     /// Several people: the member sidebar.
     Members => "lucide/users",
+    /// An envelope: people who are invited.
+    Invited => "lucide/mail",
+    /// A raised hand: people who ask to join (D740).
+    Asking => "lucide/hand",
+    /// An arrow out of a door: people who left.
+    Left => "lucide/log-out",
+    /// A circle struck through: people who are banned.
+    Banned => "lucide/ban",
     /// A frame divided left and right.
     SplitRight => "lucide/columns-2",
     /// A frame divided top and bottom.
@@ -163,16 +177,29 @@ icons! {
     /// A pin struck through: take a message's pin off.
     Unpin => "lucide/pin-off",
     Newest => "lucide/arrow-down",
+    /// An arrow up: to the first unread message (D520).
+    Unread => "lucide/arrow-up",
+    /// An at sign: to the next mention (D521).
+    Mention => "lucide/at-sign",
     /// An anchor: keep a preview's tab open.
     Keep => "lucide/anchor",
     /// A key: a row decrypted with another account's keys (D46, D138).
     Key => "lucide/key-round",
+    /// A loudspeaker with waves: the sound is on.
+    SoundOn => "lucide/volume-2",
+    /// A loudspeaker with a cross: the sound is off.
+    SoundOff => "lucide/volume-x",
     /// An eye: a room the account only reads (D350).
     Eye => "lucide/eye",
+    /// An eye struck through: hide what is shown (D591).
+    EyeOff => "lucide/eye-off",
     /// A pencil: an edited message (D138).
     Pencil => "lucide/pencil",
     /// A clock face: a message being sent (D138).
     Clock => "lucide/clock",
+    /// A clock with an arrow that turns back: a message that arrived late
+    /// (D701).
+    Late => "lucide/history",
     /// A gear: the settings.
     Settings => "lucide/settings",
     /// A check mark: a ticked box.
@@ -185,6 +212,12 @@ icons! {
     Report => "lucide/flag",
     /// A tray: the inbox (D430).
     Inbox => "lucide/inbox",
+    /// A list with check marks: the background tasks.
+    Tasks => "lucide/list-checks",
+    /// Two bars: pause.
+    Pause => "lucide/pause",
+    /// A triangle to the right: go on.
+    Play => "lucide/play",
     /// A scroll with lines on it: the log.
     Log => "lucide/scroll-text",
     /// A crosshair: reveal the focused room.
@@ -200,6 +233,8 @@ icons! {
     RowsPreview => "lucide/layout-list",
     /// Unfolded.
     ChevronDown => "lucide/chevron-down",
+    /// Toward the top: move up in a list.
+    ChevronUp => "lucide/chevron-up",
     /// Folded.
     ChevronRight => "lucide/chevron-right",
     /// The one before.
@@ -220,6 +255,10 @@ icons! {
     File => "lucide/file",
     /// A paper clip.
     Attach => "lucide/paperclip",
+    /// Bars of unequal length: a poll.
+    Poll => "lucide/chart-bar-decreasing",
+    /// Two columns of dots: the handle a row is dragged by.
+    Grip => "lucide/grip-vertical",
     /// A paper plane: send.
     Send => "lucide/send-horizontal",
     /// A house: the rooms outside any space.
@@ -248,6 +287,43 @@ icons! {
     Maximize => "lucide/square",
     /// Restore the window's size.
     Restore => "lucide/copy",
+}
+
+impl Icon {
+    /// The name of its file, by which a theme brings one of its own.
+    fn name(self) -> &'static str {
+        let path = self.path();
+        let file = path.rsplit_once('/').map_or(path, |(_, file)| file);
+        file.trim_end_matches(".svg")
+    }
+
+    /// Whether it is Kyubi's own in every theme: its mark, and what says
+    /// that something is encrypted, verified or neither (D885).
+    const fn is_kept(self) -> bool {
+        matches!(
+            self,
+            Self::Kamon
+                | Self::Lock
+                | Self::Unlock
+                | Self::Shield
+                | Self::ShieldCheck
+                | Self::ShieldWarning
+                | Self::Key
+        )
+    }
+
+    /// The icons a theme can bring, by their names.
+    pub(crate) fn themed() -> impl Iterator<Item = (&'static str, Self)> {
+        Self::ALL
+            .iter()
+            .filter(|icon| !icon.is_kept())
+            .map(|icon| (icon.name(), *icon))
+    }
+
+    /// Whether `name` is an icon that no theme can bring.
+    pub(crate) fn keeps(name: &str) -> bool {
+        Self::ALL.iter().any(|i| i.is_kept() && i.name() == name)
+    }
 }
 
 /// The icons gpui-component's title bar asks for by its own paths
@@ -279,12 +355,39 @@ pub(crate) fn set_icon_stroke(stroke: IconStroke) {
     ICON_STROKE.set(stroke.get());
 }
 
+/// The theme's icons, by the paths GPUI asks for them with.
+static THEME_ICONS: RwLock<BTreeMap<SharedString, ThemeIcon>> = RwLock::new(BTreeMap::new());
+
+thread_local! {
+    /// The path of the theme's icon in the place of a bundled one's.
+    static THEME_PATHS: RefCell<HashMap<&'static str, SharedString>> = RefCell::default();
+}
+
+/// Draws the theme's `icons` in the place of the bundled ones from the next
+/// frame on.
+pub(crate) fn set_theme_icons(icons: &[(Icon, &ThemeIcon)]) {
+    let mut files = BTreeMap::new();
+    let mut paths = HashMap::new();
+    for (icon, theirs) in icons {
+        // GPUI keeps a drawn icon by its path, so another file has another.
+        let mut hasher = DefaultHasher::new();
+        theirs.svg(100).hash(&mut hasher);
+        let path: SharedString = format!("theme/{}-{:x}.svg", icon.name(), hasher.finish()).into();
+        files.insert(path.clone(), (*theirs).clone());
+        paths.insert(icon.path(), path);
+    }
+    *THEME_ICONS.write().unwrap_or_else(PoisonError::into_inner) = files;
+    THEME_PATHS.set(paths);
+}
+
 /// The asset path of `icon` in the thickness last recorded. GPUI keeps a
 /// drawn icon by its path and size and asks for its file once, so the
 /// thickness is part of the path: `kyubi/lucide/pin.svg#100`.
 pub(crate) fn icon_path(icon: Icon) -> SharedString {
     let stroke = ICON_STROKE.get();
-    format!("{}#{stroke}", icon.path()).into()
+    let themed = THEME_PATHS.with_borrow(|paths| paths.get(icon.path()).cloned());
+    let path = themed.unwrap_or_else(|| icon.path().into());
+    format!("{path}#{stroke}").into()
 }
 
 /// The file of the icon at `path` as GPUI is given it: a Lucide file with
@@ -326,6 +429,11 @@ impl AssetSource for Assets {
             .rsplit_once('#')
             .and_then(|(path, stroke)| Some((path, stroke.parse().ok()?)))
             .unwrap_or((path, DEFAULT_STROKE));
+        if path.starts_with("theme/") {
+            let icons = THEME_ICONS.read().unwrap_or_else(PoisonError::into_inner);
+            let icon = icons.get(path).map(|icon| icon.svg(stroke).into_bytes());
+            return Ok(icon.map(Cow::Owned));
+        }
         Ok(ICONS
             .iter()
             .find(|(name, _)| *name == path)

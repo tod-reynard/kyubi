@@ -91,6 +91,11 @@ fn blocks_are_sent() {
         html("```rust\nfn x() {}\n\n  y\n```"),
         "<pre><code class=\"language-rust\">fn x() {}\n\n  y</code></pre>"
     );
+    // A drawing (D932) goes out as an ordinary code block, never as markup.
+    assert_eq!(
+        html("```svg\n<svg><path/></svg>\n```"),
+        "<pre><code class=\"language-svg\">&lt;svg&gt;&lt;path/&gt;&lt;/svg&gt;</code></pre>"
+    );
     assert_eq!(html("```\n**x**\n```"), "<pre><code>**x**</code></pre>");
     assert_eq!(html("a\n\n---\nb"), "<p>a</p><hr><p>b</p>");
     // A line of dashes makes no heading of the text above it.
@@ -843,5 +848,25 @@ fn a_hidden_message_tells_its_reason_alone() {
     // What cannot go out hidden does not go out.
     for text in ["a".repeat(80_000), " \n ".to_owned()] {
         assert_eq!(hidden_with(&text, &[], ""), Err(SpoilerTooLong));
+    }
+}
+
+/// A link to something in Kyubi goes out as the text it was typed as (D710):
+/// another client may drop a target of a scheme it does not know, and with
+/// it the address.
+#[test]
+fn a_link_into_kyubi_keeps_its_address() {
+    for draft in [
+        "try kyubi://settings/appearance.theme",
+        "try <kyubi://settings/appearance.theme>",
+        "try [this](kyubi://settings/appearance.theme)",
+        "**try** [this](kyubi://settings/appearance.theme)",
+    ] {
+        let message = sent(draft);
+        assert!(message.body.contains("kyubi://settings/appearance.theme"));
+        if let Some(html) = &message.html {
+            assert!(!html.contains("<a"), "{html}");
+            assert!(html.contains("kyubi://settings/appearance.theme"), "{html}");
+        }
     }
 }

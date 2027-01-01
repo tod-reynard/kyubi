@@ -39,13 +39,11 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
 use kyubi_feature_api::host::{self, HostRequest};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 
-/// The module's ID: it names the `spaces::` action namespace. There is no
-/// `features.spaces`: the navigator, the settings of a space and a room's
-/// home space rest on spaces, so Kyubi is not whole without them and nothing
-/// turns them off (D650).
+/// The module's ID: it names the `spaces::` action namespace. Nothing
+/// turns spaces off (D651).
 pub const ID: ModuleId = ModuleId::new("spaces");
 
 /// The module.
@@ -395,6 +393,7 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
 }
 
 const WORKSPACE: &str = "Workspace && !Input";
+const OPENS: &str = "(Navigator || SpaceBrowser) && !Input";
 const BROWSER: &str = "SpaceBrowser && !Input";
 const CONFIRMING: &str = "SpaceBrowser && confirming && !Input";
 const PREVIEWING: &str = "SpaceBrowser && previewing && !Input";
@@ -407,44 +406,56 @@ const CHOOSING_HOME: &str = "SpaceBrowser && home && !Input";
 /// its `enter`, `o`, `l`, `j` and `k` win over the navigator's; and the
 /// join question's `y` and `enter`, listed after `Open`'s, win while it
 /// waits, as do the leave question's. While the leave question waits,
-/// `j` and `k` move through the rooms it lists. `space o b` is bound for
-/// the whole workspace, but acts only on a navigator or a browser, where
-/// the handler is.
-static BINDINGS: [KeyBindingSpec; 34] = [
-    bind(WORKSPACE, "space o b", "spaces::OpenBrowser"),
-    bind(BROWSER, "j", "spaces::SelectNext"),
+/// `j` and `k` move through the rooms it lists. The keys that open a
+/// browser act only on a navigator or a browser, where the handler is:
+/// `b` there, a chord in the `standard` preset, which has no bare letters
+/// of the core's, and `space o b` with Vim's keys, bound for the whole
+/// workspace (D564).
+static BINDINGS: [KeyBindingSpec; 38] = [
+    KeyBindingSpec {
+        layer: Layer::Kyubi,
+        ..bind(OPENS, "b", "spaces::OpenBrowser")
+    },
+    standard("Workspace", "secondary-shift-b", "spaces::OpenBrowser"),
+    KeyBindingSpec {
+        layer: Layer::Vim,
+        ..bind(WORKSPACE, "space o b", "spaces::OpenBrowser")
+    },
+    bare(BROWSER, "j", "spaces::SelectNext"),
     bind(BROWSER, "down", "spaces::SelectNext"),
-    bind(BROWSER, "k", "spaces::SelectPrev"),
+    bare(BROWSER, "k", "spaces::SelectPrev"),
     bind(BROWSER, "up", "spaces::SelectPrev"),
     bind(BROWSER, "enter", "spaces::Open"),
-    bind(BROWSER, "o", "spaces::Open"),
-    bind(BROWSER, "l", "spaces::Open"),
-    bind(BROWSER, "m", "spaces::LoadMore"),
+    bare(BROWSER, "o", "spaces::Open"),
+    bare(BROWSER, "l", "spaces::Open"),
+    bare(BROWSER, "m", "spaces::LoadMore"),
     bind(BROWSER, "shift-enter", "spaces::Join"),
-    bind(BROWSER, "a", "spaces::NextAccount"),
-    bind(BROWSER, "shift-a", "spaces::PrevAccount"),
-    bind(BROWSER, "p", "spaces::Preview"),
-    bind(BROWSER, "shift-l", "spaces::Leave"),
-    bind(CONFIRMING, "y", "spaces::ConfirmJoin"),
+    bare(BROWSER, "a", "spaces::NextAccount"),
+    bare(BROWSER, "shift-a", "spaces::PrevAccount"),
+    bare(BROWSER, "p", "spaces::Preview"),
+    bare(BROWSER, "shift-l", "spaces::Leave"),
+    bare(CONFIRMING, "y", "spaces::ConfirmJoin"),
     bind(CONFIRMING, "enter", "spaces::ConfirmJoin"),
-    bind(CONFIRMING, "n", "spaces::CancelJoin"),
+    bare(CONFIRMING, "n", "spaces::CancelJoin"),
     bind(CONFIRMING, "escape", "spaces::CancelJoin"),
     bind(PREVIEWING, "escape", "spaces::ClosePreview"),
-    bind(LEAVING, "x", "spaces::ToggleLeaveRoom"),
-    bind(LEAVING, "y", "spaces::ConfirmLeave"),
+    bare(LEAVING, "x", "spaces::ToggleLeaveRoom"),
+    standard(LEAVING, "space", "spaces::ToggleLeaveRoom"),
+    bare(LEAVING, "y", "spaces::ConfirmLeave"),
     bind(LEAVING, "enter", "spaces::ConfirmLeave"),
-    bind(LEAVING, "n", "spaces::CancelLeave"),
+    bare(LEAVING, "n", "spaces::CancelLeave"),
     bind(LEAVING, "escape", "spaces::CancelLeave"),
-    bind(BROWSER, "c", "spaces::AddChild"),
-    bind(BROWSER, "shift-d", "spaces::RemoveChild"),
+    bare(BROWSER, "c", "spaces::AddChild"),
+    bare(BROWSER, "shift-d", "spaces::RemoveChild"),
     bind(EDITING, "tab", "spaces::NextEditor"),
-    bind(EDITING, "y", "spaces::ConfirmEdit"),
+    bare(EDITING, "y", "spaces::ConfirmEdit"),
     bind(EDITING, "enter", "spaces::ConfirmEdit"),
-    bind(EDITING, "n", "spaces::CancelEdit"),
+    bare(EDITING, "n", "spaces::CancelEdit"),
     bind(EDITING, "escape", "spaces::CancelEdit"),
     bind(BROWSER, "right", "spaces::Expand"),
     bind(BROWSER, "left", "spaces::Collapse"),
-    bind(CHOOSING_HOME, "x", "spaces::ToggleHomeSpace"),
+    bare(CHOOSING_HOME, "x", "spaces::ToggleHomeSpace"),
+    standard(CHOOSING_HOME, "space", "spaces::ToggleHomeSpace"),
 ];
 
 const fn bind(
@@ -453,10 +464,36 @@ const fn bind(
     action: &'static str,
 ) -> KeyBindingSpec {
     KeyBindingSpec {
+        layer: Layer::Every,
         context,
         keystrokes,
         action,
         args: None,
+    }
+}
+
+/// As [`bind`], for a key that types a character, which `standard` leaves to
+/// writing.
+const fn bare(
+    context: &'static str,
+    keystrokes: &'static str,
+    action: &'static str,
+) -> KeyBindingSpec {
+    KeyBindingSpec {
+        layer: Layer::Bare,
+        ..bind(context, keystrokes, action)
+    }
+}
+
+/// As [`bind`], for a key of the `standard` preset alone.
+const fn standard(
+    context: &'static str,
+    keystrokes: &'static str,
+    action: &'static str,
+) -> KeyBindingSpec {
+    KeyBindingSpec {
+        layer: Layer::Standard,
+        ..bind(context, keystrokes, action)
     }
 }
 

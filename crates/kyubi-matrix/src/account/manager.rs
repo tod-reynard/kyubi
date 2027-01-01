@@ -20,7 +20,7 @@
 //! registry's accounts of that profile, before any key is read, then reads
 //! their keys and starts each where the core says
 //! ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#restoring-at-startup)):
-//! `at_restore` gives each its first state (AS-9), and `own_delay` its delay
+//! `connect_when::begin` gives each its first state (CW-1, AS-9), and `own_delay` its delay
 //! from an OS seed of its own, none unless its setting asks for one (PF-9).
 //! The shell only waits. No account of another profile is read, listed or
 //! started. [`Manager::deactivate`] answers once every actor of a profile
@@ -33,15 +33,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kyubi_core::account_state::BridgeReport;
+use kyubi_core::connect_when::{self, Act, StartMode};
 use kyubi_core::egress::Stage;
 use kyubi_core::network::{Environment, UrlParts};
-use kyubi_core::profiles::{Exit, own_delay};
+use kyubi_core::profiles::{Exit, Phase, own_delay};
 use kyubi_core::storage::{
     RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalTicket, Removals,
 };
+use kyubi_decoder::Decoder;
 use kyubi_net::SocksSlots;
 use matrix_sdk::ruma::UserId;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::Instrument as _;
 use zeroize::Zeroizing;
 
@@ -54,18 +56,22 @@ pub use super::adding::{
     AddControl, AddError, AddFailed, AddFailure, AddNews, AddRun, LoginBy, NewLogin, PasswordLogin,
     Started, left_name,
 };
+use super::history::ProfileIndexes;
 use super::layouts::{Op, WindowsWriter};
+use super::linked::{Linked, Links, Of, Place, number};
 use super::notify::ProfileInterners;
-use super::own_users::OwnUsers;
+use super::own_users::{EveryAccount, OwnUsers};
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::restart::Restarts;
 use super::room_settings::RoomSettingsLookups;
 use super::runtime::Runtimes;
+use super::shared_rooms::Boards;
 use super::tor_service::{AccountTor, TorService};
 use super::{
-    AccountDirs, BackupDownload, BuildError, ClientSpec, LoginError, ReceiveFrom, SendTo,
-    Threading, Versions,
+    AccountDirs, BackupDownload, BuildError, ClientSpec, KeyExchange, LoginError, ReceiveFrom,
+    SendTo, Threading, Versions,
 };
+use crate::fault::{Cause, Fault};
 use crate::key_pool::KeyPool;
 use crate::log_events;
 use crate::storage::{
@@ -90,6 +96,9 @@ pub struct ClientSettings {
     /// `network.direct.ipv4_only` (D43): the core then binds a `direct`
     /// client to IPv4 (EG-15).
     pub ipv4_only: bool,
+    /// `network.key_exchange` (D720): the key exchange the client's TLS
+    /// handshakes offer first.
+    pub key_exchange: KeyExchange,
     /// `encryption.backup_download`.
     pub backup_download: BackupDownload,
     /// `encryption.receive_from`: the client's trust requirement, and the
@@ -97,7 +106,7 @@ pub struct ClientSettings {
     pub receive_from: ReceiveFrom,
     /// `encryption.send_to`: the client's room-key recipient strategy.
     pub send_to: SendTo,
-    /// `features.threads` and `threads.subscriptions`.
+    /// Threads, with `threads.subscriptions`.
     pub threading: Threading,
 }
 
@@ -109,6 +118,7 @@ impl Default for ClientSettings {
         Self {
             require_tor: true,
             ipv4_only: true,
+            key_exchange: KeyExchange::default(),
             backup_download: BackupDownload::default(),
             receive_from: ReceiveFrom::default(),
             send_to: SendTo::default(),
@@ -131,6 +141,20 @@ pub struct RestoreInputs {
     /// (D134): each waits a random delay of its own before it starts. Every
     /// other account starts at once.
     pub spread: HashSet<AcctId>,
+    /// Each account's `accounts.start_mode` (D595). An account missing here
+    /// has one that is not known, which is a reason to rest; without the
+    /// whole table, as where no settings are read, each starts with its
+    /// profile.
+    pub modes: Option<HashMap<AcctId, StartMode>>,
+}
+
+impl RestoreInputs {
+    /// How `acct` starts with its profile.
+    pub(super) fn mode_of(&self, acct: AcctId) -> StartMode {
+        self.modes.as_ref().map_or(StartMode::Auto, |modes| {
+            modes.get(&acct).copied().unwrap_or(StartMode::Unread)
+        })
+    }
 }
 
 /// An account of an activated profile, in the registry's `order`.
@@ -138,7 +162,7 @@ pub struct Restored {
     /// The account's `acct-id`.
     pub acct: AcctId,
     /// Its user ID, for the window to draw and nothing else (D92); `None`
-    /// when its session was not read (a paused or locked account).
+    /// when its session could not be read (a locked account).
     pub user_id: Option<String>,
     /// Its handle, which works from the start: commands wait until its
     /// actor runs, and are answered as by a gone actor when it never does
@@ -190,6 +214,11 @@ pub struct Listed {
     /// Whether a change of its connection left it stopped, so that it is
     /// not started here either (AE-3).
     pub held: bool,
+    /// Whether the user lets it connect: false once they paused it (D594).
+    pub enabled: bool,
+    /// Whether the registry could not be written when the user last paused
+    /// or connected it, so that the next start of kyubi does not know of it.
+    pub unsaved: bool,
     /// The homeserver it is on, as the registry holds it.
     pub homeserver: String,
     /// Its label and order.
@@ -271,7 +300,7 @@ pub struct Manager {
     /// open an account's stores twice.
     pub(super) active: Arc<Mutex<HashSet<String>>>,
     /// The one writer of the windows' saved layouts (D110).
-    windows: Arc<WindowsWriter>,
+    pub(super) windows: Arc<WindowsWriter>,
     /// The accounts that are restarted in place (D541).
     pub(super) restarts: Arc<Restarts>,
 }
@@ -288,10 +317,10 @@ pub(super) struct Shared {
     pub(super) known_servers: Option<KnownServerHook>,
     /// Each profile's client settings, for a login into it. They are read
     /// anew when the window activates a profile or starts a login.
-    profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
+    pub(super) profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
     /// By profile, the signal that `network.require_tor` came on for it
     /// since it was last activated.
-    tor_required: Arc<Mutex<HashMap<String, Halt>>>,
+    pub(super) tor_required: Arc<Mutex<HashMap<String, Halt>>>,
     pub(super) detect_environment: bool,
     pub(super) key_pool: KeyPool,
     pub(super) room_settings: Option<RoomSettingsLookups>,
@@ -299,6 +328,10 @@ pub(super) struct Shared {
     /// The user IDs of the accounts whose session was read in this run, by
     /// profile (KV-13 to KV-16).
     pub(super) own_users: OwnUsers,
+    /// What the accounts of each profile say of the rooms they share (D895).
+    pub(super) boards: Boards,
+    /// What the accounts that ran have in common (D590).
+    pub(super) linked: Linked,
     /// The accounts that still wait for their start delay: nothing of them
     /// has been built.
     waiting: Arc<Mutex<HashSet<AcctId>>>,
@@ -306,12 +339,20 @@ pub(super) struct Shared {
     /// for as long as kyubi runs they start only when the user asks for
     /// that by itself, in whichever profile they are.
     held: Arc<Mutex<HashSet<AcctId>>>,
+    /// The state of each account that was listed or added in this run, as
+    /// its last actor holds or left it.
+    states: Arc<Mutex<HashMap<AcctId, StateCell>>>,
+    /// Whether an account is enabled, where the registry could not be
+    /// written to say so: this run goes by it.
+    unsaved: Arc<Mutex<HashMap<AcctId, bool>>>,
     /// The runtimes of the accounts that run or are being added.
     pub(super) runtimes: Runtimes,
     /// Whether kyubi is quitting: no account starts from then on.
     closing: Arc<AtomicBool>,
     /// The Tor helper of the `tor` accounts, when kyubi has one.
     pub(super) tor: Option<TorService>,
+    /// What decodes the pictures every account receives (D850).
+    decoder: Decoder,
     /// How long a server may take over the browser's answer:
     /// [`super::adding::ANSWER_LIMIT`], or less in a test.
     pub(super) answer_limit: Duration,
@@ -324,6 +365,52 @@ impl Shared {
 
     pub(super) fn held(&self) -> MutexGuard<'_, HashSet<AcctId>> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps `state` as that of `acct`.
+    pub(super) fn keep_state(&self, acct: AcctId, state: StateCell) {
+        self.states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(acct, state);
+    }
+
+    /// The state `acct` is in, or its last actor left it in; stopped for one
+    /// that nothing was listed for.
+    pub(super) fn last_state(&self, acct: AcctId) -> AccountState {
+        self.states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&acct)
+            .map_or(AccountState::Stopped, StateCell::get)
+    }
+
+    /// Notes what `acct` is, enabled or not, where the registry does not
+    /// hold it; none once it does.
+    pub(super) fn unsaved(&self, acct: AcctId, enabled: Option<bool>) {
+        let mut unsaved = self.unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        match enabled {
+            Some(enabled) => unsaved.insert(acct, enabled),
+            None => unsaved.remove(&acct),
+        };
+    }
+
+    /// Whether `acct` is enabled although the registry says otherwise, or
+    /// the other way round.
+    fn unsaved_of(&self, acct: AcctId) -> Option<bool> {
+        self.unsaved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&acct)
+            .copied()
+    }
+
+    /// Whether `acct` is enabled in this run; none where the registry has no
+    /// such account or cannot be read.
+    pub(super) fn enabled(&self, acct: AcctId) -> Option<bool> {
+        let accounts = self.book.registry().ok()?.accounts;
+        let entry = accounts.iter().find(|entry| entry.acct == acct)?;
+        Some(self.unsaved_of(acct).unwrap_or(entry.enabled))
     }
 
     /// The client settings of an account of `profile` that has none of its
@@ -398,11 +485,16 @@ impl Manager {
                 room_settings: None,
                 notify: ProfileInterners::default(),
                 own_users: OwnUsers::new(),
+                boards: Boards::default(),
+                linked: Linked::default(),
                 waiting: Arc::default(),
                 held: Arc::default(),
+                states: Arc::default(),
+                unsaved: Arc::default(),
                 runtimes: Runtimes::default(),
                 closing: Arc::default(),
                 tor: None,
+                decoder: Decoder::default(),
                 answer_limit: super::adding::ANSWER_LIMIT,
             },
         }
@@ -472,6 +564,21 @@ impl Manager {
         self
     }
 
+    /// Decodes the pictures the accounts this manager adds receive with
+    /// `decoder` (D850). Without it none is shown.
+    #[must_use]
+    pub fn with_decoder(mut self, decoder: Decoder) -> Self {
+        self.shared.decoder = decoder;
+        self
+    }
+
+    /// What decodes the pictures the accounts receive, for the pictures the
+    /// window draws by itself.
+    #[must_use]
+    pub fn decoder(&self) -> Decoder {
+        self.shared.decoder.clone()
+    }
+
     /// Puts the accounts this manager adds in `pool` (D46), and registers
     /// every account the registry already lists, with its profile and
     /// order, so the pool's facts name each registered account.
@@ -500,6 +607,15 @@ impl Manager {
     #[must_use]
     pub fn with_known_servers(mut self, hook: KnownServerHook) -> Self {
         self.shared.known_servers = Some(hook);
+        self
+    }
+
+    /// Keeps the user IDs of the accounts whose session is read in `users`,
+    /// which the log's layer reads too: it must tell a record about one of
+    /// them from one about somebody else (D772).
+    #[must_use]
+    pub fn with_own_users(mut self, users: OwnUsers) -> Self {
+        self.shared.own_users = users;
         self
     }
 
@@ -532,6 +648,56 @@ impl Manager {
             exits.entry(entry.profile.clone()).or_default().push(exit);
         }
         exits
+    }
+
+    /// What `accounts`, accounts of `profile`, have in common with each
+    /// other and with those of the other profiles, for the privacy dashboard
+    /// (D590). Reads the registry in memory and what running accounts
+    /// recorded, and asks no account.
+    pub fn links(&self, profile: &str, accounts: &[AcctId]) -> Links {
+        let Ok(registry) = self.shared.book.registry() else {
+            return Links {
+                unreadable: true,
+                ..Links::default()
+            };
+        };
+        let place = |entry: &RegistryEntry| Place {
+            acct: entry.acct,
+            server: number(Of::Server, entry.homeserver.trim_end_matches('/')),
+            address: match &entry.network {
+                NetworkPolicy::Direct => Some(number(Of::Address, "direct")),
+                NetworkPolicy::Tor | NetworkPolicy::TorExternal { .. } => None,
+                NetworkPolicy::Proxy { url } => Some(number(Of::Address, &proxy_endpoint(url))),
+            },
+        };
+        let own: Vec<Place> = accounts
+            .iter()
+            .map(|acct| {
+                let entry = registry.accounts.iter().find(|entry| entry.acct == *acct);
+                // One the registry does not list is like no other.
+                entry.map_or_else(
+                    || Place {
+                        acct: *acct,
+                        server: number(Of::Account, &acct.to_string()),
+                        address: None,
+                    },
+                    place,
+                )
+            })
+            .collect();
+        let others: Vec<Place> = registry
+            .accounts
+            .iter()
+            .filter(|entry| entry.profile != profile)
+            .map(place)
+            .collect();
+        self.shared.linked.links(&own, &others)
+    }
+
+    /// Hears of every change of what [`Self::links`] compares.
+    #[must_use]
+    pub fn links_changed(&self) -> watch::Receiver<()> {
+        self.shared.linked.changes()
     }
 
     /// Activates `profile` (D134) with the OS random source's seeds; see
@@ -619,7 +785,7 @@ impl Manager {
                 shared, profile, None, inputs, seeds, rows_tx, read_tx,
             ));
         } else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "active");
+            passed_over("active");
         }
         Listing { rows, read }
     }
@@ -653,7 +819,7 @@ impl Manager {
                 read_tx,
             ));
         } else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "inactive");
+            account_span(acct).in_scope(|| passed_over("inactive"));
         }
         Listing { rows, read }
     }
@@ -687,7 +853,9 @@ impl Manager {
                 .is_ok_and(|written| matches!(written, Ok(true)));
             if written {
                 shared.key_pool.forget(acct);
-                shared.own_users.forget(acct);
+                shared.own_users.moved(acct, &profile);
+                shared.boards.forget(acct);
+                shared.linked.touch();
                 if let Some(entry) = shared.book.registry().ok().and_then(|registry| {
                     let mut accounts = registry.accounts.into_iter();
                     accounts.find(|entry| entry.acct == acct)
@@ -698,10 +866,42 @@ impl Manager {
                 let book = Arc::clone(&shared.book);
                 drop(tokio::task::spawn_blocking(move || windows.drain(&book)));
             }
-            tracing::info!(name: log_events::ACCOUNT_MOVED, ok = written);
+            log_events::ended!(
+                written, info | warn,
+                name: log_events::ACCOUNT_MOVED,
+                ok = written
+            );
             let _heard = done.send(written);
         });
         moved
+    }
+
+    /// Moves `acct` to the place of `onto` among the accounts of its profile
+    /// (D941), in the registry and in the key pool, whose order it is too.
+    /// No account stops. Answers whether the registry was written, and each
+    /// account with its number as the registry then has them.
+    pub fn arrange_account(
+        &self,
+        acct: AcctId,
+        onto: AcctId,
+    ) -> oneshot::Receiver<(bool, Vec<(AcctId, u32)>)> {
+        let (done, arranged) = oneshot::channel();
+        let shared = self.shared.clone();
+        drop(self.runtime.spawn_blocking(move || {
+            let placed = shared.book.arrange(acct, onto).ok().flatten();
+            for (acct, order) in placed.iter().flatten() {
+                shared.key_pool.reorder(*acct, *order);
+            }
+            log_events::ended!(
+                placed.is_some(), info | warn,
+                name: log_events::ACCOUNT_ARRANGED,
+                ok = placed.is_some()
+            );
+            let registry = shared.book.registry().unwrap_or_default();
+            let orders = registry.accounts.iter().map(|e| (e.acct, e.order));
+            let _heard = done.send((placed.is_some(), orders.collect()));
+        }));
+        arranged
     }
 
     /// Disconnects `profile` (D134): asks each of `accounts`, the profile's
@@ -898,7 +1098,8 @@ impl Manager {
         let step = ticket.step();
         let acct = ticket_acct(&ticket);
         let next = self.removals().done(ticket, ok);
-        tracing::info!(
+        log_events::ended!(
+            ok, info | warn,
             name: log_events::ACCOUNT_REMOVAL_STEP,
             step = step_name(step),
             ok,
@@ -912,6 +1113,14 @@ impl Manager {
         if matches!(next, RemovalNext::Finished) {
             self.shared.key_pool.forget(acct);
             self.shared.own_users.forget(acct);
+            self.shared.boards.forget(acct);
+            self.shared.linked.forget(acct);
+            self.shared.unsaved(acct, None);
+            self.shared
+                .states
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&acct);
             // A set-aside copy of the windows' layouts may name the account
             // and its rooms; the next save writes the file without them.
             self.windows_op(Op::ClearRejected);
@@ -997,36 +1206,156 @@ struct Start {
 /// The one account a restore is for.
 pub(super) struct Only {
     pub(super) acct: AcctId,
-    /// For an account that starts again in its place (D541): what its last
-    /// actor's keys name.
-    pub(super) again: Option<KeyTable>,
+    /// For an account whose actor is replaced in its place (D541, D594):
+    /// what its last actor's keys name, and what it is replaced for.
+    pub(super) again: Option<(KeyTable, Opening)>,
+}
+
+/// What an account is listed for, with what the core is asked of its first
+/// state (verification.md §146).
+#[derive(Clone, Copy)]
+pub(super) enum Opening {
+    /// Its profile is connected, or it was moved into one that is.
+    WithProfile,
+    /// Its client is built anew: the state its last actor left it in.
+    Again(AccountState),
+    /// The user paused or connected it, or it paused by itself: the state
+    /// before.
+    Act(AccountState, Act),
+}
+
+impl Opening {
+    /// The account's first state, given whether its `keys` can be read. Its
+    /// profile is connected.
+    fn first(self, enabled: bool, mode: StartMode, keys: bool) -> AccountState {
+        match self {
+            Self::WithProfile => connect_when::begin(enabled, mode, keys).state(),
+            Self::Again(last) => connect_when::after_restart(Phase::Active, last, keys),
+            Self::Act(last, Act::Connected { .. }) => {
+                connect_when::after_act(last, enabled, Act::Connected { keys }).state
+            }
+            Self::Act(last, act) => connect_when::after_act(last, enabled, act).state,
+        }
+    }
 }
 
 /// The user ID a stored session is for.
-fn session_user(session: &StoredSession) -> &UserId {
+pub(super) fn session_user(session: &StoredSession) -> &UserId {
     match session {
         StoredSession::Matrix(s) => &s.meta.user_id,
         StoredSession::OAuth(s) => &s.user.meta.user_id,
     }
 }
 
+/// The span that names `acct` in the log, for what is done for an account
+/// before its actor runs.
+fn account_span(acct: AcctId) -> tracing::Span {
+    tracing::span!(
+        tracing::Level::INFO,
+        log_events::ACCOUNT_SPAN,
+        acct = %acct
+    )
+}
+
+/// Logs that an account, or with no account's span all of them, did not
+/// start at `step`.
+fn not_restored(step: &'static str, fault: Fault) {
+    let Fault { why, status, code } = fault;
+    tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step, why, status, code);
+}
+
+/// Logs that a start was passed over at `step`, because it had been asked
+/// for already or nobody waits for it any more.
+fn passed_over(step: &'static str) {
+    let Cause { why, status, code } = Cause::default();
+    tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step, why, status, code);
+}
+
 /// Reads `acct`'s store key and session; `None` when either is missing or
 /// cannot be read, which makes the account locked (AS-9).
-async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSession)> {
+pub(super) async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSession)> {
+    match open_keys(shared, acct).await {
+        Ok(read) => Some(read),
+        Err(fault) => {
+            account_span(acct).in_scope(|| not_restored("keys", fault));
+            None
+        }
+    }
+}
+
+/// [`read_keys`], for whoever says themself what it means that they can't be
+/// read.
+async fn open_keys(shared: &Shared, acct: AcctId) -> Result<(StoreKey, StoredSession), Fault> {
     let store = Arc::clone(&shared.store);
     let data = shared.data.clone();
-    let read = tokio::task::spawn_blocking(move || {
-        let key = StoreKey::read(store.as_ref(), acct).ok()??;
-        let session = crate::storage::session::load(store.as_ref(), &data, acct, &key).ok()??;
-        Some((key, session))
+    tokio::task::spawn_blocking(move || {
+        let key = StoreKey::read(store.as_ref(), acct)
+            .map_err(|e| Fault::of(&e))?
+            .ok_or(Fault::plain("no_key"))?;
+        let session = crate::storage::session::load(store.as_ref(), &data, acct, &key)
+            .map_err(|e| Fault::of(&e))?
+            .ok_or(Fault::plain("no_session"))?;
+        Ok((key, session))
     })
     .await
-    .ok()
-    .flatten();
-    if read.is_none() {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "keys");
+    .unwrap_or(Err(Fault::plain("panicked")))
+}
+
+/// Reads who every account of the registry is, also those whose profile was
+/// not opened in this run: their sessions are read, and nothing of them
+/// starts (D134).
+fn every_account(shared: &Shared) -> EveryAccount {
+    let shared = shared.clone();
+    EveryAccount::new(move || {
+        let shared = shared.clone();
+        async move {
+            let registry = shared.book.registry().ok()?;
+            let accounts: Vec<(AcctId, String)> = registry
+                .accounts
+                .into_iter()
+                .map(|entry| (entry.acct, entry.profile))
+                .collect();
+            let user = |acct| {
+                let shared = &shared;
+                async move {
+                    let (_key, session) = open_keys(shared, acct).await.ok()?;
+                    Some(session_user(&session).to_owned())
+                }
+            };
+            shared.own_users.all(&accounts, user).await
+        }
+    })
+}
+
+/// Records the user of each of `accounts` that the list of the user's own
+/// does not hold yet: a paused account and those of a profile that is not
+/// active count as well (D821). It reads their sessions on this computer and
+/// nothing else of them: no client is built, and their keys are dropped. An
+/// account whose session cannot be read stays out.
+async fn know_users(shared: &Shared, accounts: Vec<(AcctId, String)>) {
+    let shared = shared.clone();
+    let known = tokio::task::spawn_blocking(move || {
+        for (acct, profile) in accounts {
+            if shared.own_users.has(acct) {
+                continue;
+            }
+            let store = shared.store.as_ref();
+            let Ok(Some(key)) = StoreKey::read(store, acct) else {
+                continue;
+            };
+            let session = crate::storage::session::load(store, &shared.data, acct, &key);
+            if let Ok(Some(session)) = session {
+                shared
+                    .own_users
+                    .record(acct, &profile, session_user(&session));
+            }
+        }
+    })
+    .await;
+    if let Err(error) = known {
+        let Cause { why, status, code } = crate::fault::cause(&error);
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "own_users", why, status, code);
     }
-    read
 }
 
 pub(super) async fn restore_all(
@@ -1040,38 +1369,54 @@ pub(super) async fn restore_all(
 ) {
     // A registry that cannot be read is not an empty one: no answer is
     // sent, and the window restores no layout and saves none (D110).
-    let Ok(registry) = shared.book.registry() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "registry");
-        return;
+    let registry = match shared.book.registry() {
+        Ok(registry) => registry,
+        Err(error) => {
+            not_restored("registry", Fault::of(&error));
+            return;
+        }
     };
     let mut entries = registry.accounts;
+    let every: Vec<(AcctId, String)> = entries
+        .iter()
+        .map(|entry| (entry.acct, entry.profile.clone()))
+        .collect();
     // An inactive profile's accounts are not even prepared (D134).
     let of_one = only.as_ref().map(|only| only.acct);
     entries
         .retain(|entry| entry.profile == profile && of_one.is_none_or(|acct| entry.acct == acct));
     // The user asked for this one start, which is of one account.
-    let mut table = only.and_then(|only| only.again);
-    let asked_for = table.is_some();
+    let again = only.and_then(|only| only.again);
+    let asked_for = again.is_some();
+    let (mut table, opening) = match again {
+        Some((table, opening)) => (Some(table), opening),
+        None => (None, Opening::WithProfile),
+    };
     entries.sort_by_key(|entry| entry.order);
     // The accounts are listed from the registry alone, before any key is
     // read: a secret store that waits (a locked keyring) holds back only
     // what needs the keys.
     let mut rows: Vec<Listed> = Vec::new();
-    let mut prepared: Vec<(RegistryEntry, Pending)> = Vec::new();
+    let mut prepared: Vec<(RegistryEntry, Pending, bool)> = Vec::new();
     for entry in entries {
         let (handle, pending, events) =
             actor::prepare_with(entry.acct, table.take().unwrap_or_default());
         let held = shared.held().contains(&entry.acct);
+        let unsaved = shared.unsaved_of(entry.acct);
+        let enabled = unsaved.unwrap_or(entry.enabled);
+        let expected = opening.first(enabled, inputs.mode_of(entry.acct), true);
         rows.push(Listed {
             acct: entry.acct,
             handle,
             events,
             state: if held {
-                AccountState::Stopped
+                kyubi_core::account_state::after_stop(expected)
             } else {
-                kyubi_core::account_state::at_restore(entry.enabled, true)
+                expected
             },
             held,
+            enabled,
+            unsaved: unsaved.is_some(),
             homeserver: entry.homeserver.clone(),
             added: Added {
                 label: entry.label.clone(),
@@ -1080,21 +1425,20 @@ pub(super) async fn restore_all(
             profile: entry.profile.clone(),
             network: entry.network.clone(),
         });
-        prepared.push((entry, pending));
+        prepared.push((entry, pending, enabled));
     }
     if rows_tx.send(rows).is_err() {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "listing");
+        passed_over("listing");
     }
     let mut read: Vec<KeysRead> = Vec::new();
     let mut starts: Vec<(Start, u32)> = Vec::new();
-    for (entry, pending) in prepared {
-        // A paused account's keys are not read (AS-9).
-        let keys = if entry.enabled {
-            read_keys(&shared, entry.acct).await
-        } else {
-            None
-        };
-        let state = StateCell::restored(pending.events(), entry.enabled, keys.is_some());
+    for (entry, pending, enabled) in prepared {
+        let first = |keys| opening.first(enabled, inputs.mode_of(entry.acct), keys);
+        // Of an account that rests they give its name alone, and are
+        // dropped here (D597): its state does not depend on them (CW-1).
+        let keys = read_keys(&shared, entry.acct).await;
+        let state = StateCell::restored(pending.events(), first(keys.is_some()));
+        shared.keep_state(entry.acct, state.clone());
         let held = shared.held().contains(&entry.acct);
         if held {
             let _stepped = state.stopped();
@@ -1133,7 +1477,8 @@ pub(super) async fn restore_all(
         // One seed for the start delay, one for the server-facts timer
         // (D11): neither depends on the other or on another account's.
         let (Ok(seed), Ok(timer_seed)) = (seeds(), seeds()) else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            account_span(entry.acct)
+                .in_scope(|| not_restored("seed", Fault::plain("no_randomness")));
             let _stepped = state.stopped();
             continue;
         };
@@ -1156,6 +1501,8 @@ pub(super) async fn restore_all(
             wait,
         ));
     }
+    // Before any account starts, and so before one can invite another.
+    know_users(&shared, every).await;
     // Each wait counts from here.
     let begun = tokio::time::Instant::now();
     tracing::info!(
@@ -1176,12 +1523,8 @@ pub(super) async fn restore_all(
             .copied()
             .unwrap_or_else(|| shared.profile_settings(&start.entry.profile));
         let at = begun + Duration::from_secs(u64::from(wait));
-        let span = tracing::span!(
-            tracing::Level::INFO,
-            log_events::ACCOUNT_SPAN,
-            acct = %acct
-        );
-        tokio::spawn(start_restored(shared.clone(), settings, start, at).instrument(span));
+        let starts = start_restored(shared.clone(), settings, start, at);
+        tokio::spawn(starts.instrument(account_span(acct)));
     }
 }
 
@@ -1214,7 +1557,7 @@ async fn start_restored(
     // A `tor-external` account's slots are made for it here and kept in
     // memory only; build_client reads them for that policy alone.
     let Ok(slots) = SocksSlots::random() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+        not_restored("seed", Fault::plain("no_randomness"));
         let _stepped = state.stopped();
         return;
     };
@@ -1280,10 +1623,13 @@ const RESTART_GRACE: Duration = Duration::from_secs(4);
 /// left in it, and answers the actor's stops last (D233). An actor that is
 /// told to end and has not within [`CUT`] ends with the runtime.
 pub(super) async fn launch(shared: Shared, settings: ClientSettings, mut start: Launch) {
-    let Ok(runtime) = shared.runtimes.start() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "runtime");
-        let _stepped = start.state.stopped();
-        return;
+    let runtime = match shared.runtimes.start(start.acct) {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            not_restored("runtime", Fault::of(&error));
+            let _stepped = start.state.stopped();
+            return;
+        }
     };
     let (acct, state, pool) = (start.acct, start.state.clone(), shared.key_pool.clone());
     let halts = start.pending.halts(start.halt.clone());
@@ -1346,6 +1692,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         ipv4_only: settings.ipv4_only,
         require_tor: settings.require_tor,
         detect_environment: shared.detect_environment,
+        key_exchange: settings.key_exchange,
         backup_download: settings.backup_download,
         receive_from: settings.receive_from,
         send_to: settings.send_to,
@@ -1367,13 +1714,13 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
             return;
         };
         let Ok(lease) = service.lease(asked_for) else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            not_restored("seed", Fault::plain("no_randomness"));
             let _stepped = state.stopped();
             return;
         };
         tor = Some(lease);
     }
-    let client = loop {
+    let (client, beside) = loop {
         if let Some(tor) = &tor
             && tor.lease().access().is_none()
         {
@@ -1398,7 +1745,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         let (_waited, built) = Box::pin(pending.hold(&state, restoring)).await;
         match built {
             None => return,
-            Some(Ok(client)) => break client,
+            Some(Ok(restored)) => break restored,
             // Tor went away between the gate's opening and the build.
             Some(Err(LoginError::Build(BuildError::Tor(_)))) if tor.is_some() => {}
             Some(Err(e)) => {
@@ -1424,16 +1771,25 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         notify: Some(shared.notify.profile(&profile)),
         facts_timer: Some(facts_timer),
         own_users: Some(shared.own_users.profile(&profile)),
+        linked: Some(shared.linked.clone()),
         restart_bounds: None,
+        history_times: None,
         threading: settings.threading,
         halt,
         tor,
+        index: Some(beside.index),
+        indexes: Some(ProfileIndexes::new(
+            Arc::clone(&shared.book),
+            shared.cache.clone(),
+            profile.clone(),
+            shared.boards.profile(&profile),
+        )),
+        sharing: Some(beside.history.with_accounts(every_account(&shared))),
+        decoder: shared.decoder.clone(),
     };
-    if actor::start_prepared(pending, state.clone(), client, writer, options)
-        .await
-        .is_err()
+    if let Err(error) = actor::start_prepared(pending, state.clone(), client, writer, options).await
     {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "actor");
+        not_restored("actor", Fault::of(&error));
         let _stepped = state.stopped();
     }
 }
@@ -1442,7 +1798,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
 /// restored.
 fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     if matches!(error, LoginError::Build(BuildError::Unsupported)) {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
+        not_restored("build", Fault::of(error));
         // The server's answer lacks simplified sliding sync (AS-13).
         let _stepped = state.server_checked(false);
         return;
@@ -1454,7 +1810,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
         LoginError::Build(_) => "build",
         _ => "session",
     };
-    tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
+    not_restored(step, Fault::of(error));
     if refused_for_tor {
         // The window says why; a closed window has no reader.
         let _told = pending.events().send(AccountEvent::TorRequired);
@@ -1471,3 +1827,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
 fn built_receive_from(client: &matrix_sdk::Client) -> ReceiveFrom {
     ReceiveFrom::of_requirement(client.decryption_settings().sender_device_trust_requirement)
 }
+
+#[cfg(test)]
+#[path = "manager_tests.rs"]
+mod tests;

@@ -5,10 +5,12 @@
 # OAuth login (D311). No server fetches it for a login, so a run that fails
 # breaks no login; it only leaves the link on a consent page dead.
 #
-# It needs the repository's Settings > Pages > Source set to "GitHub Actions"
-# once, which only an administrator can do.
+# It needs the repository's Pages set to be built by GitHub Actions once, which
+# `just github-setup --apply` does for an administrator.
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: pages
 
 on:

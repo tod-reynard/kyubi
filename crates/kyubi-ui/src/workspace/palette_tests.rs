@@ -48,6 +48,9 @@ use crate::settings::SettingsGlobal;
 const UNLISTED: &[(&str, &[&str])] = &[
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
+    ("profile::DeleteSelected", &["profile::Delete"]),
+    ("profile::ConfirmKeyLoss", &["profile::Delete"]),
+    ("profile::ConnectSelectedNow", &["profile::ConnectNow"]),
     ("workspace::RenameLayout", &["workspace::OpenLayout"]),
     ("workspace::DeleteLayout", &["workspace::OpenLayout"]),
     ("layouts::SaveNew", &["workspace::SaveLayout"]),
@@ -55,8 +58,17 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("layouts::RenameSelected", &["workspace::OpenLayout"]),
     ("layouts::DeleteSelected", &["workspace::OpenLayout"]),
     ("layouts::ToggleRooms", &["workspace::SaveLayout"]),
-    ("navigator::NextAccount", &["navigator::BrowseAccount"]),
-    ("navigator::PrevAccount", &["navigator::BrowseAccount"]),
+    ("navigator::NextAccount", &["navigator::BrowseNthAccount"]),
+    ("navigator::PrevAccount", &["navigator::BrowseNthAccount"]),
+    ("navigator::BrowseAccount", &["navigator::BrowseNthAccount"]),
+    (
+        "navigator::MoveAccount",
+        &["navigator::MoveAccountLeft", "navigator::MoveAccountRight"],
+    ),
+    (
+        "navigator::MoveSpace",
+        &["navigator::MoveSpaceUp", "navigator::MoveSpaceDown"],
+    ),
     (
         "navigator::NextTab",
         &["navigator::ShowNthSpace", "navigator::ShowOutside"],
@@ -75,15 +87,27 @@ const UNLISTED: &[(&str, &[&str])] = &[
     // The window before the first one, which has no palette (D392).
     ("unlock::Submit", &[]),
     ("unlock::Quit", &[]),
+    ("unlock::Back", &[]),
+    ("unlock::AddKeyFile", &[]),
+    ("unlock::ForgetKeyFiles", &[]),
+    ("unlock::AddNewKeyFile", &[]),
+    ("unlock::ForgetNewKeyFiles", &[]),
+    ("unlock::StartOver", &[]),
+    ("unlock::PageDown", &[]),
+    ("unlock::PageUp", &[]),
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),
+    ("create_join::ToggleStateEncryption", &[]),
     ("create_join::Submit", &[]),
     ("create_join::Cancel", &[]),
     ("leave_room::Confirm", &[]),
     ("leave_room::Cancel", &[]),
     ("rooms::Confirm", &[]),
     ("rooms::Cancel", &[]),
+    ("rooms::SelectNext", &[]),
+    ("rooms::SelectPrev", &[]),
+    ("rooms::Mark", &[]),
     ("reason::Focus", &[]),
     ("reason::Leave", &[]),
     ("notifications::SelectNext", &[]),
@@ -91,11 +115,50 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("notifications::SelectFirst", &[]),
     ("notifications::SelectLast", &[]),
     ("notifications::OpenSelected", &[]),
+    ("tasks::SelectNext", &[]),
+    ("tasks::SelectPrev", &[]),
+    ("tasks::SelectFirst", &[]),
+    ("tasks::SelectLast", &[]),
     ("notifications::ConfirmMarkAll", &[]),
     ("notifications::CancelMarkAll", &[]),
+    ("notifications::NextTab", &["notifications::SetTab"]),
+    ("notifications::PrevTab", &["notifications::SetTab"]),
     ("notifications::NextFilter", &["notifications::SetFilter"]),
     ("notifications::PrevFilter", &["notifications::SetFilter"]),
+    ("theme_editor::SelectNext", &[]),
+    ("theme_editor::SelectPrev", &[]),
+    ("theme_editor::SelectFirst", &[]),
+    ("theme_editor::SelectLast", &[]),
+    ("theme_editor::NextTab", &["theme_editor::ShowTab"]),
+    ("theme_editor::PrevTab", &["theme_editor::ShowTab"]),
+    // The keys themselves.
+    ("theme_editor::Set", &["theme_editor::Edit"]),
+    ("theme_editor::Adjust", &["theme_editor::Edit"]),
+    ("theme_editor::NextSlider", &[]),
+    ("theme_editor::PrevSlider", &[]),
+    ("theme_editor::Apply", &[]),
+    ("theme_editor::Cancel", &[]),
+    ("privacy::SelectNext", &[]),
+    ("privacy::SelectPrev", &[]),
+    ("privacy::SelectFirst", &[]),
+    ("privacy::SelectLast", &[]),
+    ("privacy::NextFilter", &["privacy::SetFilter"]),
+    ("privacy::PrevFilter", &["privacy::SetFilter"]),
+    ("network_map::StepNext", &[]),
+    ("network_map::StepPrev", &[]),
+    ("network_map::StepSpaceNext", &[]),
+    ("network_map::StepSpacePrev", &[]),
+    ("network_map::ClearSelection", &[]),
+    ("network_map::CancelChooseAccount", &[]),
+    ("network_map::CycleLabels", &["network_map::SetLabels"]),
+    ("network_map::NextSizeMode", &["network_map::SetSizeMode"]),
+    (
+        "network_map::OpenSelectedAs",
+        &["network_map::OpenSelected"],
+    ),
     ("navigator::OpenNthRoom", &["navigator::FindRoom"]),
+    ("navigator::OpenNextRoom", &["navigator::FindRoom"]),
+    ("navigator::OpenPrevRoom", &["navigator::FindRoom"]),
     ("navigator::FocusFilter", &["navigator::FindRoom"]),
     ("timeline::React", &["timeline::PickReaction"]),
     ("tab_group::FocusNext", &["workspace::FocusGroup"]),
@@ -107,6 +170,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ),
     ("context_menu::SelectNext", &[]),
     ("context_menu::SelectPrev", &[]),
+    ("context_menu::SelectLeft", &[]),
+    ("context_menu::SelectRight", &[]),
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
     ("quiet_dialog::SelectNext", &[]),
@@ -125,11 +190,12 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("palette::SelectNext", &[]),
     ("palette::SelectPrev", &[]),
     ("palette::Confirm", &[]),
-    ("tab_group::FocusLeft", &[]),
-    ("tab_group::FocusDown", &[]),
-    ("tab_group::FocusUp", &[]),
-    ("tab_group::FocusRight", &[]),
+    ("tab_group::FocusLeft", &["workspace::FocusGroup"]),
+    ("tab_group::FocusDown", &["workspace::FocusGroup"]),
+    ("tab_group::FocusUp", &["workspace::FocusGroup"]),
+    ("tab_group::FocusRight", &["workspace::FocusGroup"]),
     ("tab_group::NextTab", &[]),
+    ("tab_group::LastTab", &["tab_group::ActivateTab"]),
     ("tab_group::PrevTab", &[]),
     ("navigator::SelectNext", &[]),
     ("navigator::SelectPrev", &[]),
@@ -150,6 +216,11 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("timeline::PageUp", &[]),
     ("composer::Send", &[]),
     ("composer::Leave", &[]),
+    ("composer::Cancel", &[]),
+    ("composer::Up", &[]),
+    ("composer::Paste", &[]),
+    ("composer::LeaveDown", &[]),
+    ("composer::LeaveUp", &[]),
     ("composer::NextCompletion", &[]),
     ("composer::PrevCompletion", &[]),
     ("composer::Complete", &[]),
@@ -194,8 +265,19 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("media_viewer::ToggleSource", &[]),
     ("media_viewer::Save", &[]),
     ("media_viewer::Retry", &[]),
+    ("media_viewer::PlayPause", &[]),
     ("media_viewer::ShowDetails", &[]),
     ("media_viewer::Close", &[]),
+    ("media_viewer::TogglePlay", &[]),
+    ("media_viewer::JumpBack", &[]),
+    ("media_viewer::JumpForward", &[]),
+    ("media_viewer::JumpToTenth", &[]),
+    ("media_viewer::ReturnFromJump", &[]),
+    ("media_viewer::PreviousPicture", &[]),
+    ("media_viewer::NextPicture", &[]),
+    ("media_viewer::Louder", &[]),
+    ("media_viewer::Quieter", &[]),
+    ("media_viewer::ToggleMute", &[]),
     ("source::ScrollDown", &[]),
     ("source::ScrollUp", &[]),
     ("source::ScrollToTop", &[]),
@@ -204,21 +286,47 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("message_text::Close", &[]),
     (
         "reactions::Close",
-        &["timeline::ShowReactions", "timeline::ShowEmoji"],
+        &[
+            "timeline::ShowReactions",
+            "timeline::ShowEmoji",
+            "timeline::ShowLinks",
+            "timeline::ShowReaders",
+        ],
     ),
     ("reactions::ScrollDown", &[]),
     ("reactions::ScrollUp", &[]),
+    ("topic::Close", &["timeline::ShowTopic"]),
+    ("topic::ScrollDown", &[]),
+    ("topic::ScrollUp", &[]),
     ("pooled_row::Continue", &[]),
     ("pooled_row::Cancel", &[]),
     ("delete_message::Confirm", &[]),
     ("delete_message::Cancel", &[]),
     ("send_as::Confirm", &[]),
     ("send_as::Cancel", &[]),
+    ("long_message::SendAsFile", &[]),
+    ("long_message::SendAsMessage", &[]),
+    ("long_message::ToggleRemember", &[]),
     ("paste::Confirm", &[]),
     ("paste::Cancel", &[]),
     ("link::Confirm", &[]),
     ("link::Copy", &[]),
     ("link::Cancel", &[]),
+    ("link::OpenWith", &[]),
+    ("link::NextBrowser", &[]),
+    ("link::PrevBrowser", &[]),
+    ("link::ToggleRemember", &[]),
+    ("link::NextScope", &[]),
+    ("link::ChooseAnother", &[]),
+    ("delete_messages::Confirm", &[]),
+    ("delete_messages::Cancel", &[]),
+    ("delete_messages::StopReading", &[]),
+    ("knock::Confirm", &[]),
+    ("sharing_history::Confirm", &[]),
+    ("sharing_history::Cancel", &[]),
+    ("knock::Cancel", &[]),
+    ("knock::FocusReason", &[]),
+    ("knock::LeaveReason", &[]),
     ("moderate::Confirm", &[]),
     ("moderate::Cancel", &[]),
     ("moderate::FocusField", &[]),
@@ -227,6 +335,13 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("moderate::PrevRole", &[]),
     ("moderate::WithoutHistory", &[]),
     ("moderate::ToggleSpaceRooms", &[]),
+    ("share_ahead::ToggleAll", &[]),
+    ("share_ahead::ShowRooms", &[]),
+    ("share_ahead::NextRoom", &[]),
+    ("share_ahead::PrevRoom", &[]),
+    ("share_ahead::NextChoice", &[]),
+    ("share_ahead::PrevChoice", &[]),
+    ("share_ahead::ToggleRoom", &[]),
     ("manage::SelectNext", &[]),
     ("manage::SelectPrev", &[]),
     ("manage::NextSection", &[]),
@@ -240,6 +355,16 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("manage::LetIn", &[]),
     ("manage::Confirm", &[]),
     ("manage::Cancel", &[]),
+    ("several::SelectNext", &[]),
+    ("several::SelectPrev", &[]),
+    ("several::NextSection", &[]),
+    ("several::PrevSection", &[]),
+    ("several::NextValue", &[]),
+    ("several::PrevValue", &[]),
+    ("several::Write", &[]),
+    ("several::Apply", &[]),
+    ("several::LeaveField", &[]),
+    ("several::Mark", &[]),
     ("members::SelectNext", &[]),
     ("members::SelectPrev", &[]),
     ("members::ClearFilter", &[]),
@@ -248,6 +373,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("room::StartDm", &[]),
     ("room::CancelStartDm", &[]),
     ("invite_dialog::Send", &[]),
+    ("invite_dialog::SelectNext", &[]),
+    ("invite_dialog::SelectPrev", &[]),
     ("invite_dialog::Cancel", &[]),
     ("invite_dialog::NextField", &[]),
     ("report_dialog::Send", &[]),
@@ -265,20 +392,39 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("broadcast::Confirm", &[]),
     ("broadcast::Decline", &[]),
     ("broadcast::CheckRelation", &[]),
+    ("button_form::Next", &[]),
+    ("button_form::Previous", &[]),
+    ("button_form::NextChoice", &[]),
+    ("button_form::PreviousChoice", &[]),
+    ("button_form::Send", &[]),
+    ("button_form::Cancel", &[]),
     ("poll_dialog::Next", &[]),
-    ("poll_dialog::AddAnswer", &[]),
+    ("poll_dialog::Previous", &[]),
     ("poll_dialog::RemoveAnswer", &[]),
-    ("poll_dialog::ToggleDisclosed", &[]),
+    ("poll_dialog::MoveAnswerUp", &[]),
+    ("poll_dialog::MoveAnswerDown", &[]),
+    ("poll_dialog::ToggleSeveral", &[]),
     ("poll_dialog::MoreSelections", &[]),
     ("poll_dialog::FewerSelections", &[]),
+    ("poll_dialog::ToggleDisclosed", &[]),
     ("poll_dialog::Send", &[]),
     ("poll_dialog::Cancel", &[]),
+    ("poll_dialog::Discard", &[]),
     ("attachment_review::Send", &[]),
     ("attachment_review::SendToRooms", &[]),
     ("attachment_review::Cancel", &[]),
-    ("attachment_review::ToggleKeepName", &[]),
+    ("attachment_review::NameByType", &[]),
+    ("attachment_review::NameRandom", &[]),
+    ("attachment_review::NameHash", &[]),
+    ("attachment_review::NameOriginal", &[]),
+    ("attachment_review::NextName", &[]),
     ("attachment_review::ToggleOriginalQuality", &[]),
     ("attachment_review::ConfirmFindings", &[]),
+    ("attachment_review::PlayPicture", &[]),
+    ("attachment_review::ToggleReplyBell", &[]),
+    ("attachment_review::NextControl", &[]),
+    ("attachment_review::PrevControl", &[]),
+    ("attachment_review::PressControl", &[]),
     ("account_manager::SelectNext", &[]),
     ("account_manager::SelectPrev", &[]),
     ("add_account::NextField", &[]),
@@ -315,6 +461,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("device_rename::Generate", &[]),
     ("device_rename::Submit", &[]),
     ("device_rename::SendAnyway", &[]),
+    ("device_rename::RemoveName", &[]),
+    ("device_rename::ConfirmRemoval", &[]),
     ("device_rename::Cancel", &[]),
     ("verification::SelectNext", &[]),
     ("verification::SelectPrev", &[]),
@@ -326,6 +474,11 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("verification::ResetApproved", &[]),
     ("verification::RetryReset", &[]),
     ("verification::CancelReset", &[]),
+    ("link_question::Next", &[]),
+    ("link_question::Prev", &[]),
+    ("link_question::Confirm", &[]),
+    ("link_question::ScrollDown", &[]),
+    ("link_question::ScrollUp", &[]),
     ("settings_editor::SelectNext", &[]),
     ("settings_editor::SelectPrev", &[]),
     ("settings_editor::SelectFirst", &[]),
@@ -394,8 +547,28 @@ fn every_action_is_offered_or_named_here(cx: &mut TestAppContext) {
     );
 }
 
+/// Actions that are not offered and that some presets leave out, each with
+/// those presets and what they have instead (D1060).
+const LEFT_OUT: &[(&str, &[KeymapPreset], &str)] = {
+    const STANDARD: &[KeymapPreset] = &[KeymapPreset::Standard];
+    const OTHERS: &[KeymapPreset] = &[KeymapPreset::Kyubi, KeymapPreset::Vim];
+    &[
+        ("timeline::HalfPageUp", STANDARD, "whole pages"),
+        ("timeline::HalfPageDown", STANDARD, "whole pages"),
+        ("event::HalfPageUp", STANDARD, "whole pages"),
+        ("event::HalfPageDown", STANDARD, "whole pages"),
+        ("media_viewer::HalfPageUp", STANDARD, "whole pages"),
+        ("media_viewer::HalfPageDown", STANDARD, "whole pages"),
+        ("composer::Leave", STANDARD, "up, and ctrl-up"),
+        ("composer::Cancel", OTHERS, "composer::Leave"),
+        ("composer::Up", OTHERS, "composer::Leave, and k in Vim"),
+        ("composer::Paste", OTHERS, "the field's paste, once in it"),
+    ]
+};
+
 /// An action that is never offered is reached without the palette: every
-/// preset binds it, or the catalogue holds what does the same.
+/// preset binds it, or has something else for it, or the catalogue holds
+/// what does the same.
 #[test]
 fn an_action_not_offered_is_reached_otherwise() {
     let mut problems = Vec::new();
@@ -407,8 +580,12 @@ fn an_action_not_offered_is_reached_otherwise() {
         }
         for preset in PRESETS {
             let mut bound = crate::keymap::defaults(preset).into_iter();
-            if instead.is_empty() && !bound.any(|d| d.action.name() == *name) {
-                problems.push(format!("{name}: not bound in {preset:?}"));
+            let bound = bound.any(|d| d.action.name() == *name);
+            let left_out = LEFT_OUT
+                .iter()
+                .any(|(left, presets, _)| left == name && presets.contains(&preset));
+            if instead.is_empty() && bound == left_out {
+                problems.push(format!("{name}: bound in {preset:?}: {bound}"));
             }
         }
     }
@@ -488,6 +665,7 @@ enum From {
     /// What a room is set to.
     Manage,
     Navigator,
+    SeveralRooms,
     Accounts,
     Settings,
     Log,
@@ -519,6 +697,7 @@ impl AccountHandle for Counting {
                     own: false,
                     rule: PushRule::Notifies,
                     level: None,
+                    everyone: None,
                 }));
             }
             Command::Quiet(QuietCommand::Room { done, .. }) => {
@@ -613,6 +792,12 @@ fn window_at(
         From::Members => cx.dispatch_action(super::members_actions::FocusMembers),
         From::Manage => cx.dispatch_action(super::manage_actions::Open),
         From::Navigator => cx.dispatch_action(actions::OpenNavigator),
+        From::SeveralRooms => {
+            cx.dispatch_action(actions::OpenNavigator);
+            cx.run_until_parked();
+            cx.dispatch_action(crate::accounts::navigator::MarkAll);
+            cx.dispatch_action(super::manage_actions::Open);
+        }
         From::Accounts => cx.dispatch_action(actions::OpenAccountManager),
         From::Settings => cx.dispatch_action(actions::OpenSettings),
         From::Log => cx.dispatch_action(actions::OpenLog),
@@ -677,11 +862,12 @@ fn seen(workspace: &Entity<Workspace>, asked: &AtomicUsize, cx: &mut VisualTestC
     cx.update(|window, cx| {
         let ws = workspace.read(cx);
         format!(
-            "{:?} {:?} {:?} {:?} {asked} {prompted}",
+            "{:?} {:?} {:?} {:?} {} {asked} {prompted}",
             ws.snapshot(cx),
             ws.status,
             ws.notice,
             window.focused(cx),
+            window.is_fullscreen(),
         )
     })
 }
@@ -700,22 +886,38 @@ const REFUSED: &[(&str, &str)] = &[
         "notifications::Levels.0",
         "the fixture has no report of a room's settings; `quiet_tests` has",
     ),
+    (
+        "notifications::SetRoomMentions.0",
+        "the fixture has no report of a room's settings; `quiet_tests` has",
+    ),
+    (
+        "account::Pause.0",
+        "the fixture has no account manager; `pausing_tests` has",
+    ),
+    (
+        "account::Pause.1",
+        "the fixture has no account manager; `pausing_tests` has",
+    ),
 ];
 
 /// Entries that say or show nothing here, each with the reason.
 const SILENT: &[(&str, &str)] = &[("app::Quit", "ends the program")];
 
-/// Runs every entry the palette offers at `from`, each in a window of its
-/// own, and gives those after which nothing is different and nothing is
-/// said, and those that are refused.
-fn run_all(from: From) -> (Vec<String>, Vec<String>) {
+/// Runs shard `shard` of `total` entries the palette offers at `from`, each in
+/// a window of its own, and gives those after which nothing is different and
+/// nothing is said, and those that are refused. Sharding keeps every single
+/// test under ~15 s so nextest parallelizes cleanly across runners.
+fn run_slice(from: From, shard: usize, total: usize) -> (Vec<String>, Vec<String>) {
     let mut app = TestAppContext::single();
     let ids = {
         let (workspace, _, cx) = window_at(from, &mut app);
         open_palette(&workspace, cx)
     };
     let (mut nothing, mut refused) = (Vec::new(), Vec::new());
-    for id in ids {
+    for (idx, id) in ids.into_iter().enumerate() {
+        if idx % total != shard {
+            continue;
+        }
         if SILENT.iter().any(|(name, _)| id.ends_with(name)) {
             continue;
         }
@@ -745,10 +947,29 @@ fn run_all(from: From) -> (Vec<String>, Vec<String>) {
 
 macro_rules! every_entry_does_something {
     ($($name:ident: $from:expr;)*) => {$(
-        #[test]
-        fn $name() {
-            let (nothing, refused) = run_all($from);
-            assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?}", $from);
+        mod $name {
+            use super::{From, run_slice};
+
+            #[test]
+            fn part_1() {
+                let (nothing, refused) = run_slice($from, 0, 4);
+                assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?} (1/4)", $from);
+            }
+            #[test]
+            fn part_2() {
+                let (nothing, refused) = run_slice($from, 1, 4);
+                assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?} (2/4)", $from);
+            }
+            #[test]
+            fn part_3() {
+                let (nothing, refused) = run_slice($from, 2, 4);
+                assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?} (3/4)", $from);
+            }
+            #[test]
+            fn part_4() {
+                let (nothing, refused) = run_slice($from, 3, 4);
+                assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?} (4/4)", $from);
+            }
         }
     )*};
 }
@@ -761,6 +982,7 @@ every_entry_does_something! {
     every_entry_does_something_from_the_members: From::Members;
     every_entry_does_something_from_the_manage_view: From::Manage;
     every_entry_does_something_from_the_navigator: From::Navigator;
+    every_entry_does_something_from_several_rooms: From::SeveralRooms;
     every_entry_does_something_from_the_accounts: From::Accounts;
     every_entry_does_something_from_the_settings: From::Settings;
     every_entry_does_something_from_the_log: From::Log;
@@ -897,7 +1119,12 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
     assert_eq!(named("Browse"), ["Browse the rooms of Account 2"]);
     assert_eq!(
         named("Show the"),
-        ["Show the space Garden", "Show the direct messages"]
+        [
+            "Show the inbox's notifications",
+            "Show the invitations in the inbox",
+            "Show the space Garden",
+            "Show the direct messages",
+        ]
     );
     assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);
 }
@@ -985,6 +1212,135 @@ fn the_contrast_entry_saves_it_and_draws_in_it(cx: &mut TestAppContext) {
         });
         assert_eq!(offered(cx), high);
     }
+}
+
+/// The palette offers the themes that are not chosen. One of them is saved
+/// for the window's profile and drawn at once, under the user's own colours,
+/// and the way back is offered with it (D880).
+#[gpui::test]
+fn a_theme_is_chosen_from_the_palette(cx: &mut TestAppContext) {
+    use actions::appearance::{RemoveOwnColours, SelectTheme, UseKyubiTheme};
+    use kyubi_core::rich_text::Rgb;
+    use kyubi_settings::theme::Token;
+
+    use crate::theme::library::{KYUBI, Wish, bundled};
+
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let offered = |cx: &mut VisualTestContext| -> Vec<String> {
+        let ids = open_palette(&workspace, cx);
+        cx.dispatch_action(actions::palette::Close);
+        cx.run_until_parked();
+        let ids = ids.into_iter();
+        ids.filter_map(|id| Some(id.split_once("appearance::")?.1.to_owned()))
+            .filter(|id| id.contains("Theme") || id.contains("Colours"))
+            .collect()
+    };
+    let link = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| crate::theme::to_rgb(workspace.read(cx).tokens.link))
+    };
+    let said = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            workspace
+                .read(cx)
+                .status
+                .as_ref()
+                .map(|s| s.text().to_string())
+        })
+    };
+    let look = cx.update(|_, cx| crate::theme::Look::from(workspace.read(cx).mode));
+    let of = |theme: &str| {
+        bundled()
+            .colours(&Wish::only(theme), look)
+            .0
+            .of(Token::Link)
+    };
+
+    let themes = |ids: &[String]| ids.iter().filter(|id| id.contains("SelectTheme")).count();
+    let before = offered(cx);
+    assert_eq!(themes(&before), bundled().listed().len() - 1);
+    assert!(!before.iter().any(|id| id.contains("UseKyubiTheme")));
+    assert!(!before.iter().any(|id| id.contains("RemoveOwnColours")));
+
+    let select = |theme: &str| SelectTheme {
+        theme: theme.to_owned(),
+    };
+    cx.dispatch_action(select("nord"));
+    cx.run_until_parked();
+    assert_eq!(link(cx), of("nord"));
+    assert_eq!(said(cx).as_deref(), Some("Using the theme Nord"));
+    let after = offered(cx);
+    assert_eq!(themes(&after), themes(&before));
+    assert!(after.iter().any(|id| id.contains("UseKyubiTheme")));
+
+    // The user's own colour is over it, in this look and in no other.
+    let own = |mode: &str| SettingsEdit {
+        target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
+        condition: None,
+        key: format!("appearance.custom.{mode}"),
+        op: EditOp::Set(serde_json::json!({ "link": "#010203" })),
+    };
+    cx.update(|_, cx| {
+        cx.update_global::<SettingsGlobal, _>(|settings, _| {
+            settings.0.write(&own("light"))?;
+            settings.0.write(&own("dark"))
+        })
+        .expect("the colours are written");
+    });
+    cx.dispatch_action(select("gruvbox"));
+    cx.run_until_parked();
+    let mine = Rgb {
+        red: 1,
+        green: 2,
+        blue: 3,
+    };
+    assert_eq!(link(cx), mine);
+    assert!(offered(cx).iter().any(|id| id.contains("RemoveOwnColours")));
+    cx.dispatch_action(RemoveOwnColours);
+    cx.run_until_parked();
+    assert_eq!(link(cx), of("gruvbox"));
+
+    cx.dispatch_action(select("not_there"));
+    cx.run_until_parked();
+    assert_eq!(
+        said(cx).as_deref(),
+        Some("Refused: there is no theme called not_there")
+    );
+    assert_eq!(link(cx), of("gruvbox"));
+    cx.dispatch_action(UseKyubiTheme);
+    cx.run_until_parked();
+    assert_eq!(link(cx), of(KYUBI));
+}
+
+/// A theme that the settings name and that is not there is told once, and
+/// the window is drawn in Kyubi's own colours (D881).
+#[gpui::test]
+fn a_theme_that_is_gone_is_told(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let text = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            (crate::theme::to_rgb(ws.tokens.text), ws.mode)
+        })
+    };
+    let (before, _) = text(cx);
+    let write = |theme: &str| SettingsEdit {
+        target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
+        condition: None,
+        key: "appearance.theme".to_owned(),
+        op: EditOp::Set(theme.into()),
+    };
+    cx.update(|_, cx| {
+        cx.update_global::<SettingsGlobal, _>(|settings, _| settings.0.write(&write("gone")))
+            .expect("the theme is written");
+    });
+    workspace.update_in(cx, Workspace::apply_appearance);
+    cx.run_until_parked();
+    let said = cx.update(|_, cx| {
+        let status = workspace.read(cx).status.as_ref();
+        status.map(|s| s.text().to_string())
+    });
+    assert_eq!(said.as_deref(), Some("There is no theme called gone"));
+    assert_eq!(text(cx).0, before);
 }
 
 /// The overlay of pending keys opens when its delay is over, on the timer's

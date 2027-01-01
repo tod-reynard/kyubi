@@ -14,6 +14,8 @@
 # Whatever the command writes to out/ is uploaded as the artifact `out`.
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: on-ci
 run-name: "on-ci (${{ inputs.os }}, ${{ inputs.setup }}): ${{ inputs.run }}"
 
@@ -67,6 +69,8 @@ jobs:
           # ci.yml's `gui-linux` cache.
           shared-key: gui-linux
           save-if: false
+      - if: inputs.setup == 'automation'
+        uses: ./.github/actions/ffmpeg
       - if: inputs.setup == 'automation'
         run: .github/scripts/stage-automation.sh
       - if: inputs.setup == 'automation'
@@ -136,6 +140,8 @@ jobs:
             . -> target
             tor -> target
           save-if: false
+      - if: inputs.setup == 'automation'
+        uses: ./.github/actions/ffmpeg
       - if: inputs.setup == 'automation'
         shell: bash
         run: .github/scripts/stage-automation.sh

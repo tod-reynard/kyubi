@@ -9,8 +9,7 @@
 //! still JPEG, PNG, WebP or GIF image is stripped part by part with kyubi's
 //! orientation block and re-parsed, and audio has its tags removed; without
 //! it the image is decoded under kyubi's limits, oriented and converted to
-//! sRGB, and the step stops where the re-encode has no core decision. No
-//! ffmpeg runs.
+//! sRGB, and the step stops where the re-encode has no core decision.
 //!
 //! What a received file of the same bytes gives away (`traces`, D580) is read
 //! first.
@@ -25,7 +24,6 @@
 #![no_main]
 
 use kyubi_core::attachment::Unstrippable;
-use kyubi_core::egress::NetworkPolicy;
 use kyubi_media::{ImageFormat, Outcome, Settings, process, sniff};
 use libfuzzer_sys::fuzz_target;
 
@@ -40,8 +38,6 @@ fuzz_target!(|data: &[u8]| {
             unstrippable: Unstrippable::Ask,
             max_dimension: 2048,
             jpeg_quality: 85,
-            ffmpeg: None,
-            policy: NetworkPolicy::Direct,
         };
         let Ok((sniffed, outcome)) = process(data, &settings) else {
             continue;

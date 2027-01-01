@@ -29,10 +29,10 @@ use kyubi_matrix::account::rows::RoomKey;
 
 use super::timeline_view::THREADS;
 use super::{PanelKind, Workspace};
-use crate::theme::scaled;
+use crate::theme::{MARK, Place, line_colour, scaled, shape::Depth as _};
 
 /// How wide the member list is, in [`scaled`]'s pixels.
-const MEMBERS: f32 = 204.;
+pub(super) const MEMBERS: f32 = 204.;
 pub(super) const MEMBERS_WIDTH: Rems = scaled(MEMBERS);
 /// How wide the thread list is: its entries hold two lines of a message.
 const THREADS_LIST: f32 = 264.;
@@ -194,7 +194,7 @@ impl Beside {
                                 .max_w_full()
                                 .occlude()
                                 .overflow_hidden()
-                                .shadow_lg()
+                                .floats()
                                 .bg(self.back)
                                 .child(sidebar)
                         });
@@ -277,6 +277,14 @@ impl Workspace {
         )
     }
 
+    /// Whether timeline panel `panel`'s list is drawn over its messages, as
+    /// the panel was last laid out.
+    pub(super) fn sidebar_covers(&self, panel: u64) -> bool {
+        let held = self.held_sidebar(panel);
+        let fits = held.is_none_or(|s| self.sidebars.fits(panel, s.list));
+        placement(held, fits) == SidebarPlace::Over
+    }
+
     /// The list that has timeline panel `panel`'s keys, if one has.
     pub(super) fn active_list(&self, panel: u64) -> Option<SidebarList> {
         self.held_sidebar(panel).filter(|s| s.keys).map(|s| s.list)
@@ -310,7 +318,7 @@ impl Workspace {
             held: self.held_sidebar(panel),
             fits: Rc::clone(&self.sidebars.fits),
             workspace: cx.weak_entity(),
-            back: self.tokens.background,
+            back: self.tokens.through(Place::Over, self.tokens.background),
         }
     }
 
@@ -321,7 +329,7 @@ impl Workspace {
         if let PanelKind::Timeline(account, room) = self.panel_kind(panel) {
             return Some((panel.raw(), account, room));
         }
-        self.status = Some("Refused: the focused panel is no timeline".into());
+        self.status = Some("Refused: go to a room first".into());
         cx.notify();
         None
     }
@@ -554,7 +562,11 @@ impl Workspace {
             .h_full()
             .flex()
             .flex_col()
-            .border_l_1()
-            .border_color(if active { t.accent } else { t.divider })
+            .border_l(MARK)
+            .border_color(if active {
+                t.accent
+            } else {
+                line_colour(t.divider)
+            })
     }
 }

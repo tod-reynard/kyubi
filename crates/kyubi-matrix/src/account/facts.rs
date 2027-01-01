@@ -28,6 +28,8 @@ use matrix_sdk::ruma::events::{MessageLikeEventType, StateEventType};
 
 use kyubi_core::egress::NetworkPolicy;
 
+use super::encrypted_state;
+
 /// A type a module may send, whose required power level the room facts
 /// carry (GT-6).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -231,11 +233,18 @@ pub fn room_facts_under(
     let info = room.clone_info();
     let rules = info.room_version_rules_or_default();
     let own = room.own_user_id();
+    let sealed = room.encryption_state().is_state_encrypted();
     let levels = send
         .iter()
         .map(|s| {
             let level = if s.state {
-                power_levels.for_state(StateEventType::from(s.event_type.as_str()))
+                let own = power_levels.for_state(StateEventType::from(s.event_type.as_str()));
+                // The homeserver asks for the level of the encrypted event.
+                if sealed && encrypted_state::is_sealed(&s.event_type) {
+                    own.max(power_levels.for_state(encrypted_state::ENCRYPTED.into()))
+                } else {
+                    own
+                }
             } else {
                 power_levels.for_message(MessageLikeEventType::from(s.event_type.as_str()))
             };

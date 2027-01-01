@@ -35,6 +35,7 @@ use kyubi_matrix::account::reporting::{ReportCommand, ReportError, Subject, repo
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
+use super::message_tasks::{Begun, OnMessages};
 use super::questions::Answer;
 use super::row_actions::Act;
 use super::status::StatusLine;
@@ -63,6 +64,9 @@ pub(super) struct ReportDialog {
     account: usize,
     room: RoomKey,
     subject: Subject,
+    /// The messages of a report of several (D1011), the subject's among
+    /// them; none for any other.
+    several: Vec<RowKey>,
     /// Whether the user confirmed reporting by a row the key pool decrypted
     /// (D56).
     confirmed: bool,
@@ -90,18 +94,23 @@ impl ReportsUi {
             if dialog.account != account || dialog.room != room {
                 continue;
             }
-            if let Subject::Event(row) | Subject::Sender(row) = &mut dialog.subject
-                && let Some(to) = carried.get(&row.0)
-            {
-                *row = RowKey(*to);
+            let moved = |row: &mut RowKey| {
+                if let Some(to) = carried.get(&row.0) {
+                    *row = RowKey(*to);
+                }
+            };
+            if let Subject::Event(row) | Subject::Sender(row) = &mut dialog.subject {
+                moved(row);
             }
+            dialog.several.iter_mut().for_each(moved);
         }
     }
 }
 
 /// What the dialog says it reports, and to whom.
-fn dialog_text(subject: Subject, room_name: &str, of_person: bool) -> String {
+fn dialog_text(subject: Subject, several: usize, room_name: &str, of_person: bool) -> String {
     let what = match subject {
+        Subject::Event(_) if several > 1 => format!("the {several} selected messages"),
         Subject::Room => format!("the room {room_name}"),
         Subject::Event(_) => "the selected message".to_owned(),
         Subject::Sender(_) => "the sender of the selected message".to_owned(),
@@ -118,7 +127,7 @@ fn outcome_text(outcome: Result<Result<(), ReportError>, impl Sized>) -> String 
     match outcome {
         Ok(Ok(())) => "Report sent to your homeserver".to_owned(),
         Ok(Err(e)) => format!("Report not sent: {e}"),
-        Err(_) => "Report not sent: the account has stopped".to_owned(),
+        Err(_) => "Report not sent: the account is not connected".to_owned(),
     }
 }
 
@@ -207,11 +216,32 @@ impl Workspace {
                 account,
                 room,
                 subject,
+                several: Vec::new(),
                 confirmed,
                 input,
             },
         );
         window.focus(&handle, cx);
+    }
+
+    /// Opens the report dialog in timeline panel `panel` for the messages
+    /// `rows`, which one reason is given for.
+    pub(super) fn open_several_report(
+        &mut self,
+        (panel, account, room): (u64, usize, RoomKey),
+        rows: &[RowKey],
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(first) = rows.first() else {
+            return;
+        };
+        let subject = Subject::Event(*first);
+        self.open_report_dialog(subject, panel, account, room, confirmed, window, cx);
+        if let Some(dialog) = self.reports.dialogs.get_mut(&panel) {
+            dialog.several = rows.to_vec();
+        }
     }
 
     /// The view name of panel `panel` in accessibility IDs.
@@ -408,18 +438,10 @@ impl Workspace {
         self.render_report(p, &name)
     }
 
-    /// Closes the report dialogs of accounts whose reporting was switched
-    /// off while they were open: nothing is sent for a feature that is off
-    /// (D650).
-    pub(super) fn close_reports_off(&mut self) {
-        let before = self.reports.dialogs.len();
-        let features = &self.features;
-        self.reports
-            .dialogs
-            .retain(|_, dialog| features.account_active(dialog.account, MODULE) != Some(false));
-        if self.reports.dialogs.len() != before {
-            self.data_revision += 1;
-        }
+    /// Whether nothing can be reported through account `account`, as where the
+    /// server does not take reports.
+    pub(super) fn reporting_is_off(&self, account: usize) -> bool {
+        self.features.account_active(account, MODULE) == Some(false)
     }
 
     /// Sends the focused panel's report and closes its dialog.
@@ -429,6 +451,20 @@ impl Workspace {
             return;
         };
         let reason = dialog.input.read(cx).value().to_string();
+        if dialog.several.len() > 1 {
+            let handle = self.handle_for(panel, cx);
+            window.focus(&handle, cx);
+            let act = OnMessages::Report { reason };
+            let begun = Begun {
+                pooled: dialog.confirmed,
+                ..Begun::default()
+            };
+            let (place, rows) = ((dialog.account, dialog.room), &dialog.several);
+            self.begin_on_messages(place, act, rows, begun, window, cx);
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
         let (done, answer) = report_reply();
         let sent = self.accounts.get(dialog.account).is_some_and(|model| {
             model
@@ -446,7 +482,7 @@ impl Workspace {
         window.focus(&handle, cx);
         if !sent {
             self.status = Some(StatusLine::refused(
-                "Report not sent: the account has stopped",
+                "Report not sent: the account is not connected",
             ));
             cx.notify();
             return;
@@ -494,6 +530,7 @@ impl Workspace {
         let dialog = self.reports.dialogs.get(&p)?;
         let text = dialog_text(
             dialog.subject,
+            dialog.several.len(),
             room_name,
             dialog.view == super::person::PERSON_VIEW,
         );

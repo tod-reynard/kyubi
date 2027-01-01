@@ -16,5 +16,9 @@ paths-ignore:
   # declared under `#[cfg(test)]`.
   - "crates/*/src/**/*_tests.rs"
   - "crates/*/src/**/tests.rs"
+  # And the modules below such a file, in the directory of its name.
+  - "crates/*/src/**/*_tests/**"
   - "crates/kyubi-e2e/**"
   - "fuzz/**"
+  # The tests of the scripts. They run on no input but their own.
+  - "scripts/*-test.py"

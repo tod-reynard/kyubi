@@ -58,7 +58,10 @@ fn names_and_fields_carry_no_data() {
             event.name
         );
         assert!(
-            ["trace", "debug", "info", "warn", "error"].contains(&event.level),
+            event
+                .level
+                .split('|')
+                .all(|level| ["trace", "debug", "info", "warn", "error"].contains(&level)),
             "{} has a level",
             event.name
         );

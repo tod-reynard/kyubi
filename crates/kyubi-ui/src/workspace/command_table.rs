@@ -17,10 +17,11 @@ use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo, ReadAs, SentAs};
 
 use super::people_commands::PeopleCommand;
+use super::sums;
 
 /// A command of the composer's own.
 pub(super) struct OwnCommand {
-    pub(super) spec: CommandSpec,
+    pub(super) spec: CommandSpec<'static>,
     pub(super) does: Does,
 }
 
@@ -29,10 +30,23 @@ pub(super) struct OwnCommand {
 pub(super) enum Does {
     /// Makes the message that is sent.
     Message(fn(Parsed) -> DraftText),
+    /// Sends the text behind it as a file, or the clipboard's
+    /// (`long_message.rs`, D670).
+    File,
     /// Acts on rooms.
     Rooms(RoomCommand),
     /// Acts on people, in one room or several.
     People(PeopleCommand),
+    /// Deletes messages of people.
+    Delete,
+    /// Opens a person's profile.
+    Whois,
+    /// Gives a person in the room its older messages.
+    ShareHistory,
+    /// Changes the name the user has in this room.
+    OwnName,
+    /// Changes the picture the user has in this room.
+    OwnPicture,
 }
 
 /// A command about rooms.
@@ -40,6 +54,8 @@ pub(super) enum Does {
 pub(super) enum RoomCommand {
     /// Joins rooms.
     Join,
+    /// Asks to join a room.
+    Knock,
     /// Leaves rooms, or this one.
     Leave,
     /// Opens the direct chat with a person.
@@ -48,6 +64,8 @@ pub(super) enum RoomCommand {
     Topic,
     /// Renames rooms.
     Name,
+    /// Sends the encrypted name, topic and other state of this one again.
+    ResendState,
 }
 
 pub(super) const REASON: &str = "reason";
@@ -57,9 +75,23 @@ pub(super) const VIA: &str = "via";
 pub(super) const IN: &str = "in";
 pub(super) const LEVEL: &str = "level";
 pub(super) const CLEAR: &str = "clear";
+pub(super) const PAST: &str = "past";
+pub(super) const LAST: &str = "last";
+pub(super) const ALL: &str = "all";
+pub(super) const TYPE: &str = "type";
+pub(super) const AS: &str = "as";
+pub(super) const CAPTION: &str = "caption";
+
+/// What takes back a name or a picture of this room only.
+const BACK_FLAG: FlagSpec<'static> = FlagSpec {
+    long: CLEAR,
+    short: None,
+    takes: FlagTakes::Nothing,
+    help: "Go back to the one your account has everywhere",
+};
 
 /// `--in` of a command about people.
-const IN_FLAG: FlagSpec = FlagSpec {
+const IN_FLAG: FlagSpec<'static> = FlagSpec {
     long: IN,
     short: Some('i'),
     takes: FlagTakes::Many(ValueKind::Room, "room"),
@@ -67,34 +99,87 @@ const IN_FLAG: FlagSpec = FlagSpec {
 };
 
 /// `--in` of a command that changes rooms.
-const OF_FLAG: FlagSpec = FlagSpec {
+const OF_FLAG: FlagSpec<'static> = FlagSpec {
     help: "Change that room, or that space itself, and not this one",
     ..IN_FLAG
 };
 
-const REASON_FLAG: FlagSpec = FlagSpec {
+const REASON_FLAG: FlagSpec<'static> = FlagSpec {
     long: REASON,
     short: Some('r'),
     takes: FlagTakes::One(ValueKind::Text, "text"),
     help: "Why, which everyone in the room can read",
 };
 
-const DRY_RUN_FLAG: FlagSpec = FlagSpec {
+const DRY_RUN_FLAG: FlagSpec<'static> = FlagSpec {
     long: DRY_RUN,
     short: Some('n'),
     takes: FlagTakes::Nothing,
     help: "Only show what would happen",
 };
 
-const YES_FLAG: FlagSpec = FlagSpec {
+const YES_FLAG: FlagSpec<'static> = FlagSpec {
     long: YES,
     short: Some('y'),
     takes: FlagTakes::Nothing,
     help: "Do not ask first",
 };
 
+/// The table of `/delete` (D467). The reason is first, as `with_reason` has
+/// it.
+const DELETE_FLAGS: [FlagSpec<'static>; 8] = [
+    REASON_FLAG,
+    FlagSpec {
+        long: PAST,
+        short: Some('p'),
+        takes: FlagTakes::One(
+            ValueKind::Suggested(&[
+                ("5m", "The past 5 minutes"),
+                ("1h", "The past hour"),
+                ("1d", "The past day"),
+                ("1w", "The past week"),
+            ]),
+            "time",
+        ),
+        help: "Those sent in the past 30s, 5m, 2h, 1d or 1w",
+    },
+    FlagSpec {
+        long: LAST,
+        short: Some('l'),
+        takes: FlagTakes::One(ValueKind::Text, "number"),
+        help: "The last so many of them",
+    },
+    FlagSpec {
+        long: ALL,
+        short: Some('a'),
+        takes: FlagTakes::Nothing,
+        help: "All of them, back to the room's beginning",
+    },
+    FlagSpec {
+        long: TYPE,
+        short: Some('t'),
+        takes: FlagTakes::Many(
+            ValueKind::Suggested(&[
+                ("m.room.message", "Text, pictures, files and the like"),
+                ("m.sticker", "Stickers"),
+                ("m.reaction", "Reactions"),
+                ("m.poll.start", "Polls"),
+            ]),
+            "event type",
+        ),
+        help: "Events of this type, and not messages of every kind",
+    },
+    IN_FLAG,
+    DRY_RUN_FLAG,
+    YES_FLAG,
+];
+
 /// A command whose message is all that stands behind it.
-const fn message(name: &'static str, summary: &'static str, rest: &'static str) -> CommandSpec {
+pub(super) const fn message(
+    name: &'static str,
+    summary: &'static str,
+    rest: &'static str,
+) -> CommandSpec<'static> {
     CommandSpec {
         name,
         summary,
@@ -105,7 +190,7 @@ const fn message(name: &'static str, summary: &'static str, rest: &'static str) 
 }
 
 /// A command that puts a face behind the message, or sends it alone.
-const fn face(name: &'static str, summary: &'static str) -> CommandSpec {
+const fn face(name: &'static str, summary: &'static str) -> CommandSpec<'static> {
     CommandSpec {
         follows: Follows::Message { needed: false },
         ..message(name, summary, "<message>")
@@ -117,8 +202,8 @@ const fn people(
     name: &'static str,
     aliases: &'static [&'static str],
     summary: &'static str,
-    flags: &'static [FlagSpec],
-) -> CommandSpec {
+    flags: &'static [FlagSpec<'static>],
+) -> CommandSpec<'static> {
     CommandSpec {
         name,
         aliases,
@@ -140,7 +225,7 @@ const fn with_reason(
     name: &'static str,
     aliases: &'static [&'static str],
     summary: &'static str,
-) -> CommandSpec {
+) -> CommandSpec<'static> {
     CommandSpec {
         follows: Follows::Reason {
             needed: false,
@@ -161,7 +246,7 @@ const fn on_members(
     name: &'static str,
     aliases: &'static [&'static str],
     summary: &'static str,
-) -> CommandSpec {
+) -> CommandSpec<'static> {
     CommandSpec {
         patterns: true,
         ..with_reason(name, aliases, summary)
@@ -175,8 +260,8 @@ const fn setting(
     name: &'static str,
     summary: &'static str,
     rest: &'static str,
-    flags: &'static [FlagSpec],
-) -> CommandSpec {
+    flags: &'static [FlagSpec<'static>],
+) -> CommandSpec<'static> {
     CommandSpec {
         name,
         summary,
@@ -215,7 +300,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 20] = [
+pub(super) static COMMANDS: [OwnCommand; 28] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -270,6 +355,33 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
         }),
     },
     OwnCommand {
+        spec: CommandSpec {
+            flags: &[
+                FlagSpec {
+                    long: AS,
+                    short: Some('a'),
+                    takes: FlagTakes::One(
+                        ValueKind::Suggested(&[
+                            ("md", "Markdown, shown with its formatting"),
+                            ("txt", "Plain text"),
+                        ]),
+                        "type",
+                    ),
+                    help: "The file's extension, such as md, txt or rs",
+                },
+                FlagSpec {
+                    long: CAPTION,
+                    short: Some('c'),
+                    takes: FlagTakes::One(ValueKind::Text, "text"),
+                    help: "What stands beside the file, in place of its first line",
+                },
+            ],
+            follows: Follows::Message { needed: false },
+            ..message("paste", "Send text as a file", "<text, or the clipboard's>")
+        },
+        does: Does::File,
+    },
+    OwnCommand {
         spec: face("shrug", "Put ¯\\_(ツ)_/¯ behind the message"),
         does: Does::Message(|given| with_face(given, SHRUG)),
     },
@@ -310,6 +422,33 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
     },
     OwnCommand {
         spec: CommandSpec {
+            name: "knock",
+            summary: "Ask to join a room that lets people in on request",
+            rest: "<reason>",
+            flags: &[
+                REASON_FLAG,
+                FlagSpec {
+                    long: VIA,
+                    short: None,
+                    takes: FlagTakes::Many(ValueKind::Text, "server"),
+                    help: "A server that knows the room, for a room ID",
+                },
+                YES_FLAG,
+            ],
+            arguments: Arguments::Rooms {
+                least: 1,
+                most: Some(1),
+            },
+            follows: Follows::Reason {
+                needed: false,
+                flag: Some(0),
+            },
+            ..CommandSpec::PLAIN
+        },
+        does: Does::Rooms(RoomCommand::Knock),
+    },
+    OwnCommand {
+        spec: CommandSpec {
             name: "leave",
             aliases: &["part"],
             summary: "Leave this room, or the rooms you name",
@@ -321,6 +460,14 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
             ..CommandSpec::PLAIN
         },
         does: Does::Rooms(RoomCommand::Leave),
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            name: "resendstate",
+            summary: "Send this room's encrypted name and topic again, for people who can't read them",
+            ..CommandSpec::PLAIN
+        },
+        does: Does::Rooms(RoomCommand::ResendState),
     },
     OwnCommand {
         spec: CommandSpec {
@@ -336,6 +483,31 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
             ..CommandSpec::PLAIN
         },
         does: Does::Rooms(RoomCommand::Message),
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            name: "whois",
+            summary: "Open somebody's profile",
+            arguments: Arguments::People {
+                least: 1,
+                most: Some(1),
+            },
+            ..CommandSpec::PLAIN
+        },
+        does: Does::Whois,
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            name: "sharehistory",
+            summary: "Let somebody in this room read its older encrypted messages",
+            flags: &[YES_FLAG],
+            arguments: Arguments::People {
+                least: 1,
+                most: Some(1),
+            },
+            ..CommandSpec::PLAIN
+        },
+        does: Does::ShareHistory,
     },
     OwnCommand {
         spec: with_reason("invite", &[], "Invite people to this room"),
@@ -354,28 +526,42 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
         does: Does::People(PeopleCommand::Unban),
     },
     OwnCommand {
-        spec: people(
-            "op",
-            &[],
-            "Make people moderators, or give them a power level",
-            &[
-                FlagSpec {
-                    long: LEVEL,
-                    short: Some('l'),
-                    takes: FlagTakes::One(
-                        ValueKind::Suggested(&[
-                            ("moderator", "Power level 50, if no other is given"),
-                            ("admin", "Power level 100"),
-                        ]),
-                        "level",
-                    ),
-                    help: "The role or the power level they get",
-                },
-                IN_FLAG,
-                DRY_RUN_FLAG,
-                YES_FLAG,
-            ],
-        ),
+        spec: CommandSpec {
+            flags: &DELETE_FLAGS,
+            ..on_members(
+                "delete",
+                &["purge"],
+                "Delete people's messages in this room",
+            )
+        },
+        does: Does::Delete,
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            patterns: true,
+            ..people(
+                "op",
+                &[],
+                "Make people moderators, or give them a power level",
+                &[
+                    FlagSpec {
+                        long: LEVEL,
+                        short: Some('l'),
+                        takes: FlagTakes::One(
+                            ValueKind::Suggested(&[
+                                ("moderator", "Power level 50, if no other is given"),
+                                ("admin", "Power level 100"),
+                            ]),
+                            "level",
+                        ),
+                        help: "The role or the power level they get",
+                    },
+                    IN_FLAG,
+                    DRY_RUN_FLAG,
+                    YES_FLAG,
+                ],
+            )
+        },
         does: Does::People(PeopleCommand::Op),
     },
     OwnCommand {
@@ -428,16 +614,47 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
         ),
         does: Does::Rooms(RoomCommand::Name),
     },
+    OwnCommand {
+        spec: setting(
+            "myroomnick",
+            "Change your own name in this room, for everyone in it",
+            "<name>",
+            &[BACK_FLAG],
+        ),
+        does: Does::OwnName,
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            name: "myroomavatar",
+            summary: "Choose your own picture in this room, for everyone in it",
+            flags: &[BACK_FLAG],
+            ..CommandSpec::PLAIN
+        },
+        does: Does::OwnPicture,
+    },
 ];
 
-/// Every name a command of the composer's own answers to.
+/// Every name a command of the composer's own answers to, or one that works
+/// something out ([`sums::COMMANDS`]).
 pub(crate) fn names() -> Vec<&'static str> {
     COMMANDS
         .iter()
-        .flat_map(|command| {
-            std::iter::once(command.spec.name).chain(command.spec.aliases.iter().copied())
-        })
+        .map(|command| &command.spec)
+        .chain(sums::COMMANDS.iter().map(|command| &command.spec))
+        .flat_map(|spec| std::iter::once(spec.name).chain(spec.aliases.iter().copied()))
         .collect()
+}
+
+/// The setting that offers the commands [`silly`] names.
+pub(super) const SILLY_COMMANDS: &str = "composer.silly_commands";
+
+/// Whether `command` is one of those that only put a face behind the
+/// message, which stay away until the user asks for them (D469).
+pub(super) fn silly(command: &OwnCommand) -> bool {
+    matches!(
+        command.spec.name,
+        "shrug" | "tableflip" | "unflip" | "lenny"
+    )
 }
 
 /// The command of the composer's own that answers to `name`.

@@ -133,7 +133,7 @@ impl Modal {
         self.selected.clone()
     }
 
-    fn types(&self) -> bool {
+    pub(super) fn types(&self) -> bool {
         matches!(self.place.mode, Mode::Insert | Mode::Replace)
     }
 
@@ -273,6 +273,20 @@ impl Modal {
         }
     }
 
+    /// Goes to Normal where the caret is, if it is not in a mode whose keys
+    /// are commands.
+    pub(super) fn rest(&mut self) {
+        self.pending = vim::no_keys();
+        if !self.types() {
+            return;
+        }
+        self.end();
+        let caret = self.place.caret;
+        self.place.mode = Mode::Normal;
+        self.place = vim::adopt(self.text.cells(), self.place, caret, caret, false);
+        self.select();
+    }
+
     /// Goes to Insert where the caret is, as something that leads to writing
     /// does.
     pub(super) fn write(&mut self) {
@@ -295,6 +309,14 @@ impl Modal {
             self.place.anchor = cells.len();
         }
         self.begin(None);
+        self.select();
+    }
+
+    /// Comes from the messages above the text: to its first line, in Normal.
+    pub(super) fn enter_above(&mut self) {
+        self.pending = vim::no_keys();
+        self.end();
+        self.place = vim::from_above(self.text.cells(), self.place);
         self.select();
     }
 

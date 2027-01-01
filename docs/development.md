@@ -23,32 +23,38 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | Path | What it is |
 |---|---|
 | [docs/](README.md) | The design record. Start with [architecture.md](architecture.md): requirements, crate map, glossary, decision records |
-| [docs/design/](design/README.md) | Living visual specification edited in place (D98): brand marks (`brand/`), canonical theme TOMLs (`themes/`), token showcase (`index.html`), and interactive offline workspace mockups (`mockups/`) |
+| [docs/design/](design/README.md) | Living visual specification edited in place (D98): brand marks (`brand/`), sketches of themes (`themes/`), token showcase (`index.html`), and interactive offline workspace mockups (`mockups/`) |
 | [open-questions.md](open-questions.md) | Every open question, numbered `Q1`, `Q2`, ..., with who can answer it |
 | [research/](research/) | The dated research records the design cites. They are frozen evidence and are not maintained |
 | [TODO.md](../TODO.md) | Planned work, in den's TODO format |
 | [milestones.md](milestones.md) | The order of the work: milestones M0 to M6, each with a `/goal`-ready exit condition |
-| [.claude/agents/verus-specifier.md](../.claude/agents/verus-specifier.md) | The subagent that writes and reviews Verus specifications, frozen before proof work (Opus 5.5 at `high`) |
-| [.claude/agents/verus-auditor.md](../.claude/agents/verus-auditor.md) | The subagent that audits a frozen spec against the design before its proof (Fable 5.2 at `high`, D89) |
-| [.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Opus 5.5 at `high`) |
-| [.claude/agents/shell-reviewer.md](../.claude/agents/shell-reviewer.md) | The subagent that reviews a change to unverified code touching networking, Tor, keys, account separation or what leaves the machine, once, before it lands (Opus 5.6 at `high`, D90, D195) |
+| [.agents/agents/verus-specifier.md](../.agents/agents/verus-specifier.md) | The subagent that writes and reviews Verus specifications, frozen before proof work (Antigravity `pro`; synced to `.claude/agents/` on Opus 5.5 at `high`, and `.codex/agents/` at `high`) |
+| [.agents/agents/verus-auditor.md](../.agents/agents/verus-auditor.md) | The subagent that audits a frozen spec against the design before its proof (Antigravity `pro` read-only; synced to `.claude/agents/` on Fable 5.2 at `high`, D89, and `.codex/agents/` at `high`) |
+| [.agents/agents/verus-prover.md](../.agents/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Antigravity `pro`; synced to `.claude/agents/` on Opus 5.5 at `high`, and `.codex/agents/` at `high`) |
+| [.agents/agents/shell-reviewer.md](../.agents/agents/shell-reviewer.md) | The subagent that reviews a change to unverified code touching networking, Tor, keys, account separation or what leaves the machine, once, before it lands (Antigravity `pro` read-only; synced to `.claude/agents/` on Opus 5.6 at `high`, D90, D195, and `.codex/agents/` at `high`) |
 | [.agents/skills/](../.agents/skills/) | Canonical skills for agents working here; `.claude/skills/` is a byte-for-byte mirror |
-| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio` and `libsqlite3-sys` |
+| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `ashpd`, `gpui_tokio`, `libsqlite3-sys`, `matrix-sdk-crypto`, `wiremock` and `zbus-secret-service-keyring-store` |
+| `scripts/sync-agents.py` | Syncs `.claude/agents/` and `.codex/agents/` from `.agents/agents/` while preserving harness-specific settings (`just sync-agents`, `just agents-check`) |
 | [tor/](../tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([implementation/rust.md](implementation/rust.md)) |
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
+| `scripts/cloud.sh` | Makes a Claude cloud machine ready to build kyubi, and puts the privacy guard there (D1147) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/make-small-mark.py` | Draws the nine-stroke mark (D129): `docs/design/brand/kyubi-icon-mono.svg`, its bundled copy `crates/kyubi-ui/assets/icons/kamon.svg`, and the small application icon `kyubi-icon-small.svg`; run it with `python3` when its parameters change, then render `kyubi-icon-small.png` (1024 px) and make the `.ico` again |
+| `scripts/build-network-tables.py` | Makes `crates/kyubi-matrix/assets/networks/`, the tables of countries and networks in which the privacy dashboard looks addresses up (D980): downloads the databases, checks them against their project's checksums, packs them and writes `sources.toml` with the day; run it with `uv run scripts/build-network-tables.py` before a release |
 | `scripts/make-icons.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, and the Linux menu's `packaging/linux/icons/`, from the small icon at 48 px and below and the detailed icon above (D129); run it with `uv run --no-project --with pillow python scripts/make-icons.py` when either changes |
 | `scripts/check-target.sh`, `scripts/check-seed.py` | Name the worktree's own target directory for `just check`, and seed a new one from the main checkout's registry-crate units; `scripts/check-target-test.sh` tests both (`just check-target-test`) |
 | `scripts/check-plan.py` | Chooses the cargo stages of `just check` and the files of `just lint`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/check-plan-test.py` tests it (`just check-plan-test`) |
 | `scripts/ctl-fetch.sh` | Installs CI's automation build of a pushed commit for a live session (`just ctl-fetch`; tested end to end with a launch on Windows, 2026-12-14) |
 | `scripts/land.py`, `scripts/app-install.py` | Land a feature through CI and install the landed app (D93; `just land`, `just app-install`); `scripts/land-test.py` tests both (`just land-test`) |
 | `scripts/release_build.py`, `scripts/build_paths.py` | The one way to make a release binary, and the check that it holds no path of the machine that built it (D801); `build_paths.py --self-test` tests the check |
+| `scripts/windows_needs.py` | Refuses a Windows program that needs a DLL a clean Windows may lack: the debug builds after a landing (`ci-windows.yml`) and the release builds that are packed (D801) |
 | `scripts/package.py`, `scripts/third_party.py`, `packaging/` | Make the Windows installer and the Linux AppImage from the built programs, with the licences of others, and try them on clean machines (D800; `packaging/windows/try.ps1`, `packaging/linux/try.py`) |
 | `scripts/attention.py` | Lists what no landing waits for: failed nightlies, issues workflows filed, security alerts (`just attention`) |
 | `docs/upstream.toml`, `scripts/upstream.py` | What kyubi waits for in other projects, and the check of it (D760; `just upstream`); `scripts/upstream-test.py` tests it (`just upstream-test`) |
+| `scripts/github_setup.py`, `.github/repository.json` | The GitHub repository's settings, its Pages, environment and labels, and the security alerts that were dismissed, with why: compared, or set in a new repository (`just github-setup [--apply]`) |
+| `scripts/privacy_guard.py` | Keeps what names a person or their computer out of commits and pushes: `just privacy`, git's hooks and `just land` ask it (D1142) |
 | `scripts/origin_repo.py` | Names this clone's own repository to `gh`, in a fork too (`just gh`) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | The full CI for Windows and Linux (macOS nightly, in `ci-macos.yml`); its `gate` job decides whether a commit may reach `origin/master` (D93) |
@@ -71,11 +77,13 @@ checks (D25), are in
 
 - `just fmt` formats Rust in both workspaces (`verusfmt` inside
   `verus!`, `rustfmt` elsewhere) and every Markdown file, and refreshes
-  the skill mirror.
+  the skill and agent mirrors (`just sync-skills`, `just sync-agents`).
 - `just md-check` runs `rumdl check .` and enforces the 22,000-byte cap
   on [AGENTS.md](../AGENTS.md).
 - `just lint` (D83) runs what builds nothing: `md-check`,
-  `skills-check`, `reuse`, `upstream-lint`, `fmt-check-changed` (the
+  `skills-check`, `agents-check`, `reuse`, `upstream-lint`,
+  `locks-check` (the `Cargo.lock` of each of the four workspaces, which
+  asks the index and downloads no crate), `fmt-check-changed` (the
   format check narrowed to the Rust files changed since the merge base
   with `origin/master`: `cargo fmt --check` on each changed crate
   formatted as Rust, verusfmt on each changed file of `kyubi-core` and
@@ -133,14 +141,14 @@ checks (D25), are in
   minutes for every stage).
 - `just ci` runs, in order: `sweep` (deletes build output in `target/`,
   `tor/target/` and every worktree's `target/check/` unused for 72
-  hours, under cargo's own lock), `md-check`, `skills-check`, `reuse`,
-  `fmt-check`, `clippy` (the lint canary, then clippy and rustdoc on
-  both workspaces with warnings denied), `deny` (cargo-deny on both),
-  `test` (nextest, with insta snapshots checked through
-  `cargo insta test`, and doctests, on both), `verify` and `erasure`.
-  Each recipe also runs alone (`just clippy`, etc.). A cold run builds
-  GPUI, matrix-sdk and arti, taking tens of minutes and about 10 GB of
-  disk.
+  hours, under cargo's own lock), `md-check`, `skills-check`,
+  `agents-check`, `reuse`, `locks-check`, `fmt-check`, `clippy` (the
+  lint canary, then clippy and rustdoc on both workspaces with warnings
+  denied), `deny` (cargo-deny on both), `test` (nextest, with insta
+  snapshots checked through `cargo insta test`, and doctests, on both),
+  `verify` and `erasure`. Each recipe also runs alone (`just clippy`,
+  etc.). A cold run builds GPUI, matrix-sdk and arti, taking tens of
+  minutes and about 10 GB of disk.
 - `just e2e` runs the end-to-end tiers outside `just ci`: T0 (mock
   server), T1a (throwaway tuwunel on loopback), T1b (automation binaries
   built as `just automation-build` does, driving the real window
@@ -179,6 +187,14 @@ checks (D25), are in
   `just upstream-lint`, part of `just lint`, finds a wait that is not on
   the list
   ([testing-and-automation.md](testing-and-automation.md#what-kyubi-waits-for-in-other-projects)).
+- `just privacy` looks for what names a person or a computer in every
+  tracked and staged file, and has git's hooks refuse it from then on,
+  in all worktrees of the clone (D1142). Put further words that nobody
+  may read into `.git/privacy/words`, one a line. `just privacy-test`
+  tries to get one past it.
+- `just github-setup` says where the GitHub repository's settings differ
+  from `.github/repository.json`, and `--apply` sets them. Change a
+  setting in the file, and then with this.
 - `just gh <args>` is `gh` on this clone's `origin`. Use it for every
   `gh` call, so that a fork's clone uses the fork.
 - `just ctl-fetch [<commit>]` downloads CI's automation build of a
@@ -242,7 +258,11 @@ user's go-ahead, anywhere (D44).
 
 `.agents/skills/` is canonical; `.claude/skills/` is a byte-for-byte
 mirror refreshed by `just sync-skills` (and checked by
-`just skills-check`).
+`just skills-check`). Similarly, `.agents/agents/` is canonical for
+agent descriptions and prompt bodies; `.claude/agents/` (Claude Code)
+and `.codex/agents/` (Codex) are synced by `just sync-agents` and
+checked by `just agents-check` while keeping their harness-specific
+settings (`model`, `effort`, `model_reasoning_effort`).
 
 Skills are project-neutral and shared across repositories. Kyubi's
 conventions, pins, crate placement, setting keys and gotchas live in its

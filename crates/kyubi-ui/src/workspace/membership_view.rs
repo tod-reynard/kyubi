@@ -23,13 +23,12 @@ use kyubi_matrix::account::membership::{Invitation, MembershipAsk, shown, shown_
 use kyubi_matrix::account::person::CutText;
 use kyubi_matrix::account::rows::RoomKey;
 
-use super::identity::Element;
 use super::membership::{Question, actions};
 use super::person::actions as person;
 use super::questions::Answer;
 use super::timeline_view::opens_person;
 use super::{Workspace, id_draw};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, scaled, spaced};
 
 /// How wide the page's column gets, in pixels at 100 %.
 const PAGE: f32 = 420.;
@@ -78,7 +77,7 @@ pub(super) fn warnings(
 }
 
 /// A text somebody else wrote, with a mark where it was cut.
-fn marked(text: &CutText) -> String {
+pub(super) fn marked(text: &CutText) -> String {
     if text.cut {
         format!("{}…", text.text)
     } else {
@@ -87,7 +86,7 @@ fn marked(text: &CutText) -> String {
 }
 
 /// What an ask that is out says while it waits.
-const fn waiting_text(ask: MembershipAsk) -> &'static str {
+pub(super) const fn waiting_text(ask: MembershipAsk) -> &'static str {
     match ask {
         MembershipAsk::Accept => "Joining…",
         MembershipAsk::Decline => "Declining…",
@@ -113,6 +112,7 @@ impl Workspace {
         let name = shown_name(&model.room_name(room))
             .unwrap_or_else(|| "A room without a name".to_owned());
         let heading = match (offered.accept, read.is_some_and(|i| i.space)) {
+            (true, false) if self.was_let_in(account, room) => "You asked to join, and were let in",
             (true, false) => "Invitation to a room",
             (true, true) => "Invitation to a space",
             (false, _) => "You asked to join this room",
@@ -153,15 +153,8 @@ impl Workspace {
             .gap(scaled(10.))
             .child(muted(heading.into()))
             .child(
-                self.room_avatar(
-                    account,
-                    room,
-                    entry.map_or_default(|e| e.face),
-                    &name,
-                    64.,
-                    Element::TitleBarAvatar,
-                )
-                .debug_selector(|| format!("invitation-{p}-avatar")),
+                self.room_face(account, room, entry.map_or_default(|e| e.face), &name, 64.)
+                    .debug_selector(|| format!("invitation-{p}-avatar")),
             )
             .child(
                 div()
@@ -181,7 +174,7 @@ impl Workspace {
             .children(topic)
             .children(members)
             .children(read.map(|read| self.render_inviter(p, account, room, read)))
-            .children(read.map(|read| self.sender_facts(p, account, read)))
+            .children(read.map(|read| self.sender_facts(p, (account, room), read)))
             .child(
                 div()
                     .flex()
@@ -192,7 +185,7 @@ impl Workspace {
                     .gap(scaled(6.))
                     .text_size(scaled(12.5))
                     .child(div().text_color(t.text_muted).child("For your account"))
-                    .child(self.account_avatar(account, 18., Element::TitleBarAvatar))
+                    .child(self.account_face(account, 18.))
                     .child(
                         div()
                             .font_weight(FontWeight::BOLD)
@@ -228,7 +221,7 @@ impl Workspace {
     }
 
     /// The page once the invitation was taken back, or answered from
-    /// another device. The room's name went with it.
+    /// another device. The panel's tab and header still name the room.
     fn render_invitation_gone(
         &self,
         p: u64,
@@ -293,7 +286,7 @@ impl Workspace {
             .child(opens_person(
                 div()
                     .id(SharedString::from(format!("invitation-{p}-inviter-avatar")))
-                    .child(self.person_avatar(account, room, person.face, &person.name, 22., None)),
+                    .child(self.sender_face(account, room, person.face, &person.name, 22.)),
                 p,
                 Some(who),
             ))
@@ -321,7 +314,7 @@ impl Workspace {
             div()
                 .max_w_full()
                 .px(scaled(11.))
-                .py(scaled(7.))
+                .py(spaced(7.))
                 .rounded(RADIUS_CONTROL)
                 .bg(t.surface_raised)
                 .text_size(scaled(13.))
@@ -346,7 +339,7 @@ impl Workspace {
         base: &str,
     ) -> gpui::Div {
         let row = div()
-            .pt(scaled(6.))
+            .pt(spaced(6.))
             .flex()
             .flex_row()
             .flex_wrap()
@@ -356,6 +349,11 @@ impl Workspace {
             return row.child(self.waiting(format!("{base}.sending"), waiting_text(ask)));
         }
         let offered = self.offers_for(account, room);
+        // A direct chat's history is never open to everyone (D730).
+        let direct = self
+            .membership
+            .invitation((account, room))
+            .is_some_and(|read| read.direct);
         row.when(offered.accept, |d| {
             d.child(self.text_button(
                 p,
@@ -399,16 +397,25 @@ impl Workspace {
                 Box::new(actions::WithdrawRequest),
             ))
         })
+        .when(!direct, |d| {
+            d.child(self.text_button(
+                p,
+                format!("{base}.preview"),
+                "Preview",
+                false,
+                Box::new(super::room_preview::actions::Open),
+            ))
+        })
     }
 
     /// A line that says what a request is doing.
-    fn waiting(&self, id: String, text: &'static str) -> AnyElement {
+    pub(super) fn waiting(&self, id: String, text: &'static str) -> AnyElement {
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::Status)
             .aria_label(text)
             .accessibility_id(id)
-            .py(scaled(5.))
+            .py(spaced(5.))
             .text_size(scaled(12.5))
             .text_color(self.tokens.text_muted)
             .child(text)

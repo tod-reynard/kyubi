@@ -7,7 +7,7 @@
 //! ([configuration.md, The resolution fold](../../../docs/configuration.md#the-resolution-fold)).
 //!
 //! Two of the examples use settings the registry does not have yet
-//! (`privacy.url_previews.client_fetch`, `features.calls`). This binary registers them with the metadata
+//! (`privacy.url_previews.client_fetch`, `calls.enabled`). This binary registers them with the metadata
 //! configuration.md gives them, so they exist only here. Worked example 6
 //! needs a set with `nonempty_scopes`; its first such key,
 //! `key_share.share_with`, was withdrawn by D46, so the binary registers
@@ -26,7 +26,9 @@ use std::sync::Arc;
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use kyubi_settings::Setting;
 use kyubi_settings::accounts::MemoryVault;
 use kyubi_settings::groups::{Media, MediaAutoload};
@@ -57,13 +59,13 @@ pub(crate) struct Grants {
     pub share_with: std::collections::BTreeSet<String>,
 }
 
-/// The calls module's flag (worked example 5).
+/// The setting that turns calls on (worked example 5).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "features", order = 4)]
-pub(crate) struct Features {
+#[setting(group = "calls", order = 4)]
+pub(crate) struct Calls {
     /// Calls.
     #[setting(merge = "tighten-only", safe = false, tags = ["privacy", "third-party"], restricted)]
-    pub calls: bool,
+    pub enabled: bool,
 }
 
 /// An allow-list that a narrower scope may only shrink: the meet is the
@@ -144,6 +146,7 @@ fn account(settings: &mut Settings, acct: &str, profile: &str, network: NetworkP
 
 fn facts(direct: bool, join_rule: JoinRule) -> Facts {
     Facts {
+        os: System::Linux,
         direct,
         encrypted: false,
         join_rule,
@@ -539,7 +542,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.receipts.public: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n"
+            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n"
         ),
     );
     let mut settings = load(&dir);
@@ -553,7 +556,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
             graph: &g,
         },
     };
-    let key = "privacy.receipts.public";
+    let key = "privacy.typing.send";
     let x = inspect(&settings, &at(X), key);
     assert_eq!(x.value, json!(false));
     assert_eq!(roles(&x), [(Origin::Space(S.to_owned()), CLAMPED)]);
@@ -568,7 +571,7 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.receipts.public: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n    privacy.receipts.public: false\n"
+            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{Y}\":\n    settings_parent: \"{S}\"\n    privacy.typing.send: false\n"
         ),
     );
     let mut settings = load(&dir);
@@ -596,7 +599,7 @@ fn example_2_room_xs_own_table_overrides_the_unpinned_space() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "spaces:\n  \"{S}\":\n    privacy.receipts.public: true\nrooms:\n  \"{X}\":\n    privacy.receipts.public: false\n"
+            "spaces:\n  \"{S}\":\n    privacy.typing.send: true\nrooms:\n  \"{X}\":\n    privacy.typing.send: false\n"
         ),
     );
     let mut settings = load(&dir);
@@ -610,7 +613,7 @@ fn example_2_room_xs_own_table_overrides_the_unpinned_space() {
             graph: &g,
         },
     };
-    let x = inspect(&settings, &cx, "privacy.receipts.public");
+    let x = inspect(&settings, &cx, "privacy.typing.send");
     assert_eq!(x.value, json!(false));
     assert_eq!(
         roles(&x),
@@ -769,12 +772,12 @@ fn example_4_machine_policy_pins_the_value() {
 #[test]
 fn example_5_derived_policy_keeps_calls_off_over_tor() {
     let dir = config("example-5");
-    write(&dir, "settings.yaml", "features:\n  calls: true\n");
+    write(&dir, "settings.yaml", "calls:\n  enabled: true\n");
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Tor);
     account(&mut settings, "acct-b", "default", NetworkPolicy::Direct);
     let a = settings.stack(&in_account("acct-a")).expect("stack");
-    let calls = a.inspect("features.calls").expect("inspects");
+    let calls = a.inspect("calls.enabled").expect("inspects");
     assert_eq!(calls.value, json!(false));
     assert!(calls.locked);
     assert_eq!(
@@ -782,21 +785,21 @@ fn example_5_derived_policy_keeps_calls_off_over_tor() {
         Some(Origin::Derived)
     );
     assert_eq!(
-        value_at(&settings, &in_account("acct-b"), "features.calls"),
+        value_at(&settings, &in_account("acct-b"), "calls.enabled"),
         json!(true)
     );
 }
 
 /// D48: a proxied account never gets calls either. The derived policy
-/// value pins `features.calls` off for a `proxy` account as for a Tor one.
+/// value pins `calls.enabled` off for a `proxy` account as for a Tor one.
 #[test]
 fn derived_policy_keeps_calls_off_behind_a_proxy() {
     let dir = config("calls-proxy");
-    write(&dir, "settings.yaml", "features:\n  calls: true\n");
+    write(&dir, "settings.yaml", "calls:\n  enabled: true\n");
     let mut settings = load(&dir);
     account(&mut settings, "acct-p", "default", NetworkPolicy::Proxy);
     let p = settings.stack(&in_account("acct-p")).expect("stack");
-    let calls = p.inspect("features.calls").expect("inspects");
+    let calls = p.inspect("calls.enabled").expect("inspects");
     assert_eq!(calls.value, json!(false));
     assert!(calls.locked);
     assert_eq!(
@@ -1091,6 +1094,38 @@ fn scope_diagnostics_come_from_the_cores_answer() {
     assert_eq!(codes(FileId::UserPolicy), ["two-files"]);
 }
 
+/// A switch that is gone, left in a file, is only an unknown key: the file
+/// counts as read, so nothing falls back to its safest value (D147), and
+/// the settings beside it hold (D499).
+#[test]
+fn a_switch_that_is_gone_leaves_the_file_readable() {
+    let flat = r#"{ "appearance.identity_colours.tab_avatar": false,
+        "appearance.identity_colours.avatars": false, "appearance.mode": "dark" }"#;
+    let nested = "[appearance]\nmode = \"dark\"\n\
+        [appearance.identity_colours]\ntimeline_avatars = false\navatars = false\n";
+    for (dir, name, text) in [
+        ("gone-flat", "settings.jsonc", flat),
+        ("gone-nested", "settings.toml", nested),
+    ] {
+        let dir = config(dir);
+        write(&dir, name, text);
+        let settings = load(&dir);
+        let file = settings.file(&FileId::Application).expect("read");
+        let codes: Vec<&str> = file.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, ["unknown-key"], "{name}");
+        let cx = Context::Window { profile: "default" };
+        let stack = settings.stack(&cx).expect("stack");
+        for (key, want) in [
+            ("appearance.mode", json!("dark")),
+            ("appearance.identity_colours.avatars", json!(false)),
+            ("appearance.identity_colours.tab_name", json!(true)),
+            ("network.require_tor", json!(false)),
+        ] {
+            assert_eq!(stack.get(key).expect(key).value, want, "{name}: {key}");
+        }
+    }
+}
+
 /// A typed group reads its resolved values.
 #[test]
 fn a_group_reads_typed_values() {
@@ -1154,7 +1189,7 @@ fn a_space_context_reads_its_own_table() {
     write(
         &dir,
         "accounts/acct-a/settings.yaml",
-        &format!("spaces:\n  \"{S}\":\n    privacy.receipts.public: true\n"),
+        &format!("spaces:\n  \"{S}\":\n    privacy.typing.send: true\n"),
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
@@ -1170,7 +1205,7 @@ fn a_space_context_reads_its_own_table() {
     let i = settings
         .stack(&cx)
         .expect("stack")
-        .inspect("privacy.receipts.public")
+        .inspect("privacy.typing.send")
         .expect("inspects");
     assert_eq!(i.value, json!(true));
     assert_eq!(i.layers[0].origin, Origin::Space(S.to_owned()));
@@ -1187,7 +1222,7 @@ fn a_space_opened_as_a_room_takes_its_rooms_pin() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "rooms:\n  \"{S}\":\n    settings_parent: \"{top}\"\nspaces:\n  \"{top}\":\n    privacy.receipts.public: true\n"
+            "rooms:\n  \"{S}\":\n    settings_parent: \"{top}\"\nspaces:\n  \"{top}\":\n    privacy.typing.send: true\n"
         ),
     );
     let mut settings = load(&dir);
@@ -1202,10 +1237,7 @@ fn a_space_opened_as_a_room_takes_its_rooms_pin() {
             graph: &g,
         },
     };
-    assert_eq!(
-        value_at(&settings, &cx, "privacy.receipts.public"),
-        json!(true)
-    );
+    assert_eq!(value_at(&settings, &cx, "privacy.typing.send"), json!(true));
 }
 
 /// `room_values` answers a room lookup as the account actor asks it (D54):
@@ -1217,15 +1249,12 @@ fn room_values_take_the_rooms_own_table() {
     write(
         &dir,
         "accounts/acct-a/settings.yaml",
-        &format!("rooms:\n  \"{Y}\":\n    privacy.receipts.public: true\n"),
+        &format!("rooms:\n  \"{Y}\":\n    privacy.typing.send: true\n"),
     );
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
     let g = graph();
-    let keys = [
-        "privacy.receipts.public".to_owned(),
-        "no.such.key".to_owned(),
-    ];
+    let keys = ["privacy.typing.send".to_owned(), "no.such.key".to_owned()];
     let value = settings.room_values("acct-a", Y, facts(false, JoinRule::Invite), &g, &keys);
     assert_eq!(
         value,
@@ -1293,8 +1322,8 @@ fn a_thread_block_decides_for_threads_alone() {
         &dir,
         "accounts/acct-a/settings.yaml",
         &format!(
-            "privacy.receipts.public: true\n\
-             \"[thread]\":\n  privacy.receipts.public: false\n\
+            "privacy.typing.send: true\n\
+             \"[thread]\":\n  privacy.typing.send: false\n\
              rooms:\n  \"{Y}\":\n    \"[thread]\":\n      composer.markdown: false\n"
         ),
     );
@@ -1305,11 +1334,12 @@ fn a_thread_block_decides_for_threads_alone() {
         .expect("no sealed file");
     let g = graph();
     let keys = [
-        "privacy.receipts.public".to_owned(),
+        "privacy.typing.send".to_owned(),
         "composer.markdown".to_owned(),
     ];
     let at = |room, thread| {
         let facts = Facts {
+            os: System::Linux,
             thread,
             ..facts(false, JoinRule::Invite)
         };

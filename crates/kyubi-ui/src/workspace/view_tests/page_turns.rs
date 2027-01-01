@@ -18,6 +18,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer
 use kyubi_matrix::account::focused::{FocusCommand, FocusTarget};
 use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::{AcctId, StoreError};
 
 use super::super::{PanelKind, Workspace};
@@ -31,8 +32,8 @@ type Answer = Box<dyn FnOnce(PageAnswer) + Send>;
 /// The requests for older rows one account was asked for, unanswered.
 type Asked = Arc<Mutex<Vec<Answer>>>;
 
-/// An actor that holds every request for older rows, a timeline's or an
-/// event panel's.
+/// An actor that holds every request for older rows, a timeline's, an event
+/// panel's or a thread panel's.
 struct Asking {
     acct: AcctId,
     asked: Asked,
@@ -44,8 +45,9 @@ impl AccountHandle for Asking {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::Paginate { done, .. } | Command::Focus(FocusCommand::Paginate { done, .. }) =
-            command
+        if let Command::Paginate { done, .. }
+        | Command::Focus(FocusCommand::Paginate { done, .. })
+        | Command::Threads(ThreadCommand::Page { done, .. }) = command
             && let Ok(mut asked) = self.asked.lock()
         {
             asked.push(Box::new(move |answer| {
@@ -286,6 +288,47 @@ fn an_event_panel_and_a_timeline_take_turns(cx: &mut TestAppContext) {
     assert_eq!(sent.len(), 1, "and the other in its turn");
     assert!(sent[0].0 >= 1_000, "{sent:?}");
     assert_eq!(window.counts(), [1, 0, 1]);
+}
+
+/// Opens a thread of three messages from the third account's room.
+fn thread_panel(window: &mut Window<'_>) {
+    let from = window.panels[2];
+    window.workspace.update_in(window.cx, |ws, w, cx| {
+        ws.open_thread(from, 2, RoomKey(1), ThreadKey(7), w, cx);
+    });
+    window.draw();
+    window.workspace.update(window.cx, |ws, cx| {
+        let values = (901..904).map(|key| message_row(key, false)).collect();
+        let event = ThreadEvent::Timeline {
+            room: RoomKey(1),
+            thread: ThreadKey(7),
+            diffs: vec![eyeball_im::VectorDiff::Reset { values }],
+        };
+        ws.threads.apply(2, event);
+        cx.notify();
+    });
+}
+
+/// A thread panel of one account and a timeline of another that reach their
+/// starts in one frame take turns, and so does the page that a thread asks
+/// for after an answer.
+#[gpui::test]
+fn a_thread_panel_and_a_timeline_take_turns(cx: &mut TestAppContext) {
+    let mut window = window(cx, 3, Some(|| Ok(4_000)));
+    thread_panel(&mut window);
+    window.scroll_to_start(&[0]);
+    let counts = window.counts();
+    assert_eq!(counts.iter().sum::<usize>(), 1, "one at once: {counts:?}");
+    assert_eq!(window.pass(5_000).len(), 1, "and the other in its turn");
+    assert_eq!(window.counts(), [1, 0, 1]);
+
+    // Five seconds on, both answers come in one instant.
+    assert_eq!(window.pass(5_000), []);
+    window.answer(0);
+    window.answer(2);
+    let counts = window.counts();
+    assert_eq!(counts.iter().sum::<usize>(), 1, "one at once: {counts:?}");
+    assert_eq!(window.pass(5_000).len(), 1, "and the other in its turn");
 }
 
 /// The presses of an event panel go at once and are noted, a row selected

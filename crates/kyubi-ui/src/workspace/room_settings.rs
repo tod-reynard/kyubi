@@ -38,7 +38,8 @@ use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
 use crate::settings_editor::{self, EditorState, Message, RoomWrite, STILL_SAVING, Subject};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::text_edit::Whose;
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The actions on one room's or space's own settings (D25).
@@ -115,6 +116,13 @@ const DISAGREE: &str = "An account's old settings file says something else than 
                         unread account settings\u{201d} deletes the old file and keeps the \
                         settings in Kyubi.";
 
+/// [`LOST_OWN`] and [`DISAGREE`] in the settings editor of that account, with
+/// a button beside them.
+const LOST_OWN_HERE: &str = "This account's settings could not be read, so the safest values are \
+                             in use.";
+const DISAGREE_HERE: &str = "This account's old settings file says something else than its \
+                             settings in Kyubi, so the safest values are in use.";
+
 /// Said when plain settings of accounts that are not here were found.
 const LEFT_UNKNOWN: &str = "Kyubi's configuration folder holds readable settings of accounts \
                             that are not in Kyubi, such as another computer's or a removed \
@@ -148,7 +156,7 @@ fn lost(cx: &gpui::App) -> BTreeSet<String> {
 }
 
 /// The account's answer to a command on a room's settings.
-type Answer = oneshot::Receiver<Result<(), RoomSettingsError>>;
+pub(super) type Answer = oneshot::Receiver<Result<(), RoomSettingsError>>;
 
 /// An answer as the editor says it.
 pub(super) fn in_words(
@@ -157,7 +165,7 @@ pub(super) fn in_words(
     match answer {
         Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => Err(format!("Refused: {e}")),
-        Err(_gone) => Err("Refused: the account has stopped".to_owned()),
+        Err(_gone) => Err("Refused: the account is not connected".to_owned()),
     }
 }
 
@@ -189,8 +197,23 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let Some((account, room)) = self.settings_room(space) else {
-            self.refuse("Refused: no room or space is selected", cx);
+        let ticked = if space { None } else { self.ticked_to_set() };
+        let chosen = match ticked {
+            Some((account, rooms)) => match rooms.as_slice() {
+                [] => {
+                    self.refuse("Refused: you are in none of the selected rooms", cx);
+                    return false;
+                }
+                [room] => Some((account, *room)),
+                _ => {
+                    self.open_several(account, rooms, super::several::Side::Mine, window, cx);
+                    return true;
+                }
+            },
+            None => self.settings_room(space),
+        };
+        let Some((account, room)) = chosen else {
+            self.refuse("Refused: select a room or a space first", cx);
             return false;
         };
         if self.accounts.get(account).is_none_or(|a| a.removed) {
@@ -244,7 +267,8 @@ impl Workspace {
         }
     }
 
-    /// Drops the reports of rooms that no editor shows.
+    /// Drops the reports of rooms that no editor and no page for several
+    /// rooms shows.
     pub(super) fn drop_reports(&self, cx: &mut Context<'_, Self>) {
         if !cx.has_global::<RoomReports>() {
             return;
@@ -261,8 +285,14 @@ impl Workspace {
                 _ => None,
             })
             .collect();
-        cx.global_mut::<RoomReports>()
-            .keep(|acct, room| shown.iter().any(|(a, r)| a == acct && *r == room));
+        let several = |acct: &str, room| {
+            let of = |m: &super::AccountModel| m.acct.to_string() == acct;
+            let account = self.accounts.iter().position(of);
+            account.is_some_and(|account| self.several.holds(account, room))
+        };
+        cx.global_mut::<RoomReports>().keep(|acct, room| {
+            shown.iter().any(|(a, r)| a == acct && *r == room) || several(acct, room)
+        });
     }
 
     /// Sends the account the command that `with` makes, whose answer comes
@@ -422,9 +452,9 @@ impl Workspace {
                 .accessibility_id(id.clone())
                 .m(scaled(11.))
                 .px(scaled(11.))
-                .py(scaled(8.))
+                .py(spaced(8.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()
@@ -441,6 +471,87 @@ impl Workspace {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// What settings editor `p` of `of` says above settings that could not be
+    /// read, each with the way to start again.
+    pub(super) fn render_lost(&self, p: u64, of: SettingsOf, cx: &gpui::App) -> Vec<AnyElement> {
+        let (acct, own) = match self.sealed_text(p, of) {
+            Some(Whose::Account(acct)) => {
+                let own = self.lost_own(cx).remove(&acct);
+                (acct, own)
+            }
+            Some(Whose::Room(acct, _)) => (acct, None),
+            None => return Vec::new(),
+        };
+        let mut bars = Vec::new();
+        if let Some(why) = own {
+            let start: Box<dyn gpui::Action> =
+                Box::new(crate::actions::DiscardUnreadAccountSettings);
+            let (text, button) = match why {
+                Lost::NotOpened | Lost::InUse | Lost::Sealed => {
+                    (LOST_OWN_HERE, Some(("Start again without them", start)))
+                }
+                Lost::OldFile => (OLD_FILE, None),
+                Lost::Disagree => (DISAGREE_HERE, Some(("Delete the old settings file", start))),
+            };
+            bars.push(self.lost_bar(p, "own", text.to_owned(), button));
+        }
+        let rooms = self.lost_here(cx);
+        if rooms.contains(&acct) {
+            // The button starts again for each of them.
+            let whose = match rooms.len() {
+                1 => "this account".to_owned(),
+                n => format!("{n} accounts, this one among them,"),
+            };
+            let text = format!(
+                "The room settings of {whose} could not all be read, so the safest values are in \
+                 use."
+            );
+            let start = Box::new(crate::actions::DiscardUnreadRoomSettings);
+            let button = Some(("Start again without them", start as _));
+            bars.push(self.lost_bar(p, "rooms", text, button));
+        }
+        bars
+    }
+
+    fn lost_bar(
+        &self,
+        p: u64,
+        what: &str,
+        text: String,
+        button: Option<(&'static str, Box<dyn gpui::Action>)>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let id = format!("kyubi.panel.settings.{p}.lost.{what}");
+        let button = button.map(|(label, action)| {
+            div().flex().flex_row().child(self.text_button(
+                p,
+                format!("{id}.discard"),
+                label,
+                false,
+                action,
+            ))
+        });
+        div()
+            .id(gpui::SharedString::from(id.clone()))
+            .role(Role::Alert)
+            .aria_label(text.clone())
+            .accessibility_id(id)
+            .flex_none()
+            .m(scaled(11.))
+            .px(scaled(11.))
+            .py(scaled(8.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.danger)
+            .bg(t.overlay)
+            .flex()
+            .flex_col()
+            .gap(scaled(8.))
+            .child(text)
+            .children(button)
+            .into_any_element()
     }
 
     /// Those of [`lost`] that are this window's: another profile's are not
@@ -676,7 +787,7 @@ mod tests {
         cx.dispatch_action(DiscardUnreadRoomSettings);
         assert!(said(&ws, cx).1.starts_with("Refused"));
 
-        let part = r#"{ "rooms": { "!r:example.org": { "privacy.receipts.public": 3 } } }"#;
+        let part = r#"{ "rooms": { "!r:example.org": { "privacy.typing.send": 3 } } }"#;
         give(cx, &acct, RoomsText::Text(part.to_owned()));
         let once = said(&ws, cx).0;
         assert!(once.starts_with(LOST));

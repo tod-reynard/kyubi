@@ -7,13 +7,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use matrix_sdk::Client;
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
+use matrix_sdk::ruma::OwnedRoomId;
 use matrix_sdk::ruma::events::SyncStateEvent;
 use matrix_sdk::ruma::events::space::child::{
     OriginalSyncSpaceChildEvent, SpaceChildEventContent, SpaceChildOrd as _,
 };
-use matrix_sdk::ruma::{OwnedRoomId, RoomId};
+use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::spaces::SpaceService;
 
 use super::rows::{Keys, RoomKey};
@@ -40,7 +40,10 @@ pub(super) async fn space_children(
     }
     let mut children = Vec::with_capacity(held.len());
     for (space, rooms) in held {
-        let events = child_events(client, &space).await;
+        let events = match client.get_room(&space) {
+            Some(space) => child_events(&space).await,
+            None => HashMap::new(),
+        };
         let rooms = in_space_order(rooms, &events);
         children.push((
             keys.room(&space),
@@ -50,17 +53,20 @@ pub(super) async fn space_children(
     children
 }
 
+/// The rooms and spaces that `space` lists, in its order, as every member of
+/// it sees the list: those whose `m.space.child` event names a server.
+pub(super) async fn listed_children(space: &Room) -> Vec<OwnedRoomId> {
+    let mut events = child_events(space).await;
+    events.retain(|_child, event| !event.content.via.is_empty());
+    in_space_order(events.keys().cloned().collect(), &events)
+}
+
 /// A space's `m.space.child` events, by child, as the client's store has
 /// them. Where the store cannot be read there are none, and the space's
 /// children are ordered by room ID.
-async fn child_events(
-    client: &Client,
-    space: &RoomId,
-) -> HashMap<OwnedRoomId, OriginalSyncSpaceChildEvent> {
-    let Some(room) = client.get_room(space) else {
-        return HashMap::new();
-    };
-    room.get_state_events_static::<SpaceChildEventContent>()
+async fn child_events(space: &Room) -> HashMap<OwnedRoomId, OriginalSyncSpaceChildEvent> {
+    space
+        .get_state_events_static::<SpaceChildEventContent>()
         .await
         .unwrap_or_default()
         .into_iter()
@@ -90,8 +96,8 @@ fn in_space_order(
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::room_id;
     use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk::ruma::{RoomId, room_id};
     use serde_json::json;
 
     use super::*;

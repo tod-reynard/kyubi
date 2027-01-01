@@ -7,7 +7,7 @@
 //! properties AT-9 and AT-10. Every upload goes through one processing step
 //! ([privacy-and-security.md](../../../../docs/privacy-and-security.md#metadata-in-content)):
 //! an image is re-encoded, or stripped by allow-list where re-encoding would
-//! lose what the user asked to keep; audio has its tags removed; and what
+//! lose what the user asked to keep; audio and video are cleaned; and what
 //! kyubi cannot clean is sent only after the user confirmed what it holds,
 //! or not at all. `kyubi-media` sniffs the item and parses it into the
 //! inventory of [`super::Inventory`], then asks [`attachment_action`] which
@@ -20,15 +20,13 @@
 use super::{Inventory, MimeKey, Unstrippable};
 #[cfg(verus_only)]
 use super::{InventoryModel, spec_all_confirmed, spec_clean_or_confirmed};
-use crate::egress::NetworkPolicy;
 use vstd::prelude::*;
 
 verus! {
 
 /// AT-9. How kyubi can process a sniffed type: an image it can re-encode or
-/// strip by allow-list; an image it reads only through the user's ffmpeg; a
-/// video ffmpeg can copy without its metadata; audio whose tags it removes;
-/// and everything it cannot rewrite.
+/// strip by allow-list; an image that a confined process has to decode; audio
+/// and video, whose parts it cleans; and everything it cannot rewrite.
 pub closed spec fn spec_class(mime: Option<MimeKey>) -> Class {
     match mime {
         Some(MimeKey::Jpeg)
@@ -36,8 +34,9 @@ pub closed spec fn spec_class(mime: Option<MimeKey>) -> Class {
         | Some(MimeKey::Webp)
         | Some(MimeKey::Gif) => Class::Raster,
         Some(MimeKey::Heic) | Some(MimeKey::Avif) => Class::Converted,
-        Some(MimeKey::Mp4) | Some(MimeKey::QuickTime) => Class::Remuxed,
-        Some(MimeKey::Ogg)
+        Some(MimeKey::Mp4)
+        | Some(MimeKey::QuickTime)
+        | Some(MimeKey::Ogg)
         | Some(MimeKey::Mp3)
         | Some(MimeKey::M4a)
         | Some(MimeKey::Flac)
@@ -50,23 +49,14 @@ pub closed spec fn spec_class(mime: Option<MimeKey>) -> Class {
     }
 }
 
-/// AT-9. Whether kyubi may run the user's ffmpeg for an item: one is
-/// configured or approved, and the account does not use Tor. ffmpeg is a
-/// network client of its own, so it never runs for a `tor` or `tor-external`
-/// account while Q107 is open.
-pub closed spec fn spec_ffmpeg_usable(facts: ActionFacts) -> bool {
-    facts.ffmpeg && !(facts.policy is Tor || facts.policy is TorExternal)
-}
-
 /// AT-9. What the processing step does to an item, if anything: `ReEncode`,
 /// `Strip`, or nothing. With `privacy.attachments.strip` off nothing is
 /// processed. A still image is re-encoded, or stripped by allow-list when
 /// original quality is asked for and its parts could be read. An animated
 /// image is stripped, since re-encoding would lose the animation. HEIC and
-/// AVIF are re-encoded through ffmpeg, and MP4 and QuickTime video is
-/// stripped through it, where ffmpeg may run. Audio is stripped of its tags.
-/// Stripping needs the item's parts, so an item whose parse failed is never
-/// stripped.
+/// AVIF are re-encoded where there is something that decodes them, and left as
+/// they are where they move. Audio, and MP4 and QuickTime video, are stripped by the keep lists. Stripping needs the
+/// item's parts, so an item whose parse failed is never stripped.
 pub closed spec fn spec_processing(facts: ActionFacts, parse_ok: bool) -> Option<Action> {
     if !facts.strip {
         None
@@ -83,13 +73,8 @@ pub closed spec fn spec_processing(facts: ActionFacts, parse_ok: bool) -> Option
             } else {
                 Some(Action::ReEncode)
             },
-            Class::Converted => if spec_ffmpeg_usable(facts) {
+            Class::Converted => if facts.decoder && !facts.animated {
                 Some(Action::ReEncode)
-            } else {
-                None
-            },
-            Class::Remuxed => if spec_ffmpeg_usable(facts) {
-                Some(Action::Strip)
             } else {
                 None
             },
@@ -137,13 +122,11 @@ pub enum Class {
     /// A JPEG, PNG, WebP or GIF image: kyubi decodes and re-encodes it, or
     /// strips it by allow-list.
     Raster,
-    /// A HEIC or AVIF image: kyubi bundles no decoder, and the user's ffmpeg
-    /// converts it before the image pipeline (D51, D52).
+    /// A HEIC or AVIF image: a confined process decodes it before the image
+    /// pipeline (D856).
     Converted,
-    /// An MP4 or `QuickTime` video: the user's ffmpeg copies its streams
-    /// without the metadata.
-    Remuxed,
-    /// An audio file whose tags can be removed.
+    /// An audio file, or an MP4 or `QuickTime` video, cleaned by the keep lists
+    /// of its parts.
     Tagged,
     /// Everything kyubi does not rewrite: `WebM` video, documents, archives,
     /// plain text and every type without an entry on the allow-list.
@@ -156,8 +139,7 @@ pub enum Action {
     /// Decode the image, apply its orientation, convert it to sRGB and
     /// encode it again, so that the output holds pixels and nothing else.
     ReEncode,
-    /// Keep the encoded item and remove its metadata: by the keep lists for
-    /// an image, by tag removal for audio, through ffmpeg for a video.
+    /// Keep the encoded item and remove its metadata by the keep lists.
     Strip,
     /// Leave the item as it is and upload it: its parse found nothing.
     AsIs,
@@ -184,12 +166,9 @@ pub struct ActionFacts {
     pub original_quality: bool,
     /// The resolved `privacy.attachments.unstrippable`.
     pub unstrippable: Unstrippable,
-    /// Whether there is an ffmpeg kyubi may run: the one
-    /// `privacy.attachments.ffmpeg_path` names, or one on `PATH` the user
-    /// approved.
-    pub ffmpeg: bool,
-    /// The network policy of the account that uploads.
-    pub policy: NetworkPolicy,
+    /// Whether there is something that decodes HEIC and AVIF: the confined
+    /// process of D856, which can reach no network.
+    pub decoder: bool,
 }
 
 /// How kyubi can process a sniffed type.
@@ -201,8 +180,9 @@ fn class_of(mime: Option<MimeKey>) -> (class: Class)
         Some(key) => match key {
             MimeKey::Jpeg | MimeKey::Png | MimeKey::Webp | MimeKey::Gif => Class::Raster,
             MimeKey::Heic | MimeKey::Avif => Class::Converted,
-            MimeKey::Mp4 | MimeKey::QuickTime => Class::Remuxed,
-            MimeKey::Ogg
+            MimeKey::Mp4
+            | MimeKey::QuickTime
+            | MimeKey::Ogg
             | MimeKey::Mp3
             | MimeKey::M4a
             | MimeKey::Flac
@@ -220,10 +200,10 @@ fn class_of(mime: Option<MimeKey>) -> (class: Class)
 /// - AT-9: with `privacy.attachments.strip` on, a still JPEG, PNG, WebP or
 ///   GIF is re-encoded, or stripped when original quality is asked for and
 ///   its parts could be read; an animated one is stripped; a HEIC or AVIF
-///   image is re-encoded and an MP4 or `QuickTime` video stripped where there
-///   is an ffmpeg and the account does not use Tor; audio is stripped.
-///   Nothing is stripped whose parse failed. Everything else, and every
-///   item while the setting is off, is left as it is.
+///   image is re-encoded where there is something that decodes it; audio and
+///   an MP4 or `QuickTime` video are stripped, for every account. Nothing is
+///   stripped whose parse failed. Everything else, and every item while the
+///   setting is off, is left as it is.
 /// - AT-10: an item left as it is gets `Refuse` when its parse failed,
 ///   `AsIs` when the parse found nothing, and otherwise `Ask`, or `Refuse`
 ///   under `privacy.attachments.unstrippable = refuse`: the answers
@@ -246,11 +226,6 @@ pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: 
         action is Refuse ==> !inventory@.parse_ok || (inventory@.findings.len() > 0
             && facts.unstrippable is Refuse),
 {
-    let ffmpeg_usable = facts.ffmpeg
-        && !matches!(
-        facts.policy,
-        NetworkPolicy::Tor | NetworkPolicy::TorExternal
-    );
     let parse_ok = inventory.parse_ok;
     let processing = if facts.strip {
         match class_of(facts.mime) {
@@ -265,13 +240,8 @@ pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: 
             } else {
                 Some(Action::ReEncode)
             },
-            Class::Converted => if ffmpeg_usable {
+            Class::Converted => if facts.decoder && !facts.animated {
                 Some(Action::ReEncode)
-            } else {
-                None
-            },
-            Class::Remuxed => if ffmpeg_usable {
-                Some(Action::Strip)
             } else {
                 None
             },
@@ -303,10 +273,9 @@ pub fn attachment_action(facts: ActionFacts, inventory: &Inventory) -> (action: 
 /// AT-9. What is processed, type by type. With `privacy.attachments.strip`
 /// off nothing is. With it on: a still raster image is always processed,
 /// re-encoded unless original quality is asked for and its parts were read;
-/// an animated one is stripped or left; ffmpeg's two uses need an ffmpeg
-/// and an account that does not use Tor; audio is stripped; and nothing
-/// else is touched. Only an item whose parse succeeded is ever stripped by
-/// kyubi's own code.
+/// an animated one is stripped or left; HEIC and AVIF need something that
+/// decodes them, and to be still; audio and video are stripped; and nothing else is touched.
+/// Only an item whose parse succeeded is ever stripped.
 pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
     ensures
         !facts.strip ==> spec_processing(facts, parse_ok) is None,
@@ -328,13 +297,10 @@ pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
         } else {
             None::<Action>
         },
-        spec_class(facts.mime) is Converted || spec_class(facts.mime) is Remuxed ==> (
-        spec_processing(facts, parse_ok) is Some <==> facts.strip && facts.ffmpeg && !(
-        facts.policy is Tor || facts.policy is TorExternal)),
+        spec_class(facts.mime) is Converted ==> (spec_processing(facts, parse_ok) is Some
+            <==> facts.strip && facts.decoder && !facts.animated),
         spec_class(facts.mime) is Converted && spec_processing(facts, parse_ok) is Some
             ==> spec_processing(facts, parse_ok) == Some(Action::ReEncode),
-        spec_class(facts.mime) is Remuxed && spec_processing(facts, parse_ok) is Some
-            ==> spec_processing(facts, parse_ok) == Some(Action::Strip),
         spec_class(facts.mime) is Tagged ==> spec_processing(facts, parse_ok) == if facts.strip
             && parse_ok {
             Some(Action::Strip)
@@ -344,8 +310,7 @@ pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
         spec_class(facts.mime) is Opaque ==> spec_processing(facts, parse_ok) is None,
         spec_processing(facts, parse_ok) matches Some(action) ==> action is ReEncode
             || action is Strip,
-        spec_processing(facts, parse_ok) == Some(Action::Strip) && (spec_class(facts.mime) is Raster
-            || spec_class(facts.mime) is Tagged) ==> parse_ok,
+        spec_processing(facts, parse_ok) == Some(Action::Strip) ==> parse_ok,
         spec_class(facts.mime) is Raster <==> facts.mime == Some(MimeKey::Jpeg) || facts.mime
             == Some(MimeKey::Png) || facts.mime == Some(MimeKey::Webp) || facts.mime == Some(
             MimeKey::Gif,
@@ -360,10 +325,10 @@ pub proof fn lemma_at9_what_is_processed(facts: ActionFacts, parse_ok: bool)
 /// - a still JPEG, PNG, WebP or GIF is re-encoded when original quality is
 ///   not asked for, and stripped when it is and its parts were read; an
 ///   animated one is stripped when its parts were read;
-/// - HEIC and AVIF are re-encoded, and MP4 and `QuickTime` stripped, exactly
-///   where there is an ffmpeg and the account connects directly or through a
-///   proxy;
-/// - Ogg, MP3, M4A, FLAC and WAV are stripped when their parts were read;
+/// - HEIC and AVIF are re-encoded exactly where there is something that
+///   decodes them and they are still, and never stripped;
+/// - Ogg, MP3, M4A, FLAC, WAV, MP4 and `QuickTime` are stripped when their
+///   parts were read;
 /// - `WebM`, PDF, ZIP, plain text and a type without an entry are never
 ///   touched.
 pub proof fn lemma_at9_the_action_of_each_type(facts: ActionFacts, inventory: InventoryModel)
@@ -373,7 +338,6 @@ pub proof fn lemma_at9_the_action_of_each_type(facts: ActionFacts, inventory: In
         ({
             let action = spec_action(facts, inventory);
             let read = inventory.parse_ok;
-            let ffmpeg = facts.ffmpeg && (facts.policy is Direct || facts.policy is Proxy);
             match facts.mime {
                 Some(MimeKey::Jpeg)
                 | Some(MimeKey::Png)
@@ -386,14 +350,12 @@ pub proof fn lemma_at9_the_action_of_each_type(facts: ActionFacts, inventory: In
                     &&& facts.animated && !read ==> action is Refuse
                 },
                 Some(MimeKey::Heic) | Some(MimeKey::Avif) => {
-                    &&& action is ReEncode <==> ffmpeg
+                    &&& action is ReEncode <==> facts.decoder && !facts.animated
                     &&& !(action is Strip)
                 },
-                Some(MimeKey::Mp4) | Some(MimeKey::QuickTime) => {
-                    &&& action is Strip <==> ffmpeg
-                    &&& !(action is ReEncode)
-                },
-                Some(MimeKey::Ogg)
+                Some(MimeKey::Mp4)
+                | Some(MimeKey::QuickTime)
+                | Some(MimeKey::Ogg)
                 | Some(MimeKey::Mp3)
                 | Some(MimeKey::M4a)
                 | Some(MimeKey::Flac)

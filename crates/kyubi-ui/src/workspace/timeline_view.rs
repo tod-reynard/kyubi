@@ -19,16 +19,17 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, Animation, AnimationExt as _, AnyElement, App, Context, Div, ExternalPaths,
     FocusHandle, Focusable as _, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
-    IntoElement as _, MouseButton, ParentElement as _, Role, SharedString, Stateful,
+    IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query, div, list,
-    px, relative,
+    px, relative, rems,
 };
 use gpui_base::ElementExt as _;
-use gpui_base::input::{Textarea, TextareaState};
+use gpui_base::input::{Textarea, TextareaState, Undo};
+use kyubi_core::appearance::LastInput;
+use kyubi_core::changes::Place;
+use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{NodeView, PanelId};
-use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
-use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
@@ -36,21 +37,28 @@ use kyubi_matrix::account::rows::{
     TimelineRow, UserKey,
 };
 
+use super::badges::Badged as _;
+use super::bot_commands::BotName;
+use super::changes::{ChangeFrame, Stood};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
+use super::drafts::ReplyTo;
 use super::head_line::{self, HeadText};
 use super::header_fit::{self, Buttons, Rank};
 use super::id_draw;
 use super::id_words::id_halves;
 use super::identity::Element;
 use super::key_tip::Words;
-use super::navigator_view::id_tip;
+use super::pointing::Shows as _;
 use super::questions::{Answer, module_action};
+use super::quotes::QUOTE_APART;
 use super::rich_rows::as_said;
 use super::room_sidebar::{self, keeps_keys};
 use super::row_actions::{Pointed, PointedAt};
 use super::row_readers::{self, Group};
 use super::runs::{self, Run};
+use super::tick::bring_forward;
+use super::topic::one_line;
 use super::{
     DrawnRows, Workspace, labels, row_actions, row_notes, send_as, thread_rows, trust_mark,
     who_reacted,
@@ -59,12 +67,19 @@ use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
 use crate::actions::panel::What;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT};
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
-use row_notes::MARK_GAP;
+use crate::theme::{
+    Corner, FOCUS, Mark, OUTLINE, PILL, RADIUS_CONTROL, RADIUS_PANEL, RADIUS_SMALL, TEXT, fonts,
+    scaled,
+    shape::{self, Depth as _},
+    spaced, tinted,
+};
+use crate::workspace::message_ticks::{self, MESSAGE_MARGIN};
+use kyubi_settings::theme::Token;
+use row_notes::{MARK_GAP, Note};
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
 pub(super) const ROW_ABOUT: f32 = 44.;
@@ -80,10 +95,13 @@ const SENDER_GAP: f32 = 6.;
 /// How strong a composer's hint is, beside other muted text.
 const HINT: f32 = 0.75;
 /// The line height of a row's body, as a multiple of its text size.
-const BODY_LINE: f32 = 1.48;
+pub(super) const BODY_LINE: f32 = 1.48;
 /// The gap between a row's head and what stands below it, in design
 /// pixels.
-const ROW_GAP: f32 = 3.;
+pub(super) const ROW_GAP: f32 = 3.;
+/// The gap between a row's avatar and what stands beside it, in design
+/// pixels.
+pub(super) const AVATAR_GAP: f32 = 10.;
 
 /// The space above a message's head and below the last message under it.
 const ROW_PAD: f32 = 6.;
@@ -150,13 +168,13 @@ impl SenderPart<'_> {
         }
     }
 
-    /// The face the part is drawn in: `None` for the theme's text face.
-    /// Every user ID is drawn in the monospace face, so a look-alike ID
-    /// shows as one (D123).
-    pub(super) const fn family(self) -> Option<&'static str> {
+    /// The face the part is drawn in: `None` for the interface's. Every
+    /// user ID is drawn in the code font, whose letters are hard to mistake
+    /// for each other in Kyubi's own and most others (D123, D1009).
+    pub(super) fn family(self) -> Option<SharedString> {
         match self {
             Self::Name(_) => None,
-            Self::Id { .. } => Some(MONO),
+            Self::Id { .. } => Some(fonts::code()),
         }
     }
 }
@@ -216,6 +234,16 @@ pub(super) struct RowFrame<'a> {
     pub(super) run: Run,
     /// The absolute action that selects the row.
     pub(super) select: Box<dyn Action>,
+}
+
+/// The time a message's row draws: its minute, since the rule above it names
+/// the day, and the date before it where that rule names another (D701).
+fn short_time(r: &TimelineRow, run: Run) -> Option<String> {
+    r.time.and_then(if run.dated {
+        labels::moment
+    } else {
+        labels::clock
+    })
 }
 
 /// Dispatches actions in order, as [`a11y::click_handler`] does one.
@@ -335,9 +363,11 @@ impl Workspace {
                 .flex_col()
                 .size_full()
                 .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
-                .child(self.render_invitation(p, account, room))
+                .child(self.render_not_joined(p, account, room))
+                .children(self.render_knock(p, "timeline"))
                 .into_any_element();
         }
+        self.ready_quick_reactions((account, room), None, cx);
         // What draws the rows the core timeline does not: a module's
         // renderer or the generic fallback, as the core chooses for the
         // room's resolutions (features-and-mscs.md, Renderer registry).
@@ -353,16 +383,26 @@ impl Workspace {
         // (verification.md §36, reading 1), and draws each by its place.
         // The rows' places among those drawn, for the feed's set positions,
         // are counted once a frame.
-        let positions = Rc::new(self.drawn_positions(account, room, &modules, setting));
+        let stood = Rc::new(self.stood(account, room, &modules, setting, cx));
+        let positions = Rc::new(drawn_positions(&stood));
+        let line = self.readers.line(p);
         // Which rows have a head is asked for the whole list once a frame,
         // and a row whose answer changed is measured again before the list
         // lays its rows out (D264). A day's rule is drawn and is no message.
         let runs = Rc::new(model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            let runs = runs::runs(rows, |ix, row| match row.content {
+            let drawn = |ix, row: &TimelineRow| match row.content {
                 RowContent::Virtual(divider) => divider_text(divider).is_some(),
                 _ => positions.0.get(ix).copied().flatten().is_some(),
-            });
-            self.lists.settle_runs(p, rows, &runs);
+            };
+            let alone = |ix| {
+                matches!(
+                    stood.get(ix).and_then(|stood: &Stood| stood.change),
+                    Some(Place::Apart)
+                )
+            };
+            let reached = |row| self.arrived.reached(account, row);
+            let runs = runs::runs(rows, line, drawn, alone, reached);
+            self.lists.settle_runs(p, rows, &runs, &stood);
             runs
         }));
         let rows = self.lists.list(p).cloned().map(|state| {
@@ -373,9 +413,24 @@ impl Workspace {
                         modules: &modules,
                         setting,
                         positions: &positions,
+                        stood: &stood,
                         runs: &runs,
                     };
                     let row = this.render_timeline_row(panel, account, room, ix, &drawn, cx);
+                    // The line is part of the row it stands over, so that the
+                    // list's places are those of the mirror.
+                    let row = if line.is_some() && line == this.key_at(account, room, ix) {
+                        let line = this.render_new_line(p);
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(line)
+                            .child(row)
+                            .into_any_element()
+                    } else {
+                        row
+                    };
                     // The list's latest layout is the source of the rows
                     // on screen (verification.md §36, reading 38).
                     this.lists.drawn_row(p, ix, row)
@@ -413,13 +468,13 @@ impl Workspace {
                     .flex_grow(1.)
                     .min_h_0()
                     .children(rows)
-                    .children(self.render_awaited(p, model, room))
+                    .children(self.render_awaited(p, account, model, room))
                     .children(
                         self.lists
                             .list(p)
                             .map(|l| list_scroll_bar(l, px(ROW_ABOUT))),
                     )
-                    .children(self.newest_button(p))
+                    .children(self.reader_buttons(p))
                     // A selection stays in its list (D207).
                     .contain_text_selection("text"),
             );
@@ -446,20 +501,30 @@ impl Workspace {
                         .children(self.render_leaving(p, "timeline"))
                         .children(self.render_rooms_question(p, "timeline"))
                         .children(self.render_acting(p, "timeline", cx))
+                        .children(self.render_deleting(p, "timeline", cx))
+                        .children(self.render_knock(p, "timeline"))
+                        .children(self.render_sharing(p, "timeline"))
                         .children(self.render_failed_invites(p, account, room))
+                        .children(self.render_lacking_keys(p, account, room))
+                        .children(self.render_offered_history(p, account, room))
                         .children(self.render_report(p, &room_name))
-                        .children(self.render_invite(p, &room_name))
-                        .children(self.render_poll_dialog(p))
+                        .children(self.render_invite(p, "timeline", cx))
+                        .children(self.render_poll_dialog(p, cx))
+                        .children(self.render_button_form(p, cx))
                         .children(self.render_message_text(p))
-                        .children(self.render_who_reacted(panel))
-                        .children(self.render_emoji_card(panel))
                         .children(self.render_review(p, model, cx))
                         .children(self.render_paste_ask("timeline", panel)),
                 ),
             )
+            .children(self.render_who_reacted(panel))
+            .children(self.render_emoji_card(panel))
+            .children(self.render_links_card(panel, cx))
+            .children(self.render_readers(panel, cx))
             .child(self.render_typing(p, account, room))
             .children(self.render_emoji_picker(p, false))
-            .children(if self.reads_only(panel) {
+            .children(if self.is_out_of(panel) {
+                self.render_put_out("timeline", panel)
+            } else if self.reads_only(panel) {
                 Some(self.render_read_only("timeline", p, account))
             } else {
                 self.composers.get(&p).map(|state| {
@@ -467,14 +532,28 @@ impl Workspace {
                     self.render_composer(at, p, account, room, state, cx)
                 })
             });
-        let dropped = SharedString::from(format!("drop-files-{p}"));
         div()
             .flex()
             .flex_col()
             .size_full()
-            // A file let go anywhere on the timeline is attached, as
-            // `composer::Attach` does it (`pasted.rs`).
-            .relative()
+            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.beside(p, cx).draw(messages, below, sidebar)),
+            )
+            .children(self.render_topic_card(panel, account, room, cx))
+            .map(|d| self.takes_files(d, panel, cx))
+            .into_any_element()
+    }
+
+    /// `body`, all of panel `panel`, with a file let go anywhere on it
+    /// attached, as `composer::Attach` does it (`pasted.rs`).
+    pub(super) fn takes_files(&self, body: Div, panel: PanelId, cx: &Context<'_, Self>) -> Div {
+        let p = panel.raw();
+        let dropped = SharedString::from(format!("drop-files-{p}"));
+        body.relative()
             .group(dropped.clone())
             .on_drop(cx.listener(move |this, files: &ExternalPaths, window, cx| {
                 this.activate_panel(p, window, cx);
@@ -483,22 +562,26 @@ impl Workspace {
                 }
                 this.attach_paths(panel, files.paths(), window, cx);
             }))
-            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.beside(p, cx).draw(messages, below, sidebar)),
-            )
             .child(self.render_drop_hint(dropped))
-            .into_any_element()
     }
 
     /// What stands in timeline panel `p` while it holds no row yet: a room
     /// whose first messages are on their way, since one that has none still
     /// has its start. It comes in a little later than the panel, so that a
     /// room read from the store shows none of it.
-    fn render_awaited(&self, p: u64, model: &AccountModel, room: RoomKey) -> Option<AnyElement> {
+    fn render_awaited(
+        &self,
+        p: u64,
+        account: usize,
+        model: &AccountModel,
+        room: RoomKey,
+    ) -> Option<AnyElement> {
+        // Of a room it was never in no message is asked for (D439).
+        if self.is_other_ban((account, room)) {
+            return Some(
+                self.say_instead(p, "You were never in this room, so it has no messages here"),
+            );
+        }
         if model
             .timelines
             .get(&room)
@@ -517,6 +600,11 @@ impl Workspace {
         loading: &'static str,
     ) -> Option<AnyElement> {
         let said = awaited(state, loading)?;
+        Some(self.say_instead(p, said))
+    }
+
+    /// `said` in the middle of panel `p`, where its rows would be.
+    fn say_instead(&self, p: u64, said: &'static str) -> AnyElement {
         let shown = div()
             .absolute()
             .inset_0()
@@ -532,10 +620,10 @@ impl Workspace {
                     .aria_label(said)
                     .child(said),
             );
-        Some(come_late(format!("awaited-{p}-comes"), shown))
+        come_late(format!("awaited-{p}-comes"), shown)
     }
 
-    /// What lies over a timeline while a file is dragged across it.
+    /// What lies over a panel while a file is dragged across it.
     fn render_drop_hint(&self, group: SharedString) -> Div {
         let t = &self.tokens;
         div()
@@ -553,12 +641,14 @@ impl Workspace {
             .child("Drop a file to attach it")
     }
 
-    /// The room as the account's lists hold it.
+    /// The room as the account's lists hold it, or as it was when the
+    /// account was put out of it (D438).
     pub(super) fn timeline_entry(model: &AccountModel, room: RoomKey) -> Option<&RoomEntry> {
         model
             .rooms
             .iter()
             .chain(model.tab_rooms.iter())
+            .chain(model.out.iter().map(|out| &out.room))
             .find(|e| e.room == room)
     }
 
@@ -570,6 +660,8 @@ impl Workspace {
     /// Where the panel has no tab, the header stands in for it: the name is
     /// slanted while the panel is a preview, a double click or the button
     /// keeps it (D99), and dragging it moves the panel (D100).
+    ///
+    /// While messages are ticked, their bar takes its place.
     fn render_timeline_header(
         &self,
         panel: PanelId,
@@ -577,18 +669,26 @@ impl Workspace {
         room: RoomKey,
         model: &AccountModel,
         room_name: &str,
-        cx: &App,
+        cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
+        if let Some(bar) = self.render_messages_bar(p) {
+            return bar;
+        }
         let alone = self.alone(panel);
-        let preview = self.layout.is_preview(panel);
+        let preview = self.gives_way(panel);
+        // Of a room the account is not in, its members and threads are not
+        // to be had, and the invitation says nothing of its encryption.
+        let joined = !self.not_joined_yet(account, room);
         let entry = Self::timeline_entry(model, room);
-        let topic = entry.and_then(|e| e.topic.as_deref()).map(|topic| {
-            // One line: a topic's own line breaks would grow the header.
-            topic.split_whitespace().collect::<Vec<_>>().join(" ")
-        });
-        let face = entry.map_or_default(|e| e.face);
+        // One line: a topic's own line breaks would grow the header.
+        let topic = if joined {
+            self.topic_text(account, room).map(one_line)
+        } else {
+            entry.and_then(|e| e.topic.as_deref()).map(one_line)
+        };
+        let face = model.room_face(room).unwrap_or_default();
         let tooltip = match entry {
             Some(entry) => format!(
                 "{room_name} \u{b7} {} \u{b7} as {}",
@@ -617,9 +717,6 @@ impl Workspace {
             )
         };
         let shown = self.sidebar_on(p, SidebarList::Members);
-        // Of a room the account is not in, its members and threads are not
-        // to be had, and the invitation says nothing of its encryption.
-        let joined = !self.not_joined_yet(account, room);
         let dock = self
             .layout
             .group_of(panel)
@@ -658,7 +755,7 @@ impl Workspace {
                 self.crypto_marks_label(account),
                 if preview { ", preview" } else { "" }
             ))
-            .tooltip(id_tip(tooltip, &header_ids))
+            .tooltip(self.id_tip(tooltip, &header_ids))
             .flex_shrink(1.)
             .min_w_0()
             .flex()
@@ -666,7 +763,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(9.))
             .child(
-                self.room_avatar(account, room, face, room_name, 24., Element::TitleBarAvatar)
+                self.room_face(account, room, face, room_name, 24.)
                     .debug_selector(|| format!("timeline-header-{p}-avatar")),
             )
             .child(
@@ -698,11 +795,12 @@ impl Workspace {
             .text_color(t.text_muted)
             .child(div().h_full().w(px(1.)))
             .children(topic.map(|topic| {
-                div()
-                    .flex_1()
-                    .min_w(scaled(90.))
-                    .truncate()
-                    .child(crate::emoji::text(topic))
+                let line = div().flex_1().min_w(scaled(90.)).truncate();
+                if !joined {
+                    // The invitation below says all of it.
+                    return line.child(crate::emoji::text(topic)).into_any_element();
+                }
+                self.topic_button(line, p, topic, cx).into_any_element()
             }));
         let mut buttons = Buttons::default();
         if let Some(keep) = keep {
@@ -710,7 +808,7 @@ impl Workspace {
         }
         if joined {
             for list in [
-                self.pins_button(p, (account, room)),
+                self.pins_button(p, account),
                 self.threads_button(p, account, cx),
             ]
             .into_iter()
@@ -739,6 +837,16 @@ impl Workspace {
                 Box::new(super::room_info::actions::Open),
             ),
         );
+        if joined
+            && let Some(waiting) = self.requests_button(
+                p,
+                format!("kyubi.panel.timeline.{p}.requests"),
+                account,
+                room,
+            )
+        {
+            buttons.push(Rank::Often, waiting);
+        }
         if joined {
             buttons.push(
                 Rank::Often,
@@ -804,8 +912,15 @@ impl Workspace {
                 .and(self.identity(Element::TitleBarAccent, face.seed))
                 .unwrap_or(t.text_muted),
             4.,
-        )
-        .debug_selector(|| format!("timeline-header-{p}-accent"));
+            RoundEdge {
+                corner: Corner::InPanel,
+                above: self.corners_of(panel).top_left,
+                below: false,
+                goes_on: true,
+                line: EdgeLine::None,
+            },
+            || format!("timeline-header-{p}-accent"),
+        );
         // Always in the accessibility tree, drawn only when there is
         // something to say.
         let sync = div()
@@ -842,7 +957,7 @@ impl Workspace {
                     .gap(scaled(9.))
                     .pl(scaled(12.))
                     .pr(scaled(8.))
-                    .border_b_1()
+                    .border_b(OUTLINE)
                     .border_color(divider)
                     .child(accent)
                     .child(grip)
@@ -863,29 +978,39 @@ impl Workspace {
     /// The button that stands for those a narrow header leaves out: it
     /// opens the panel's menu, which has them all.
     fn more_button(&self, p: u64) -> AnyElement {
+        let id = format!("kyubi.panel.timeline.{p}.more");
+        self.menu_button(p, id, "More", Some(Subject::Panel { panel: p }))
+    }
+
+    /// The button `label` of panel `p` that opens the menu of `on`, or of
+    /// what is selected in the panel, where it was pressed.
+    pub(super) fn menu_button(
+        &self,
+        p: u64,
+        id: String,
+        label: &'static str,
+        on: Option<Subject>,
+    ) -> AnyElement {
         let t = &self.tokens;
-        let subject = Subject::Panel { panel: p };
-        let open = {
-            let on = Some(subject);
-            move |at| super::context_menu::actions::Open { on: on.clone(), at }
-        };
+        let of_selected = on.is_none();
+        let open = move |at| super::context_menu::actions::Open { on: on.clone(), at };
         let named = open(None);
         div()
-            .id(SharedString::from(format!("timeline-more-{p}")))
+            .id(SharedString::from(format!("{id}-button")))
             .role(Role::Button)
-            .aria_label("More")
-            .tooltip(self.key_tip(Words::say("More"), Some(p), Box::new(named)))
-            .pressable(
-                format!("kyubi.panel.timeline.{p}.more"),
-                move |event, window, cx| {
-                    let at = event.position();
-                    let at = At {
-                        x: at.x.into(),
-                        y: at.y.into(),
-                    };
-                    window.dispatch_action(Box::new(open(Some(at))), cx);
-                },
-            )
+            .aria_label(label)
+            .key_tipped(self.badge_tip(Words::say(label), Some(p), Box::new(named)))
+            .pressable(id, move |event, window, cx| {
+                if of_selected {
+                    bring_forward(Some(p), window, cx);
+                }
+                let at = event.position();
+                let at = At {
+                    x: at.x.into(),
+                    y: at.y.into(),
+                };
+                window.dispatch_action(Box::new(open(Some(at))), cx);
+            })
             .cursor_pointer()
             .flex_none()
             .size(scaled(26.))
@@ -898,13 +1023,15 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Whether `panel` is its group's only one, so that no tab is drawn.
+    /// Whether `panel` is its group's only one, so that no tab is drawn. A
+    /// pinned one has its tab, which says that it is.
     pub(super) fn alone(&self, panel: PanelId) -> bool {
         let group = self.layout.group_of(panel);
-        matches!(
-            group.and_then(|g| self.layout.node(g)),
-            Some(NodeView::TabGroup { panels, .. }) if panels.len() == 1
-        )
+        !self.is_pinned(panel)
+            && matches!(
+                group.and_then(|g| self.layout.node(g)),
+                Some(NodeView::TabGroup { panels, .. }) if panels.len() == 1
+            )
     }
 
     /// The button that shows the room's threads at the timeline's side,
@@ -917,7 +1044,7 @@ impl Workspace {
         let on = self.sidebar_on(p, SidebarList::Threads);
         // The button's own action has no key from the messages, where the one
         // that also takes the keys to the list does as much.
-        let tip = self.key_tip_for(Words::say("Threads"), Some(p), |cx| {
+        let tip = self.badge_tip_for(Words::say("Threads"), Some(p), |cx| {
             [SHOW_THREADS, "threads::FocusList"]
                 .into_iter()
                 .filter_map(|name| module_action(name, cx))
@@ -931,7 +1058,7 @@ impl Workspace {
             Some(p),
             action,
         );
-        Some(keeps_keys(button).tooltip(tip).aria_toggled(on.into()))
+        Some(keeps_keys(button).key_tipped(tip).aria_toggled(on.into()))
     }
 
     /// What an empty composer says: whether the message will be encrypted,
@@ -1078,10 +1205,12 @@ impl Workspace {
     fn encryption_badge(&self, p: u64, encrypted: bool, words: bool) -> AnyElement {
         let t = &self.tokens;
         let (text, colour, which) = if encrypted {
-            ("Encrypted", t.success, Icon::Lock)
+            ("Encrypted", Mark::Safe, Icon::Lock)
         } else {
-            ("Not encrypted", t.warning, Icon::Unlock)
+            ("Not encrypted", Mark::Careful, Icon::Unlock)
         };
+        let ground = tinted(t.surface, t.mark(colour, t.surface), 0.1);
+        let colour = t.mark(colour, ground);
         div()
             .id(SharedString::from(format!("encrypted-{p}")))
             .role(Role::Status)
@@ -1095,53 +1224,62 @@ impl Workspace {
             .items_center()
             .gap(scaled(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.faint(colour, 0.45))
-            .bg(colour.opacity(0.1))
+            .bg(ground)
             .text_size(scaled(11.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colour)
             .child(icon(which, 11.).text_color(colour))
             .when(words, |d| d.child(text))
-            .when(!words, |d| d.tooltip(id_tip(text.to_owned(), &[])))
+            .when(!words, |d| d.tooltip(self.id_tip(text.to_owned(), &[])))
             .into_any_element()
     }
 
     /// The questions a timeline panel asks before acting on a pooled row
     /// before a deletion, and before a send (`composer.confirm_send`).
     fn render_confirms(&self, p: u64, model: &AccountModel) -> Vec<AnyElement> {
-        let failed = self.render_held(p).into_iter();
-        let mut asked: Vec<AnyElement> = failed.chain(self.render_deletion(p)).collect();
+        let changed = self.render_identity(p).into_iter();
+        let mut asked: Vec<AnyElement> = changed
+            .chain(self.render_held(p))
+            .chain(self.render_deletion(p))
+            .collect();
         let Some(ui) = self.timeline_ui.get(&p) else {
             return asked;
         };
         if let Some(pending) = &ui.confirm {
             let text = Text::new(|reader| {
-                let (_, by) = self.decrypter(reader, pending.by);
-                row_actions::confirm_text(&pending.act, model.name(reader), &by)
+                let by = self.decrypters(reader, &pending.decrypted_by());
+                row_actions::confirm_text(
+                    &pending.act,
+                    pending.several.len(),
+                    model.name(reader),
+                    &by,
+                )
             });
-            let (_, by) = self.decrypter(Reader::Eye, pending.by);
+            let by = self.decrypters(Reader::Eye, &pending.decrypted_by());
             let id = format!("kyubi.panel.timeline.{p}.confirm");
+            // Messages of several accounts are open in no one of them.
+            let open_as = pending.others.is_empty().then(|| {
+                Answer::plain(
+                    "open_as",
+                    Text::new(|reader| format!("Open as {}", self.decrypter(reader, pending.by).1)),
+                    accounts::pooled_row::OpenInDecrypter,
+                )
+            });
+            let answers = std::iter::once(Answer::strong(
+                "continue",
+                Text::new(|reader| format!("Continue as {}", model.name(reader))),
+                accounts::pooled_row::Continue,
+            ));
+            let answers = answers.chain(open_as);
+            let answers = answers.chain([Answer::cancel(accounts::pooled_row::Cancel)]);
             asked.push(
                 self.ask(
                     p,
                     &id,
                     text,
-                    vec![
-                        Answer::strong(
-                            "continue",
-                            Text::new(|reader| format!("Continue as {}", model.name(reader))),
-                            accounts::pooled_row::Continue,
-                        ),
-                        Answer::plain(
-                            "open_as",
-                            Text::new(|reader| {
-                                format!("Open as {}", self.decrypter(reader, pending.by).1)
-                            }),
-                            accounts::pooled_row::OpenInDecrypter,
-                        ),
-                        Answer::cancel(accounts::pooled_row::Cancel),
-                    ],
+                    answers.collect(),
                     &[model.drawn_id(), Some(by.as_str())]
                         .into_iter()
                         .flatten()
@@ -1149,11 +1287,14 @@ impl Workspace {
                 ),
             );
         }
-        // It names the account the send goes out as.
-        if ui.send_confirm.is_some() {
-            let id = format!("kyubi.panel.timeline.{p}.send_confirm");
-            let text = Text::new(|reader| send_as::confirm_text(model.name(reader)));
-            asked.push(self.ask_send(p, &id, text, model));
+        let id = format!("kyubi.panel.timeline.{p}.send_confirm");
+        if let Some(long) = self.render_long_ask(p, &id) {
+            asked.push(long);
+        } else if let Some(pending) = &ui.send_confirm {
+            // It names the account the send goes out as.
+            let text = Text::new(|reader| send_as::question(pending, model.name(reader), reader));
+            let bot = pending.bot().and_then(BotName::drawn_id);
+            asked.push(self.ask_send(p, &id, text, model, bot));
         }
         asked
     }
@@ -1183,7 +1324,7 @@ impl Workspace {
             .timeline_ui
             .get(&p)
             .and_then(|u| u.reply_to)
-            .map(|(row, _, _)| {
+            .map(|ReplyTo { row, .. }| {
                 let replied = model
                     .timelines
                     .get(&room)
@@ -1216,6 +1357,7 @@ impl Workspace {
                     .pl(scaled(8.))
                     .border_l_2()
                     .border_color(t.link)
+                    .shows(Token::Link)
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(styled)
@@ -1227,9 +1369,12 @@ impl Workspace {
         let places: Vec<FocusHandle> = std::iter::once(state.read(cx).focus_handle(cx))
             .chain(self.focus_handles.get(&p).cloned())
             .collect();
+        let reply = reply
+            .zip(self.messages_in(p))
+            .map(|(line, at)| self.reply_bar(at, line, &places));
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
             let named = then.last().map(|action| action.boxed_clone());
-            let tip = self.key_tip_in(Words::say(label), places.clone(), move |_| {
+            let tip = self.badge_tip_in(Words::say(label), places.clone(), move |_| {
                 named.iter().map(|action| action.boxed_clone()).collect()
             });
             div()
@@ -1237,7 +1382,7 @@ impl Workspace {
                 .debug_selector(|| format!("composer-{name}-{p}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(tip)
+                .key_tipped(tip)
                 .pressable(format!("kyubi.panel.{view}.{p}.{name}"), click_all(p, then))
                 .cursor_pointer()
                 .flex_none()
@@ -1249,6 +1394,15 @@ impl Workspace {
                 .hover(|d| d.bg(t.hover))
                 .child(icon(which, 15.).text_color(t.text_muted))
         };
+        // A poll is started in the room, so a thread's composer has no
+        // button for one (D1050).
+        let offered = place == ComposerPlace::Timeline
+            && (self.features.offered(account, room, "polls") || self.poll_dialogs.is_open(p));
+        let poll = offered.then(|| {
+            let (label, on) = self.poll_button(p, (account, room));
+            let toggle = vec![Box::new(composer::TogglePoll) as Box<dyn Action>];
+            button("poll", Icon::Poll, label, toggle).when(on, |d| d.bg(t.selection))
+        });
         div()
             .id(SharedString::from(format!("composer-{p}")))
             .role(Role::Group)
@@ -1260,29 +1414,37 @@ impl Workspace {
                 }
             })
             .key_context(self.composer_context(p, state, cx))
+            .capture_action({
+                let state = state.clone();
+                move |_: &Undo, window, cx| super::completion::undone(&state, window, cx)
+            })
             .flex_none()
             .px(scaled(14.))
-            .pt(scaled(6.))
-            .pb(scaled(10.))
+            .pt(spaced(6.))
+            .pb(spaced(10.))
             .child(
                 div()
                     .relative()
                     .min_h(scaled(40.))
                     .pl(scaled(13.))
                     .pr(scaled(7.))
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .flex()
                     .flex_col()
                     .justify_center()
                     .gap(scaled(6.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(t.divider)
+                    .sinks_in()
                     .bg(t.surface_raised)
-                    .child(
-                        account_edge(self.account_colour(Element::ComposerAccent, account), 3.5)
-                            .debug_selector(|| format!("composer-{p}-accent")),
-                    )
+                    .shows(Token::SurfaceRaised)
+                    .child(account_edge(
+                        self.account_colour(Element::ComposerAccent, account),
+                        3.5,
+                        RoundEdge::FIELD,
+                        || format!("composer-{p}-accent"),
+                    ))
                     // As wide as the composer, whose buttons narrow the field.
                     .children(self.render_completion(p, view, cx))
                     .children(reply)
@@ -1297,7 +1459,7 @@ impl Workspace {
                             .items_center()
                             .gap(scaled(9.))
                             .child(
-                                self.account_avatar(account, 18., Element::ComposerAvatar)
+                                self.account_face(account, 18.)
                                     .debug_selector(|| format!("composer-{p}-avatar")),
                             )
                             .children(self.crypto_marks(account, format!("composer-{p}-crypto")))
@@ -1327,14 +1489,13 @@ impl Workspace {
                                         "Insert an emoji",
                                         vec![Box::new(composer::PickEmoji)],
                                     ))
-                                    .when(place == ComposerPlace::Timeline, |d| {
-                                        d.child(button(
-                                            "attach",
-                                            Icon::Attach,
-                                            "Attach a file",
-                                            vec![Box::new(composer::Attach::default())],
-                                        ))
-                                    })
+                                    .child(button(
+                                        "attach",
+                                        Icon::Attach,
+                                        "Attach a file",
+                                        vec![Box::new(composer::Attach::default())],
+                                    ))
+                                    .children(poll)
                                     .child(button(
                                         "send",
                                         Icon::Send,
@@ -1350,42 +1511,14 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The place among the rows the panel draws of each row of
-    /// (`account`, `room`), from 0, and how many it draws: the rows the
-    /// core's selection rests on (KS-35), a module's and the fallback's
-    /// included (D55).
-    pub(super) fn drawn_positions(
-        &self,
-        account: usize,
-        room: RoomKey,
-        modules: &Modules,
-        setting: UnsupportedEvents,
-    ) -> (Vec<Option<usize>>, usize) {
-        let dispatched = row_actions::Dispatched::Chosen {
-            modules,
-            resolutions: self.features.resolutions(account, Some(room)),
-            setting,
-        };
-        let mut drawn = 0;
-        let places = self
-            .accounts
-            .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .map_or_else(Vec::new, |rows| {
-                rows.iter()
-                    .map(|r| {
-                        row_actions::is_listed(r, dispatched).then(|| {
-                            drawn += 1;
-                            drawn - 1
-                        })
-                    })
-                    .collect()
-            });
-        (places, drawn)
-    }
-
     /// The row at place `ix` of a timeline panel's list: the mirror's row
     /// there as the panel draws it, or nothing for a row it does not draw.
+    /// The key of row `ix` of (`account`, `room`).
+    fn key_at(&self, account: usize, room: RoomKey, ix: usize) -> Option<u64> {
+        let rows = self.accounts.get(account)?.timelines.get(&room)?;
+        Some(rows.get(ix)?.key.0)
+    }
+
     fn render_timeline_row(
         &self,
         panel: PanelId,
@@ -1406,8 +1539,14 @@ impl Workspace {
         let Some(r) = rows.get(ix) else {
             return empty();
         };
+        let run = drawn_rows.runs.get(ix).copied().unwrap_or(Run::ALONE);
         if let RowContent::Virtual(divider) = r.content {
-            return self.render_divider_row(divider);
+            // A day that no message under it needs named has no rule (D701).
+            return if run.rule || !matches!(divider, Divider::Day(_)) {
+                self.render_divider_row(divider)
+            } else {
+                empty()
+            };
         }
         let (places, loaded) = drawn_rows.positions;
         let Some(at) = places.get(ix).copied().flatten() else {
@@ -1415,8 +1554,35 @@ impl Workspace {
         };
         let p = panel.raw();
         let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(r.key);
-        let shown = self.selection_shown(p);
-        let (mut label, body) = if r.content.is_dispatched() {
+        let shown = self.selection_shown(p) || self.readers.points_out(p);
+        // A deleted message that stands by itself is drawn as the message
+        // was, under its sender's name (D1033).
+        let place = drawn_rows.stood.get(ix).and_then(|stood| stood.change);
+        let deletion = matches!(place, Some(Place::Apart))
+            .then(|| super::changes::deletion(r))
+            .flatten();
+        if let Some(place) = place
+            && deletion.is_none()
+        {
+            let frame = ChangeFrame {
+                view: "timeline",
+                id: format!("row-{p}"),
+                role: Role::Article,
+                panel: p,
+                place: (account, room),
+                at: Some((at, *loaded)),
+                selected,
+                shown,
+                readers: Some(row_readers::at_row(rows, places, ix)),
+                select: Box::new(accounts::SelectRow { row: r.key.0 }),
+            };
+            return self.render_change(frame, rows, ix, place);
+        }
+        let drawn_kind = drawn_rows.stood.get(ix).map(|stood| stood.kind);
+        let (mut label, body) = if let Some(line) = deletion {
+            let label = labels::row_head(accounts::sender_label(r), r.time, &line.label);
+            (label, self.render_deleted(&line))
+        } else if r.content.is_dispatched() || drawn_kind == Some(RowKind::Module) {
             let setting = drawn_rows.setting;
             let resolutions = self.features.resolutions(account, Some(room));
             let Some(choice) = drawn_rows.modules.choose(r, resolutions, setting) else {
@@ -1466,9 +1632,12 @@ impl Workspace {
         };
         if let Some(thread) = &r.thread {
             label.push_str(", ");
-            label.push_str(&thread_rows::label_part(thread));
+            label.push_str(&thread_rows::label_part(
+                thread,
+                self.room_mentions(account, room),
+            ));
         }
-        if r.pinned && self.pins_shown(account, room) {
+        if r.pinned {
             label.push_str(", pinned");
         }
         match r.send_state {
@@ -1483,7 +1652,6 @@ impl Workspace {
             label.push_str(", ");
             label.push_str(&text);
         }
-        let run = drawn_rows.runs.get(ix).copied().unwrap_or(Run::ALONE);
         let frame = RowFrame {
             view: "timeline",
             id: format!("row-{p}"),
@@ -1500,12 +1668,37 @@ impl Workspace {
             select: Box::new(accounts::SelectRow { row: r.key.0 }),
         };
         let mut below = vec![body];
+        let buttons = self
+            .messages_at(panel)
+            .and_then(|at| self.render_buttons(at, r));
+        below.extend(buttons);
         below.extend(self.render_row_thread(p, r));
         below.extend(self.render_reactions("timeline", p, r));
         let row = self.row_frame(frame, below);
         let at = (p, account);
         self.with_buttons(row, "timeline", at, rows, (ix, drawn_rows.runs), cx)
             .into_any_element()
+    }
+
+    /// How message `key` of panel `p`, selected or pointed at, has its buttons
+    /// drawn, if it has. `keyed` says whether it is the selected message and
+    /// the panel's list holds the keys, `head` whether it has a head (D264).
+    fn row_buttons_as(&self, p: u64, key: RowKey, keyed: bool, head: bool) -> Option<ButtonsAs> {
+        let by_key = self.frame_keys.last_input == Some(LastInput::Key);
+        // While the keys lead, only the selected message has them.
+        if by_key && !keyed && self.selection_shown(p) {
+            return None;
+        }
+        // While its reactions are picked they stay as they were (B710). The
+        // keys act on the selected message, so its buttons name them; those
+        // of the one pointed at are icons alone.
+        let picking = self.picking_reaction(p, key);
+        let named = picking.unwrap_or(keyed && (head || by_key));
+        Some(match (head, named) {
+            (true, named) => ButtonsAs::OnHead { named },
+            (false, true) => ButtonsAs::Above,
+            (false, false) => ButtonsAs::OnLine,
+        })
     }
 
     /// `row`, the message at place `ix` of `rows`, with its buttons while it
@@ -1520,7 +1713,11 @@ impl Workspace {
         (ix, runs): (usize, &[Run]),
         cx: &Context<'_, Self>,
     ) -> Stateful<Div> {
-        let Some(r) = rows.get(ix) else {
+        // Nothing is left of a deleted message to answer.
+        let Some(r) = rows
+            .get(ix)
+            .filter(|r| !matches!(r.content, RowContent::Change(_)))
+        else {
             return row;
         };
         let at = self.panel_numbered(p).and_then(|p| self.messages_at(p));
@@ -1534,16 +1731,16 @@ impl Workspace {
         }
         // How many notes the row above has beside its text, for a message
         // without a head (D264).
-        let head = runs.get(ix).is_none_or(|run| run.head);
-        let above = (!head).then(|| {
+        let run = runs.get(ix).copied().unwrap_or(Run::ALONE);
+        let above = (!run.head).then(|| {
             let above = runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
             let beside = !runs.get(above)?.head;
             let above = rows.get(above)?;
-            let notes = self.row_notes(p, Reader::Eye, above).len();
-            beside.then_some(notes)
+            let notes = self.row_notes(p, Reader::Eye, above, false);
+            beside.then_some(row_notes::placed(notes).sending.len())
         });
         let above = above.map(Option::unwrap_or_default);
-        row.child(self.render_row_buttons(view, (p, account), r, (named, above), cx))
+        row.child(self.render_row_buttons(view, (p, account), (r, run), (named, above), cx))
     }
 
     /// Where the pointer is among the messages of panel `p`.
@@ -1601,7 +1798,7 @@ impl Workspace {
     /// width is the name's shaped width where that is under 40 pixels, so a
     /// short name is never padded out to 40 (bug B86); the line is built
     /// once layout knows that width.
-    fn sender_line(&self, p: u64, r: &TimelineRow) -> AnyElement {
+    fn sender_line(&self, p: u64, r: &TimelineRow, bot: bool) -> AnyElement {
         let t = &self.tokens;
         let key = r.key.0;
         let colour = self
@@ -1610,7 +1807,7 @@ impl Workspace {
         let muted = t.text_muted;
         let baseline = self.head_baseline.below_top();
         let sender = r.sender;
-        let parts: Vec<(HeadText, Option<&'static str>, SenderText)> = sender_parts(r)
+        let parts: Vec<(HeadText, Option<SharedString>, SenderText)> = sender_parts(r)
             .into_iter()
             .map(|part| {
                 let text = match part {
@@ -1627,11 +1824,20 @@ impl Workspace {
             SenderText::Name(name) => Some(name.clone()),
             SenderText::Id { .. } => None,
         });
+        // The tooltip of an ID that is not drawn as it is written names what
+        // is escaped (D124).
+        let mut tip = parts.iter().find_map(|(_, _, text)| match text {
+            SenderText::Id { id, .. } if id_draw::draw_id(id).escaped() => {
+                Some(self.id_tip(id.clone(), &[id.as_str()]))
+            }
+            _ => None,
+        });
         // `least`: the name's least width in design pixels, for a line with
         // a name.
         let line = move |least: Option<f32>| -> AnyElement {
             div()
-                .flex_1()
+                // The tag of a bot follows its name.
+                .map(|d| if bot { d.flex_initial() } else { d.flex_1() })
                 .min_w_0()
                 .flex()
                 .flex_row()
@@ -1673,7 +1879,6 @@ impl Workspace {
                             let (local, server) = id_halves(&id);
                             let (local, server) =
                                 (id_draw::draw_id(local), id_draw::draw_id(server));
-                            let escaped = local.escaped() || server.escaped();
                             let drawn = on_line(
                                 div()
                                     .flex_shrink_0()
@@ -1713,13 +1918,9 @@ impl Workspace {
                             let drawn = drawn
                                 .id(SharedString::from(format!("row-{p}-{key}-user-id")))
                                 .map(|d| opens_person(d, p, sender));
-                            if escaped {
-                                // The tooltip names what is escaped (D124).
-                                drawn
-                                    .tooltip(id_tip(id.clone(), &[id.as_str()]))
-                                    .into_any_element()
-                            } else {
-                                drawn.into_any_element()
+                            match tip.take() {
+                                Some(tip) => drawn.tooltip(tip).into_any_element(),
+                                None => drawn.into_any_element(),
                             }
                         }
                     }
@@ -1736,14 +1937,14 @@ impl Workspace {
     }
 
     /// The head of a message's row: its sender's name and user ID (D123),
-    /// then the row's notes, and the time last, so that every row's time
-    /// ends at the head's right edge (D138).
+    /// the tag of a `bot`, then whether it arrived late (D701), and the time
+    /// last, so that every row's time ends at the head's right edge (D138).
     fn row_head(
         &self,
-        p: u64,
+        (id, p, account): (&str, u64, usize),
         r: &TimelineRow,
-        notes: Vec<AnyElement>,
-        time: Option<String>,
+        bot: bool,
+        (time, late): (Option<String>, Option<AnyElement>),
         baseline: gpui::Rems,
     ) -> Div {
         let key = r.key.0;
@@ -1754,36 +1955,40 @@ impl Workspace {
             .gap_x(scaled(8.))
             .line_height(scaled(head_line::LINE))
             .debug_selector(|| format!("row-{p}-{key}-head"))
-            .child(self.sender_line(p, r))
-            .child(
+            .child(self.sender_line(p, r, bot))
+            .children(bot.then(|| {
+                let tag = super::bot_marks::told(self, format!("row-{p}-{key}-bot"));
+                // On the line of the name, with the rest of the head's width
+                // behind it.
                 div()
-                    .flex_none()
+                    .flex_1()
+                    .h(scaled(head_line::LINE))
                     .flex()
-                    .flex_row()
-                    .items_start()
-                    .gap_x(scaled(8.))
-                    .debug_selector(|| format!("row-{p}-{key}-marks"))
-                    .children(notes)
-                    .children(time.map(|time| {
-                        let (_, _, size) = HeadText::Time.face();
-                        div()
-                            .flex_none()
-                            .font_family(MONO)
-                            .text_size(scaled(size))
-                            .text_color(self.tokens.text_muted)
-                            .child(head_line::on_baseline(
-                                StyledText::new(time),
-                                baseline,
-                                move || format!("row-{p}-{key}-time"),
-                            ))
-                            .debug_selector(move || format!("row-{p}-{key}-time"))
-                    })),
-            )
+                    .items_center()
+                    .child(tag)
+            }))
+            .children(late)
+            .children(time.map(|time| {
+                let (_, _, size) = HeadText::Time.face();
+                let time_box = div()
+                    .flex_none()
+                    .font_family(fonts::code())
+                    .text_size(scaled(size))
+                    .text_color(self.tokens.text_muted)
+                    .child(head_line::on_baseline(
+                        StyledText::new(time),
+                        baseline,
+                        move || format!("row-{p}-{key}-time"),
+                    ))
+                    .debug_selector(move || format!("row-{p}-{key}-time"));
+                self.message_time(time_box, format!("{id}-{key}-time"), account, r)
+            }))
     }
 
     /// A message as every panel draws it: the sender's avatar, then their
     /// name in their colour and their user ID (D123) with the time and the
-    /// row's marks, what it replies to, and `below`. One that continues the
+    /// row's marks, and `below`; what it replies to stands over all of it
+    /// (D693). One that continues the
     /// same person's message above it has no avatar, name and user ID
     /// (D264). A click selects the row.
     pub(super) fn row_frame(&self, frame: RowFrame<'_>, below: Vec<AnyElement>) -> Stateful<Div> {
@@ -1806,9 +2011,23 @@ impl Workspace {
         let key = r.key.0;
         // D135: every panel's row label ends with the shield's words, as
         // its own node says them.
-        let label = match trust_mark::of(r) {
-            Some((_, words)) => format!("{label}, warning: {words}"),
+        let label = match trust_mark::said(r, Reader::Tree) {
+            Some((words, _)) => format!("{label}, warning: {words}"),
             None => label,
+        };
+        // The head of a run has the tag, and every row of it says so.
+        let bot = r
+            .sender
+            .is_some_and(|user| self.is_bot(account, room, user));
+        let label = if bot {
+            format!("{label}, from a bot")
+        } else {
+            label
+        };
+        let label = if run.late {
+            format!("{label}, arrived late")
+        } else {
+            label
         };
         let edited = self.edits.editing(p) == Some(r.key);
         let label = if edited {
@@ -1816,83 +2035,142 @@ impl Workspace {
         } else {
             label
         };
+        // A room's messages are ticked by the box in their margin (D1011),
+        // or by a click on them with a key held.
+        let ticks = view == "timeline";
+        let label = if ticks && self.message_is_ticked(p, key) {
+            format!("{label}, ticked")
+        } else {
+            label
+        };
+        let row_group = SharedString::from(format!("{id}-{key}-row"));
+        let tick = ticks.then(|| {
+            let line = if run.head {
+                1. + ROW_PAD + head_line::LINE / 2.
+            } else {
+                RUN_PAD + TEXT * BODY_LINE / 2.
+            };
+            self.message_tick(
+                p,
+                key,
+                row_group.clone(),
+                &format!("message from {}", accounts::sender_label(r)),
+                line,
+            )
+        });
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
+        // The buttons take the pointer from the row they lie on, which
+        // still looks pointed at.
+        let on_buttons =
+            self.pointed(p).at_buttons(r.key) && self.frame_keys.last_input != Some(LastInput::Key);
         // D125: every text of the head stands at the head's top and is
         // painted with its baseline on one device pixel row; the sender
         // line takes the free space, and the notes and the time stand at
         // the right edge (D138).
         let baseline = self.head_baseline.below_top();
         // D138: the row's notes as icons.
-        let notes = self
-            .row_notes(p, Reader::Eye, r)
-            .iter()
-            .map(|note| note.element(view, p, key, t))
-            .collect::<Vec<_>>();
-        let time = r.time.and_then(labels::clock);
-        // D264: a message that continues the one above it has its notes
-        // beside its text, and its time where the avatar would stand, for
-        // as long as it is pointed at or selected.
-        let group = SharedString::from(format!("{id}-{key}-pointed"));
-        let (head, notes) = if run.head {
-            (
-                Some(self.row_head(p, r, notes, time.clone(), baseline)),
-                None,
-            )
-        } else {
-            (None, Some(notes).filter(|notes| !notes.is_empty()))
+        let notes = row_notes::placed(self.row_notes(p, Reader::Eye, r, run.late));
+        // The height of a line of the message's text.
+        let line = TEXT * BODY_LINE;
+        let drawn = |notes: &[Note]| -> Vec<AnyElement> {
+            let drawn = notes
+                .iter()
+                .map(|note| note.element((view, p, key), line, self));
+            drawn.collect()
         };
+        let sending = drawn(&notes.sending);
+        let first = if run.head { head_line::LINE } else { line };
+        let late = notes
+            .late
+            .map(|note| note.element((view, p, key), first, self));
+        let lock = notes
+            .lock
+            .map(|note| note.element((view, p, key), first, self));
+        let end = self.body_end((p, r.key));
+        let mut below = below.into_iter();
+        let body = below.next().map(|body| match notes.about.as_slice() {
+            [] => body,
+            about => row_notes::after_text(body, end, drawn(about)).into_any_element(),
+        });
+        let below = body.into_iter().chain(below);
+        let time = short_time(r, run);
+        // D264: a message that continues the one above it has its time where
+        // the avatar would stand, for as long as it is pointed at or
+        // selected.
+        let group = SharedString::from(format!("{id}-{key}-pointed"));
+        let head = run
+            .head
+            .then(|| self.row_head((&id, p, account), r, bot, (time.clone(), late), baseline));
         let beside = if run.head {
-            self.person_avatar(
-                account,
-                room,
-                r.face,
-                &r.sender_name,
-                SENDER_AVATAR,
-                Some(Element::TimelineAvatars),
-            )
-            .debug_selector(|| format!("row-{p}-{key}-avatar"))
-            .id(SharedString::from(format!("row-{p}-{key}-open-avatar")))
-            .map(|d| opens_person(d, p, r.sender))
-            .into_any_element()
+            self.sender_face(account, room, r.face, &r.sender_name, SENDER_AVATAR)
+                .debug_selector(|| format!("row-{p}-{key}-avatar"))
+                .id(SharedString::from(format!("row-{p}-{key}-open-avatar")))
+                .map(|d| opens_person(d, p, r.sender))
+                .into_any_element()
         } else {
             let (_, _, size) = HeadText::Time.face();
-            div()
+            let time_box = div()
                 .flex_none()
                 .w(scaled(SENDER_AVATAR))
                 .flex()
                 .flex_row()
                 .justify_end()
-                .font_family(MONO)
+                .font_family(fonts::code())
                 .text_color(t.text_muted)
+                .shows(Token::TextMuted)
                 .line_height(scaled(TEXT * BODY_LINE))
                 .text_size(scaled(size))
-                .when(!marked, |d| {
+                .when(!marked && !on_buttons, |d| {
                     d.invisible()
                         .group_hover(group.clone(), gpui::Styled::visible)
                 })
                 .children(time)
-                .debug_selector(|| format!("row-{p}-{key}-time"))
+                .debug_selector(|| format!("row-{p}-{key}-time"));
+            self.message_time(time_box, format!("{id}-{key}-time"), account, r)
                 .into_any_element()
+        };
+        // D693: what a message replies to is a line over its head, whose
+        // curve starts at the avatar. A reply always has a head (D264).
+        let quote = r
+            .reply
+            .as_deref()
+            .map(|reply| self.render_quote(reply, (p, key), (account, room)));
+        let over = scaled(if quote.is_some() { QUOTE_APART } else { 0. });
+        let beside = if quote.is_some() {
+            div().flex_none().mt(over).child(beside).into_any_element()
+        } else {
+            beside
         };
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's. The message being edited has the edge
         // the bar above the composer has (D250).
+        let mentions = self.row_mentions(account, room, r);
         let edge = if marked || edited {
             Some((t.link, 2.))
-        } else if r.mention {
+        } else if mentions {
             Some((t.accent, 2.5))
         } else {
             None
         };
-        let back: Option<Hsla> = if marked {
-            Some(t.selection)
-        } else if r.mention {
-            Some(t.mention_highlight)
+        let back = if marked {
+            Some(Token::Selection)
+        } else if mentions {
+            Some(Token::MentionHighlight)
         } else if r.own {
-            Some(t.own_message)
+            Some(Token::OwnMessage)
         } else {
             None
+        };
+        // On a card of its own a message has the room and the corners of one
+        // that stands alone.
+        let card = shape::message_cards();
+        let (first, last) = (run.head || card.is_some(), !run.goes_on || card.is_some());
+        let back = back.or_else(|| card.map(|_| Token::SurfaceRaised));
+        let corner = if card.is_some() {
+            RADIUS_PANEL
+        } else {
+            RADIUS_CONTROL
         };
         div()
             .id(SharedString::from(format!("{id}-{key}")))
@@ -1902,17 +2180,33 @@ impl Workspace {
             .when_some(at, |d, (at, of)| {
                 d.aria_position_in_set(at + 1).aria_size_of_set(of)
             })
-            .selectable(format!("kyubi.panel.{view}.{p}.row.{key}"), Some(p), select)
+            .map(|d| {
+                let id = format!("kyubi.panel.{view}.{p}.row.{key}");
+                if ticks {
+                    let any = self.messages_ticked(p);
+                    d.on_a11y_action(
+                        gpui::AccessibleAction::Click,
+                        a11y::select_handler(Some(p), select.boxed_clone()),
+                    )
+                    .pressable(id, message_ticks::click_row((p, key), any, select))
+                    .group(row_group)
+                } else {
+                    d.selectable(id, Some(p), select)
+                }
+            })
             .when(
                 view == "timeline" || view == super::threads::THREAD_VIEW,
                 |d| d.menu_of(Subject::Row { panel: p, row: key }),
             )
             .relative()
             .w_full()
-            .px(scaled(10.))
+            .pl(scaled(if ticks { MESSAGE_MARGIN } else { 10. }))
+            .pr(scaled(10.))
+            .children(tick)
             // The rows of one run stand closer together than two people's.
-            .when(run.head, |d| d.pt(scaled(1.)))
-            .when(!run.goes_on, |d| d.pb(scaled(1.)))
+            .when(first, |d| d.pt(spaced(1.)))
+            .when(last, |d| d.pb(spaced(1.)))
+            .when_some(card, |d, gap| d.py(scaled(gap / 2.)))
             .child(
                 // The element with the hover style has an ID: GPUI keeps
                 // hover state, and repaints when the pointer reaches or
@@ -1926,35 +2220,51 @@ impl Workspace {
                     .relative()
                     .w_full()
                     .px(scaled(10.))
-                    .pt(scaled(if run.head { ROW_PAD } else { RUN_PAD }))
-                    .pb(scaled(if run.goes_on { RUN_PAD } else { ROW_PAD }))
+                    .pt(spaced(if first { ROW_PAD } else { RUN_PAD }))
+                    .pb(spaced(if last { ROW_PAD } else { RUN_PAD }))
                     .flex()
                     .flex_row()
-                    .gap(scaled(10.))
-                    .when(run.head, |d| d.rounded_t(RADIUS_CONTROL))
-                    .when(!run.goes_on, |d| d.rounded_b(RADIUS_CONTROL))
-                    .when_some(back, gpui::Styled::bg)
+                    .when(first, |d| d.rounded_t(corner))
+                    .when(last, |d| d.rounded_b(corner))
+                    .when(card.is_some(), |d| {
+                        d.border(OUTLINE).border_color(if marked || edited {
+                            t.link
+                        } else if r.mention {
+                            t.accent
+                        } else {
+                            t.divider
+                        })
+                    })
+                    .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))
                     // Every row but one drawn as selected, an own or a
                     // mention row too.
                     .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
-                    .children(edge.map(|(colour, width)| account_edge(colour, width)))
+                    .when(!marked && on_buttons, |d| d.bg(t.hover))
+                    .children(edge.map(|(colour, width)| {
+                        let edge = RoundEdge {
+                            corner,
+                            above: first,
+                            below: last,
+                            goes_on: false,
+                            line: card.map_or(EdgeLine::None, |_| EdgeLine::Drawn),
+                        };
+                        account_edge(colour, width, edge, || format!("{id}-{key}-edge"))
+                    }))
                     .child(beside)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
+                            .ml(scaled(AVATAR_GAP))
                             .flex()
                             .flex_col()
                             .gap(scaled(ROW_GAP))
                             .line_height(relative(BODY_LINE))
+                            .children(quote)
                             .children(head)
                             .map(|content| {
-                                let quote = r
-                                    .reply
-                                    .as_deref()
-                                    .map(|r| self.render_quote(r, (p, key), account));
-                                if readers.is_none() && notes.is_none() {
-                                    return content.children(quote).children(below);
+                                if readers.is_none() && sending.is_empty() {
+                                    return content.children(below);
                                 }
                                 // D185: under the time, a column as wide on
                                 // every row, whoever stands in it.
@@ -1971,50 +2281,24 @@ impl Workspace {
                                                 .flex()
                                                 .flex_col()
                                                 .gap(scaled(3.))
-                                                .children(quote)
                                                 .children(below),
                                         )
-                                        .children(notes.map(|notes| {
-                                            div()
-                                                .flex_none()
-                                                .flex()
-                                                .flex_row()
-                                                .items_start()
-                                                .gap_x(scaled(8.))
-                                                .line_height(scaled(head_line::LINE))
-                                                .debug_selector(|| format!("row-{p}-{key}-marks"))
-                                                .children(notes)
-                                        }))
-                                        .children(readers.as_ref().map(|readers| {
-                                            self.readers_column(
-                                                view,
-                                                (p, key),
-                                                (account, room),
-                                                readers,
-                                            )
-                                        })),
+                                        .child(self.readers_column(
+                                            view,
+                                            (p, key),
+                                            (account, room),
+                                            readers.as_ref(),
+                                            sending,
+                                        )),
                                 )
                             }),
+                    )
+                    .child(
+                        row_notes::lock_column(lock)
+                            .mt(over)
+                            .debug_selector(|| format!("row-{p}-{key}-lock")),
                     ),
             )
-    }
-
-    /// The line that a message a row replies to is drawn on, still empty:
-    /// `quotes.rs` fills it.
-    pub(super) fn quote_line(&self) -> Div {
-        let t = &self.tokens;
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(7.))
-            .px(scaled(8.))
-            .py(scaled(2.))
-            .border_l_2()
-            .border_color(t.border)
-            .rounded_r(scaled(3.))
-            .bg(t.code_background)
-            .text_size(scaled(11.8))
     }
 
     /// The reactions under a message of panel `p`, a `view`. A click sends
@@ -2035,7 +2319,8 @@ impl Workspace {
             let react = accounts::React {
                 key: reaction.key.clone(),
             };
-            let press = click_all(p, vec![selects(view, row), Box::new(react)]);
+            let press =
+                message_ticks::click_alone(p, row, vec![selects(view, row), Box::new(react)]);
             self.reaction_pill(p, r, i, reaction).pressable(id, press)
         };
         Some(
@@ -2048,7 +2333,7 @@ impl Workspace {
                 .flex_row()
                 .flex_wrap()
                 .gap(scaled(5.))
-                .pt(scaled(2.))
+                .pt(spaced(2.))
                 .children(r.reactions.iter().enumerate().map(pill))
                 .into_any_element(),
         )
@@ -2082,16 +2367,20 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(5. - REACTION_PAD))
-            .rounded_full()
-            .border_1()
+            .rounded(PILL)
+            .border(OUTLINE)
+            .stands_out(false)
             .text_size(scaled(REACTION_TEXT))
             .line_height(relative(REACTION_LINE))
             .map(|d| {
                 if *own {
-                    d.border_color(t.accent).bg(t.mention_highlight)
+                    d.border_color(t.accent)
+                        .bg(t.mention_highlight)
+                        .shows(Token::MentionHighlight)
                 } else {
                     d.border_color(t.divider)
                         .bg(t.surface_raised)
+                        .shows(Token::SurfaceRaised)
                         .text_color(t.text_muted)
                         .hover(|d| d.border_color(t.border))
                 }
@@ -2103,7 +2392,7 @@ impl Workspace {
                     .truncate()
                     .child(shown.drawn(REACTION_PICTURE)),
             )
-            .child(div().font_family(MONO).child(count.to_string()))
+            .child(div().font_family(fonts::code()).child(count.to_string()))
     }
 
     /// What can be done with a message, selected or pointed at. The buttons
@@ -2117,12 +2406,18 @@ impl Workspace {
         &self,
         view: &'static str,
         (p, account): (u64, usize),
-        r: &TimelineRow,
+        (r, run): (&TimelineRow, Run),
         (named, above): (bool, Option<usize>),
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let row = r.key.0;
+        let Some(as_) = self.row_buttons_as(p, r.key, named, above.is_none()) else {
+            return div().into_any_element();
+        };
+        let named = matches!(as_, ButtonsAs::OnHead { named: true } | ButtonsAs::Above);
+        // On the row itself they are beside its own notes alone.
+        let above = above.map(|notes| if as_ == ButtonsAs::Above { notes } else { 0 });
         let pointed = Self::pointed_at(p, r.key, PointedAt::Buttons, cx);
         let wide = self.row_buttons(view, (p, account), r, named);
         let narrow = self.row_buttons(view, (p, account), r, false);
@@ -2131,9 +2426,10 @@ impl Workspace {
         // As wide as the marks drawn there, and drawn nowhere: the head's,
         // or those beside the text of this row and of the one above, since
         // the buttons reach into both.
-        let own = self.row_notes(p, Reader::Eye, r).len();
+        let own = row_notes::placed(self.row_notes(p, Reader::Eye, r, false));
+        let own = own.sending.len();
         let marks = match above {
-            None => row_notes::marks_apart(own, r.time.and_then(labels::clock)),
+            None => row_notes::marks_apart(run.late.into(), short_time(r, run)),
             Some(above) => row_notes::marks_apart(own.max(above), None).child(row_readers::apart()),
         };
         container_query(move |size, window, _| {
@@ -2158,7 +2454,7 @@ impl Workspace {
                         .flex_row()
                         .p(scaled(1.))
                         .rounded(RADIUS_CONTROL)
-                        .border_1()
+                        .border(OUTLINE)
                         .border_color(edge)
                         .bg(back)
                         .relative()
@@ -2168,68 +2464,17 @@ impl Workspace {
                 .child(marks)
         })
         .absolute()
-        // On the line of the sender's name, clear of the message's first
-        // line. A message without a head has no such line (D264), so there
-        // they stand over the row above, which is not the one pointed at.
         // Their right edge is the head's.
-        .top(scaled(if above.is_none() { 5. } else { -22. }))
+        .top(scaled(match as_ {
+            // What the message replies to stands over that line (D693).
+            ButtonsAs::OnHead { .. } if r.reply.is_some() => as_.top() + QUOTE_APART,
+            _ => as_.top(),
+        }))
         .left(scaled(16.))
-        .right(scaled(20.))
+        .right(scaled(20. + row_notes::LOCK_APART))
         .w_auto()
-        .h(scaled(26.))
+        .h(scaled(ButtonsAs::HIGH))
         .into_any_element()
-    }
-
-    /// The button back to the newest message (D265), over the lower edge of
-    /// panel `p`'s messages for as long as the panel is scrolled away from
-    /// it. It does what `shift-g` and `end` do.
-    fn newest_button(&self, p: u64) -> Option<AnyElement> {
-        // None before the list's first layout, which starts at its end.
-        let list = self.lists.list(p)?;
-        if list.is_following_tail() || list.is_scrolled_to_end() != Some(false) {
-            return None;
-        }
-        let t = &self.tokens;
-        let button = self.icon_button(
-            format!("kyubi.panel.timeline.{p}.newest"),
-            Icon::Newest,
-            "Newest message",
-            false,
-            // Bringing the panel forward gives its messages the keys, so
-            // the panel that has them already is left alone.
-            Some(p).filter(|p| self.layout.focused_panel().raw() != *p),
-            Box::new(accounts::SelectNewestRow),
-        );
-        Some(
-            // In the middle, clear of the messages' own buttons and readers,
-            // which stand at the right.
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(scaled(10.))
-                .flex()
-                .flex_row()
-                .justify_center()
-                .child(
-                    div()
-                        .relative()
-                        .occlude()
-                        // Whoever is writing here goes on writing.
-                        .on_mouse_down(MouseButton::Left, |_, window, _| {
-                            window.prevent_default();
-                        })
-                        .rounded_full()
-                        .border_1()
-                        .border_color(t.divider)
-                        .bg(t.overlay)
-                        .p(scaled(2.))
-                        .shadow_sm()
-                        .child(crate::paint::overlay_mark())
-                        .child(button.rounded_full()),
-                )
-                .into_any_element(),
-        )
     }
 
     /// The buttons of [`Self::render_row_buttons`], each with its key and its
@@ -2256,21 +2501,19 @@ impl Workspace {
                     format!("kyubi.panel.{view}.{p}.row.{row}.{name}"),
                     move |_, window, cx| {
                         cx.stop_propagation();
-                        window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
-                        window.dispatch_action(selects(view, row), cx);
-                        if let Some(action) = act.action(cx) {
-                            window.dispatch_action(action, cx);
-                        }
+                        let all = [Some(selects(view, row)), act.action(cx)];
+                        let all = all.into_iter().flatten().collect();
+                        message_ticks::dispatch_alone(p, row, all, window, cx);
                     },
                 )
                 .cursor_pointer()
                 .px(scaled(6.))
-                .py(scaled(2.))
+                .py(spaced(2.))
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(scaled(5.))
-                .rounded(scaled(3.))
+                .rounded(RADIUS_SMALL)
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
                 .hover(|d| d.bg(t.hover).text_color(t.text))
@@ -2303,7 +2546,7 @@ impl Workspace {
                 RowButton::Thread,
             ));
         }
-        buttons.push(button("react", "Thumbs up", Icon::React, RowButton::React));
+        buttons.push(button("react", "React", Icon::React, RowButton::React));
         if in_room {
             buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
         }
@@ -2331,19 +2574,20 @@ impl Workspace {
             .items_center()
             .gap(scaled(10.))
             .px(scaled(14.))
-            .py(scaled(7.))
-            .font_family(MONO)
+            .py(spaced(7.))
+            .font_family(fonts::code())
             .text_size(scaled(11.))
             .text_color(t.text_muted)
+            .shows(Token::Divider)
             .child(rule())
-            .child(text)
+            .child(div().shows(Token::TextMuted).child(text))
             .child(rule())
             .into_any_element()
     }
 }
 
 /// The action that selects message `row` of the focused panel, a `view`.
-fn selects(view: &str, row: u64) -> Box<dyn Action> {
+pub(super) fn selects(view: &str, row: u64) -> Box<dyn Action> {
     if view == super::threads::THREAD_VIEW {
         Box::new(super::threads::actions::SelectRow { row })
     } else {
@@ -2353,7 +2597,7 @@ fn selects(view: &str, row: u64) -> Box<dyn Action> {
 
 /// What a rule between rows says; `None` where nothing is drawn: for the read
 /// marker, and for a day this machine's calendar cannot name.
-fn divider_text(divider: Divider) -> Option<String> {
+pub(super) fn divider_text(divider: Divider) -> Option<String> {
     match divider {
         Divider::Day(ms) => labels::day(ms),
         Divider::ReadMarker => None,
@@ -2387,16 +2631,136 @@ fn people(ids: &[String]) -> (String, Vec<std::ops::Range<usize>>) {
     (text, at)
 }
 
-/// A bar down the left edge of what it is put in, which is `relative`.
-pub(super) fn account_edge(colour: Hsla, width: f32) -> Div {
+/// The place among the rows the panel draws of each row of a room, from 0,
+/// and how many it draws: the rows the core's selection rests on (KS-35), a
+/// module's and the fallback's included (D55).
+pub(super) fn drawn_positions(stood: &[Stood]) -> (Vec<Option<usize>>, usize) {
+    let mut drawn = 0;
+    let places = stood
+        .iter()
+        .map(|row| {
+            kyubi_core::key_pool::selectable(row.kind).then(|| {
+                drawn += 1;
+                drawn - 1
+            })
+        })
+        .collect();
+    (places, drawn)
+}
+
+/// The outline of what a coloured bar is the edge of.
+#[derive(Clone, Copy)]
+pub(super) enum EdgeLine {
+    None,
+    /// The bar stands inside it.
+    Drawn,
+    /// It is only drawn at times, and the bar lies over it.
+    Clear,
+}
+
+/// The left edge of what [`account_edge`] puts its bar in.
+#[derive(Clone, Copy)]
+pub(super) struct RoundEdge {
+    /// How round its corners are.
+    pub corner: Corner,
+    /// Whether the upper one is round.
+    pub above: bool,
+    /// Whether the lower one is.
+    pub below: bool,
+    /// Whether it goes on below the bar, as a panel's below its header.
+    pub goes_on: bool,
+    pub line: EdgeLine,
+}
+
+impl RoundEdge {
+    /// The edge of a control or a row without an outline.
+    pub(super) const CONTROL: Self = Self {
+        corner: RADIUS_CONTROL,
+        above: true,
+        below: true,
+        goes_on: false,
+        line: EdgeLine::None,
+    };
+    /// That of a field.
+    const FIELD: Self = Self {
+        line: EdgeLine::Drawn,
+        ..Self::CONTROL
+    };
+    /// That of a row in a list, which has an outline while the keys are on it.
+    pub(super) const ROW: Self = Self {
+        line: EdgeLine::Clear,
+        ..Self::CONTROL
+    };
+}
+
+/// A bar down the left `edge` of what it is put in, which is `relative`. It is
+/// the edge of a sheet with the same corners, so it never stands out of them.
+/// `name` is its debug selector.
+pub(super) fn account_edge(
+    colour: Hsla,
+    width: f32,
+    edge: RoundEdge,
+    name: impl FnOnce() -> String,
+) -> Div {
+    let (line, radius) = match edge.line {
+        EdgeLine::None => (px(0.), edge.corner.radius()),
+        EdgeLine::Drawn => (px(0.), edge.corner.inside_outline()),
+        EdgeLine::Clear => (FOCUS.thick(), edge.corner.radius()),
+    };
+    let wide = rems(radius.0 * 2.);
     div()
         .absolute()
-        .left_0()
-        .top_0()
-        .bottom_0()
+        .left(-line)
+        .top(-line)
+        .bottom(-line)
         .w(scaled(width))
-        .rounded_l(RADIUS_CONTROL)
-        .bg(colour)
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                // GPUI makes no corner rounder than half of an element's
+                // shorter side.
+                .w(wide)
+                .min_w_full()
+                .when(edge.goes_on, |d| d.min_h(wide))
+                .when(edge.above, |d| d.rounded_tl(radius))
+                .when(edge.below, |d| d.rounded_bl(radius))
+                .bg(colour)
+                .debug_selector(name),
+        )
+}
+
+/// Where a message's buttons are drawn, and whether they name their keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ButtonsAs {
+    /// On the line of the sender's name, clear of the message's words.
+    OnHead { named: bool },
+    /// For a message without a head (D264), which has no such line, while
+    /// the keys are used: with their names, over the row above, so that the
+    /// selected message's words can be read.
+    Above,
+    /// For such a message while the pointer is used: over the end of its
+    /// first line. They cover the row's whole height, so the pointer gets
+    /// to them without crossing another row, whose own buttons would take
+    /// their place (B710).
+    OnLine,
+}
+
+impl ButtonsAs {
+    /// How high the buttons are.
+    const HIGH: f32 = 22.;
+
+    /// Where they start below the row's top.
+    const fn top(self) -> f32 {
+        match self {
+            Self::OnHead { .. } => 5.,
+            Self::Above => -22.,
+            Self::OnLine => RUN_PAD + (TEXT * BODY_LINE - Self::HIGH) / 2.,
+        }
+    }
 }
 
 /// A button of the selected message.
@@ -2426,9 +2790,7 @@ impl RowButton {
         Some(match self {
             Self::Reply => Box::new(accounts::Reply),
             Self::Thread => return cx.build_action(OPEN_THREAD, None).ok(),
-            Self::React => Box::new(accounts::React {
-                key: "\u{1f44d}".to_owned(),
-            }),
+            Self::React => Box::new(accounts::PickReaction),
             Self::Source => Box::new(accounts::ViewSource),
             Self::Save => Box::new(super::media::actions::Save::default()),
         })

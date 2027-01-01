@@ -109,6 +109,7 @@ fn name(kind: &Kind) -> String {
         Kind::Subscript => "sub".to_owned(),
         Kind::Link { href } => format!("a({href})"),
         Kind::MatrixLink { href } => format!("matrix({href})"),
+        Kind::AppLink { href } => format!("app({href})"),
         Kind::Colour { colour } => format!("colour({})", hex(*colour)),
         Kind::Spoiler { reason } => match reason {
             Some(reason) => format!("spoiler({reason})"),

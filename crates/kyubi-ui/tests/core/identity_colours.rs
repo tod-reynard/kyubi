@@ -11,7 +11,7 @@
 //! difference of the two arithmetics.
 
 use kyubi_core::identity::{
-    FocusBorder, Frame, Paint, Palette, element_paint, focus_frame, identity_colour,
+    FocusMark, Frame, Paint, Palette, element_paint, focus_frame, identity_colour,
 };
 use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
@@ -206,43 +206,34 @@ fn an_unexpanded_palette_takes_the_nearest_hue() {
     assert_eq!(identity_colour(5, &Palette::new(Vec::new(), 0)), None);
 }
 
-/// UC-12 and UC-14, as a table written from D117 and D493: a frame only for
-/// the focused group of a centre of two or more, and a dimmed group only
-/// beside it.
+/// UC-12 and UC-14, as a table written from D117, D493 and D414: a frame
+/// only for the focused group of a centre of two or more, and every group of
+/// the centre dimmed that has not the focus, by `Dim` alone.
 #[test]
 fn the_frame_of_every_case() {
-    let borders = [
-        FocusBorder::Room,
-        FocusBorder::Accent,
-        FocusBorder::Neutral,
-        FocusBorder::Off,
-        FocusBorder::Dim,
+    let marks = [
+        FocusMark::Room,
+        FocusMark::Accent,
+        FocusMark::Neutral,
+        FocusMark::Off,
+        FocusMark::Dim,
     ];
-    // Every combination of four facts, a border and a room, for each count.
-    for (facts, border) in (0..16_u8).flat_map(|f| borders.map(|b| (f, b))) {
-        let [in_centre, focused, centre_focused, high] = [1, 2, 4, 8].map(|bit| facts & bit != 0);
+    // Every combination of two facts, a mark and a room, for each count.
+    for (facts, mark) in (0..4_u8).flat_map(|f| marks.map(|m| (f, m))) {
+        let [in_centre, focused] = [1, 2].map(|bit| facts & bit != 0);
         for (groups, room) in (0..4_usize).flat_map(|g| [(g, None), (g, Some(42_u64))]) {
             let split = in_centre && groups >= 2;
-            let want = match (border, room) {
+            let want = match (mark, room) {
+                (FocusMark::Dim, _) if in_centre && !focused => Frame::Dimmed,
                 _ if !split => Frame::Clear,
-                (FocusBorder::Dim, _) if high && focused => Frame::Accent,
-                (FocusBorder::Dim, _) if !high && !focused && centre_focused => Frame::Dimmed,
-                (FocusBorder::Off | FocusBorder::Dim, _) => Frame::Clear,
+                (FocusMark::Off | FocusMark::Dim, _) => Frame::Clear,
                 _ if !focused => Frame::Clear,
-                (FocusBorder::Accent, _) | (FocusBorder::Room, None) => Frame::Accent,
-                (FocusBorder::Neutral, _) => Frame::Neutral,
-                (FocusBorder::Room, Some(seed)) => Frame::Identity(seed),
+                (FocusMark::Accent, _) | (FocusMark::Room, None) => Frame::Accent,
+                (FocusMark::Neutral, _) => Frame::Neutral,
+                (FocusMark::Room, Some(seed)) => Frame::Identity(seed),
             };
-            let got = focus_frame(
-                in_centre,
-                groups,
-                focused,
-                centre_focused,
-                border,
-                room,
-                high,
-            );
-            assert!(got == want, "{facts:04b} {groups} {room:?}");
+            let got = focus_frame(in_centre, groups, focused, mark, room);
+            assert!(got == want, "{facts:02b} {groups} {room:?}");
         }
     }
 }

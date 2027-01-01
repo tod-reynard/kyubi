@@ -16,10 +16,9 @@
 //! spaces without their own follow. What is shown while an account carries
 //! changes out is the core's too (`kyubi_core::space_order`, SO-1 to SO-8).
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    BorrowAppContext as _, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Styled as _, TextOverflow, div, relative,
+    BorrowAppContext as _, Context, Div, FontWeight, InteractiveElement as _, ParentElement as _,
+    Stateful, Styled as _, TextOverflow, TextStyleRefinement, WhiteSpace, div,
 };
 use kyubi_core::ids::UserId;
 use kyubi_core::room_order::{LatestNames, RoomOrder, WriteScope, next_order, write_scope};
@@ -30,21 +29,20 @@ use kyubi_matrix::account::room_settings::{RoomChange, SpaceSetting};
 use kyubi_matrix::account::rows::{Person, RoomKey};
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::{Navigator, RoomRows, RoomSort};
-use kyubi_settings::read::Section;
 use kyubi_settings::store::FileId;
 use kyubi_settings::write::{Edit, Target};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::head_line::on_line_baseline;
-use super::navigator::Place;
+use super::navigator::Placed;
 use super::rich_rows::spoiler_free;
+use super::sender_line::{Keeps, Sender, SenderLine};
 use super::status::StatusLine;
 use super::{Workspace, id_draw};
 use crate::accounts::UNNAMED_SENDER;
-use crate::assets::MONO;
 use crate::settings::SettingsGlobal;
-use crate::theme::scaled;
+use crate::theme::{fonts, scaled};
 
 /// How much of a message the line under a room's name takes, in
 /// characters: more than the widest navigator shows, and little enough
@@ -55,8 +53,13 @@ const LATEST_MAX: usize = 240;
 /// has the larger part, however narrow the list or long the name (D452).
 const WHO_MAX: f32 = 0.4;
 
-/// The least width of the message, in design pixels, beside a sender: in a
-/// list too narrow for both the name goes first (D452).
+/// How much of a space's row, between its avatar and its marks, the space's
+/// name takes at most beside a message written in the space (D454).
+const SPACE_MAX: f32 = 0.6;
+
+/// The least width of the message, in design pixels, beside a sender or a
+/// space's name: in a list too narrow for both the sender's name goes first
+/// (D452), and before a space's name the message (D454).
 const WHAT_MIN: f32 = 56.;
 /// The height of the line, in design pixels.
 const LINE: f32 = 19.;
@@ -106,8 +109,8 @@ const OVERRULED: &str = "is saved, but a policy or a narrower setting still deci
 struct ShownOrder {
     sort: RoomSort,
     own: bool,
-    /// The selected entry.
-    place: Option<Place>,
+    /// The selected entry and its row.
+    place: Option<Placed>,
 }
 
 /// What the sort button says: the order now, and the one it goes on to.
@@ -217,61 +220,93 @@ impl LatestLine {
 
     /// The line as drawn: the name first, which takes at most two fifths of
     /// the line and is cut there, and then the message, cut where the line
-    /// ends. `name` names the two for the tests.
-    ///
-    /// The two are children in the other order, from the right: where the
-    /// message would have less than its least width, the name wraps to a
-    /// second line, which is not seen, and the message has the first alone.
+    /// ends. Where the message would have less than its least width, it has
+    /// the line alone. `name` names the two for the tests.
     pub(super) fn draw(self, name: &str) -> Div {
         let Self { who, mark, what } = self;
         // The space is the name's, so it goes where the name goes.
         let mark = format!("{mark} ");
-        let who = who.map(|who| {
-            let who_name = format!("{name}-who");
-            let by_id = matches!(who, Who::Id(_));
-            let text = match who {
-                Who::Name(name) => crate::emoji::text(format!("{name}{mark}")).into_any_element(),
+        let sender = who.map(|who| {
+            let probe = format!("{name}-who");
+            // A name that is cut keeps its colon after the ellipsis.
+            let style = TextStyleRefinement {
+                font_weight: Some(FontWeight::MEDIUM),
+                white_space: Some(WhiteSpace::Nowrap),
+                text_overflow: Some(TextOverflow::Truncate(format!("…{mark}").into())),
+                ..TextStyleRefinement::default()
+            };
+            match who {
+                Who::Name(name) => {
+                    let text = crate::emoji::text(format!("{name}{mark}"));
+                    Sender::new(text, |text| text, style, probe)
+                }
                 Who::Id(id) => {
                     let whole = 0..id.len();
                     let drawn = id_draw::draw_ids(&format!("{id}{mark}"), &[whole]);
-                    let drawn = id_draw::styled(drawn, &[]);
-                    on_line_baseline(drawn, || format!("{who_name}-id")).into_any_element()
+                    let baseline = format!("{probe}-id");
+                    // The colon and the ellipsis too, or the cut is measured
+                    // in another face than it is drawn in.
+                    let style = TextStyleRefinement {
+                        font_family: Some(fonts::code()),
+                        ..style
+                    };
+                    let text = id_draw::styled(drawn, &[]);
+                    Sender::new(text, |t| on_line_baseline(t, || baseline), style, probe)
                 }
-            };
-            // A name that is cut keeps its colon after the ellipsis.
-            div()
-                .flex_none()
-                .max_w(relative(WHO_MAX))
-                .truncate()
-                .text_overflow(TextOverflow::Truncate(format!("…{mark}").into()))
-                .font_weight(FontWeight::MEDIUM)
-                // The colon and the ellipsis too, or the cut is measured in
-                // another face than it is drawn in.
-                .when(by_id, |d| d.font_family(MONO))
-                .debug_selector(|| who_name)
-                .child(text)
+            }
         });
-        let what_name = format!("{name}-what");
-        div()
-            .min_w_0()
-            .h(scaled(LINE))
-            .line_height(scaled(LINE))
-            .overflow_hidden()
-            .flex()
-            .flex_row_reverse()
-            .flex_wrap()
-            .child(
+        let probe = format!("{name}-what");
+        line_box().child(SenderLine {
+            sender,
+            text: Some(
                 div()
-                    .flex_grow_1()
-                    .flex_shrink_1()
-                    .flex_basis(scaled(WHAT_MIN))
-                    .min_w_0()
-                    .truncate()
-                    .debug_selector(|| what_name)
+                    .id("what")
+                    .debug_selector(|| probe)
                     .child(crate::emoji::text(what)),
-            )
-            .children(who)
+            ),
+            most: WHO_MAX,
+            least: scaled(WHAT_MIN),
+            keeps: Keeps::Text,
+        })
     }
+
+    /// The line behind the name of the space it was written in, on one line
+    /// (D454): `name` is drawn in `style`, and `text` is the box of what is
+    /// said, which may be pressed. A line too narrow for both has the name.
+    pub(super) fn behind(
+        name: &str,
+        style: TextStyleRefinement,
+        probe: String,
+        text: Stateful<Div>,
+    ) -> Div {
+        let style = TextStyleRefinement {
+            white_space: Some(WhiteSpace::Nowrap),
+            text_overflow: Some(TextOverflow::Truncate("…".into())),
+            ..style
+        };
+        let text = text.pl(scaled(7.));
+        line_box().child(SenderLine {
+            sender: Some(Sender::new(
+                crate::emoji::text(name.to_owned()),
+                |text| text,
+                style,
+                probe,
+            )),
+            text: Some(text),
+            most: SPACE_MAX,
+            least: scaled(WHAT_MIN),
+            keeps: Keeps::Name,
+        })
+    }
+}
+
+/// The box of a line that begins with a name.
+fn line_box() -> Div {
+    div()
+        .min_w_0()
+        .h(scaled(LINE))
+        .line_height(scaled(LINE))
+        .overflow_hidden()
 }
 
 /// `text` on one line, and no longer than the line under a name takes.
@@ -371,7 +406,7 @@ impl Workspace {
             ChangePlace::Space => self.change_space_order(Some(sort), cx),
             ChangePlace::File(scope) => {
                 let wanted = |style: &Navigator| style.sort == sort;
-                self.write_nav_style((SORT, sort_name(sort)), scope, &wanted, cx);
+                self.write_nav_style((SORT, Value::from(sort_name(sort))), scope, &wanted, cx);
             }
         }
     }
@@ -427,7 +462,7 @@ impl Workspace {
                     OrderNotice::Refused => {
                         let why = match answer {
                             Ok(Err(why)) => why.to_string(),
-                            _ => "the account has stopped".to_owned(),
+                            _ => "the account is not connected".to_owned(),
                         };
                         let said = format!("The order of this space was not saved: {why}");
                         ws.refuse_style(StatusLine::failed(said), cx);
@@ -506,7 +541,7 @@ impl Workspace {
         (index == self.nav.account && on_space).then(|| ShownOrder {
             sort: self.nav_style().sort,
             own: self.nav_order_is_own(),
-            place: self.nav_selected().map(|row| (row.room, row.parent)),
+            place: self.nav_place(),
         })
     }
 
@@ -523,35 +558,14 @@ impl Workspace {
         if sort != before.sort
             && let Some(place) = before.place
         {
-            self.keep_selected(place);
+            self.keep_selected(Some(place));
         }
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// Where the list has the entry at a place, or else its room.
-    fn nav_row_of(&self, (room, parent): Place) -> Option<usize> {
-        let rows = self.nav_rows();
-        rows.iter()
-            .position(|row| row.room == room && row.parent == parent)
-            .or_else(|| rows.iter().position(|row| row.room == room))
-    }
-
-    /// Keeps the entry at `place` selected where the list now has it. This is
-    /// no choice of an entry: whether another one had moved under the
-    /// selection stays as it was noted, so that an answer to an invitation
-    /// is still refused once (`membership.rs`).
-    fn keep_selected(&mut self, place: Place) {
-        if let Some(at) = self.nav_row_of(place) {
-            self.nav.selection = at;
-        }
-        self.note_strayed(Some(place));
-    }
-
     fn scroll_to_selected(&self) {
-        self.navigator
-            .scroll
-            .scroll_to_item(self.nav.selection, gpui::ScrollStrategy::Nearest);
+        self.navigator.scroll.show(self.nav.selection);
     }
 
     /// `navigator::ToggleRows`.
@@ -568,7 +582,20 @@ impl Workspace {
         let wanted = |style: &Navigator| style.rows == rows;
         let (in_account, in_profile) = self.nav_style_set_in("navigator.rows", cx);
         let scope = write_scope(in_account, in_profile);
-        self.write_nav_style(("navigator.rows", rows_name(rows)), scope, &wanted, cx);
+        self.write_nav_style(
+            ("navigator.rows", Value::from(rows_name(rows))),
+            scope,
+            &wanted,
+            cx,
+        );
+    }
+
+    /// `navigator::ToggleFollow`: the setting is the profile's (D453).
+    pub(super) fn toggle_follow(&mut self, cx: &mut Context<'_, Self>) {
+        let on = !self.nav_style().follow_open_room;
+        let wanted = |style: &Navigator| style.follow_open_room == on;
+        let set = ("navigator.follow_open_room", Value::from(on));
+        self.write_nav_style(set, WriteScope::Profile, &wanted, cx);
     }
 
     /// Whether the browsed account's file sets `key`, and whether its
@@ -581,11 +608,12 @@ impl Workspace {
             return (false, false);
         };
         let set_in = |file: &FileId| {
+            let own = settings.0.own_section(file, key);
             settings
                 .0
                 .occurrences(key)
                 .iter()
-                .any(|(id, section)| id == file && *section == Section::top())
+                .any(|(id, section)| id == file && *section == own)
         };
         (
             set_in(&FileId::Account(model.acct.to_string())),
@@ -593,13 +621,13 @@ impl Workspace {
         )
     }
 
-    /// Writes one of the two settings to the file `scope` names (RO-8),
+    /// Writes one of the navigator's settings to the file `scope` names (RO-8),
     /// reads them again and keeps the selected room selected. `wanted` says
     /// whether what was read is what was written: where something else
     /// still decides the setting, the status line says so.
-    fn write_nav_style(
+    pub(super) fn write_nav_style(
         &mut self,
-        (key, value): (&'static str, &'static str),
+        (key, value): (&'static str, Value),
         scope: WriteScope,
         wanted: &dyn Fn(&Navigator) -> bool,
         cx: &mut Context<'_, Self>,
@@ -617,10 +645,7 @@ impl Workspace {
             self.refuse_style("Refused: there are no settings to write", cx);
             return;
         }
-        let selected = self
-            .nav_rows()
-            .get(self.nav.selection)
-            .map(|row| (row.room, row.parent));
+        let selected = self.nav_place();
         let written = cx.update_global::<SettingsGlobal, _>(|settings, _| {
             settings.0.write(&Edit {
                 target: match scope {
@@ -629,7 +654,7 @@ impl Workspace {
                 },
                 condition: None,
                 key: key.to_owned(),
-                op: EditOp::Set(Value::from(value)),
+                op: EditOp::Set(value),
             })
         });
         if let Err(error) = written {
@@ -645,8 +670,8 @@ impl Workspace {
             self.status = Some(format!("{key} {OVERRULED}").into());
         }
         match selected {
-            Some(place) => {
-                self.keep_selected(place);
+            Some(_) => {
+                self.keep_selected(selected);
                 self.scroll_to_selected();
                 self.data_revision += 1;
                 cx.notify();

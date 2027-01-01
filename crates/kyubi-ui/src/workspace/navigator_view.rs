@@ -9,24 +9,27 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, WeakEntity, Window, div, px,
-    transparent_black, uniform_list,
+    AnyElement, App, AppContext as _, Context, Corners, Div, Focusable as _, FontWeight,
+    HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
+    TextStyleRefinement, WeakEntity, Window, div, px, size, transparent_black,
 };
 use gpui_base::input::Input;
+use gpui_base::v_virtual_list;
 use gpui_component::tooltip::Tooltip;
 use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::{Axis, NodeView, OpenKind, PanelId, Region, Side};
 use kyubi_core::membership::offers;
+use kyubi_core::navigator::nth_room;
 use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::RoomRows;
+use kyubi_settings::groups::{AccountRail, RoomRows, UnreadCounts};
 
 use super::add_account::actions as add_account;
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::create_join::actions as create_join;
@@ -35,24 +38,42 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::nav_style::LatestLine;
-use super::navigator::{NavRow, OpenRoom};
+use super::navigator::{MarkedRooms, NavRow, OpenRoom};
+use super::pointing::Shows as _;
+use super::rails::OnRail;
+use super::tick::{RowTick, TICK_MARGIN, TickPlace, tick_box, whole};
+use super::timeline_view::{RoundEdge, account_edge};
 use super::{CLEAR_FILTER, PanelKind, Workspace, labels, nav_style};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions::panel::What;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
-use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
+use crate::theme::{
+    BarGround as _, FOCUS, InCorner as _, Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, fonts,
+    row_height, scaled, spaced,
+};
 use crate::views::ViewKind;
+use kyubi_settings::theme::Token;
 
 /// The height of a row of the tree, in design pixels.
-const ROW: f32 = 27.;
+fn high() -> f32 {
+    row_height(27., 20.)
+}
 /// The height of a row that shows the room's latest message (D175).
-const PREVIEW_ROW: f32 = 46.;
+fn preview_row() -> f32 {
+    row_height(46., 36.)
+}
 /// The size of a row's avatar, and of one beside two lines.
 const AVATAR: f32 = 19.;
 const PREVIEW_AVATAR: f32 = 32.;
+/// Whether `row` has a line for a message, in a list whose rows show messages
+/// or do not: a space has one line either way (D454).
+const fn two_lines(row: &NavRow, previews: bool) -> bool {
+    previews && !row.space
+}
+
 /// How far a subspace's children stand in from it.
 const INDENT: f32 = 14.;
 /// The width of the chevron column every row of the tree has, empty for a
@@ -78,18 +99,19 @@ pub(super) fn tip(
     }
 }
 
-/// A tooltip, which draws nothing while a context menu is open: GPUI shows
-/// the one that waited when the button was pressed, over the menu, though
-/// the menu covers what it is of.
+/// A tooltip, which draws nothing while a context menu or the panel at a link
+/// is open: GPUI shows the one that waited when the button was pressed, over
+/// the menu, though the menu covers what it is of.
 pub(super) struct Tip(pub(super) gpui::AnyView);
 
 impl gpui::Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        let menu = window
+        let over = [super::context_menu::CONTEXT, "link_browsers", "link_copied"];
+        let covered = window
             .context_stack()
             .iter()
-            .any(|context| context.contains(super::context_menu::CONTEXT));
-        if menu {
+            .any(|context| over.iter().any(|one| context.contains(one)));
+        if covered {
             return gpui::Empty.into_any_element();
         }
         div()
@@ -132,7 +154,7 @@ pub(super) fn id_line(text: impl Into<SharedString>, ids: &[&str], all_ids: bool
     div()
         .min_w_0()
         .truncate()
-        .when(all_ids, |d| d.font_family(MONO))
+        .when(all_ids, |d| d.font_family(fonts::code()))
         .child(id_text(text, ids))
 }
 
@@ -143,26 +165,45 @@ pub(super) fn id_wrap(text: &str, ids: &[&str], name: &str) -> Div {
     id_draw::wrapped(&id_draw::draw_ids(text, &at), &[], name)
 }
 
-/// A tooltip that says `text`, with each of `ids` in it in the monospace
-/// face (D123), escaped as drawn (D124), and then a line naming each
-/// character escaped in them (D130).
-pub(super) fn id_tip(
-    text: impl Into<SharedString>,
-    ids: &[&str],
-) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
-    let text = text.into();
-    drawn_tip(id_draw::tip_text(&text, &id_ranges(&text, ids)))
-}
+impl Workspace {
+    /// A tooltip that says `text`, with each of `ids` in it in the monospace
+    /// face (D123), escaped as drawn (D124), each user ID in its person's
+    /// colour (D706), and then a line naming each character escaped in them
+    /// (D130).
+    pub(super) fn id_tip<T: Into<SharedString>>(
+        &self,
+        text: T,
+        ids: &[&str],
+    ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static + use<T> {
+        let text = text.into();
+        self.drawn_tip(id_draw::tip_text(&text, &id_ranges(&text, ids)))
+    }
 
-/// A tooltip that says `drawn`, a text [`id_draw::tip_text`] made.
-pub(super) fn drawn_tip(
-    drawn: id_draw::Drawn,
-) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
-    move |window, cx| {
-        let drawn = drawn.clone();
-        let tip =
-            Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &[])).build(window, cx);
-        cx.new(|_| Tip(tip)).into()
+    /// A tooltip that says `drawn`, a text [`id_draw::tip_text`] made, each
+    /// person in it in their colour.
+    pub(super) fn drawn_tip(
+        &self,
+        drawn: id_draw::Drawn,
+    ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static + use<> {
+        let colours = self.people_colours(&drawn);
+        move |window, cx| {
+            let (drawn, colours) = (drawn.clone(), colours.clone());
+            let tip = Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &colours))
+                .build(window, cx);
+            cx.new(|_| Tip(tip)).into()
+        }
+    }
+
+    /// The colours of the people `drawn` names, where names have them.
+    pub(super) fn people_colours(
+        &self,
+        drawn: &id_draw::Drawn,
+    ) -> Vec<(Range<usize>, HighlightStyle)> {
+        let of = |(at, seed): &(Range<usize>, u64)| {
+            let colour = self.identity(Element::TimelineNames, *seed)?;
+            Some((at.clone(), colour.into()))
+        };
+        drawn.people.iter().filter_map(of).collect()
     }
 }
 
@@ -175,11 +216,72 @@ pub(super) fn count_text(count: u64) -> String {
     }
 }
 
+/// A count's words on a ground of their own.
+pub(super) fn pill(words: String, back: Hsla, ink: Hsla) -> Div {
+    div()
+        .flex_none()
+        .min_w(scaled(MARK))
+        .h(scaled(16.))
+        .px(scaled(4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(crate::theme::shape::Corner::Small(4.))
+        .bg(back)
+        .text_color(ink)
+        .font_family(fonts::code())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(scaled(10.))
+        .child(words)
+}
+
 /// Whether the rooms of `tab` have come for `account`, however few they
 /// are: before its first sync an account has not said which it has, and the
 /// list follows the choice of a tab a moment later.
 fn tab_has_come(account: &AccountModel, tab: Tab) -> bool {
     account.state != AccountState::Starting && account.tab_rooms_for == Some(tab)
+}
+
+/// The corners of the navigator that each of its parts lies at (D941).
+struct NavigatorCorners {
+    accounts: Corners<bool>,
+    spaces: Corners<bool>,
+    rooms: Corners<bool>,
+}
+
+impl NavigatorCorners {
+    /// Shares out the corners in `at`: both on the side of the account rail
+    /// are its own, and the space rail and the rooms have one each of the
+    /// others.
+    fn new(at: Corners<bool>, rail: AccountRail) -> Self {
+        let upper = Corners {
+            bottom_left: false,
+            bottom_right: false,
+            ..at
+        };
+        let lower = Corners {
+            top_left: false,
+            top_right: false,
+            ..at
+        };
+        let (accounts, rest) = match rail {
+            AccountRail::Top => (upper, lower),
+            AccountRail::Bottom => (lower, upper),
+        };
+        Self {
+            accounts,
+            spaces: Corners {
+                top_right: false,
+                bottom_right: false,
+                ..rest
+            },
+            rooms: Corners {
+                top_left: false,
+                bottom_left: false,
+                ..rest
+            },
+        }
+    }
 }
 
 impl Workspace {
@@ -198,9 +300,11 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
+        let rail = self.account_rail();
         let label = self
             .browsed()
             .map_or_else(|| NO_ACCOUNT.to_owned(), |a| a.label.clone());
+        let right = NavigatorCorners::new(self.corners_of(panel), rail).rooms;
         div()
             .id(SharedString::from(format!("navigator-{p}")))
             .role(Role::Navigation)
@@ -209,14 +313,16 @@ impl Workspace {
             .flex_col()
             .size_full()
             .min_h_0()
-            .child(self.render_accounts(p))
+            .when(rail == AccountRail::Top, |d| {
+                d.child(self.render_accounts(panel, rail, cx))
+            })
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_1()
                     .min_h_0()
-                    .child(self.render_space_rail(p, &label))
+                    .child(self.render_space_rail(panel, &label, cx))
                     .child(
                         div()
                             .flex()
@@ -224,7 +330,10 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .bg(t.surface)
+                            .relative()
+                            .in_corner(right)
+                            .bg(self.panel_ground(panel, t.surface))
+                            .children(t.grain(self.place_of(panel), right))
                             .map(|d| match self.render_create_join(p, cx) {
                                 Some(dialog) => d.child(dialog),
                                 None => d
@@ -233,6 +342,11 @@ impl Workspace {
                                     .children(self.render_nav_filter(p, cx))
                                     .children(self.nav_choice(cx))
                                     .child(self.render_tree(p, &label, cx))
+                                    .children(
+                                        (!self.room_commands.asks(p))
+                                            .then(|| self.render_nav_ticks(p))
+                                            .flatten(),
+                                    )
                                     .children(self.render_on_screen(p, cx)),
                             })
                             .child(
@@ -240,18 +354,35 @@ impl Workspace {
                                     .flex_none()
                                     .px(scaled(8.))
                                     .children(self.render_leaving(p, "navigator"))
+                                    .children(self.render_rooms_question(p, "navigator"))
                                     .children(self.render_navigator_report(p)),
                             ),
                     ),
             )
+            .when(rail == AccountRail::Bottom, |d| {
+                d.child(self.render_accounts(panel, rail, cx))
+            })
             .into_any_element()
     }
 
-    /// The accounts along the top, each its avatar: the browsed one framed
-    /// and underlined in its marker's colour, one that does not sync framed
-    /// with dashes, a dot on one with an open panel, a count on one with
-    /// mentions, a shield on one whose encryption needs care.
-    fn render_accounts(&self, p: u64) -> AnyElement {
+    /// `ground`, the background or the surface, as `panel` is painted in it,
+    /// which something may show through (D884, D1008).
+    pub(super) fn panel_ground(&self, panel: PanelId, ground: Hsla) -> Hsla {
+        self.tokens.through(self.place_of(panel), ground)
+    }
+
+    /// The accounts along the top, or the bottom (D941), each its avatar: the
+    /// browsed one framed and marked, towards the rooms, with a line in its
+    /// marker's colour, one that does not sync framed with dashes, a dot on
+    /// one with an open panel, a count on one where something notifies, a shield on one
+    /// whose encryption needs care.
+    fn render_accounts(
+        &self,
+        panel: PanelId,
+        rail: AccountRail,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
+        let p = panel.raw();
         let t = &self.tokens;
         let panels = self.account_panels();
         let live = self.live_accounts();
@@ -259,21 +390,31 @@ impl Workspace {
         let chips: Vec<AnyElement> = live
             .into_iter()
             .enumerate()
-            .map(|(at, i)| self.render_account_chip(p, i, (at, count), &panels))
+            .map(|(at, i)| {
+                let chip = self.render_account_chip((p, rail), i, (at, count), &panels);
+                let title = self.accounts.get(i).map_or("", |a| a.shown_name());
+                self.rail_item(chip, OnRail::Account(i), title.to_owned(), cx)
+                    .into_any_element()
+            })
             .collect();
         div()
+            .debug_selector(|| format!("rail-{p}-strip"))
             .flex_none()
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(5.))
             .px(scaled(7.))
-            .pt(scaled(6.))
-            .pb(scaled(7.))
-            .bg(t.background)
-            .border_b_1()
+            .bar_ground(
+                self.panel_ground(panel, t.background),
+                NavigatorCorners::new(self.corners_of(panel), rail).accounts,
+            )
             .border_color(t.divider)
-            .child(
+            .map(|d| match rail {
+                AccountRail::Top => d.pt(spaced(6.)).pb(spaced(7.)).border_b(OUTLINE),
+                AccountRail::Bottom => d.pt(spaced(7.)).pb(spaced(6.)).border_t(OUTLINE),
+            })
+            .child(Self::rail_frame(
                 div()
                     .id(SharedString::from(format!("rail-{p}")))
                     .role(Role::TabList)
@@ -283,7 +424,9 @@ impl Workspace {
                     .flex_wrap()
                     .gap(scaled(6.))
                     .children(chips),
-            )
+                OnRail::Account(0),
+                cx,
+            ))
             .child(self.icon_button(
                 format!("kyubi.panel.navigator.{p}.add_account"),
                 Icon::Plus,
@@ -293,28 +436,33 @@ impl Workspace {
                 Box::new(add_account::Add),
             ))
             .child(div().flex_1())
-            .child(self.icon_button(
-                format!("kyubi.panel.navigator.{p}.reveal"),
-                Icon::Crosshair,
-                "Show the open room here",
-                false,
-                None,
-                Box::new(navigator::RevealFocused),
-            ))
+            .child(
+                div()
+                    .menu_of(Subject::OpenRoom { panel: p })
+                    .child(self.icon_button(
+                        format!("kyubi.panel.navigator.{p}.reveal"),
+                        Icon::Crosshair,
+                        "Show the open room here",
+                        self.nav_style().follow_open_room,
+                        None,
+                        Box::new(navigator::RevealFocused),
+                    )),
+            )
             .into_any_element()
     }
 
     /// One account's avatar in the strip.
     fn render_account_chip(
         &self,
-        p: u64,
+        (p, rail): (u64, AccountRail),
         i: usize,
         (at, of): (usize, usize),
         panels: &[(u64, bool)],
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let t = &self.tokens;
+        let chip = div().id(SharedString::from(format!("rail-{p}-{}", i + 1)));
         let Some(a) = self.accounts.get(i) else {
-            return div().into_any_element();
+            return chip;
         };
         let selected = i == self.nav.account;
         // The mark under the chosen account and the dot of its open panels
@@ -325,7 +473,8 @@ impl Workspace {
         let presence = room_tree::presence(panels, i as u64);
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
-        let mentions = badge_total(&[self.quiet_counts(i)]);
+        let waiting = badge_total(&[self.quiet_counts(i)]);
+        let mentions = badge_total(&[self.quiet_mentions(i)]) > 0;
         // An account muted for a while says so beside its state.
         let muted = if self.account_mute_holds(i) {
             ", muted"
@@ -342,11 +491,12 @@ impl Workspace {
         let label = format!("{}, {state}{muted}{marks}{opened}", a.label);
         let said = format!("{}, {state}{muted}{marks}{opened}", a.drawn_name());
         let browse = navigator::BrowseAccount { account: i + 1 };
-        let tip = self.key_tip(
+        let tip = self.badge_tip(
             Words::naming(&said, a.drawn_id().as_slice()),
             Some(p),
-            Box::new(browse.clone()),
+            Box::new(navigator::BrowseNthAccount { place: at + 1 }),
         );
+        let tip = tip.acting_anywhere(self);
         // The chosen account has no ring: its indicator and its tile mark it
         // (D127). An account that is not syncing has a dashed edge, a layer
         // of its own: GPUI draws an element's border over its children, and
@@ -361,11 +511,14 @@ impl Workspace {
             .debug_selector(|| format!("rail-{p}-{}-edge", i + 1));
         let underline = div()
             .absolute()
-            .bottom(scaled(-7.5))
+            .map(|d| match rail {
+                AccountRail::Top => d.bottom(scaled(-7.5)),
+                AccountRail::Bottom => d.top(scaled(-7.5)),
+            })
             .left(scaled(6.5))
             .right(scaled(6.5))
             .h(scaled(2.5))
-            .rounded(scaled(2.))
+            .rounded(crate::theme::shape::Corner::Small(2.))
             .bg(indicator)
             .debug_selector(|| format!("rail-{p}-{}-indicator", i + 1));
         let shield = div()
@@ -375,16 +528,14 @@ impl Workspace {
             .p(scaled(1.))
             .rounded_full()
             .bg(t.background)
-            .child(icon(Icon::ShieldWarning, 11.).text_color(t.warning));
-        div()
-            .id(SharedString::from(format!("rail-{p}-{}", i + 1)))
-            .role(Role::Tab)
+            .child(icon(Icon::ShieldWarning, 11.).text_color(t.mark(Mark::Careful, t.background)));
+        chip.role(Role::Tab)
             .aria_label(label)
             .aria_selected(selected)
             .aria_position_in_set(at + 1)
             .aria_size_of_set(of)
             .when_some(
-                self.frame_keys.rail(p, i + 1),
+                self.frame_keys.rail(p, at + 1),
                 gpui::StatefulInteractiveElement::aria_keyshortcuts,
             )
             .on_a11y_action(
@@ -396,30 +547,31 @@ impl Workspace {
                 a11y::click_handler(None, Box::new(browse)),
             )
             .menu_of(Subject::Account { account: i + 1 })
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .relative()
             .flex_none()
             .p(scaled(3.5))
             .rounded(RADIUS_ACCOUNT)
             .debug_selector(|| format!("rail-{p}-{}", i + 1))
-            .when(selected, |d| d.bg(t.surface_raised))
+            .when(selected, |d| {
+                d.bg(t.surface_raised).shows(Token::SurfaceRaised)
+            })
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
             .when(!syncing, |d| d.child(edge))
             .child(
-                self.account_avatar(i, 26., Element::AccountRailAvatar)
+                self.account_face(i, 26.)
                     .when(!syncing, |d| d.opacity(t.fade(0.6)))
                     .debug_selector(|| format!("rail-{p}-{}-avatar", i + 1)),
             )
             // The browsed account is joined to what is under it.
             .when(selected, |d| d.child(underline))
             .children(self.presence_dot(presence, open, (p, i + 1)))
-            .when(mentions > 0, |d| {
+            .when(waiting > 0, |d| {
                 let name = format!("rail-{p}-{}-count", i + 1);
-                d.child(self.corner_badge(mentions, name))
+                d.child(self.corner_badge(waiting, mentions, None, name))
             })
             .when(!marks.is_empty(), |d| d.child(shield))
-            .into_any_element()
     }
 
     /// The edge of a mark on an avatar's corner: a disc of its own under the
@@ -454,10 +606,26 @@ impl Workspace {
         )
     }
 
-    /// A count of mentions on the top right corner of an avatar, named `name`
-    /// for the tests.
-    fn corner_badge(&self, count: u64, name: String) -> Div {
+    /// What a count of unread messages is drawn in, as its ground, its text
+    /// and the theme's colour that the ground is: the mentions' colours where
+    /// one of them is one, and else those of the unread dot in its place, with
+    /// the text in the background's colour (D1146). `own` is the identity
+    /// colour that the dot would have.
+    fn count_colours(&self, mentions: bool, own: Option<Hsla>) -> (Hsla, Hsla, Token) {
         let t = &self.tokens;
+        if mentions || self.unread_counts == UnreadCounts::Mention {
+            (t.highlight_badge, t.on_accent, Token::HighlightBadge)
+        } else {
+            let back = own.unwrap_or(t.text_muted);
+            (back, t.background, Token::TextMuted)
+        }
+    }
+
+    /// A count of what notifies on the top right corner of an avatar, in
+    /// [`Self::count_colours`], named `name` for the tests.
+    fn corner_badge(&self, count: u64, mentions: bool, own: Option<Hsla>, name: String) -> Div {
+        let t = &self.tokens;
+        let (back, ink, token) = self.count_colours(mentions, own);
         Self::mark_edge(t.background)
             .top(scaled(-3.5))
             .right(scaled(-4.5))
@@ -470,9 +638,10 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(t.highlight_badge)
-                    .text_color(t.on_accent)
-                    .font_family(MONO)
+                    .bg(back)
+                    .shows(token)
+                    .text_color(ink)
+                    .font_family(fonts::code())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scaled(9.))
                     .debug_selector(|| name)
@@ -480,30 +649,17 @@ impl Workspace {
             )
     }
 
-    /// An unread count at the end of a row: in the accent where it counts
-    /// mentions.
-    pub(super) fn count_pill(&self, count: u64, mentions: bool) -> Div {
+    /// A count of unread messages at the end of a row, in
+    /// [`Self::count_colours`].
+    pub(super) fn unread_pill(&self, count: u64, mentions: bool, own: Option<Hsla>) -> Div {
+        let (back, ink, token) = self.count_colours(mentions, own);
+        pill(count_text(count), back, ink).shows(token)
+    }
+
+    /// A count of something else, such as running tasks: a quiet one.
+    pub(super) fn count_pill(&self, count: u64) -> Div {
         let t = &self.tokens;
-        let (back, ink) = if mentions {
-            (t.highlight_badge, t.on_accent)
-        } else {
-            (t.unread_badge, t.text)
-        };
-        div()
-            .flex_none()
-            .min_w(scaled(MARK))
-            .h(scaled(16.))
-            .px(scaled(4.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(4.))
-            .bg(back)
-            .text_color(ink)
-            .font_family(MONO)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(scaled(10.))
-            .child(count_text(count))
+        pill(count_text(count), t.unread_badge, t.text).shows(Token::UnreadBadge)
     }
 
     /// A word at the end of a row, for a room the account is not in.
@@ -515,8 +671,9 @@ impl Workspace {
             .px(scaled(5.))
             .flex()
             .items_center()
-            .rounded(scaled(4.))
+            .rounded(crate::theme::shape::Corner::Small(4.))
             .bg(t.unread_badge)
+            .shows(Token::UnreadBadge)
             .text_color(t.text)
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(scaled(10.))
@@ -532,9 +689,11 @@ impl Workspace {
     }
 
     /// The browsed account's spaces down the side: first the rooms outside
-    /// any space, then the direct messages, then each top-level space's avatar. A dot says a room in
-    /// the space is unread, in the accent where one mentions the account.
-    fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
+    /// any space, then the direct messages, then the avatar of each space the
+    /// rail has (D940), in the user's order. A dot says a room in the space
+    /// is unread, in the accent where one mentions the account.
+    fn render_space_rail(&self, panel: PanelId, label: &str, cx: &Context<'_, Self>) -> AnyElement {
+        let p = panel.raw();
         let t = &self.tokens;
         let account = self.nav.account;
         let marked = self.marked_rooms(account);
@@ -556,6 +715,7 @@ impl Workspace {
             let mark = self.pinned_mark(account, &marked, tab);
             at += 1;
             self.render_space_tab(p, (tab, None), (at, of), title, face, mark)
+                .into_any_element()
         });
         let spaces: Vec<AnyElement> = self.accounts.get(account).map_or_else(Vec::new, |m| {
             m.strip
@@ -563,18 +723,13 @@ impl Workspace {
                 .enumerate()
                 .map(|(at, s)| {
                     let face = self
-                        .room_avatar(
-                            account,
-                            s.space,
-                            s.face,
-                            &s.name,
-                            26.,
-                            Element::SpaceRailAvatar,
-                        )
+                        .room_face(account, s.space, s.face, &s.name, 26.)
                         .debug_selector(|| format!("navigator-{p}-space-{at}"));
-                    let mark = self.space_mark(account, &marked, s.space);
+                    let mark = self.space_row(account, &marked, s.space, false).badge;
                     let tab = (Tab::Space(s.space), Some(s.face.seed));
-                    self.render_space_tab(p, tab, (at + 3, of), &s.name, face, mark)
+                    let tab = self.render_space_tab(p, tab, (at + 3, of), &s.name, face, mark);
+                    self.rail_item(tab, OnRail::Space(s.space), s.name.clone(), cx)
+                        .into_any_element()
                 })
                 .collect()
         });
@@ -583,16 +738,20 @@ impl Workspace {
             .flex_none()
             .w(scaled(RAIL))
             .h_full()
-            .bg(t.background)
-            .border_r_1()
+            .bar_ground(
+                self.panel_ground(panel, t.background),
+                NavigatorCorners::new(self.corners_of(panel), self.account_rail()).spaces,
+            )
+            .border_r(OUTLINE)
             .border_color(t.divider);
+        let frame = Self::rail_frame(frame, OnRail::Space(RoomKey(0)), cx);
         let tabs = div()
             .id(SharedString::from(format!("navtabs-{p}")))
             .role(Role::TabList)
             .aria_label(format!("Spaces of {label}"))
             .flex()
             .flex_col()
-            .py(scaled(6.))
+            .py(spaced(6.))
             .gap(scaled(2.))
             .children(pinned)
             .when(divided, |d| {
@@ -610,7 +769,7 @@ impl Workspace {
                 d.child(
                     div()
                         .flex_none()
-                        .pt(scaled(4.))
+                        .pt(spaced(4.))
                         .flex()
                         .justify_center()
                         .child(self.icon_button(
@@ -637,9 +796,10 @@ impl Workspace {
         name: &str,
         face: Div,
         mark: RoomBadge,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let t = &self.tokens;
         let selected = tab == self.nav.tab;
+        let ticked = matches!(tab, Tab::Space(space) if self.entry_is_ticked(space));
         let indicator = seed
             .and_then(|seed| self.identity(Element::SpaceRailIndicator, seed))
             .unwrap_or(t.link);
@@ -648,7 +808,7 @@ impl Workspace {
         let spaces: Vec<Tab> = self.nav_spaces().collect();
         let place = spaces.iter().position(|space| *space == tab);
         let last = place.is_some_and(|at| at + 1 == spaces.len());
-        let tip = self.key_tip_for(Words::say(name.to_owned()), Some(p), {
+        let tip = self.badge_tip_for(Words::say(name.to_owned()), Some(p), {
             let show = show.clone();
             move |_| {
                 let mut acts: Vec<Box<dyn gpui::Action>> = vec![Box::new(show.clone())];
@@ -666,6 +826,7 @@ impl Workspace {
                 acts
             }
         });
+        let tip = tip.acting_anywhere(self);
         let bar = div()
             .absolute()
             .left_0()
@@ -678,10 +839,16 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("navtab-{p}-{key}")))
             .role(Role::Tab)
-            .aria_label(if mark.unread {
-                format!("{name}, {}", labels::marks_text(mark))
-            } else {
-                name.to_owned()
+            .aria_label({
+                let mut said = name.to_owned();
+                if mark.unread {
+                    said.push_str(", ");
+                    said.push_str(&labels::marks_text(mark));
+                }
+                if ticked {
+                    said.push_str(", ticked");
+                }
+                said
             })
             .aria_selected(selected)
             .aria_position_in_set(at)
@@ -690,15 +857,22 @@ impl Workspace {
                 gpui::AccessibleAction::Click,
                 a11y::select_handler(Some(p), Box::new(show.clone())),
             )
-            .pressable(
-                format!("kyubi.panel.navigator.{p}.tab.{key}"),
-                a11y::click_handler(None, Box::new(show)),
-            )
+            .pressable(format!("kyubi.panel.navigator.{p}.tab.{key}"), {
+                let mark =
+                    matches!(tab, Tab::Space(_)).then(|| navigator::MarkTab { tab: key.clone() });
+                let show = a11y::click_handler(None, Box::new(show));
+                move |event: &gpui::ClickEvent, window: &mut Window, cx: &mut App| match &mark {
+                    Some(mark) if event.modifiers().secondary(cx) => {
+                        window.dispatch_action(Box::new(mark.clone()), cx);
+                    }
+                    _ => show(event, window, cx),
+                }
+            })
             .menu_of(Subject::Space {
                 account: self.nav.account + 1,
                 tab: key.clone(),
             })
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .relative()
             .flex_none()
@@ -715,17 +889,32 @@ impl Workspace {
                     .id("tile")
                     .p(scaled(2.))
                     .rounded(RADIUS_ACCOUNT)
-                    .when(selected, |d| d.bg(t.selection))
+                    .when(selected, |d| d.bg(t.selection).shows(Token::Selection))
                     .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
                     .debug_selector(|| format!("navtab-{p}-{key}-tile"))
                     .child(face),
             )
             .when(selected, |d| d.child(bar))
+            .when(ticked, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom(scaled(1.))
+                        .right(scaled(3.))
+                        .debug_selector(|| format!("navtab-{p}-{key}-ticked"))
+                        .child(tick_box(t, whole(true), false)),
+                )
+            })
             .when(mark.count > 0, |d| {
                 d.child(
-                    self.corner_badge(mark.count, format!("navtab-{p}-{key}-count"))
-                        .top(scaled(0.))
-                        .right(scaled(2.)),
+                    self.corner_badge(
+                        mark.count,
+                        mark.mentions > 0,
+                        seed.and_then(|seed| self.identity(Element::SpaceRailUnread, seed)),
+                        format!("navtab-{p}-{key}-count"),
+                    )
+                    .top(scaled(0.))
+                    .right(scaled(2.)),
                 )
             })
             .when(mark.unread && mark.count == 0, |d| {
@@ -739,7 +928,6 @@ impl Workspace {
                         ),
                 )
             })
-            .into_any_element()
     }
 
     /// The dot on an unread space or room (D128, D451): in the colour of its
@@ -774,15 +962,8 @@ impl Workspace {
         let space_colour =
             chosen.and_then(|s| self.identity(Element::RoomListSpaceName, s.face.seed));
         let avatar = chosen.map(|s| {
-            self.room_avatar(
-                self.nav.account,
-                s.space,
-                s.face,
-                &s.name,
-                18.,
-                Element::RoomListSpaceAvatar,
-            )
-            .debug_selector(|| format!("navigator-{p}-head-avatar"))
+            self.room_face(self.nav.account, s.space, s.face, &s.name, 18.)
+                .debug_selector(|| format!("navigator-{p}-head-avatar"))
         });
         // Beside the list's two buttons the name of the tab needs the room
         // more than the account's, which the marker above says too.
@@ -815,7 +996,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .children(avatar)
             .child(
@@ -829,9 +1010,40 @@ impl Workspace {
                     .when_some(space_colour, gpui::Styled::text_color)
                     .child(space),
             )
+            .children(self.render_messages_button(p))
             .children(aside)
             .children(self.render_list_buttons(p))
             .into_any_element()
+    }
+
+    /// The button that opens the messages in the shown space itself, while
+    /// one is unread: that space has no row to say so (D454).
+    fn render_messages_button(&self, p: u64) -> Option<Stateful<Div>> {
+        let Tab::Space(space) = self.nav.tab else {
+            return None;
+        };
+        // An unfolded space's row has its own marks alone.
+        let none = MarkedRooms::default();
+        let own = self.space_row(self.nav.account, &none, space, true).badge;
+        let seed = self.nav_entry(space).map(|entry| entry.face.seed);
+        own.unread.then(|| {
+            self.icon_button(
+                format!("kyubi.panel.navigator.{p}.messages"),
+                Icon::Chat,
+                "Unread messages in this space. Open them",
+                false,
+                None,
+                Box::new(navigator::OpenMessages { space: true }),
+            )
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .top(scaled(1.))
+                    .right(scaled(1.))
+                    .child(self.own_dot(Element::RoomListUnread, seed)),
+            )
+        })
     }
 
     /// The buttons that change the order of the list and what its rows show
@@ -885,7 +1097,7 @@ impl Workspace {
                     format!("kyubi.panel.navigator.{p}.filter"),
                     focus,
                 ))
-                .child(a11y::field_border(&filter.input, t.divider))
+                .child(a11y::field_border(&filter.input, t))
                 .flex_none()
                 .mx(scaled(8.))
                 .mt(scaled(8.))
@@ -934,7 +1146,7 @@ impl Workspace {
         let rows = self.nav_rows();
         let at = self.nav.selection;
         let name = rows.get(at).map(|row| {
-            let badge = labels::marks_text(self.row_badge(row));
+            let badge = labels::marks_text(self.row_shows(row).0);
             format!("{}, {badge}", row.name)
         });
         live_region::selection(
@@ -969,18 +1181,47 @@ impl Workspace {
             .as_ref()
             .is_some_and(|f| !f.query.is_empty());
         let here = self.room_in_view();
-        let list = uniform_list(
+        // The row of each room that a digit opens, its key's badge's (D860).
+        let spaces: Vec<bool> = rows.iter().map(|row| row.space).collect();
+        let digits: Vec<(usize, usize)> = (1..=9)
+            .filter(|_| self.nav_rows_here())
+            .filter_map(|room| Some((nth_room(&spaces, room)?, room)))
+            .collect();
+        // The list is told how high each row is, so it knows where one far
+        // away stands (D454).
+        let previews = self.nav_style().rows == RoomRows::Preview;
+        let heights = rows
+            .iter()
+            .map(|row| {
+                size(
+                    px(0.),
+                    scaled(if two_lines(row, previews) {
+                        preview_row()
+                    } else {
+                        high()
+                    })
+                    .to_pixels(self.rem),
+                )
+            })
+            .collect();
+        let list = v_virtual_list(
+            cx.entity(),
             SharedString::from(format!("tree-{p}-rows")),
-            count,
-            cx.processor(move |this: &mut Self, range: Range<usize>, _window, cx| {
+            Rc::new(heights),
+            move |this: &mut Self, range: Range<usize>, _window, cx| {
                 let me = cx.weak_entity();
+                // The last call of a frame is for the rows in sight.
+                this.navigator.drawn = range.clone();
                 range
                     .filter_map(|i| Some((i, rows.get(i)?)))
-                    .map(|(i, row)| this.render_tree_row(p, (i, count), row, here, &me))
+                    .map(|(i, row)| {
+                        let nth = digits.iter().find(|(at, _)| *at == i).map(|(_, n)| *n);
+                        this.render_tree_row(p, (i, count), row, nth, here, &me)
+                    })
                     .collect::<Vec<_>>()
-            }),
+            },
         )
-        .track_scroll(&self.navigator.scroll)
+        .track_scroll(&self.navigator.scroll.0)
         .flex_grow(1.)
         .min_h(px(0.));
         // Nothing is said of accounts while the registry's are being read
@@ -991,15 +1232,18 @@ impl Workspace {
             .get(self.nav.account)
             .filter(|m| !tab_has_come(m, self.nav.tab))
             .and_then(|m| super::timeline_view::awaited(m.state, "Loading rooms\u{2026}"));
+        // Its rooms are in a database that nobody has open (D597).
+        let rests = !none && self.rests(self.nav.account);
         let said = match (none, filtered) {
             (true, _) if self.pending_logins > 0 => "",
             (true, _) => "No accounts yet",
             (false, true) => "No room here has that name",
+            (false, false) if rests => "This account is paused. Connect it to see its rooms.",
             (false, false) => awaited.unwrap_or("No rooms here"),
         };
         let empty = div()
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .flex()
             .flex_col()
             .items_start()
@@ -1035,7 +1279,18 @@ impl Workspace {
                     Box::new(navigator::ClearFilter),
                 ))
             })
-            .when(!none && !filtered && awaited.is_none(), |d| {
+            .when(rests && !filtered, |d| {
+                d.child(self.text_button(
+                    p,
+                    format!("kyubi.panel.navigator.{p}.connect"),
+                    "Connect",
+                    true,
+                    Box::new(super::account_actions::Resume {
+                        account: Some(self.nav.account + 1),
+                    }),
+                ))
+            })
+            .when(!none && !rests && !filtered && awaited.is_none(), |d| {
                 d.child(self.text_button(
                     p,
                     format!("kyubi.panel.navigator.{p}.first_room"),
@@ -1055,12 +1310,12 @@ impl Workspace {
             .min_h_0()
             // What an empty list says is cut where the window is too low.
             .overflow_hidden()
-            .py(scaled(3.))
+            .py(spaced(3.))
             .map(|d| {
                 if count == 0 {
                     d.child(empty)
                 } else {
-                    d.child(list).child(scroll_bar(&self.navigator.scroll))
+                    d.child(list).child(scroll_bar(&self.navigator.scroll.0))
                 }
             })
             .into_any_element()
@@ -1068,12 +1323,14 @@ impl Workspace {
 
     /// Row `i` of the tree's `count`: a room with its avatar, whether it is
     /// encrypted and its badge, or a subspace with its fold and its avatar.
-    /// `here` is the room in view.
+    /// `nth` is a room's place, where a digit opens it, and `here` the room
+    /// in view.
     fn render_tree_row(
         &mut self,
         p: u64,
         (i, count): (usize, usize),
         row: &NavRow,
+        nth: Option<usize>,
         here: Option<(usize, RoomKey)>,
         me: &WeakEntity<Self>,
     ) -> AnyElement {
@@ -1086,7 +1343,7 @@ impl Workspace {
             .map(|parent| self.timeline_context(account, parent).raw());
         let t = &self.tokens;
         let label = self.accounts.get(account).map_or("", |a| a.label.as_str());
-        let badge = self.row_badge(row);
+        let (badge, latest) = self.row_shows(row);
         let selected = i == self.nav.selection;
         let open_here = here == Some((account, row.room));
         let focused =
@@ -1100,25 +1357,21 @@ impl Workspace {
         let bright = badge.unread || open_here || calls;
         let face = room.map_or_default(|e| e.face);
         let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
-        // A subspace's name and avatar have switches of their own (D116).
-        let (as_avatar, as_name) = if space {
-            (
-                Element::RoomListSubspaceAvatar,
-                Element::RoomListSubspaceName,
-            )
+        // A subspace's name has a switch of its own (D116).
+        let as_name = if space {
+            Element::RoomListSubspaceName
         } else {
-            (Element::RoomListAvatar, Element::RoomListName)
+            Element::RoomListName
         };
         let named = room.and(self.identity(as_name, face.seed));
-        let preview = self.nav_style().rows == RoomRows::Preview;
-        let (height, size) = if preview {
-            (PREVIEW_ROW, PREVIEW_AVATAR)
+        let previews = self.nav_style().rows == RoomRows::Preview;
+        let (height, size) = if two_lines(row, previews) {
+            (preview_row(), PREVIEW_AVATAR)
         } else {
-            (ROW, AVATAR)
+            (high(), AVATAR)
         };
-        let latest = self.nav_latest(row.room);
         let avatar = self
-            .room_avatar(account, row.room, face, &row.name, size, as_avatar)
+            .room_face(account, row.room, face, &row.name, size)
             .flex_none()
             .debug_selector(|| format!("navigator-{p}-avatar-{place}"));
         // Every row has the column, a room's empty, so a subspace's avatar
@@ -1143,18 +1396,19 @@ impl Workspace {
                     .debug_selector(|| format!("navigator-{p}-unencrypted-{place}"))
                     .child(icon(Icon::Unlock, 11.).text_color(t.text_muted))
             });
-        // Muted on this computer, for a while (D340) or by its level (D500).
-        let muted = !space && self.room_is_silent(account, row.room);
-        let bell = muted.then(|| {
-            div()
-                .debug_selector(|| format!("navigator-{p}-muted-{place}"))
-                .child(icon(Icon::BellOff, 11.).text_color(t.text_muted))
+        // Silent, or with a level of its own (D507).
+        let sign = (!space).then(|| self.room_sign(account, row.room));
+        let sign = sign.flatten();
+        let bell = sign.map(|sign| {
+            let select = navigator::Select { entry: k, under };
+            self.sign_button((p, &place), (account, row.room), sign, select)
         });
-        // A number for mentions and keywords, a dot for anything else unread
-        // (D501).
+        // A number for what notifies, and a dot for anything else unread
+        // (D1145).
         let unread = if badge.count > 0 {
+            let own = room.and_then(|_| self.identity(Element::RoomListUnread, face.seed));
             Some(
-                self.count_pill(badge.count, true)
+                self.unread_pill(badge.count, badge.mentions > 0, own)
                     .debug_selector(|| format!("navigator-{p}-count-{place}")),
             )
         } else {
@@ -1177,21 +1431,60 @@ impl Workspace {
                 .child(mark)
         };
         let select = navigator::Select { entry: k, under };
-        let name = div()
-            .flex_1()
-            .min_w_0()
-            .truncate()
-            .text_size(scaled(if space { 12. } else { 13. }))
-            .text_color(named.unwrap_or(if bright && !space {
-                t.text
-            } else {
-                t.text_muted
-            }))
-            .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
-            .child(crate::emoji::text(row.name.clone()));
+        let ticked = self.entry_is_ticked(row.room);
+        let any = self.entries_ticked();
+        let group: SharedString = format!("entry-{p}-{place}-row").into();
+        // A room's box stands in the empty column of the folds. A space has
+        // its fold there, so its box comes with the first tick, before it.
+        let tick = (!space || any).then(|| {
+            self.row_tick(RowTick {
+                panel: None,
+                place: TickPlace::MIDDLE,
+                id: format!("kyubi.panel.navigator.{p}.entry.{place}.tick"),
+                group: group.clone(),
+                label: row.name.clone().into(),
+                on: ticked,
+                any,
+                tick: Box::new(navigator::MarkEntry { entry: k, under }),
+                draw: Box::new(navigator::MarkTo { entry: k, under }),
+            })
+        });
+        let name_size = scaled(if space { 12. } else { 13. });
+        let name_colour = named.unwrap_or(if bright && !space {
+            t.text
+        } else {
+            t.text_muted
+        });
+        let said = latest.as_ref().map(LatestLine::said);
+        // A space has its unread message on the line of its name (D454).
+        let (beside, latest) = if space {
+            (latest, None)
+        } else {
+            (None, latest)
+        };
+        let name = match beside {
+            Some(line) => {
+                let style = TextStyleRefinement {
+                    color: Some(name_colour),
+                    font_size: Some(name_size.into()),
+                    font_weight: Some(FontWeight::SEMIBOLD),
+                    ..TextStyleRefinement::default()
+                };
+                let message = self.space_message(p, &place, line.said(), select.clone(), me);
+                let probe = format!("navigator-{p}-name-{place}");
+                LatestLine::behind(&row.name, style, probe, message).flex_1()
+            }
+            None => div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(name_size)
+                .text_color(name_colour)
+                .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .child(crate::emoji::text(row.name.clone())),
+        };
         // Under the name, what was written last (D175). A row without a
         // message keeps the name in its middle.
-        let said = latest.as_ref().map(LatestLine::said);
         let under_name = latest.map(|line| {
             let name = format!("navigator-{p}-latest-{place}");
             line.draw(&name)
@@ -1199,24 +1492,27 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .debug_selector(|| name)
         });
-        let edge = div()
-            .absolute()
-            .left(scaled(-1.))
-            .top(scaled(4.))
-            .bottom(scaled(4.))
-            .w(scaled(2.5))
-            .rounded(scaled(2.))
-            .bg(room
-                .and(self.identity(Element::RoomListIndicator, face.seed))
-                .unwrap_or(t.link))
-            .debug_selector(|| format!("navigator-{p}-edge-{place}"));
+        let edge = account_edge(
+            room.and(self.identity(Element::RoomListIndicator, face.seed))
+                .unwrap_or(t.link),
+            2.5,
+            RoundEdge::ROW,
+            || format!("navigator-{p}-edge-{place}"),
+        );
         let entry = div()
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)
-            .aria_label(Self::label_with_mute(
-                labels::entry_label(&row.name, badge, invited, label),
-                muted,
-            ))
+            .aria_label({
+                let said = Self::label_with_sign(
+                    labels::entry_label(&row.name, badge, invited, label),
+                    sign,
+                );
+                if ticked {
+                    format!("{said}, ticked").into()
+                } else {
+                    said
+                }
+            })
             .when_some(said, gpui::StatefulInteractiveElement::aria_description)
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
@@ -1243,6 +1539,16 @@ impl Workspace {
                 // at once.
                 let write = open.clone();
                 let click = move |event: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                    let held = event.modifiers();
+                    if held.shift || held.secondary(cx) {
+                        let act: Box<dyn gpui::Action> = if held.shift {
+                            Box::new(navigator::MarkTo { entry: k, under })
+                        } else {
+                            Box::new(navigator::MarkEntry { entry: k, under })
+                        };
+                        window.dispatch_action(act, cx);
+                        return;
+                    }
                     let how = if event.click_count() > 1 {
                         OpenRoom::WriteTab
                     } else {
@@ -1270,25 +1576,27 @@ impl Workspace {
                 gpui::StatefulInteractiveElement::aria_active_descendant,
             )
             .cursor_pointer()
+            .group(group)
             .relative()
             .flex_1()
             .min_w_0()
             .h_full()
             .px(scaled(6.))
+            .when(space && any, |d| d.pl(scaled(TICK_MARGIN)))
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(FOCUS)
             .border_color(if keys == RowMark::Outline {
                 t.focus_ring
             } else {
                 transparent_black()
             })
-            .map(|d| match (open_here, selected) {
-                (true, _) => d.bg(t.selection),
-                (false, true) => d.bg(t.hover),
+            .map(|d| match (open_here, selected || ticked) {
+                (true, _) => d.bg(t.selection).shows(Token::Selection),
+                (false, true) => d.bg(t.hover).shows(Token::Hover),
                 (false, false) => d.hover(|d| d.bg(t.hover)),
             })
             .child(fold)
@@ -1306,7 +1614,13 @@ impl Workspace {
             )
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(marks.into_iter().flatten().map(in_column))
+            .children(tick)
             .when(open_here, |d| d.child(edge))
+            .when_some(nth, |d, room| {
+                d.key_badge(self.focused_place(), move |_| {
+                    vec![Box::new(navigator::OpenNthRoom { room })]
+                })
+            })
             .when(keys == RowMark::Wedge, |d| {
                 d.child(
                     wedge(t, open_here).debug_selector(|| format!("navigator-{p}-keys-{place}")),
@@ -1331,6 +1645,7 @@ impl Workspace {
                 .child(div().w(px(1.)).h_full().bg(t.divider))
         });
         div()
+            .debug_selector(|| format!("navigator-{p}-row-{place}"))
             .w_full()
             .h(scaled(height))
             .px(scaled(5.))
@@ -1339,6 +1654,44 @@ impl Workspace {
             .children(guides)
             .child(entry)
             .into_any_element()
+    }
+
+    /// The unread message of a space, `said` behind the space's name. A
+    /// press on it opens the space's messages, where one on the rest of the
+    /// row folds the space (D454).
+    fn space_message(
+        &self,
+        p: u64,
+        place: &str,
+        said: String,
+        select: navigator::Select,
+        me: &WeakEntity<Self>,
+    ) -> Stateful<Div> {
+        let t = &self.tokens;
+        let id = format!("kyubi.panel.navigator.{p}.entry.{place}.messages");
+        let probe = format!("navigator-{p}-latest-{place}");
+        let me = me.clone();
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::Button)
+            .aria_label("Open the messages in this space")
+            .debug_selector(|| probe)
+            .pressable(id, move |_, window, cx| {
+                // The row under it folds the space.
+                cx.stop_propagation();
+                let (me, select) = (me.clone(), select.clone());
+                window.defer(cx, move |window, cx| {
+                    let _gone = me.update(cx, |ws, cx| {
+                        if ws.select_entry(select.entry, select.under, cx) {
+                            ws.open_space_messages(false, window, cx);
+                        }
+                    });
+                });
+            })
+            .text_size(scaled(11.5))
+            .text_color(t.text_muted)
+            .hover(|d| d.text_color(t.text))
+            .child(crate::emoji::text(said))
     }
 
     /// What is on screen in the centre when it is split: each group's shown
@@ -1368,14 +1721,14 @@ impl Workspace {
             .role(Role::Group)
             .aria_label("On screen")
             .px(scaled(5.))
-            .pt(scaled(6.))
-            .pb(scaled(8.))
+            .pt(spaced(6.))
+            .pb(spaced(8.))
             .flex()
             .flex_col()
             .child(
                 div()
                     .px(scaled(7.))
-                    .pb(scaled(3.))
+                    .pb(spaced(3.))
                     .text_size(scaled(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text_muted)
@@ -1385,7 +1738,7 @@ impl Workspace {
         let frame = div()
             .flex_none()
             .max_h(scaled(190.))
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.divider);
         Some(scrolled(format!("onscreen-{p}-scroll"), frame, list).into_any_element())
     }
@@ -1396,7 +1749,7 @@ impl Workspace {
         let raw = panel.raw();
         let focused = panel == self.layout.focused_panel();
         let avatar = self.panel_account(panel).map(|account| {
-            self.account_avatar(account, 14., Element::OnScreenAvatar)
+            self.account_face(account, 14.)
                 .debug_selector(|| format!("onscreen-{p}-{raw}-avatar"))
         });
         let name = self.tab_title(panel);
@@ -1432,7 +1785,7 @@ impl Workspace {
                     .truncate()
                     .text_size(scaled(12.))
                     .text_color(if focused { t.text } else { t.text_muted })
-                    .when(self.layout.is_preview(panel), gpui::Styled::italic)
+                    .when(self.gives_way(panel), gpui::Styled::italic)
                     .child(crate::emoji::text(name)),
             )
             .into_any_element()

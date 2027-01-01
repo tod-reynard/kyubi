@@ -87,7 +87,7 @@ pub enum StepError {
     #[error("the ticket is for another account")]
     WrongAccount,
     /// The actor has stopped, so it cannot sign the device out.
-    #[error("the account's actor has stopped")]
+    #[error("the account is not connected")]
     ActorGone,
     /// The session could not be deleted from the secret store or its file.
     #[error("the account's session could not be deleted")]

@@ -13,14 +13,14 @@
 use std::ops::Range;
 
 use gpui::{
-    Div, HighlightStyle, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
+    Div, HighlightStyle, Hsla, InteractiveElement as _, ParentElement as _, Rems, SharedString,
     Styled as _, StyledText, div, hsla, relative,
 };
 use kyubi_core::id_escape::escape_identifier;
+use kyubi_core::ids::UserId;
 
-use super::head_line::on_line_baseline;
+use super::head_line::{on_baseline, on_line_baseline};
 use super::id_words::{Part, parts, words};
-use crate::assets::MONO;
 
 /// The tint under an escaped character: a grey at a quarter strength,
 /// which shows on the light and the dark themes alike.
@@ -40,6 +40,9 @@ pub(crate) struct Drawn {
     /// Each identifier's bytes in the text given and in `text`, to move a
     /// place in the one to the other.
     moves: Vec<(Range<usize>, Range<usize>)>,
+    /// The bytes in `text` that name a person and stand for them, each with
+    /// the seed of their colour: what a tooltip draws in it (D706).
+    pub(crate) people: Vec<(Range<usize>, u64)>,
 }
 
 impl Drawn {
@@ -132,6 +135,50 @@ pub(crate) fn name_or_id(text: &str, is_id: bool) -> Div {
     wrapped(&drawn, &[], "name")
 }
 
+/// The same on one line, for a row of a fixed height: what does not fit is
+/// cut, a name at its end and a user ID in its localpart, so that its
+/// server stays (D125). The caller says how wide it may be.
+pub(crate) fn name_on_one_line(text: &str, is_id: bool) -> Div {
+    let whole = 0..text.len();
+    let ids: &[Range<usize>] = if is_id {
+        std::slice::from_ref(&whole)
+    } else {
+        &[]
+    };
+    let drawn = draw_ids(text, ids);
+    let halves = drawn.ids.first().cloned().and_then(|id| {
+        let halves = parts(&drawn.text, &drawn.ids, &id).into_iter().next()?;
+        match halves {
+            Part::Id { local, server } => Some((local, server)),
+            Part::Plain(_) => None,
+        }
+    });
+    let line = div().min_w_0().overflow_hidden().whitespace_nowrap();
+    match halves {
+        Some((local, server)) => line
+            .flex()
+            .flex_row()
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(styled_part(&drawn, &[], &local))
+                    .debug_selector(|| "name-id-0-local".to_owned()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .child(styled_part(&drawn, &[], &server))
+                    .debug_selector(|| "name-id-0-server".to_owned()),
+            )
+            .debug_selector(|| "name-id-0".to_owned()),
+        None => line
+            .text_ellipsis()
+            .child(styled(drawn, &[]))
+            .debug_selector(|| "name".to_owned()),
+    }
+}
+
 /// `drawn` as styled text: each identifier in the monospace face, each
 /// escape on the tint, and each of `colours` (ranges of `drawn.text`) in
 /// its style. The text is cut wherever any of them starts or ends, so each
@@ -167,7 +214,7 @@ pub(crate) fn styled(drawn: Drawn, colours: &[(Range<usize>, HighlightStyle)]) -
             Some((part, style))
         })
         .collect();
-    let mono = SharedString::from(MONO);
+    let mono = crate::theme::fonts::code();
     let ids: Vec<(Range<usize>, SharedString)> = drawn
         .ids
         .iter()
@@ -214,6 +261,18 @@ pub(crate) fn wrapped(
     colours: &[(Range<usize>, HighlightStyle)],
     name: &str,
 ) -> Div {
+    wrapped_on(drawn, colours, name, None)
+}
+
+/// [`wrapped`] with each line's baseline at `baseline` below its top, or
+/// where the text style has it for `None`: for texts of two sizes side by
+/// side in lines of one height.
+pub(crate) fn wrapped_on(
+    drawn: &Drawn,
+    colours: &[(Range<usize>, HighlightStyle)],
+    name: &str,
+    baseline: Option<Rems>,
+) -> Div {
     let mut ids = 0;
     let mut lines = div().flex().flex_col().min_w_0();
     for line in words(&drawn.text, &drawn.ids) {
@@ -229,9 +288,12 @@ pub(crate) fn wrapped(
                 let piece = |range: &Range<usize>| {
                     let at = range.start;
                     let name = name.to_owned();
-                    on_line_baseline(styled_part(drawn, colours, range), move || {
-                        format!("{name}-at-{at}")
-                    })
+                    let text = styled_part(drawn, colours, range);
+                    let probe = move || format!("{name}-at-{at}");
+                    match baseline {
+                        Some(baseline) => on_baseline(text, baseline, probe),
+                        None => on_line_baseline(text, probe),
+                    }
                 };
                 boxed = boxed.child(match part {
                     Part::Plain(range) => div().flex_none().child(piece(&range)),
@@ -247,7 +309,7 @@ pub(crate) fn wrapped(
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .child(piece(&local))
+                                    .child(piece(&local).cut_as_mono())
                                     .debug_selector(move || at_local),
                             )
                             .child(
@@ -276,6 +338,15 @@ pub(crate) fn wrapped(
 /// tooltip, and a direction control would reorder it.
 pub(crate) fn tip_text(text: &str, at: &[Range<usize>]) -> Drawn {
     let mut drawn = draw_ids(text, at);
+    drawn.people = drawn
+        .moves
+        .iter()
+        .filter_map(|(given, at)| {
+            let id = text.get(given.clone())?;
+            UserId::parse(id).ok()?;
+            Some((at.clone(), kyubi_matrix::account::avatars::seed(id)))
+        })
+        .collect();
     let mut named: Vec<&str> = Vec::new();
     let escapes: Vec<(Range<usize>, String)> = drawn
         .escapes
@@ -462,6 +533,26 @@ mod tests {
         assert!(!tip.text.contains('\u{430}'));
         let plain = tip_text("Sent by @mara:x", &[at(8, 15)]);
         assert_eq!(plain.text, "Sent by @mara:x");
+    }
+
+    /// D706: a tooltip knows the people its user IDs name, each by the
+    /// colour of the ID as written over all of it as drawn, and takes no
+    /// room's address and no other text for a person.
+    #[test]
+    fn a_tooltip_knows_whom_it_names() {
+        let (user, room) = ("@m\u{430}ra:x", "#mara:x");
+        let text = format!("{user} in {room}");
+        let of = |id: &str| {
+            let start = text.find(id).unwrap_or(0);
+            start..start + id.len()
+        };
+        let tip = tip_text(&text, &[of(user), of(room)]);
+        let seed = kyubi_matrix::account::avatars::seed(user);
+        assert_eq!(tip.people, [(at(0, 12), seed)]);
+        assert_eq!(tip.text.get(at(0, 12)), Some("@mU+0430ra:x"));
+        assert_eq!(tip_text("@mara:x", &[]).people, []);
+        let part = tip_text("Mara", &[at(0, 4)]);
+        assert!(part.people.is_empty(), "no user ID");
     }
 
     /// D130: a control has no Unicode name, so the tooltip gives its

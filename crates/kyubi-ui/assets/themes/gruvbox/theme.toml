@@ -1,0 +1,200 @@
+# SPDX-FileCopyrightText: morhetz and the gruvbox contributors
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: MIT AND GPL-3.0-or-later
+
+# Gruvbox by morhetz, https://github.com/morhetz/gruvbox, MIT/X11 by its README
+# (LICENSES/MIT.txt).
+# The palette is Gruvbox's own. A scheme names a colour of it where that has the
+# contrast Kyubi asks for, and otherwise has the same hue, lighter or darker.
+# The high-contrast schemes are Kyubi's, made from the same palette.
+
+name = "Gruvbox"
+description = "Retro groove: warm paper and earthy colours."
+author = "morhetz, for Kyubi by its contributors"
+licence = "MIT AND GPL-3.0-or-later"
+
+[palette]
+dark0_hard = "#1d2021"
+dark0 = "#282828"
+dark0_soft = "#32302f"
+dark1 = "#3c3836"
+dark2 = "#504945"
+dark3 = "#665c54"
+dark4 = "#7c6f64"
+light0_hard = "#f9f5d7"
+light0 = "#fbf1c7"
+light0_soft = "#f2e5bc"
+light1 = "#ebdbb2"
+light2 = "#d5c4a1"
+light3 = "#bdae93"
+light4 = "#a89984"
+bright_red = "#fb4934"
+bright_green = "#b8bb26"
+bright_yellow = "#fabd2f"
+bright_blue = "#83a598"
+bright_purple = "#d3869b"
+bright_aqua = "#8ec07c"
+bright_orange = "#fe8019"
+neutral_red = "#cc241d"
+neutral_green = "#98971a"
+neutral_yellow = "#d79921"
+neutral_blue = "#458588"
+neutral_purple = "#b16286"
+neutral_aqua = "#689d6a"
+neutral_orange = "#d65d0e"
+faded_red = "#9d0006"
+faded_green = "#79740e"
+faded_yellow = "#b57614"
+faded_blue = "#076678"
+faded_purple = "#8f3f71"
+faded_aqua = "#427b58"
+faded_orange = "#af3a03"
+gray = "#928374"
+
+[light]
+background = "light1"
+surface = "light0"
+surface_raised = "light0_hard"
+overlay = "light0_hard"
+border = "#887a6b"
+divider = "#e4dbb6"
+text = "dark1"
+text_muted = "dark3"
+text_disabled = "gray"
+link = "faded_blue"
+code_background = "light0_soft"
+accent = "faded_orange"
+on_accent = "#ffffff"
+focus_ring = "#ad3800"
+selection = "#dbdfbe"
+hover = "#f0e6be"
+danger = "faded_red"
+warning = "#885600"
+success = "#686300"
+mention_highlight = "#f5e3ac"
+unread_badge = "#e8deb8"
+highlight_badge = "faded_orange"
+own_message = "#f5ebc3"
+spoiler = "#dcd3b0"
+hint_label_background = "dark0"
+hint_label_text = "#ffffff"
+identity = [
+  "faded_red",
+  "#ad3800",
+  "#885600",
+  "#686300",
+  "#326b49",
+  "faded_blue",
+  "faded_purple",
+]
+
+[dark]
+background = "dark0_hard"
+surface = "dark0"
+surface_raised = "dark0_soft"
+overlay = "dark1"
+border = "gray"
+divider = "#3f3d39"
+text = "light1"
+text_muted = "#afa08b"
+text_disabled = "#7e7166"
+link = "#88aa9d"
+code_background = "dark0_hard"
+accent = "bright_orange"
+on_accent = "dark0_hard"
+focus_ring = "bright_orange"
+selection = "#333a37"
+hover = "#343330"
+danger = "#ff7a66"
+warning = "bright_yellow"
+success = "bright_green"
+mention_highlight = "#413720"
+unread_badge = "#3a3834"
+highlight_badge = "bright_orange"
+own_message = "#2e2d2c"
+spoiler = "#3a3834"
+hint_label_background = "light1"
+hint_label_text = "dark0_hard"
+identity = [
+  "#d98ca1",
+  "#ff7a66",
+  "bright_orange",
+  "bright_yellow",
+  "bright_green",
+  "bright_aqua",
+  "#88aa9d",
+]
+
+[light_high_contrast]
+background = "#f9f5e9"
+surface = "#ffffff"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#7c6e5f"
+divider = "#d4d3d3"
+text = "#332f2d"
+text_muted = "#524941"
+text_disabled = "#7c6e5f"
+link = "#005b6c"
+code_background = "#f9f5e9"
+accent = "#973000"
+on_accent = "#ffffff"
+focus_ring = "faded_orange"
+selection = "#eaf8f8"
+hover = "#f6f6f6"
+danger = "faded_red"
+warning = "#754900"
+success = "#595500"
+mention_highlight = "#fff5e1"
+unread_badge = "#f6f5f5"
+highlight_badge = "#973000"
+own_message = "#f9f9f9"
+spoiler = "#e0dfdf"
+hint_label_background = "dark0"
+hint_label_text = "#ffffff"
+identity = [
+  "faded_red",
+  "#973000",
+  "#754900",
+  "#595500",
+  "#235d3c",
+  "#005b6c",
+  "#853668",
+]
+
+[dark_high_contrast]
+background = "#0d0e0f"
+surface = "#121212"
+surface_raised = "#161615"
+overlay = "#1b1918"
+border = "gray"
+divider = "#423e35"
+text = "light1"
+text_muted = "#bdae99"
+text_disabled = "#8d8075"
+link = "#8aac9f"
+code_background = "#0d0e0f"
+accent = "#ff821e"
+on_accent = "#0d0e0f"
+focus_ring = "bright_orange"
+selection = "#151a18"
+hover = "#1a1917"
+danger = "#ff7e6a"
+warning = "bright_yellow"
+success = "bright_green"
+mention_highlight = "#211803"
+unread_badge = "#1b1915"
+highlight_badge = "#ff821e"
+own_message = "#191817"
+spoiler = "#35322c"
+hint_label_background = "light1"
+hint_label_text = "#0d0e0f"
+identity = [
+  "#dc8ea3",
+  "#ff7e6a",
+  "#ff821e",
+  "bright_yellow",
+  "bright_green",
+  "bright_aqua",
+  "#8aac9f",
+]

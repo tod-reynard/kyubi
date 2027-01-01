@@ -268,6 +268,10 @@ pub enum CryptoError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    /// The user to invite is another of the user's accounts, or may be, and
+    /// the user has not agreed to that. Nothing was sent (D821).
+    #[error("this is another account of yours; invite it again to be asked first")]
+    AsksOwn(super::reach::OwnAsked),
     /// The other user has no cross-signing identity to verify.
     #[error("the user has no cross-signing identity")]
     NoIdentity,
@@ -340,16 +344,45 @@ pub enum CryptoError {
     #[error("the invite was sent, but without its reason")]
     ReasonNotSent,
     /// The room, or the account, is read-only (D350), or whether it is could
-    /// not be read; nothing was sent.
+    /// not be read, or a member's identity changed (D871), or changed again
+    /// since the user answered about it; nothing was sent.
     #[error(transparent)]
     HeldBack(#[from] super::read_only::HeldBack),
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 
 impl CryptoError {
-    pub(super) fn at<E>(step: &'static str) -> impl FnOnce(E) -> Self
+    /// The error in a written-out word for the log; `None` for a failed
+    /// call, whose cause says why.
+    pub(crate) const fn reason(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Failed { .. } => return None,
+            Self::AsksOwn(_) => "asks_own_account",
+            Self::NoIdentity => "no_identity",
+            Self::NoOtherDevice => "no_other_device",
+            Self::AlreadyVerifying => "already_verifying",
+            Self::UnknownUser => "unknown_user",
+            Self::DirectRoom => "direct_room",
+            Self::NoDirectRoom => "no_direct_room",
+            Self::UnknownFlow => "unknown_flow",
+            Self::NotAllowed => "not_allowed",
+            Self::OwnAccount => "own_account",
+            Self::NoSession => "no_session",
+            Self::Resetting => "resetting",
+            Self::NoRecovery => "no_recovery",
+            Self::UnknownInvite => "unknown_invite",
+            Self::OutOfInviteKeys => "out_of_invite_keys",
+            Self::UnknownRoom => "unknown_room",
+            Self::InviteFailed(_) => "invite_failed",
+            Self::ReasonNotSent => "reason_not_sent",
+            Self::HeldBack(why) => why.name(),
+            Self::Gone => "gone",
+        })
+    }
+
+    pub(crate) fn at<E>(step: &'static str) -> impl FnOnce(E) -> Self
     where
         E: std::error::Error + Send + Sync + 'static,
     {
@@ -423,6 +456,8 @@ pub(super) enum Incoming {
     OwnKeysMoved,
     /// The request for the account's own keys with this number ended.
     OwnKeysAnswered(u64),
+    /// The reading of the server facts with this number ended.
+    ServerFacts(u64, super::facts::ServerFactsData),
 }
 
 /// One flow the actor holds.

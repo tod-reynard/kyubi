@@ -25,7 +25,7 @@
 //!
 //! The feature modules add three notes, from their declarations and the
 //! account's resolutions ([`ModuleNotes`]): an `Experimental` module's
-//! settings are listed last, under "Experimental"; a setting read when an
+//! settings are listed last, under "Labs"; a setting read when an
 //! account's client is built says that a change takes effect at the
 //! account's next start; and in an account's editor a module whose gate is
 //! closed for the account marks its settings "inactive here"
@@ -39,22 +39,23 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::{
     Action, App, BorrowAppContext as _, Entity, EntityId, FocusHandle, Focusable as _,
     ListAlignment, ListState, ScrollHandle, Subscription, Window, px,
 };
 use gpui_base::input::InputState;
+use kyubi_core::app_link::{LinkGuard, LinkInput, guarded};
 use kyubi_core::members::selection_after;
 use kyubi_core::navigator::Step;
 use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::room_settings::RoomChange;
 use kyubi_settings::edit::EditOp;
-use kyubi_settings::read::Section as FileSection;
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
-use kyubi_settings::shape::{Shape, one_line};
+use kyubi_settings::shape::{Choice, Shape, one_line};
 use kyubi_settings::store::{
     Context, ContextStack, FileId, Inspection, LayerReport, Origin, Place, Role as LayerRole,
     Settings, SettingsError,
@@ -63,16 +64,22 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use kyubi_settings::{Scope, SettingGroup, SettingMeta};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
+use crate::matching::best;
 use crate::palette::fold;
 use crate::settings::SettingsGlobal;
+use crate::workspace::LinkBrowsers;
+use crate::workspace::link_settings::OPEN_WITH;
 use crate::workspace::move_in;
 
+mod browser_list;
+pub(crate) mod choices;
 mod render;
 
+pub(crate) use render::readable;
 pub use render::{Asked, Drawing, TabView, render};
 
 gpui::actions!(
@@ -105,12 +112,25 @@ gpui::actions!(
         /// Remove the selected setting from the edited scope's file, so
         /// broader scopes show through.
         Reset,
+        /// Copy a link to the selected setting, which opens it in Kyubi for
+        /// whoever clicks it. It names the setting and never its value.
+        CopyLink,
         /// Type in the search field.
         FocusSearch,
         /// Go from the search field to the settings it lists.
         LeaveSearch,
         /// Empty the search field and go back to the settings.
         ClearSearch,
+        /// Open the settings shown, or the profile's, as text in your text
+        /// editor. A file that is not there is made first; an account's, a
+        /// room's and a space's settings, which Kyubi keeps encrypted, go to
+        /// a file without names until you are done.
+        OpenFile,
+        /// Be done with the text of encrypted settings: take the last save
+        /// and delete the file. With a mistake in that save it stays open.
+        FinishText,
+        /// Give up a save that has mistakes, and delete the text file.
+        DiscardText,
     ]
 );
 
@@ -127,7 +147,7 @@ pub struct Select {
 #[action(namespace = settings_editor)]
 pub struct SelectSection {
     /// The section's name: its settings' common prefix, such as
-    /// `composer`, or `experimental`.
+    /// `composer`, or `labs`.
     pub section: String,
 }
 
@@ -330,6 +350,10 @@ pub fn target_name(target: &Target) -> String {
     }
 }
 
+/// The origin of a value that the theme gives in the place of the default
+/// (D886).
+const THEME: &str = "theme";
+
 /// The layer origin a target's file section is read as.
 fn target_origin(target: &Target) -> Option<Origin> {
     match target {
@@ -436,7 +460,7 @@ pub type Names = [(String, Text)];
 
 /// What the registry says about a setting, in the form the editor uses. It
 /// never changes, so it is made once for each setting.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     /// The form of its values, which picks its widget.
     pub shape: Shape,
@@ -455,6 +479,19 @@ fn searched(text: &str) -> Vec<u32> {
     fold(&one_line(text))
 }
 
+/// The most values a list shows without a field to find one by typing.
+pub(crate) const SHORT: usize = 12;
+
+/// The places in `choices` of those that fit `sought`, the best first (D551).
+pub(crate) fn fitting(choices: &[Choice], sought: &str) -> Vec<usize> {
+    let sought = searched(sought);
+    if sought.is_empty() {
+        return (0..choices.len()).collect();
+    }
+    let names: Vec<Vec<u32>> = choices.iter().map(|c| searched(&c.label)).collect();
+    best(&sought, &names)
+}
+
 /// The scopes a file section can stand for, for the `@scope:` tags.
 const FILE_SCOPES: [Scope; 5] = [
     Scope::Application,
@@ -468,7 +505,7 @@ const FILE_SCOPES: [Scope; 5] = [
 fn refused(meta: &SettingMeta, scope: Scope) -> Option<&'static str> {
     let slot = Slot {
         scope,
-        condition_block: false,
+        condition: None,
     };
     match kyubi_settings::convert::file_permits(meta, slot) {
         SlotPermit::Never(reason) => Some(reason.code()),
@@ -500,6 +537,19 @@ impl Facts {
             tags: tags.iter().map(|t| searched(t)).collect(),
             shape: Shape::of(meta),
             description,
+        }
+    }
+
+    /// The facts of `meta` as they are now: a theme is chosen among those
+    /// there are (D880).
+    fn now(meta: &'static SettingMeta, group: Option<&SettingGroup>) -> Rc<Self> {
+        let facts = Self::of(meta, group);
+        match crate::theme::library::choices(meta.key) {
+            Some(themes) => Rc::new(Self {
+                shape: Shape::Choice(themes),
+                ..(*facts).clone()
+            }),
+            None => facts,
         }
     }
 
@@ -570,7 +620,7 @@ pub struct RowView {
     /// Other file sections that set the key ("Also set in").
     pub also_set_in: Vec<String>,
     /// The title of the setting's group when a feature module contributes
-    /// it, such as a module's `features.<id>` flag (features-and-mscs.md,
+    /// it, such as a module's `labs.<id>` flag (features-and-mscs.md,
     /// Settings contributions).
     pub module: Option<&'static str>,
     /// The ID of that module, such as `polls`.
@@ -580,13 +630,15 @@ pub struct RowView {
     /// Settings contributions), from [`ModuleNotes::inactive`].
     pub inactive_here: bool,
     /// Whether the module's maturity is `Experimental`: the editor lists
-    /// the setting under "Experimental", after every other.
+    /// the setting under "Labs", after every other.
     pub experimental: bool,
     /// Whether the setting is read when an account's client is built, so
     /// that a change takes effect at the account's next start.
     pub next_start: bool,
     /// Whether the setting is read once, when kyubi starts (`AT_LAUNCH`).
     pub next_launch: bool,
+    /// What the system made of the setting, where there is something to say.
+    pub said: Option<&'static str>,
     /// Whether turning it off waits for the next start of kyubi, and
     /// turning it on does not.
     pub off_at_launch: bool,
@@ -605,12 +657,24 @@ impl RowView {
             .map(|code| format!("No file of this editor may hold it ({code})"))
     }
 
-    /// The value at place `at` of the row's list of values.
-    pub fn choice(&self, at: usize) -> Option<String> {
+    /// The value at place `at` of those in the row's list that fit `sought`.
+    pub fn choice(&self, sought: &str, at: usize) -> Option<String> {
         match &self.facts.shape {
-            Shape::Choice(choices) => choices.get(at).map(|c| c.value.clone()),
+            Shape::Choice(choices) => {
+                let at = *fitting(choices, sought).get(at)?;
+                choices.get(at).map(|c| c.value.clone())
+            }
             _ => None,
         }
+    }
+
+    /// The entries of a table that the file a change goes to holds itself.
+    /// The scopes' tables are merged, so those of another one stay there.
+    pub fn own_entries(&self) -> Map<String, Value> {
+        self.here
+            .as_deref()
+            .and_then(|here| serde_json::from_str(here).ok())
+            .unwrap_or_default()
     }
 
     /// What the row says to `reader` under its widget, each a short phrase,
@@ -634,6 +698,7 @@ impl RowView {
         });
         if let Some(origin) = from {
             notes.push(match origin.strip_prefix(UNREAD) {
+                None if origin == THEME => "From the theme".to_owned(),
                 Some(lost) => format!(
                     "The settings for {} could not be read, so the safest value is used",
                     layer_label(lost)
@@ -664,6 +729,7 @@ impl RowView {
         if self.off_at_launch {
             notes.push(OFF_AT_NEXT_LAUNCH.to_owned());
         }
+        notes.extend(self.said.map(str::to_owned));
         notes
     }
 }
@@ -673,7 +739,7 @@ impl RowView {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModuleNotes {
     /// The IDs of the modules whose maturity is `Experimental`: their
-    /// settings are listed last, under "Experimental".
+    /// settings are listed last, under "Labs".
     pub experimental: Vec<&'static str>,
     /// The keys the modules read when an account's client is built: a
     /// change takes effect at the account's next start.
@@ -682,6 +748,11 @@ pub struct ModuleNotes {
     /// by its account-level resolution: their settings are "inactive
     /// here". Empty for a window's editor, which has no single context.
     pub inactive: Vec<&'static str>,
+    /// The browsers found on this computer, by their names in the settings
+    /// and for a reader: the values `links.open_with` offers.
+    pub browsers: Vec<(String, String)>,
+    /// What the system made of a setting, by its key (`link_types`).
+    pub said: Vec<(&'static str, &'static str)>,
 }
 
 impl ModuleNotes {
@@ -697,14 +768,24 @@ impl ModuleNotes {
                 .map(|m| m.id.as_str())
                 .filter(|id| inactive(id))
                 .collect(),
+            browsers: Vec::new(),
+            said: Vec::new(),
         }
     }
 
     /// The notes of the window's installed modules; none before they are
-    /// installed.
+    /// installed. With them, what the system made of some settings.
     pub fn installed(cx: &App, inactive: &dyn Fn(&str) -> bool) -> Self {
-        cx.try_global::<ModulesGlobal>()
-            .map_or_default(|m| Self::of(&m.0, inactive))
+        let notes = cx
+            .try_global::<ModulesGlobal>()
+            .map_or_default(|m| Self::of(&m.0, inactive));
+        Self {
+            browsers: cx
+                .try_global::<LinkBrowsers>()
+                .map_or_default(LinkBrowsers::names),
+            said: crate::link_types::notes(cx),
+            ..notes
+        }
     }
 
     fn is_experimental(&self, group: &SettingGroup) -> bool {
@@ -803,6 +884,27 @@ fn target_file(target: &Target) -> FileId {
     }
 }
 
+/// The file that `subject`'s editor edits in with its `target`th scope
+/// chosen, if the user may open it as text: the application's or a
+/// profile's.
+pub fn file_of(subject: &Subject, target: usize) -> Option<FileId> {
+    let targets = subject.targets();
+    let edited = targets.get(target.min(targets.len().saturating_sub(1)))?;
+    Some(target_file(edited)).filter(|id| matches!(id, FileId::Application | FileId::Profile(_)))
+}
+
+/// A settings file as messages name it.
+pub(crate) fn file_label(id: &FileId) -> String {
+    let say = |name: &str| layer_label(name, Reader::Eye, &[]);
+    match id {
+        FileId::Application => say("application"),
+        FileId::Profile(name) => say(&format!("profile:{name}")),
+        FileId::Account(_) | FileId::Rooms(_) => say("account"),
+        FileId::UserPolicy => say("policy"),
+        FileId::MachinePolicy => say("machine-policy"),
+    }
+}
+
 /// A file section's name for "Also set in", without an identifier.
 fn section_name(id: &FileId, section: &kyubi_settings::read::Section, subject: &Subject) -> String {
     let file = match id {
@@ -827,19 +929,22 @@ pub fn shown(value: &Value) -> String {
     value.to_string()
 }
 
-/// Every registered setting in the editor's order: the groups of
-/// `Experimental` modules after all others, then groups by their `order`,
-/// then each group's settings by theirs. The panel, its selection and its
-/// snapshot all take this order.
+/// Every registered setting in the editor's order: Labs, which has the
+/// groups of `Experimental` modules and the core's own, after all others,
+/// then groups by their `order`, then each group's settings by theirs. The
+/// panel, its selection and its snapshot all take this order.
 pub fn ordered(settings: &Settings, notes: &ModuleNotes) -> Vec<&'static SettingMeta> {
     let mut groups: Vec<_> = settings.registry().groups().collect();
     // Ties, such as the one-setting groups of module flags, go by prefix and
     // title, so the order modules link in changes nothing.
-    groups.sort_by_key(|g| (notes.is_experimental(g), g.order, g.prefix, g.title));
+    // Labs is one section, so nothing may stand between its groups (B1426).
+    let labs = |g: &SettingGroup| notes.is_experimental(g) || g.prefix == LABS_SECTION;
+    groups.sort_by_key(|g| (labs(g), g.order, g.prefix, g.title));
     groups
         .into_iter()
         .flat_map(|group| {
-            let mut metas: Vec<&'static SettingMeta> = group.metas.iter().collect();
+            let mut metas: Vec<&'static SettingMeta> =
+                group.metas.iter().filter(|m| !m.unlisted).collect();
             metas.sort_by_key(|m| m.order);
             metas
         })
@@ -854,9 +959,13 @@ fn group_of(settings: &Settings, key: &str) -> Option<&'static SettingGroup> {
         .find(|g| g.metas.iter().any(|m| m.key == key))
 }
 
-/// The prefix of every module's `features.<id>` flag, which are groups of
-/// one setting each.
-const FEATURES: &str = "features";
+/// The heading and the title of the setting `key` names, or nothing where
+/// this Kyubi has no such setting.
+pub fn called(settings: &Settings, key: &str) -> Option<(&'static str, &'static str)> {
+    let group = group_of(settings, key)?;
+    let meta = group.metas.iter().find(|m| m.key == key)?;
+    Some((section_of(Some(group), false).1, meta.title))
+}
 
 /// The section a group's settings are listed under: its name and heading.
 fn section_of(
@@ -864,8 +973,7 @@ fn section_of(
     experimental: bool,
 ) -> (&'static str, &'static str) {
     match group {
-        _ if experimental => ("experimental", EXPERIMENTAL),
-        Some(group) if group.prefix == FEATURES => (FEATURES, "Features"),
+        _ if experimental => (LABS_SECTION, LABS),
         Some(group) => (group.prefix, group.title),
         None => ("", ""),
     }
@@ -1012,6 +1120,8 @@ impl Theirs<'_> {
 /// the editor's scopes holds it and takes a change.
 struct Found {
     inspection: Inspection,
+    /// Whether the theme gives the default.
+    themed: bool,
     /// The name of each of the inspection's layers.
     names: Vec<String>,
     /// The place among the layers of the one that holds `here`.
@@ -1039,10 +1149,14 @@ impl Found {
         let targets = subject.targets();
         let inspection = stack.inspect(meta.key)?;
         let occurrences = settings.occurrences(meta.key);
-        let holds = |target: &Target| {
-            let place = (target_file(target), FileSection::top());
-            occurrences.contains(&place)
+        // The plain values of a scope's file, or the file's block for this
+        // system where that sets the setting (D530).
+        let place = |target: &Target| {
+            let file = target_file(target);
+            let section = settings.own_section(&file, meta.key);
+            (file, section)
         };
+        let holds = |target: &Target| occurrences.contains(&place(target));
         let permitted: Vec<bool> = targets
             .iter()
             .map(|t| refused(meta, target_scope(t)).is_none())
@@ -1055,18 +1169,18 @@ impl Found {
             .into_iter()
             .flatten()
             .find(|i| targets.get(*i).is_some_and(holds));
+        let shown_section = reset_in.and_then(|i| targets.get(i)).map(place);
         let own = reset_in
             .and_then(|i| targets.get(i))
             .and_then(target_origin)
-            .and_then(|origin| {
+            .zip(shown_section.as_ref())
+            .and_then(|(origin, (_, section))| {
+                let conditions = section.condition.as_deref().unwrap_or_default();
                 inspection
                     .layers
                     .iter()
-                    .position(|l| l.origin == origin && l.conditions.is_empty() && !l.unread)
+                    .position(|l| l.origin == origin && l.conditions == conditions && !l.unread)
             });
-        let shown_section = reset_in
-            .and_then(|i| targets.get(i))
-            .map(|t| (target_file(t), FileSection::top()));
         let mut also_set_in: Vec<String> = occurrences
             .iter()
             .filter(|place| shown_section.as_ref() != Some(*place))
@@ -1110,6 +1224,7 @@ impl Found {
             },
             also_set_in,
             overriding,
+            themed: stack.is_themed(meta.key),
             inspection,
         })
     }
@@ -1136,6 +1251,8 @@ impl Found {
         let held = setting.own.is_some();
         Self {
             inspection,
+            // No theme gives a room or a space a value.
+            themed: false,
             names,
             own: setting.layer.filter(|_| held),
             here: setting.own.clone(),
@@ -1182,13 +1299,23 @@ fn row(
         title: meta.title,
         section,
         section_title,
-        facts: Facts::of(meta, group),
+        facts: if meta.key == OPEN_WITH {
+            Rc::new(Facts {
+                shape: open_with(&notes.browsers),
+                ..Facts::new(meta, group)
+            })
+        } else {
+            Facts::now(meta, group)
+        },
         value: shown(&inspection.value),
         default: shown(&inspection.default),
         managed_by: inspection
             .locked
             .then(|| winner.clone().unwrap_or_else(|| "policy".to_owned())),
-        origin: winner.unwrap_or_else(|| "default".to_owned()),
+        origin: winner.unwrap_or_else(|| {
+            let own = if found.themed { THEME } else { "default" };
+            own.to_owned()
+        }),
         set_in: found.set_in,
         reset_in: found.reset_in,
         here: found.here.as_ref().map(shown),
@@ -1207,7 +1334,42 @@ fn row(
         off_at_launch: OFF_AT_LAUNCH.contains(&meta.key),
         next_start: notes.next_start.contains(&meta.key),
         next_launch: AT_LAUNCH.contains(&meta.key),
+        said: notes
+            .said
+            .iter()
+            .find(|(key, _)| *key == meta.key)
+            .map(|(_, says)| *says),
     }
+}
+
+/// The values of `links.open_with`, the `browsers` found among them.
+fn open_with(browsers: &[(String, String)]) -> Shape {
+    use kyubi_settings::groups::OpenLinksWith;
+
+    let choice = |value: &str, label: &str, description: &str| Choice {
+        value: value.to_owned(),
+        label: label.to_owned(),
+        description: description.to_owned(),
+    };
+    let mut choices = vec![
+        choice(
+            OpenLinksWith::ASK,
+            "Ask for each link",
+            "A panel at the link offers the browsers.",
+        ),
+        choice(
+            OpenLinksWith::LAST,
+            "The browser used last",
+            "The one a link was opened in last.",
+        ),
+        choice(
+            OpenLinksWith::SYSTEM,
+            "The system\u{2019}s browser",
+            "The one other programs open links in.",
+        ),
+    ];
+    choices.extend(browsers.iter().map(|(id, name)| choice(id, name, "")));
+    Shape::Choice(choices)
 }
 
 /// What the editor last said: a write's outcome or why an action was
@@ -1231,7 +1393,7 @@ pub enum Mode {
     /// The selected setting's value field.
     Field,
     /// The list of the selected setting's values, with the place of the one
-    /// selected in it.
+    /// selected among those that fit what is typed.
     Choices(usize),
 }
 
@@ -1247,8 +1409,12 @@ pub struct EditorState {
     pub mode: Mode,
     /// What the editor last said.
     pub message: Option<Message>,
-    /// The value field.
+    /// The value field, and the one that finds a value in a long list.
     pub input: Entity<InputState>,
+    /// What is typed to find a value in the open list.
+    sought: String,
+    /// Whether the open list is long enough to have that field.
+    finding: bool,
     /// The search field.
     pub search: Entity<InputState>,
     /// The drawn list: one item for each heading and each row.
@@ -1258,6 +1424,9 @@ pub struct EditorState {
     items: RefCell<Vec<(&'static str, u64)>>,
     /// How the next frame scrolls to the selected row.
     reveal: Cell<Reveal>,
+    /// Whether the selected row is brought into view once more when the
+    /// frame being drawn is laid out.
+    measure: Cell<bool>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
     /// Whether the user scrolled the list since it last went to the
@@ -1270,12 +1439,17 @@ pub struct EditorState {
     /// typed in ([`Self::opened`]). Another one is refused until the row
     /// shows what the first did.
     saving: Option<u64>,
+    /// Set while a link's opening of a setting may still catch a key or a
+    /// click meant for something else (D710), with the time `made` counts.
+    guard: Option<LinkGuard>,
+    /// What the guard's times count from.
+    made: Instant,
     /// How many times the value field was opened.
     opened: u64,
     /// Whether it asks before a room loses its own settings
     /// (`room::ResetSettings`).
     pub resetting: bool,
-    _searching: Subscription,
+    _typing: [Subscription; 2],
 }
 
 /// How a frame scrolls the list to the selected row.
@@ -1297,12 +1471,14 @@ const OVERDRAW: f32 = 400.;
 impl EditorState {
     /// A fresh editor that shows `tab`: `input` is its value field and
     /// `search` its search field, whose edits `searching` reports to
-    /// [`EditorState::searched`].
+    /// [`EditorState::searched`], as it does those of `input` to
+    /// [`EditorState::seek`].
     pub fn new(
         tab: Tab,
+        made: Instant,
         input: Entity<InputState>,
         search: Entity<InputState>,
-        searching: Subscription,
+        typing: [Subscription; 2],
     ) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         let scrolled = Rc::new(Cell::new(false));
@@ -1314,17 +1490,22 @@ impl EditorState {
             mode: Mode::Rows,
             message: None,
             input,
+            sought: String::new(),
+            finding: false,
             search,
             list,
             items: RefCell::default(),
             reveal: Cell::default(),
+            guard: None,
+            made,
+            measure: Cell::default(),
             sections: ScrollHandle::new(),
             scrolled,
             marked: Cell::default(),
             saving: None,
             opened: 0,
             resetting: false,
-            _searching: searching,
+            _typing: typing,
         }
     }
 
@@ -1392,7 +1573,27 @@ impl EditorState {
 
     /// The field that has the keys, when the rows do not.
     pub fn field_handle(&self, cx: &App) -> Option<FocusHandle> {
-        self.editing().then(|| self.input.read(cx).focus_handle(cx))
+        let typed_in = self.editing() || self.finding();
+        typed_in.then(|| self.input.read(cx).focus_handle(cx))
+    }
+
+    /// Whether a list of values is open with a field that finds one.
+    pub fn finding(&self) -> bool {
+        self.choosing() && self.finding
+    }
+
+    /// What is typed to find a value in the open list.
+    pub fn sought(&self) -> &str {
+        if self.finding() { &self.sought } else { "" }
+    }
+
+    /// After an edit of the value field: a list of values shows those that
+    /// fit `text`, with the best one selected.
+    pub fn seek(&mut self, text: &str) {
+        if self.finding() && self.sought != text {
+            text.clone_into(&mut self.sought);
+            self.mode = Mode::Choices(0);
+        }
     }
 
     /// After an edit of the search field: what was open on a row is closed,
@@ -1408,6 +1609,30 @@ impl EditorState {
         self.tab = tab;
         self.mode = Mode::Rows;
         self.message = None;
+    }
+
+    /// The time `cx` has, as the guard counts it.
+    fn clock(&self, cx: &App) -> u64 {
+        let now = cx.background_executor().now();
+        u64::try_from(now.saturating_duration_since(self.made).as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Whether `input` acts, by the core's rule for a setting that a link
+    /// opened (KL-9 to KL-12).
+    pub fn admits(&mut self, input: LinkInput, cx: &App) -> bool {
+        let answer = guarded(self.guard, input, self.clock(cx));
+        self.guard = answer.guard;
+        answer.acts
+    }
+
+    /// Says why a key or a press that would have changed the setting did
+    /// nothing.
+    pub fn say_held_back(&mut self) {
+        self.message = Some(Message {
+            error: false,
+            text: FROM_A_LINK.to_owned(),
+            key: self.selected,
+        });
     }
 
     /// Selects `key`'s row and closes what was open on another, so that the
@@ -1429,11 +1654,19 @@ impl EditorState {
     }
 }
 
+/// Said where a key or a click might have been meant for something else than
+/// the setting that a link opened.
+const FROM_A_LINK: &str = "A link opened this setting. Press again to change it";
+
 /// Said about a second change to a room's settings while the first is out.
 pub const STILL_SAVING: &str = "The last change is still being saved";
 
-/// The heading of the `Experimental` modules' settings.
-pub const EXPERIMENTAL: &str = "Experimental";
+/// The heading of the `Experimental` modules' settings (D651).
+pub const LABS: &str = "Labs";
+
+/// The name of the section under it, and the prefix of the core's own group
+/// of experiments.
+const LABS_SECTION: &str = "labs";
 
 /// The note on a setting read when an account's client is built.
 pub const NEXT_START: &str = "Takes effect at the account's next start";
@@ -1450,6 +1683,7 @@ pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when Kyubi is 
 /// until then.
 const AT_LAUNCH: &[&str] = &[
     "network.direct.ipv4_only",
+    "network.key_exchange",
     "encryption.send_to",
     "encryption.receive_from",
     "encryption.backup_download",
@@ -1467,6 +1701,9 @@ pub enum EditorAction {
     Step(Step),
     /// Select the row of a key.
     Select(String),
+    /// Select the row of a key for a link that names it (D710), and end a
+    /// search that hides it.
+    Show(String),
     /// Move to another section's first row.
     Section(Step),
     /// Select the first row of this section.
@@ -1494,6 +1731,26 @@ pub enum EditorAction {
     ClearSearch,
 }
 
+impl EditorAction {
+    /// What the action is to the guard of a setting that a link opened, or
+    /// nothing for the link itself.
+    fn input(&self) -> Option<LinkInput> {
+        match self {
+            Self::Show(_) => None,
+            Self::Step(_)
+            | Self::Section(_)
+            | Self::Cancel
+            | Self::FocusSearch
+            | Self::LeaveSearch
+            | Self::ClearSearch => Some(LinkInput::Choose),
+            // A press names what it is on: a setting, a section, or a
+            // setting's control and value.
+            Self::Select(_) | Self::SelectSection(_) | Self::Set { .. } => Some(LinkInput::Click),
+            Self::Edit | Self::Apply | Self::Reset => Some(LinkInput::Key),
+        }
+    }
+}
+
 /// A change to a room's or a space's own settings, for its account to make
 /// ([`EditorState::answered`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -1516,21 +1773,22 @@ pub struct Outcome {
 }
 
 /// What a value of `shape` is typed as, for a text that does not fit.
-fn expected(shape: &Shape) -> String {
+pub(crate) fn expected(shape: &Shape) -> String {
     match shape {
         Shape::Toggle => "Expected true or false".to_owned(),
         Shape::Choice(choices) => {
             let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
             format!("Expected one of {}", values.join(", "))
         }
-        Shape::Number {
-            min: Some(min),
-            max: Some(max),
-        } => format!("Expected a whole number from {min} to {max}"),
-        Shape::Number { min: Some(min), .. } => {
-            format!("Expected a whole number of {min} or more")
+        Shape::Number { min, max, auto } => {
+            let number = match (min, max) {
+                (Some(min), Some(max)) => format!("a whole number from {min} to {max}"),
+                (Some(min), None) => format!("a whole number of {min} or more"),
+                _ => "a whole number".to_owned(),
+            };
+            let or = if *auto { ", or auto" } else { "" };
+            format!("Expected {number}{or}")
         }
-        Shape::Number { .. } => "Expected a whole number".to_owned(),
         Shape::Text => "The text does not fit this setting".to_owned(),
         Shape::Set(choices) => {
             let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
@@ -1540,6 +1798,13 @@ fn expected(shape: &Shape) -> String {
             )
         }
         Shape::Words => "Expected words with commas between them".to_owned(),
+        Shape::Table(choices) => {
+            let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
+            format!(
+                "Expected `name = value` with commas between them, where a value is one of {}",
+                values.join(", ")
+            )
+        }
         Shape::Json => "Expected JSON that fits this setting".to_owned(),
     }
 }
@@ -1555,6 +1820,16 @@ pub fn act(
     window: &mut Window,
     cx: &mut App,
 ) -> Outcome {
+    if !action.input().is_none_or(|input| state.admits(input, cx)) {
+        // The second click of a double click on a row says nothing.
+        if !matches!(
+            action,
+            EditorAction::Select(_) | EditorAction::SelectSection(_)
+        ) {
+            state.say_held_back();
+        }
+        return Outcome::default();
+    }
     let query = state.query(cx);
     let Some(settings) = cx.try_global::<SettingsGlobal>().map(|g| &g.0) else {
         state.fail(None, "No settings store in this window");
@@ -1582,12 +1857,28 @@ pub fn act(
     match action {
         EditorAction::Step(step) => match (state.mode, row.map(|r| &r.facts.shape)) {
             (Mode::Choices(at), Some(Shape::Choice(choices))) => {
-                state.mode = Mode::Choices(move_in(Some(at), choices.len(), step).unwrap_or(0));
+                let count = fitting(choices, state.sought()).len();
+                state.mode = Mode::Choices(move_in(Some(at), count, step).unwrap_or(0));
+                if state.finding() {
+                    return in_field;
+                }
             }
             _ => state.select(key_at(move_in(place, view.rows.len(), step))),
         },
         EditorAction::Select(key) => match view.order.iter().find(|k| **k == key) {
             Some(key) => state.select(Some(key)),
+            None => state.fail(None, "No setting has this key"),
+        },
+        EditorAction::Show(key) => match view.order.iter().find(|k| **k == key) {
+            Some(key) => {
+                if view.rows.iter().all(|row| row.key != *key) {
+                    state
+                        .search
+                        .update(cx, |search, cx| search.set_value("", window, cx));
+                }
+                state.select(Some(key));
+                state.guard = Some(LinkGuard::opened(state.clock(cx)));
+            }
             None => state.fail(None, "No setting has this key"),
         },
         EditorAction::Section(step) => {
@@ -1630,14 +1921,33 @@ pub fn act(
                         .iter()
                         .position(|c| Some(c.value.as_str()) == row.current.as_str());
                     state.mode = Mode::Choices(now.unwrap_or(0));
+                    state.finding = choices.len() > SHORT;
+                    state.sought.clear();
+                    if state.finding {
+                        state.input.update(cx, |input, cx| {
+                            input.set_placeholder("Type to find one", window, cx);
+                            input.set_value("", window, cx);
+                            input.focus(window, cx);
+                        });
+                        return in_field;
+                    }
                 }
                 shape => {
-                    let text = shape.edit_text(&row.current);
+                    let table = matches!(shape, Shape::Table(_));
+                    let text = if table {
+                        shape.edit_text(&Value::Object(row.own_entries()))
+                    } else {
+                        shape.edit_text(&row.current)
+                    };
                     state.mode = Mode::Field;
                     state.opened += 1;
                     state.input.update(cx, |input, cx| {
+                        input.set_placeholder("", window, cx);
                         input.set_value(text, window, cx);
-                        input.select_all(window, cx);
+                        // A table is added to, not typed anew.
+                        if !table {
+                            input.select_all(window, cx);
+                        }
                         input.focus(window, cx);
                     });
                     return in_field;
@@ -1650,9 +1960,10 @@ pub fn act(
             };
             let text = match (state.mode, &row.facts.shape) {
                 (Mode::Field, _) => state.input.read(cx).value().to_string(),
-                (Mode::Choices(at), Shape::Choice(choices)) => match choices.get(at) {
-                    Some(choice) => choice.value.clone(),
-                    None => return Outcome::default(),
+                (Mode::Choices(at), Shape::Choice(_)) => match row.choice(state.sought(), at) {
+                    Some(value) => value,
+                    // Nothing fits what is typed, so the list stays open.
+                    None => return in_field,
                 },
                 _ => return Outcome::default(),
             };
@@ -1956,6 +2267,37 @@ mod tests {
         assert_eq!(row(&view, "composer.send_key").origin, "default");
     }
 
+    /// A value in the file's block for this system is the file's own: the row
+    /// shows it, names the block and offers to reset it. One in another
+    /// system's block changes nothing here (D530).
+    #[test]
+    fn rows_show_the_block_for_this_system() {
+        use kyubi_core::keys::System;
+        let text = "{ \"composer.send_key\": \"enter\", \
+            \"[os=linux]\": { \"composer.send_key\": \"ctrl-enter\" }, \
+            \"[os=macos]\": { \"timeline.show_membership_events\": false } }";
+        let dir = config("systems", &[("profiles/default/settings.jsonc", text)]);
+        let mut settings = load(&dir);
+        let subject = window();
+        let shown = |settings: &Settings| {
+            let view = shown_in(settings, &subject, 1, "");
+            let send = row(&view, "composer.send_key");
+            let events = row(&view, "timeline.show_membership_events");
+            [send, events].map(|r| (r.value.clone(), r.origin.clone(), r.reset_in))
+        };
+        settings.set_system(System::Linux);
+        let [send, events] = shown(&settings);
+        assert_eq!(send.0, "\"ctrl-enter\"");
+        assert_eq!(send.1, "[os=linux] in profile:default");
+        assert_eq!(send.2, Some(1), "it can be reset here");
+        assert_eq!((events.1.as_str(), events.2), ("default", None));
+        settings.set_system(System::MacOs);
+        let [send, events] = shown(&settings);
+        assert_eq!(send.0, "\"enter\"");
+        assert_eq!(send.1, "profile:default");
+        assert_eq!(events.1, "[os=macos] in profile:default");
+    }
+
     /// The rows follow the registry; each shows its value, its origin, the
     /// indicators and where a change goes.
     #[test]
@@ -2174,8 +2516,8 @@ mod tests {
         let settings = load(&dir);
         let listed = |target, query| keys(&shown_in(&settings, &window(), target, query));
         let all = listed(1, "");
-        let receipts = listed(1, "  RECEIPTS\u{a0}public ");
-        assert_eq!(receipts, ["privacy.receipts.public"]);
+        let receipts = listed(1, "  RECEIPTS\u{a0}send ");
+        assert_eq!(receipts, ["composer.read_only", "privacy.receipts.send"]);
         assert_eq!(listed(1, "@id:log.filter"), ["log.filter"]);
         assert_eq!(listed(0, "@modified"), ["composer.send_key"]);
         assert_eq!(listed(1, "@modified"), Vec::<&str>::new());
@@ -2277,6 +2619,7 @@ mod tests {
                 "encryption.receive_from",
                 "encryption.send_to",
                 "network.direct.ipv4_only",
+                "network.key_exchange",
             ]
         );
         assert_eq!(keys(|r| r.off_at_launch), ["network.require_tor"]);
@@ -2288,13 +2631,13 @@ mod tests {
     /// when an account's client is built says so; and a module whose gate is
     /// closed for the account is inactive here. The test binary links one
     /// module, `kyubi_test` (`features::tests`), whose flag is
-    /// `features.kyubi_test`.
+    /// `labs.kyubi_test`.
     #[test]
     fn module_settings_are_grouped_and_noted() {
         let dir = config("modules", &[]);
         let settings = load(&dir);
         let subject = account();
-        let flag = "features.kyubi_test";
+        let flag = "labs.kyubi_test";
 
         let plain = shown_in(&settings, &subject, 2, "");
         let module = row(&plain, flag);
@@ -2305,10 +2648,14 @@ mod tests {
             experimental: vec!["kyubi_test"],
             next_start: vec![flag],
             inactive: vec!["kyubi_test"],
+            browsers: Vec::new(),
+            said: vec![(flag, "What the system did")],
         };
         let noted = view(&settings, &subject, 2, "", &notes).expect("the view");
         let module = row(&noted, flag);
         assert!(module.experimental && module.next_start && module.inactive_here);
+        assert_eq!(module.said, Some("What the system did"));
+        assert_eq!(noted.rows.iter().filter(|r| r.said.is_some()).count(), 1);
         // Only the module's own settings are marked.
         assert!(
             noted
@@ -2325,7 +2672,7 @@ mod tests {
             .expect("an experimental row");
         assert!(noted.rows[first..].iter().all(|r| r.experimental));
         assert!(first > 0, "the core's settings come first");
-        assert_eq!(noted.sections().last().map(|s| s.title), Some(EXPERIMENTAL));
+        assert_eq!(noted.sections().last().map(|s| s.title), Some(LABS));
         // The same order is the one selection moves through.
         let keys: Vec<&str> = ordered(&settings, &notes).iter().map(|m| m.key).collect();
         let shown: Vec<&str> = noted.rows.iter().map(|r| r.key).collect();

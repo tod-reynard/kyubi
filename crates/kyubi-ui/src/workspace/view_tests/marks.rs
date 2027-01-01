@@ -11,11 +11,12 @@ use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext,
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Region, Side, Visibility};
 use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::thread_rules::{RoomBadge, Subscription, UnreadCounts};
+use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadInfo, ThreadKey};
-use kyubi_settings::groups::FocusBorder;
+use kyubi_settings::groups::FocusMark;
 
-use super::super::{Workspace, node_name};
+use super::super::{Workspace, labels, node_name};
 use super::click;
 use super::navigator::{browsing, hearing};
 use crate::actions;
@@ -76,9 +77,9 @@ fn a_dock_s_button_shows_and_hides_it_at_any_width(cx: &mut TestAppContext) {
     assert!(gave_way, "a window was too small for the dock");
 }
 
-/// `dim` lays a veil over the panels beside the focused one, and over none
-/// while the focus is in a dock; `off` draws nothing. A high-contrast theme
-/// has a frame for `dim`, and no veil (D493).
+/// `dim` lays a veil over the panels beside the focused one, and over every
+/// one while the focus is in a dock, a lone one too; `off` draws nothing. A
+/// high-contrast theme changes none of it (D493, D414).
 #[gpui::test]
 fn the_other_panels_are_dimmed(cx: &mut TestAppContext) {
     let (handle, _) = hearing();
@@ -86,16 +87,15 @@ fn the_other_panels_are_dimmed(cx: &mut TestAppContext) {
     open(&workspace, cx, 1, OpenKind::Target);
     let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
     open(&workspace, cx, 2, beside);
-    let veils = |cx: &mut VisualTestContext, border: FocusBorder, high: bool| {
+    let veils = |cx: &mut VisualTestContext, border: FocusMark, high: bool| {
         let (focus, groups) = workspace.update(cx, |ws, cx| {
-            ws.focus_border = border;
+            ws.focus_mark = border;
             ws.tokens.high_contrast = high;
             cx.notify();
             let centre = ws.layout.reading_order(Region::Centre);
             (ws.layout.focus(), centre)
         });
         draw(cx);
-        assert_eq!(groups.len(), 2, "the centre is split");
         let mut veiled = |id| drawn(cx, format!("group-{}-veil", node_name(id)));
         let veiled: Vec<_> = groups.iter().copied().filter(|id| veiled(*id)).collect();
         assert!(!veiled.contains(&focus), "never the focused one");
@@ -104,16 +104,39 @@ fn the_other_panels_are_dimmed(cx: &mut TestAppContext) {
         });
         (veiled.len(), framed)
     };
-    assert_eq!(veils(cx, FocusBorder::Dim, false), (1, false));
-    assert_eq!(veils(cx, FocusBorder::Dim, true), (0, true));
-    assert_eq!(veils(cx, FocusBorder::Off, false), (0, false));
-    assert_eq!(veils(cx, FocusBorder::Off, true), (0, false));
-    assert_eq!(veils(cx, FocusBorder::Accent, false), (0, true));
+    assert_eq!(veils(cx, FocusMark::Dim, false), (1, false));
+    assert_eq!(veils(cx, FocusMark::Dim, true), (1, false));
+    assert_eq!(veils(cx, FocusMark::Off, false), (0, false));
+    assert_eq!(veils(cx, FocusMark::Off, true), (0, false));
+    assert_eq!(veils(cx, FocusMark::Accent, false), (0, true));
     cx.dispatch_action(actions::FocusDock {
         side: actions::Side::Left,
     });
     draw(cx);
-    assert_eq!(veils(cx, FocusBorder::Dim, false), (0, false));
+    assert_eq!(veils(cx, FocusMark::Dim, false), (2, false));
+    assert_eq!(veils(cx, FocusMark::Off, false), (0, false));
+}
+
+/// The one panel of a centre that is not split is dimmed while the focus is
+/// in a dock, and not once it has the focus.
+#[gpui::test]
+fn a_lone_panel_is_dimmed_from_a_dock(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    open(&workspace, cx, 1, OpenKind::Target);
+    let group = workspace.update(cx, |ws, cx| {
+        ws.focus_mark = FocusMark::Dim;
+        cx.notify();
+        ws.layout.focus()
+    });
+    let veil = format!("group-{}-veil", node_name(group));
+    draw(cx);
+    assert!(!drawn(cx, veil.clone()), "the focused one");
+    cx.dispatch_action(actions::FocusDock {
+        side: actions::Side::Left,
+    });
+    draw(cx);
+    assert!(drawn(cx, veil), "the focus is in the navigator");
 }
 
 /// A press on a veiled panel reaches what is under the veil.
@@ -126,7 +149,7 @@ fn a_dimmed_panel_takes_the_press(cx: &mut TestAppContext) {
     let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
     open(&workspace, cx, 2, beside);
     workspace.update(cx, |ws, cx| {
-        ws.focus_border = FocusBorder::Dim;
+        ws.focus_mark = FocusMark::Dim;
         cx.notify();
     });
     draw(cx);
@@ -385,7 +408,7 @@ fn on_tab(
         let panel = panels.into_iter().find(|p| p.raw() == panel);
         ws.panel_marks(panel.expect("the panel"))
     });
-    (shown, (marks.unread, marks.mentions))
+    (shown, (marks.unread, marks.count))
 }
 
 /// A room's tab has the dot or the number of its row in the room list, by
@@ -411,10 +434,10 @@ fn a_tab_says_what_is_unread_in_its_room(cx: &mut TestAppContext) {
     for (counts, level, wanted) in [
         ((0, 0), Level::Mentions, none),
         ((3, 0), Level::Mentions, dot),
-        ((3, 0), Level::All, dot),
+        ((3, 0), Level::All, ((false, true), (true, 3))),
         ((3, 0), Level::Quiet, none),
         ((3, 2), Level::Quiet, ((false, true), (true, 2))),
-        ((3, 2), Level::All, ((false, true), (true, 2))),
+        ((3, 2), Level::All, ((false, true), (true, 3))),
         ((3, 2), Level::Mute, none),
     ] {
         for (room, tab, other) in [(1, one, two), (2, two, one)] {
@@ -424,6 +447,74 @@ fn a_tab_says_what_is_unread_in_its_room(cx: &mut TestAppContext) {
             assert_eq!(on_tab(&workspace, cx, about), none, "about the room");
             unread(&workspace, cx, room, (0, 0), level);
         }
+    }
+}
+
+/// Pings of everyone count on a room's tab, a thread's and a row of the room
+/// list only where they are mentions (NL-11); the room keeps its dot.
+#[gpui::test]
+fn pings_of_everyone_count_as_the_setting_says(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    open(&workspace, cx, 1, OpenKind::Target);
+    let (room, thread) = (RoomKey(1), ThreadKey(7));
+    let (tab, in_thread) = workspace.update_in(cx, |ws, window, cx| {
+        let from = ws.layout.focused_panel();
+        ws.open_thread(from, 0, room, thread, window, cx);
+        (from.raw(), ws.layout.focused_panel().raw())
+    });
+    join_first(&workspace, cx);
+    unread(&workspace, cx, 1, (5, 3), Level::Mentions);
+    let tell = |cx: &mut VisualTestContext, pings: u64, ordinary: bool| {
+        workspace.update(cx, |ws, cx| {
+            let entries = &mut ws.accounts[0].rooms;
+            let at = entries.iter().position(|e| e.room == room).expect("listed");
+            let mut entry = entries[at].clone();
+            entry.everyone = pings;
+            entries.set(at, entry);
+            let info = ThreadInfo {
+                subscription: Subscription::Subscribed,
+                participated: true,
+                mentioned: true,
+                counts: kyubi_matrix::account::threads::Counts {
+                    unread: UnreadCounts {
+                        messages: 5,
+                        notifications: 5,
+                        mentions: 3,
+                    },
+                    everyone: pings,
+                },
+            };
+            let root = None;
+            let told = ThreadEvent::Info {
+                room,
+                thread,
+                root,
+                info,
+            };
+            ws.threads.apply(0, told);
+            let rooms = ordinary.then_some(room).into_iter().collect();
+            ws.account_event(0, AccountEvent::RoomMentions(rooms), cx);
+        });
+        draw(cx);
+    };
+    let number = |n| ((false, true), (true, n));
+    let dot = ((true, false), (true, 0));
+    for (pings, ordinary, wanted) in [
+        (2, false, number(3)),
+        (2, true, number(1)),
+        (3, true, dot),
+        (3, false, number(3)),
+    ] {
+        tell(cx, pings, ordinary);
+        assert_eq!(on_tab(&workspace, cx, tab), wanted, "{pings} {ordinary}");
+        assert_eq!(on_tab(&workspace, cx, in_thread), wanted, "the thread");
+        let row = workspace.read_with(cx, |ws, _| {
+            let model = &ws.accounts[0];
+            let entry = model.rooms.iter().find(|e| e.room == room);
+            labels::entry_badge(model, entry.expect("listed")).mentions
+        });
+        assert_eq!(row, wanted.1.1, "the room list");
     }
 }
 
@@ -454,10 +545,13 @@ fn a_thread_s_tab_has_the_marks_of_the_thread(cx: &mut TestAppContext) {
                 subscription: Subscription::Unavailable,
                 participated,
                 mentioned: mentions > 0,
-                counts: UnreadCounts {
-                    messages: 2,
-                    notifications: 2,
-                    mentions,
+                counts: kyubi_matrix::account::threads::Counts {
+                    unread: UnreadCounts {
+                        messages: 2,
+                        notifications: 2,
+                        mentions,
+                    },
+                    everyone: 0,
                 },
             };
             let root = None;

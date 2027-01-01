@@ -171,7 +171,7 @@ pub(super) fn empties(cx: &mut VisualTestContext, view: &str, field: &str, has_s
 }
 
 /// Opens account 1's verification from its row in the account manager.
-fn verify(cx: &mut VisualTestContext) {
+pub(super) fn verify(cx: &mut VisualTestContext) {
     choose(cx, "accounts");
     let row = drawn(cx, "kyubi.panel.account_manager.", ".entry.1");
     right_click(cx, row);
@@ -283,7 +283,7 @@ fn a_click_elsewhere_does_not_end_setting_up_recovery(cx: &mut TestAppContext) {
 fn a_click_elsewhere_does_not_end_asking_a_person(cx: &mut TestAppContext) {
     let (workspace, cx) = rooms(cx);
     workspace.update_in(cx, |ws, window, cx| {
-        ws.ask_to_verify(0, UserKey(42), window, cx);
+        ws.ask_to_verify(0, UserKey(42), None, window, cx);
     });
     cx.run_until_parked();
     outlives_a_click(&workspace, cx);

@@ -24,6 +24,8 @@ use kyubi_core::layout::PanelId;
 use kyubi_core::vim;
 use kyubi_matrix::account::room_settings::LookupFor;
 
+use super::button_form::ButtonForm;
+use super::poll_dialog::PollDraft;
 use super::questions::Answer;
 use super::{PanelKind, Workspace};
 use crate::accounts::{Reader, Text, paste};
@@ -80,7 +82,7 @@ impl Workspace {
     /// Where it holds what it held before, a field may have taken the action
     /// and written nothing (a cut with nothing selected, a masked field), so
     /// the text is noted again only if it is what a field had selected
-    /// ([`Self::selects`]). The window's text selection, copied instead, has
+    /// ([`Self::field_gives`]). The window's text selection, copied instead, has
     /// a note of its own that says whose it is.
     pub(super) fn field_copies(
         &self,
@@ -93,7 +95,7 @@ impl Workspace {
         let from = self.panel_account(panel).and_then(|a| self.origin(a));
         let again = before
             .as_ref()
-            .is_some_and(|text| self.selects(panel, text, cut, window, cx));
+            .is_some_and(|text| self.field_gives(panel, text, cut, window, cx));
         // Runs once the field has handled the action.
         cx.defer(move |cx| {
             if paste_check::noted(cx) != noted {
@@ -109,7 +111,14 @@ impl Workspace {
     /// or a `cut`: it is what is selected there, and neither masked nor, for a
     /// cut, only to be read. It knows the fields whose text is written to be
     /// sent and the one a message's text is read in, and not the filters.
-    fn selects(&self, panel: PanelId, text: &str, cut: bool, window: &Window, cx: &App) -> bool {
+    fn field_gives(
+        &self,
+        panel: PanelId,
+        text: &str,
+        cut: bool,
+        window: &Window,
+        cx: &App,
+    ) -> bool {
         macro_rules! gives {
             ($field:expr) => {{
                 let field = $field.read(cx);
@@ -121,13 +130,14 @@ impl Workspace {
         let p = panel.raw();
         let acting = self.acting.question(p);
         let poll = self.poll_dialogs.dialogs.get(&p);
+        let form = self.buttons.forms.get(&p);
+        let knock = self.knocking.question(p);
         let (report, invite) = (self.reason_input(p), self.invite_input(p));
         let why = self.invite_reason(p);
         let lines = [
             acting.map(|asked| &asked.reason),
             acting.map(|asked| &asked.level),
-            poll.map(|poll| &poll.question),
-            poll.map(|poll| &poll.answer),
+            knock.map(|asked| &asked.reason),
             self.shown_reason(panel),
             report.as_ref(),
             invite.as_ref(),
@@ -141,7 +151,10 @@ impl Workspace {
             review.map(|review| &review.caption),
             self.text_dialogs.field(p).filter(|_| !cut),
         ];
-        lines.into_iter().flatten().any(|field| gives!(field))
+        let rows = poll.into_iter().flat_map(PollDraft::inputs);
+        let values = form.into_iter().flat_map(ButtonForm::inputs);
+        let lines = lines.into_iter().flatten().chain(rows).chain(values);
+        lines.into_iter().any(|field| gives!(field))
             || areas.into_iter().flatten().any(|field| gives!(field))
     }
 

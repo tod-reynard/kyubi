@@ -59,10 +59,10 @@ pub(super) open spec fn spec_spot_ok(
     &&& match spot.place {
         Place::Nothing => true,
         Place::Flag { start } => from <= start < text.len() && text[start as int] == b'-',
-        Place::Argument { start } => from <= start < text.len() && spec_is_argument(
+        Place::Argument { start } => from <= start < text.len() && (spec_is_argument(
             table.arguments,
             text[start as int],
-        ),
+        ) || table.arguments is People && text[start as int] == b'*' && start + 1 == text.len()),
         Place::Value { flag, start } => from < start <= text.len() && flag < table.flags.len() && !(
         table.flags[flag as int].takes is Nothing),
         Place::Between { argument } => argument ==> !(table.arguments is None),

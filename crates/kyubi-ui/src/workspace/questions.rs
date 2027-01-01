@@ -12,12 +12,14 @@
 use std::collections::HashMap;
 
 use super::Workspace;
+use super::key_tip::ButtonLook as _;
 use super::navigator_view::id_wrap;
+use super::tick::{tick_box, whole};
 use super::timeline_view::click_all;
 use crate::a11y::{Pressable as _, shortcut};
 use crate::accounts::{self, AccountModel, Text};
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Div, InteractiveElement as _, IntoElement as _,
@@ -48,10 +50,13 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::account_page::actions as account;
     use super::acting::actions as acting;
     use super::attachment_review::actions as review;
+    use super::button_form::actions as form;
     use super::connection_form::actions as connection;
     use super::deed_dialog::actions as deed;
+    use super::deleting::actions as deleting;
     use super::devices_sheet::actions as devices;
     use super::invites::actions as invite;
+    use super::knocking::actions::question as knock;
     use super::link_opener::actions as link;
     use super::manage::actions as manage;
     use super::members::actions as members;
@@ -61,41 +66,64 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::removal::removal_actions as removal;
     use super::reporting::actions as report;
     use super::room_commands::actions as rooms;
-    use accounts::{paste, pooled_row, send_as};
+    use super::search::actions as search;
+    use super::several::actions as several;
+    use super::share_ahead::actions as ahead;
+    use super::share_history::actions as share;
+    use accounts::{long_message, paste, pooled_row, send_as};
     vec![
+        Box::new(several::Discard),
+        Box::new(several::Review),
+        Box::new(several::Make),
+        Box::new(several::Back),
         Box::new(pooled_row::Continue),
         Box::new(pooled_row::OpenInDecrypter),
         Box::new(pooled_row::Cancel),
         Box::new(send_as::Confirm),
         Box::new(send_as::Cancel),
+        Box::new(long_message::SendAsFile),
+        Box::new(long_message::SendAsMessage),
+        Box::new(long_message::ToggleRemember),
         Box::new(paste::Confirm),
         Box::new(paste::Cancel),
         Box::new(members::StartDm),
         Box::new(members::CancelStartDm),
         Box::new(person::StartChat),
         Box::new(person::CancelChat),
+        Box::new(person::BlockHere),
+        Box::new(person::BlockForAll),
+        Box::new(person::BlockForOthers),
+        Box::new(person::CancelBlock),
         Box::new(leave::Confirm),
         Box::new(leave::Cancel),
         Box::new(rooms::Confirm),
         Box::new(rooms::Cancel),
+        Box::new(deleting::Confirm),
+        Box::new(deleting::Cancel),
+        Box::new(deleting::StopReading),
+        Box::new(super::tasks::actions::TogglePause::default()),
+        Box::new(super::tasks::actions::ToBackground),
         Box::new(link::Confirm),
         Box::new(link::Copy),
         Box::new(link::Cancel),
+        Box::new(super::room_preview::actions::Open),
         Box::new(report::Send),
         Box::new(report::Cancel),
         Box::new(invite::Send),
         Box::new(invite::Cancel),
-        Box::new(poll::Next),
-        Box::new(poll::AddAnswer),
-        Box::new(poll::RemoveAnswer),
-        Box::new(poll::ToggleDisclosed),
-        Box::new(poll::MoreSelections),
-        Box::new(poll::FewerSelections),
+        Box::new(form::Send),
+        Box::new(form::Cancel),
+        Box::new(poll::Discard),
         Box::new(poll::Send),
         Box::new(poll::Cancel),
-        Box::new(review::ToggleKeepName),
+        Box::new(review::NameByType),
+        Box::new(review::NameRandom),
+        Box::new(review::NameHash),
+        Box::new(review::NameOriginal),
+        Box::new(review::NextName),
         Box::new(review::ToggleOriginalQuality),
         Box::new(review::ConfirmFindings),
+        Box::new(review::ToggleReplyBell),
         Box::new(review::Send),
         Box::new(review::Cancel),
         Box::new(removal::SetUpRecoveryFirst),
@@ -109,6 +137,9 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(account::Connection::default()),
         Box::new(account::NewTorCircuit::default()),
         Box::new(account::ConnectAsBefore::default()),
+        Box::new(account::Pause::default()),
+        Box::new(account::Resume::default()),
+        Box::new(super::add_account::actions::Restart),
         Box::new(account::Devices::default()),
         Box::new(account::Deactivate),
         Box::new(crate::actions::profile::MoveAccount::default()),
@@ -134,27 +165,38 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(rename::Generate),
         Box::new(rename::SendAnyway),
         Box::new(rename::Submit),
+        Box::new(rename::RemoveName),
+        Box::new(rename::ConfirmRemoval),
         Box::new(rename::Cancel),
         Box::new(acting::Confirm),
         Box::new(acting::WithoutHistory),
+        Box::new(ahead::ShowRooms),
         Box::new(acting::Cancel),
+        Box::new(knock::Confirm),
+        Box::new(knock::Cancel),
+        Box::new(share::Confirm),
+        Box::new(share::ShareMissing),
+        Box::new(share::KeepMissing),
+        Box::new(share::Cancel),
         Box::new(manage::Save),
         Box::new(manage::Discard),
         Box::new(manage::Confirm),
         Box::new(manage::Cancel),
+        Box::new(search::StartFetching),
+        Box::new(search::NextDepth),
     ]
 }
 
 /// A press on a button beside a field leaves the keys in the field, so the
 /// user goes on typing after it.
-fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+pub(super) fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
     window.prevent_default();
 }
 
 /// What a press of panel `p`'s button does: `action`, on that panel. A
 /// panel that has the focus is not activated, which would take the keys
 /// from its field.
-fn press(
+pub(super) fn press(
     p: u64,
     keyed: bool,
     action: Box<dyn Action>,
@@ -177,6 +219,9 @@ pub(super) struct Answer {
     text: Text,
     /// Whether it is the one that carries on.
     strong: bool,
+    /// Whether it is drawn faint: something is missing yet, and pressing
+    /// it says what (D1050).
+    faint: bool,
     action: Box<dyn Action>,
 }
 
@@ -200,8 +245,14 @@ impl Answer {
             name,
             text: text.into(),
             strong: true,
+            faint: false,
             action: Box::new(action),
         }
+    }
+
+    /// The answer, drawn faint while something is missing for it.
+    pub(super) fn faint(self, faint: bool) -> Self {
+        Self { faint, ..self }
     }
 
     /// Any other answer.
@@ -225,6 +276,7 @@ impl Answer {
             name,
             text: text.to_owned().into(),
             strong,
+            faint: false,
             action: module_action(action, cx)?,
         })
     }
@@ -241,15 +293,23 @@ impl Workspace {
     fn asks(&self, panel: u64) -> bool {
         self.dialog_open(panel)
             || self.browser_of(self.layout.focused_panel()).is_some()
-            || self.timeline_ui.get(&panel).is_some_and(|ui| {
-                ui.confirm.is_some() || ui.send_confirm.is_some() || ui.link.is_some()
-            })
-            || self.thread_send_confirming(panel)
+            || self.asks_below_messages(panel)
             || self.paste_asking(self.layout.focused_panel())
             || self.member_chat_asking(panel)
             || self.person_chat_asking(panel)
+            || self.person_block_asking(panel)
             || self.focused_manager().is_some()
             || self.manage.panel(panel).is_some()
+            || self.search_asks_depth(panel)
+    }
+
+    /// Whether a question about a link or a send stands under panel
+    /// `panel`'s messages.
+    pub(super) fn asks_below_messages(&self, panel: u64) -> bool {
+        self.timeline_ui.get(&panel).is_some_and(|ui| {
+            ui.confirm.is_some() || ui.send_confirm.is_some() || ui.link.is_some()
+        }) || self.thread_send_confirming(panel)
+            || self.several_focused().is_some()
     }
 
     /// The keys of the focused panel's answers, read where the focus is in
@@ -286,9 +346,9 @@ impl Workspace {
             .accessibility_id(id.to_owned())
             .my(scaled(6.))
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.overlay)
             .flex()
@@ -313,20 +373,23 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The question before a message goes out as `model`'s account.
+    /// The question before a message goes out as `model`'s account; `bot` is
+    /// the user ID of the bot it names, where it does (D92).
     pub(super) fn ask_send(
         &self,
         p: u64,
         id: &str,
         text: Text,
         model: &AccountModel,
+        bot: Option<&str>,
     ) -> AnyElement {
         let send = Text::new(|reader| format!("Send as {}", model.name(reader)));
         let answers = vec![
             Answer::strong("send", send, accounts::send_as::Confirm),
             Answer::cancel(accounts::send_as::Cancel),
         ];
-        self.ask(p, id, text, answers, model.drawn_id().as_slice())
+        let ids: Vec<&str> = model.drawn_id().into_iter().chain(bot).collect();
+        self.ask(p, id, text, answers, &ids)
     }
 
     /// The buttons of question `id`, in panel `p`. `ids` are the
@@ -378,20 +441,11 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .px(scaled(12.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(if answer.strong { t.accent } else { t.divider })
-            .bg(t.surface_raised)
-            .hover(move |d| {
-                if answer.strong {
-                    d.bg(t.hover)
-                } else {
-                    d.bg(t.hover).border_color(t.border)
-                }
-            })
-            .text_size(scaled(12.5))
-            .when(answer.strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+            // Filled only once pressing it carries on.
+            .button_look(t, answer.strong && !answer.faint)
+            .when(answer.faint, |d| d.text_color(t.text_disabled))
             .child(id_wrap(&answer.text.drawn, ids, &name).min_w_0())
             .children(keys.map(|keys| self.key_cap(&keys)))
             .into_any_element()
@@ -431,20 +485,14 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The square of a box that is ticked or not, as the settings draw it.
+    /// The check mark in a box that is ticked.
+    pub(super) fn check_mark(t: &crate::theme::Tokens) -> gpui::Svg {
+        icon(Icon::Check, 11.).text_color(t.on_accent)
+    }
+
+    /// The box of a line that is ticked or not.
     pub(super) fn tick_mark(&self, on: bool) -> Div {
-        let t = &self.tokens;
-        div()
-            .flex_none()
-            .size(scaled(15.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(4.))
-            .border_1()
-            .border_color(if on { t.link } else { t.border })
-            .bg(if on { t.link } else { t.background })
-            .children(on.then(|| icon(Icon::Check, 11.).text_color(t.background)))
+        tick_box(&self.tokens, whole(on), false)
     }
 
     /// Text of a question that explains, smaller and fainter.
@@ -454,6 +502,63 @@ impl Workspace {
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
             .child(text.into())
+    }
+
+    /// One of the choices of question `id`, of which one holds. `note` says
+    /// more of it, and `keys` is the action whose key picks it now.
+    pub(super) fn choice(
+        &self,
+        p: u64,
+        id: String,
+        (label, note): (&'static str, &'static str),
+        on: bool,
+        action: impl Action,
+        keys: Option<&dyn Action>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let keyed = self.layout.focused_panel().raw() == p;
+        let keys = keys
+            .filter(|_| keyed)
+            .and_then(|action| self.frame_keys.answer(action.name()));
+        let mark = div()
+            .flex_none()
+            .mt(scaled(2.))
+            .size(scaled(14.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border(OUTLINE)
+            .border_color(if on { t.link } else { t.border })
+            .children(on.then(|| div().size(scaled(6.)).rounded_full().bg(t.link)));
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::RadioButton)
+            .aria_label(label)
+            .aria_toggled(on.into())
+            .debug_selector(|| id.clone())
+            .on_mouse_down(MouseButton::Left, keep_focus)
+            .pressable(id, press(p, keyed, Box::new(action)))
+            .cursor_pointer()
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap(scaled(8.))
+            .px(scaled(6.))
+            .py(spaced(3.))
+            .rounded(RADIUS_CONTROL)
+            .hover(|d| d.bg(t.hover))
+            .text_size(scaled(12.5))
+            .child(mark)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(label)
+                    .children((!note.is_empty()).then(|| self.question_note(note))),
+            )
+            .children(keys.map(|keys| self.key_cap(&keys)))
+            .into_any_element()
     }
 }
 

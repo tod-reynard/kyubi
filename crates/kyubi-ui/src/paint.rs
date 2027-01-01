@@ -74,7 +74,7 @@ mod checks {
     use std::collections::HashMap;
     use std::fmt;
 
-    use gpui::{Bounds, Pixels, Quad, ScaledPixels, VisualTestContext};
+    use gpui::{Bounds, Pixels, Point, Quad, ScaledPixels, VisualTestContext};
 
     use super::{NOTING, OVERLAYS};
 
@@ -411,6 +411,45 @@ mod checks {
                 window.scale_factor(),
             )
         })
+    }
+
+    /// Whether `at`, in scaled pixels, is on the fill of `quad` and whether
+    /// it is on its border, round corners and all, inside what clips it.
+    pub(crate) fn lies_on(quad: &Quad, at: Point<ScaledPixels>) -> (bool, bool) {
+        if !quad.bounds.contains(&at) || !quad.content_mask.bounds.contains(&at) {
+            return (false, false);
+        }
+        let (from, to) = (quad.bounds.origin, quad.bounds.bottom_right());
+        let (line, round) = (&quad.border_widths, &quad.corner_radii);
+        let (left, right) = ((at.x - from.x).0, (to.x - at.x).0);
+        let (above, below) = ((at.y - from.y).0, (to.y - at.y).0);
+        // The nearest corner decides, as in GPUI's shader.
+        let (x, line_x) = if left < right {
+            (left, line.left.0)
+        } else {
+            (right, line.right.0)
+        };
+        let (y, line_y) = if above < below {
+            (above, line.top.0)
+        } else {
+            (below, line.bottom.0)
+        };
+        let radius = match (left < right, above < below) {
+            (true, true) => round.top_left.0,
+            (false, true) => round.top_right.0,
+            (true, false) => round.bottom_left.0,
+            (false, false) => round.bottom_right.0,
+        };
+        let inside = |x: f32, y: f32, across: f32, down: f32| {
+            let corner = x < across && y < down;
+            x >= 0. && y >= 0. && !(corner && (1. - x / across).hypot(1. - y / down) > 1.)
+        };
+        if !inside(x, y, radius, radius) {
+            return (false, false);
+        }
+        let (within_x, within_y) = (x - line_x, y - line_y);
+        let on_line = !inside(within_x, within_y, radius - line_x, radius - line_y);
+        (true, on_line)
     }
 
     /// Whether the frame drawn now equals the frame a forced full redraw

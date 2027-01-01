@@ -30,22 +30,28 @@ use gpui::{
     WeakEntity, Window, anchored, deferred, div, list, prelude::*, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+use kyubi_core::appearance::LastInput;
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
-use super::custom_emoji::{self, from_pack, pack_name, placed, written};
+use super::custom_emoji::{from_pack, pack_name, placed, written};
 use super::emoji_large::Large;
+use super::emoji_search::{Found, Search};
 use super::key_tip::plain_tip;
+use super::keys_mark::last_input;
 use super::messages_at::MessagesAt;
+use super::several_messages::MessageAct;
 use super::who_reacted::{LARGE, key_drawn};
 use crate::a11y::{Pressable as _, click_handler, shortcut};
 use crate::assets::{Icon, icon};
 use crate::emoji_table::{self, TONES};
 use crate::live_region;
 use crate::snapshot::EmojiPickerSnap;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    FOCUS, OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
+};
 
 /// The picker's actions.
 pub mod actions {
@@ -154,6 +160,8 @@ pub(super) enum For {
     Composer,
     /// A reaction to this row.
     Reaction(RowKey),
+    /// A reaction to the ticked rows (D1011).
+    Ticked,
 }
 
 /// What a cell of the grid holds.
@@ -178,6 +186,8 @@ struct Offered {
     /// The first category's heading and emoji, as they were when the picker
     /// opened, so that nothing moves under the pointer.
     first: (&'static str, Vec<&'static Emoji>),
+    /// What was used, which stands first among equals (D517).
+    used: Vec<SharedString>,
     packs: Arc<[ImagePack]>,
     /// Whether it lists the stickers.
     stickers: bool,
@@ -264,20 +274,23 @@ impl Listed {
         all
     }
 
-    /// What the filter finds for `query`: Unicode's, and then the packs', but
-    /// one of these called exactly that first.
+    /// What the filter finds for `query`, the best first (D517).
     fn found(query: &str, of: &Offered) -> Self {
-        let mut first = custom_emoji::found(&of.packs, of.takes(), query.trim(), true);
-        let named = custom_emoji::before_unicode(&of.packs, &first, query.trim());
-        let behind = first.split_off(named);
-        let cells = |found: Vec<_>| found.into_iter().map(|(n, at)| Cell::Picture(n, at));
-        let known = if of.stickers {
-            Vec::new()
-        } else {
-            emoji_table::by_any_name(query)
+        let search = Search {
+            unicode: !of.stickers,
+            packs: &of.packs,
+            takes: of.takes(),
+            words: true,
+            used: &of.used,
         };
-        let known = known.into_iter().map(Cell::Emoji);
-        let found: Vec<Cell> = cells(first).chain(known).chain(cells(behind)).collect();
+        let found: Vec<Cell> = search
+            .found(query)
+            .into_iter()
+            .map(|(one, _)| match one {
+                Found::Emoji(emoji) => Cell::Emoji(emoji),
+                Found::Picture(n, at) => Cell::Picture(n, at),
+            })
+            .collect();
         let mut all = Self::default();
         if !found.is_empty() {
             let columns = if of.stickers {
@@ -336,6 +349,8 @@ const OVERDRAW: f32 = 100.;
 pub(super) struct OpenPicker {
     at: MessagesAt,
     of: For,
+    /// Whether a key opened it.
+    by_key: bool,
     view: Entity<EmojiPicker>,
 }
 
@@ -409,7 +424,7 @@ impl EmojiPicker {
     fn new(
         workspace: WeakEntity<Workspace>,
         (at, of): (MessagesAt, For),
-        (recent, tone): (&[&'static Emoji], usize),
+        (used, tone): (Vec<SharedString>, usize),
         (packs, encrypted): (Arc<[ImagePack]>, bool),
         tokens: Tokens,
         window: &mut Window,
@@ -426,6 +441,7 @@ impl EmojiPicker {
                     this.list(cx);
                 }
             });
+        let recent: Vec<_> = used.iter().filter_map(|key| emojis::get(key)).collect();
         // The common ones stay in reach behind the recent ones.
         let common = emoji_table::common();
         let name = match recent.len() {
@@ -433,11 +449,12 @@ impl EmojiPicker {
             RECENT.. => "Recent",
             _ => "Recent and common",
         };
-        let mut listed = recent.to_vec();
-        listed.extend(common.into_iter().filter(|e| !recent.contains(e)));
+        let common = common.into_iter().filter(|e| !recent.contains(e));
+        let mut listed: Vec<_> = recent.iter().copied().chain(common).collect();
         listed.truncate(RECENT);
         let offered = Offered {
             first: (name, listed),
+            used,
             packs,
             stickers: false,
         };
@@ -646,9 +663,9 @@ impl EmojiPicker {
         });
         let (at, of, keep_open) = (self.at, self.of, asked.keep_open);
         let none = if self.offered.stickers {
-            "Refused: no sticker is selected"
+            "Refused: select a sticker first"
         } else {
-            "Refused: no emoji is selected"
+            "Refused: select an emoji first"
         };
         let _gone = self.workspace.update(cx, |ws, cx| match taken {
             Some(taken) => ws.emoji_taken(at, of, taken, keep_open, window, cx),
@@ -670,6 +687,7 @@ impl EmojiPicker {
             of: match self.of {
                 For::Composer => "composer",
                 For::Reaction(_) => "reaction",
+                For::Ticked => "reactions",
             },
             shows: if self.offered.stickers {
                 "stickers"
@@ -710,7 +728,7 @@ impl EmojiPicker {
                 .aria_label(heading.clone())
                 .h(scaled(CELL))
                 .px(scaled(6.))
-                .pb(scaled(4.))
+                .pb(spaced(4.))
                 .flex()
                 .items_end()
                 .text_size(scaled(11.5))
@@ -831,7 +849,7 @@ impl EmojiPicker {
             .items_center()
             .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(FOCUS)
             .border_color(t.accent)
             .child(icon(Icon::Search, 14.).text_color(t.text_muted))
             .child(div().flex_1().child(Input::new(&self.filter)))
@@ -999,7 +1017,7 @@ impl EmojiPicker {
                             },
                         )
                     })
-                    .child(icon(face, 14.))
+                    .child(icon(face, 14.).text_color(if here { t.text } else { t.text_muted }))
                     .child(name)
             }))
     }
@@ -1031,7 +1049,7 @@ impl EmojiPicker {
             .flex_row()
             .items_center()
             .gap(scaled(10.))
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .map(|d| match selected {
                 // The rest is spoken as the choice moves.
@@ -1096,12 +1114,21 @@ enum Taken {
     Sticker(PackImage),
 }
 
+/// The key of a reaction with what was `taken`.
+fn reaction_key(taken: Taken) -> String {
+    match taken {
+        Taken::Emoji(emoji) => emoji.as_str().to_owned(),
+        Taken::Custom(image) | Taken::Sticker(image) => image.uri.to_string(),
+    }
+}
+
 impl Render for EmojiPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let label = match self.of {
             For::Composer if self.offered.stickers => "Stickers",
             For::Composer => "Emoji",
             For::Reaction(_) => "React with an emoji",
+            For::Ticked => "React to the selected messages",
         };
         let lines = if self.offered.stickers {
             let line = cx.processor(|this, n: usize, _, cx| {
@@ -1183,11 +1210,11 @@ impl Render for EmojiPicker {
             .flex_col()
             .gap(scaled(6.))
             .rounded(RADIUS_OVERLAY)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.overlay)
             .text_color(t.text)
-            .shadow_lg()
+            .floats()
             .children(sides)
             .child(
                 div()
@@ -1226,7 +1253,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let workspace = cx.entity().downgrade();
-        let (recent, tone) = (self.recent_emoji.clone(), self.emoji_tone);
+        // Behind what was picked in this window, what the account sends most
+        // (D515).
+        let used = self.used_emoji(at.account);
+        let tone = self.emoji_tone;
         let tokens = self.tokens.clone();
         // The packs known by now are listed at once, and the picker gets the
         // rest as they come.
@@ -1238,25 +1268,31 @@ impl Workspace {
         let packs = (self.image_packs(at.account, at.room), encrypted);
         self.load_packs((at.account, at.room), false);
         let picker = cx.new(|cx| {
-            EmojiPicker::new(
-                workspace,
-                (at, of),
-                (&recent, tone),
-                packs,
-                tokens,
-                window,
-                cx,
-            )
+            EmojiPicker::new(workspace, (at, of), (used, tone), packs, tokens, window, cx)
         });
         let filter = picker.read(cx).filter.clone();
         window.focus(&filter.read(cx).focus_handle(cx), cx);
         self.emoji_picker = Some(OpenPicker {
             at,
             of,
+            by_key: last_input(window) == LastInput::Key,
             view: picker,
         });
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Whether the picker is open for a reaction to message `key` of panel
+    /// `p`, and then whether a key opened it.
+    pub(super) fn picking_reaction(&self, p: u64, key: RowKey) -> Option<bool> {
+        let open = self.emoji_picker.as_ref()?;
+        (open.at.panel.raw() == p && open.of == For::Reaction(key)).then_some(open.by_key)
+    }
+
+    /// Whether the picker is open for a reaction to a message of `panel`.
+    pub(super) fn reacting_in(&self, panel: u64) -> bool {
+        let open = self.emoji_picker.as_ref();
+        open.is_some_and(|open| open.at.panel.raw() == panel && matches!(open.of, For::Reaction(_)))
     }
 
     /// `composer::PickEmoji`: opens the picker for the focused panel's
@@ -1269,7 +1305,7 @@ impl Workspace {
         let at = self.messages_at(panel);
         match at.filter(|at| self.composer_at(*at).is_some()) {
             Some(at) => self.open_emoji_picker(at, For::Composer, window, cx),
-            None => self.refuse("Refused: the focused panel has no composer", cx),
+            None => self.refuse("Refused: go to a room first", cx),
         }
     }
 
@@ -1278,11 +1314,28 @@ impl Workspace {
     /// meanwhile.
     pub(super) fn pick_reaction(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
-        if self.refuse_read_only(panel, cx) {
+        if self.refuse_read_only(panel, cx) || self.act_on_ticked(MessageAct::React, window, cx) {
             return;
         }
         if let Some((at, row)) = self.chosen_in_focus(cx) {
+            if let Some(why) = super::row_actions::no_message(&row) {
+                self.status = Some(why.into());
+                cx.notify();
+                return;
+            }
             self.open_emoji_picker(at, For::Reaction(row.key), window, cx);
+        }
+    }
+
+    /// The same for the ticked messages of the focused timeline: the emoji
+    /// picked goes to those that are ticked then.
+    pub(super) fn pick_reaction_to_ticked(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(at) = self.messages_at(self.layout.focused_panel()) {
+            self.open_emoji_picker(at, For::Ticked, window, cx);
         }
     }
 
@@ -1336,13 +1389,12 @@ impl Workspace {
             (For::Composer, Taken::Custom(image)) => {
                 self.put_custom_emoji(at, &image, window, cx);
             }
+            (For::Ticked, taken) => {
+                self.react_to_ticked(at.panel.raw(), reaction_key(taken), window, cx);
+            }
             (For::Reaction(key), taken) => match self.row_of(at, key).cloned() {
                 Some(row) => {
-                    let reaction = match taken {
-                        Taken::Emoji(emoji) => emoji.as_str().to_owned(),
-                        Taken::Custom(image) | Taken::Sticker(image) => image.uri.to_string(),
-                    };
-                    self.react_at(at, reaction, &row, window, cx);
+                    self.react_at(at, reaction_key(taken), &row, window, cx);
                 }
                 None => self.refuse("Refused: the message picked for is not here any more", cx),
             },

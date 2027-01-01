@@ -30,7 +30,8 @@ use kyubi_core::attachment::{MimeKey, Transform, orientation_transform};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 
 use crate::MediaError;
-use crate::sized::shrunk;
+use crate::parts::webp_claims_fit;
+use crate::sized::{Filter, shrunk};
 
 /// The largest width or height kyubi decodes, in pixels.
 const MAX_SIDE: u32 = 16_384;
@@ -42,7 +43,7 @@ const MAX_ALLOC: u64 = 512 * 1024 * 1024;
 /// ICC profile is stored compressed and unpacked before anything can ask its
 /// size, a thousand times larger than in the file at worst (B140). A printer's
 /// profile takes a few megabytes.
-const MAX_PNG_EXTRA: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_PNG_EXTRA: u64 = 16 * 1024 * 1024;
 
 /// What a decoder may take of the machine.
 #[derive(Clone, Copy, Debug)]
@@ -56,7 +57,7 @@ pub(crate) struct Bounds {
 
 impl Bounds {
     /// The bounds as `image` takes them, with `alloc` bytes to allocate.
-    fn limits(self, alloc: u64) -> Limits {
+    pub(crate) fn limits(self, alloc: u64) -> Limits {
         let mut limits = Limits::default();
         limits.max_image_width = Some(self.side);
         limits.max_image_height = Some(self.side);
@@ -66,8 +67,7 @@ impl Bounds {
 }
 
 /// An image format kyubi decodes itself: the four raster formats of AT-1's
-/// allow-list. HEIC and AVIF go through the user's ffmpeg (D51) and have no
-/// decoder here.
+/// allow-list. HEIC and AVIF have no decoder here (D852).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFormat {
     /// JPEG, through `image`'s JPEG decoder.
@@ -140,6 +140,7 @@ pub fn prepare(format: ImageFormat, bytes: &[u8]) -> Result<DynamicImage, MediaE
 }
 
 /// [`prepare`] under `bounds`.
+#[expect(clippy::disallowed_methods, reason = "the decoders' one home (D850)")]
 pub(crate) fn prepare_within(
     format: ImageFormat,
     bytes: &[u8],
@@ -155,12 +156,26 @@ pub(crate) fn prepare_within(
             decode(PngDecoder::with_limits(cursor, limits), bounds)
         }
         ImageFormat::Gif => decode(GifDecoder::new(cursor), bounds),
+        ImageFormat::Webp if !webp_claims_fit(bytes) => Err(MediaError::Decode),
         ImageFormat::Webp => decode(WebPDecoder::new(cursor), bounds),
     }?;
-    let mut image = decoded.image;
-    image.apply_orientation(orientation(orientation_transform(decoded.tag)));
-    match decoded.icc {
-        Some(icc) => to_srgb(&image, &icc),
+    finished(decoded.image, decoded.tag, decoded.icc.as_deref())
+}
+
+/// The picture whose decoded pixels are `image`, turned as `tag` says, a value
+/// of EXIF's `Orientation`, and converted to sRGB from the colours of `icc`.
+///
+/// # Errors
+///
+/// [`MediaError::Colour`] when the profile cannot be converted.
+pub fn finished(
+    mut image: DynamicImage,
+    tag: u16,
+    icc: Option<&[u8]>,
+) -> Result<DynamicImage, MediaError> {
+    image.apply_orientation(orientation(orientation_transform(tag)));
+    match icc {
+        Some(icc) => to_srgb(&image, icc),
         None => Ok(image),
     }
 }
@@ -169,18 +184,21 @@ pub(crate) fn prepare_within(
 /// EXIF `Orientation` says. `None` when `bytes` is not an image of `format`.
 /// Only the header is read, not the pixels.
 #[must_use]
+#[expect(clippy::disallowed_methods, reason = "the decoders' one home (D850)")]
 pub fn dimensions(format: ImageFormat, bytes: &[u8]) -> Option<(u32, u32)> {
     let cursor = Cursor::new(bytes);
     match format {
         ImageFormat::Jpeg => drawn_size(JpegDecoder::new(cursor)),
         ImageFormat::Png => drawn_size(png_header(bytes)),
         ImageFormat::Gif => drawn_size(GifDecoder::new(cursor)),
+        ImageFormat::Webp if !webp_claims_fit(bytes) => None,
         ImageFormat::Webp => drawn_size(WebPDecoder::new(cursor)),
     }
 }
 
 /// A PNG file's decoder, for what its chunks before the pixels say: made
 /// with its limits, since making it unpacks a profile (B140).
+#[expect(clippy::disallowed_methods, reason = "the decoders' one home (D850)")]
 pub(crate) fn png_header(bytes: &[u8]) -> image::ImageResult<PngDecoder<Cursor<&[u8]>>> {
     let mut limits = Limits::default();
     limits.max_alloc = Some(MAX_PNG_EXTRA);
@@ -231,7 +249,7 @@ pub(crate) fn resized(image: DynamicImage, width: u32, height: u32) -> DynamicIm
     if (image.width(), image.height()) == (width, height) {
         image
     } else if image.color().has_alpha() {
-        let sized = shrunk(image.into_rgba8(), width, height, FilterType::Lanczos3);
+        let sized = shrunk(image.into_rgba8(), width, height, Filter::Lanczos3);
         DynamicImage::ImageRgba8(sized)
     } else {
         image.resize_exact(width, height, FilterType::Lanczos3)
@@ -308,6 +326,17 @@ fn decode<D: ImageDecoder>(
     Ok(Decoded { image, icc, tag })
 }
 
+/// How the pictures of `decoder`'s file are to be turned, by its EXIF block.
+pub(crate) fn turned(decoder: &mut impl ImageDecoder) -> Result<Orientation, MediaError> {
+    let exif = decoder
+        .exif_metadata()
+        .map_err(|_exif| MediaError::Decode)?;
+    let tag = exif
+        .as_deref()
+        .map_or(0, crate::metadata::orientation_value);
+    Ok(orientation(orientation_transform(tag)))
+}
+
 /// `image`'s name for the core's transform. The eight correspond one to
 /// one, both following the EXIF table.
 const fn orientation(transform: Transform) -> Orientation {
@@ -328,7 +357,7 @@ const fn orientation(transform: Transform) -> Orientation {
 /// image is applied to its grey samples. A profile of inks describes samples
 /// the decoder has already turned into RGB, so it says nothing of these
 /// pixels, and they are taken as sRGB.
-fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Result<DynamicImage, MediaError> {
+pub(crate) fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Result<DynamicImage, MediaError> {
     let source = ColorProfile::new_from_slice(icc).map_err(|_icc| MediaError::Colour)?;
     let (width, height) = (image.width(), image.height());
     let grey = source.color_space == DataColorSpace::Gray;

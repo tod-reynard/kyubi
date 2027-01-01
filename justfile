@@ -19,6 +19,9 @@ rumdl := "uvx rumdl@0.3.8"
 # detector it needs on Windows, where libmagic is absent.
 reuse := "uvx --from reuse[charset-normalizer]==6.3.0 reuse"
 
+# What Python compiles holds the paths of the machine it ran on.
+export PYTHONDONTWRITEBYTECODE := "1"
+
 # Every warning fails the gate, without -D warnings busting the build cache.
 export CARGO_BUILD_WARNINGS := "deny"
 
@@ -43,8 +46,8 @@ default:
 islands := ""
 
 # Format Rust (verusfmt inside verus!, rustfmt elsewhere) and Markdown, then
-# refresh the skill mirror.
-[doc("Format the Rust and Markdown, and refresh the skill mirror")]
+# refresh the skill and agent mirrors.
+[doc("Format the Rust and Markdown, and refresh the skill and agent mirrors")]
 fmt:
     cargo verus fmt --all -- --edition 2024
     cargo verus fmt --all --manifest-path tor/Cargo.toml -- --edition 2024
@@ -53,21 +56,23 @@ fmt:
     [ -z "{{ islands }}" ] || verusfmt --verus-only --edition 2024 {{ islands }}
     {{ rumdl }} fmt .
     just sync-skills
+    just sync-agents
 
 # Each step prints what it runs. The sweep comes first, so a check never builds
 # on top of copies nobody has used for days. CI is the gate (AGENTS.md,
 # Committing); this runs CI's clippy, test and verify jobs here, to reproduce a
 # CI failure locally.
 [doc("Run CI's clippy, test and verify jobs here, to reproduce a failure (slow)")]
-ci: sweep md-check skills-check reuse upstream-lint fmt-check clippy deny test verify erasure
+ci: sweep md-check skills-check agents-check reuse upstream-lint locks-check fmt-check clippy deny test verify erasure
 
 # The checks that build nothing, for while you iterate (D83): Markdown, the
-# skill mirror, REUSE, the list of what waits on other projects, the Rust
-# format check of what changed (`fmt-check-changed`) and the scan of what shells
-# can reach in verified code. `just check` runs them first; `just lint all`
-# checks the format of every file.
+# skill and agent mirrors, REUSE, the list of what waits on other projects, the lock file
+# of each workspace, the Rust format check of what changed
+# (`fmt-check-changed`) and the scan of what shells can reach in verified code.
+# `just check` runs them first; `just lint all` checks the format of every
+# file.
 [doc("Check formatting, Markdown, licences and the Verus API; builds nothing")]
-lint scope="changed": md-check skills-check reuse upstream-lint (fmt-check-changed scope) api-check
+lint scope="changed": privacy md-check skills-check agents-check reuse upstream-lint locks-check (fmt-check-changed scope) api-check
 
 # `just lint`, then the cargo stages the branch's changes can affect, and only
 # those (every stage with the scope `all`): clippy on the root workspace and
@@ -178,12 +183,33 @@ check-target-test:
 sweep hours="72" *args:
     uv run --no-project python scripts/sweep.py --hours {{ hours }} {{ args }}
 
+# Looks for what names a person or their computer in every tracked and staged
+# file, and has git ask the same before each commit and push, in all worktrees
+# of the clone (scripts/privacy_guard.py, D1142).
+[doc("Find what names a person or a computer, and have git's hooks refuse it")]
+privacy:
+    @uv run --no-project --quiet python scripts/privacy_guard.py
+
+[doc("Try to get a private word past the guard")]
+privacy-test:
+    uv run --no-project python scripts/privacy-guard-test.py
+
 # Fail on Markdown that is unformatted or breaks a lint rule, or on AGENTS.md
 # exceeding 22,000 bytes (Antigravity truncates rule files at 24,000 bytes).
 [doc("Check the Markdown, and the size of AGENTS.md")]
 md-check:
     {{ rumdl }} check .
     @bytes=$(wc -c < AGENTS.md | tr -d '[:space:]'); [ "$bytes" -le 22000 ] || { echo "AGENTS.md is $bytes bytes; cap is 22000 bytes (move reference detail to docs/development.md)" >&2; exit 1; }
+
+# Each workspace has a lock file of its own, and a new dependency of a crate
+# that several of them use belongs in each. Resolving asks the index alone: it
+# downloads and builds no crate.
+[doc("Fail if a workspace's Cargo.lock is out of date")]
+locks-check:
+    cargo update --quiet --workspace --locked
+    cargo update --quiet --workspace --locked --manifest-path tor/Cargo.toml
+    cargo update --quiet --workspace --locked --manifest-path fuzz/Cargo.toml
+    cargo update --quiet --workspace --locked --manifest-path lint-canary/Cargo.toml
 
 # Regenerate .claude/skills from the canonical copy in .agents/skills.
 [doc("Copy .agents/skills to its mirror, .claude/skills")]
@@ -196,6 +222,18 @@ sync-skills:
 [doc("Check that .claude/skills matches .agents/skills")]
 skills-check:
     diff -r .agents/skills .claude/skills
+
+# Sync .claude/agents and .codex/agents from .agents/agents, preserving
+# harness-specific settings (scripts/sync-agents.py).
+[doc("Sync .claude/agents and .codex/agents from .agents/agents")]
+sync-agents:
+    uv run --no-project python scripts/sync-agents.py
+
+# Fail if .claude/agents or .codex/agents has drifted from .agents/agents
+# or breaks a harness's schema (scripts/sync-agents.py --check).
+[doc("Check that .claude/agents and .codex/agents match .agents/agents")]
+agents-check:
+    uv run --no-project python scripts/sync-agents.py --check
 
 # Fail on a file without copyright and licence information.
 [doc("Check that every file states its copyright and licence")]
@@ -269,11 +307,13 @@ lint-canary:
     echo "lint canary: clippy rejected all 8 disallowed paths, as it must"
 
 # cargo-deny on both workspaces: advisories, bans, licences, sources. Errors
-# only: the duplicate-version warnings are reviewed with `just deny-dups`.
+# only: the duplicate-version warnings are reviewed with `just deny-dups`. Then
+# the vendored copies, whose advisories cargo-deny does not see.
 [doc("Check dependencies for advisories, bans, licences and sources")]
 deny:
     cargo deny --log-level error check
     cargo deny --log-level error --manifest-path tor/Cargo.toml check
+    uv run --no-project python scripts/patched-advisories.py
 
 # List the duplicate crate versions cargo-deny warns about, in both workspaces.
 [doc("List the crates present in more than one version")]
@@ -299,7 +339,19 @@ test:
         echo 'SKIPPED tier=insta-unreferenced reason=cargo-insta is not installed'
     fi
     cargo nextest run --workspace --locked --no-tests=pass --manifest-path tor/Cargo.toml
-    cargo test --doc --workspace --locked
+    # An explicit --doc runs the examples of a library with `doctest = false`
+    # too; upstream's in crates/wiremock need crates we don't have (D337).
+    cargo test --doc --workspace --exclude wiremock --locked
+    cargo test --doc --workspace --locked --manifest-path tor/Cargo.toml
+
+# Unit, integration and doc tests of both workspaces EXCEPT the GPUI view
+# crates (`kyubi-ui` and `kyubi-feature-*`), which `just test-ui` runs in
+# parallel shards in CI so neither duplicates the other's build or tests.
+[doc("Run non-UI unit, integration and doc tests of both workspaces")]
+test-non-ui:
+    INSTA_UPDATE=no cargo nextest run --workspace --locked --no-tests=pass -E 'not (package(kyubi-ui) | package(/^kyubi-feature-/))'
+    cargo nextest run --workspace --locked --no-tests=pass --manifest-path tor/Cargo.toml
+    cargo test --doc --workspace --exclude wiremock --locked
     cargo test --doc --workspace --locked --manifest-path tor/Cargo.toml
 
 # The GPUI view tests alone: the tests of kyubi-ui and the feature crates,
@@ -471,6 +523,13 @@ merge-records:
 [doc("List failed nightly runs, workflow issues and security alerts on master")]
 attention:
     uv run --no-project python scripts/attention.py
+
+# Say where the settings of origin's GitHub repository differ from
+# .github/repository.json, and set them with `--apply`: for a new repository,
+# once it exists and again once CodeQL has run (scripts/github_setup.py).
+[doc("Compare the GitHub repository's settings with the file, or set them")]
+github-setup *args:
+    uv run --no-project python scripts/github_setup.py {{ args }}
 
 # What kyubi waits for in other projects, from docs/upstream.toml: what has
 # come, and what to do then (scripts/upstream.py, D760). upstream.yml runs it

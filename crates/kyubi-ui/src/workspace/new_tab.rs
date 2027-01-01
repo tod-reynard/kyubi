@@ -34,7 +34,7 @@ use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::scroll::scrolled;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// What the filter field says while it is empty.
@@ -77,6 +77,11 @@ struct NewTabUi {
     /// chose one. Rooms that come after the views were drawn then take the
     /// selection: a window's first list has none.
     untouched: Cell<bool>,
+    /// The list, which has the keys once `escape` left the filter in the
+    /// `vim` preset (D567), so that its keys work here as in any list.
+    list: FocusHandle,
+    /// Whether the list has them, or gets them with the panel.
+    in_list: bool,
     _subscription: Subscription,
 }
 
@@ -107,12 +112,23 @@ impl NewTabs {
         self.keys.contains(&context)
     }
 
-    /// The focus handle of panel `panel`'s filter, if it is a new-tab panel
-    /// whose filter exists.
-    pub(super) fn filter_handle(&self, panel: u64, cx: &gpui::App) -> Option<FocusHandle> {
+    /// What has the keys in panel `panel`, if it is a new-tab panel whose
+    /// filter exists: the filter, or the list it was left for.
+    pub(super) fn keys_handle(&self, panel: u64, cx: &gpui::App) -> Option<FocusHandle> {
+        self.ui.get(&panel).map(|ui| {
+            if ui.in_list {
+                ui.list.clone()
+            } else {
+                ui.input.read(cx).focus_handle(cx)
+            }
+        })
+    }
+
+    /// Whether panel `panel`'s list has the keys.
+    pub(super) fn list_has_keys(&self, panel: u64, window: &Window) -> bool {
         self.ui
             .get(&panel)
-            .map(|ui| ui.input.read(cx).focus_handle(cx))
+            .is_some_and(|ui| ui.list.is_focused(window))
     }
 
     /// Drops every filter kept by panel number, for a newly loaded
@@ -187,11 +203,13 @@ impl Workspace {
                 &input,
                 window,
                 move |this: &mut Self, _, event: &InputEvent, _, cx| {
-                    if !matches!(event, InputEvent::Change) {
+                    let Some(ui) = this.new_tabs.ui.get_mut(&panel) else {
                         return;
-                    }
-                    if let Some(ui) = this.new_tabs.ui.get(&panel) {
-                        ui.selected.set(None);
+                    };
+                    match event {
+                        InputEvent::Change => ui.selected.set(None),
+                        InputEvent::Focus => ui.in_list = false,
+                        _ => return,
                     }
                     cx.notify();
                 },
@@ -202,6 +220,8 @@ impl Workspace {
                     input,
                     selected: Cell::new(None),
                     untouched: Cell::new(true),
+                    list: cx.focus_handle(),
+                    in_list: false,
                     _subscription: subscription,
                 },
             );
@@ -279,7 +299,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `palette::Close` in a new-tab panel's filter: clears the filter.
+    /// `palette::Close` in a new-tab panel's filter: clears the filter, and
+    /// in the `vim` preset leaves it for the list, as `escape` leaves every
+    /// field there.
     pub(super) fn new_tab_clear(
         &mut self,
         panel: u64,
@@ -289,6 +311,26 @@ impl Workspace {
         if let Some(ui) = self.new_tabs.ui.get(&panel) {
             ui.input
                 .update(cx, |state, cx| state.set_value("", window, cx));
+        }
+        if Self::has_modes(cx) {
+            self.new_tab_keys(panel, true, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Gives the keys to panel `panel`'s list, or to its filter.
+    pub(super) fn new_tab_keys(
+        &mut self,
+        panel: u64,
+        in_list: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(ui) = self.new_tabs.ui.get_mut(&panel) {
+            ui.in_list = in_list;
+        }
+        if let Some(handle) = self.new_tabs.keys_handle(panel, cx) {
+            window.focus(&handle, cx);
         }
         cx.notify();
     }
@@ -330,7 +372,7 @@ impl Workspace {
             }
             Offer::View(kind) => kind.facts(),
         };
-        let made = self.edited(window, cx, |l| l.open_in_place(panel, facts));
+        let made = self.edited_in_place(panel, window, cx, |l| l.open_in_place(panel, facts));
         if made.is_some() {
             if let Offer::Room(account, room) = offer {
                 self.ask_timeline(account, room, cx);
@@ -445,6 +487,8 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .items_center()
+                    .w_full()
+                    .max_w(scaled(WIDTH))
                     .h(scaled(28.))
                     .px(scaled(9.))
                     .rounded(RADIUS_CONTROL)
@@ -470,8 +514,10 @@ impl Workspace {
                 .id(SharedString::from(format!("new-tab-{p}-empty")))
                 .role(Role::Paragraph)
                 .aria_label("Nothing matches")
+                .w_full()
+                .max_w(scaled(WIDTH))
                 .px(scaled(9.))
-                .py(scaled(6.))
+                .py(spaced(6.))
                 .text_color(t.text_muted)
                 .child("Nothing matches")
         });
@@ -486,7 +532,7 @@ impl Workspace {
         });
         let field = div()
             .relative()
-            .child(a11y::field_border(&ui.input, t.divider))
+            .child(a11y::field_border(&ui.input, t))
             .flex_none()
             .h(scaled(34.))
             .px(scaled(9.))
@@ -515,13 +561,23 @@ impl Workspace {
                 .accessibility_id(format!("kyubi.panel.new_tab.{p}.entries"))
                 .flex()
                 .flex_col()
+                // The rows stand under the field and the list's scroll bar
+                // at the panel's edge.
+                .items_center()
                 .children(rows)
                 .children(empty),
         )
+        .past_inset()
         .follow(selected);
         div()
             .id(SharedString::from(format!("new-tab-{p}")))
             .key_context("Palette mode=new_tab")
+            .track_focus(&ui.list)
+            .on_action(
+                cx.listener(move |this, _: &actions::palette::FocusFilter, w, cx| {
+                    this.new_tab_keys(p, false, w, cx);
+                }),
+            )
             .on_action(
                 cx.listener(move |this, _: &actions::palette::SelectNext, _, cx| {
                     this.new_tab_step(p, true, cx);
@@ -544,22 +600,22 @@ impl Workspace {
             )
             .flex()
             .flex_col()
-            .items_center()
+            .gap(scaled(8.))
             .size_full()
             .min_h_0()
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(scaled(8.))
-                    .flex_1()
-                    .w_full()
-                    .max_w(scaled(WIDTH))
-                    .min_h_0()
-                    .child(field)
-                    .children(show_all)
-                    .child(list),
+                div().flex_none().flex().flex_col().items_center().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(scaled(8.))
+                        .w_full()
+                        .max_w(scaled(WIDTH))
+                        .child(field)
+                        .children(show_all),
+                ),
             )
+            .child(list)
             .children(chosen)
             .into_any_element()
     }

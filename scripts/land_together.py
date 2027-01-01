@@ -9,14 +9,16 @@ One CI run at a time checks landings, and here it checks every feature that
 waits. A landing starts by pushing a request, `land/<branch>`: a commit on HEAD
 whose message is the landing's. Whoever finds `ci/landing` free
 puts the requests there, one commit each, in the order they came, its own
-first, up to BATCH of them; one that conflicts with those before it waits for
-the next run. Each waiting script sees its request in the run and watches it
+first and then those that unblock the rest (D336), up to BATCH of them; one
+that conflicts with those before it waits for the next run. Each waiting script sees its request in the run and watches it
 too, and the first that sees it pass pushes master, so a batch lands although
 the machine that started it is gone. When a batch fails, at most half of it
 goes into the next run, until the one that fails is alone; that one's script
 ends with CI's failure and the rest land. `--withdraw` takes a request back,
 out of a run too. A landing whose script was cut off goes on when it is
-started again, if neither the branch nor the message changed.
+started again, if neither the branch nor the message changed. One that stops
+at a conflict with master leaves its request, whose place the refitted one takes
+(D797).
 
 A machine that may push but not delete branches leaves its request, like the
 lock, to landing-lock.yml, which runs `land.py --free` on GitHub (D142).
@@ -25,6 +27,7 @@ lock, to landing-lock.yml, which runs `land.py --free` on GitHub (D142).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import os
 import subprocess
@@ -40,18 +43,25 @@ import origin_repo
 # A landing's request, `land/<branch>`, on origin and as fetched.
 REQUESTS = "refs/heads/land/"
 FETCHED = "refs/remotes/origin/land/"
-# The most requests one CI run checks. More would fail more often, and what
-# a failure costs grows with it.
-BATCH = 6
+# The most requests one CI run checks (D335). More would fail more often, and
+# what a failure costs grows with it.
+BATCH = 12
 # How often a script asks that did not start the run it waits for. GitHub
 # answers an account 5000 calls an hour, whatever the number of threads.
 WAIT_SECONDS = 60
 # How long after a run has passed another script lands it: those whose
 # features it holds ask every minute, so theirs are gone by then.
 LEFT_MINUTES = 5
+# How long a script that finds the lock free goes on merging what it had not
+# merged before. A queue of forty takes minutes, in which a script that wants
+# fewer features takes the lock, or nothing is checked.
+HURRY_SECONDS = 60
 # What `put_on` answered, by its two commits, which decide it. Merging a dozen
 # requests takes minutes.
 SETTLED: dict[tuple[str, str], str | Exception] = {}
+# The line in a landing's message, with what it repairs, that puts it ahead of
+# the others that wait: for a repair of what stops everybody's runs (D336).
+UNBLOCKS = "Unblocks-Landings:"
 # Who made a commit, when, and its message: what a request and the commit that
 # lands it have in common, and nothing else does.
 FIELDS = "%H%x01%an%x01%ae%x01%at%x01%cn%x01%ce%x01%ct%x01%B"
@@ -121,6 +131,12 @@ class Request:
     def specs(self) -> list[str]:
         """The commit of a spec that lands first, or none."""
         return self.parents[1:]
+
+    @property
+    def unblocks(self) -> bool:
+        """Whether its message says, and of what, that it unblocks the rest."""
+        last = self.who[-1].strip().split("\n\n")[-1].splitlines()
+        return any(line.startswith(UNBLOCKS) and line.removeprefix(UNBLOCKS).strip() for line in last)
 
 
 def request(args: argparse.Namespace, branch: str, head: str) -> Request:
@@ -204,16 +220,21 @@ def on_master() -> dict[tuple[str, ...], str]:
 
 
 def requests() -> list[Request]:
-    """The requests on origin as last fetched that have not landed, oldest
-    first."""
+    """The requests on origin as last fetched that have not landed: what
+    unblocks the rest, then the oldest first."""
     there = on_master()
+    lines = land.out("for-each-ref", "--format=%(objectname) %(refname)", f"--no-merged={land.MASTER}", FETCHED)
+    refs = [line.split() for line in lines.splitlines()]
+    # All at once: a script that finds the lock free is in a hurry.
+    whose = {sha: who for who, sha in identities("--no-walk", *(sha for sha, _ in refs)).items()} if refs else {}
     found = []
-    for line in land.out("for-each-ref", "--format=%(objectname) %(refname)", FETCHED).splitlines():
-        sha, ref = line.split()
+    for sha, ref in refs:
         asked = Request(REQUESTS + ref.removeprefix(FETCHED), sha)
-        if asked.who not in there and not land.landed(sha):
+        if sha in whose:
+            asked.__dict__["who"] = whose[sha]
+        if asked.who not in there:
             found.append(asked)
-    return sorted(found, key=lambda r: (int(r.who[5]), r.ref))
+    return sorted(found, key=lambda r: (not r.unblocks, int(r.who[5]), r.ref))
 
 
 def put_on(tip: str, asked: Request) -> str:
@@ -241,12 +262,29 @@ def merged(tip: str, asked: Request) -> str:
     return made_as(asked.sha, tree, parent)
 
 
+def merges(base: str, tip: str, asked: Request) -> str:
+    """`put_on` for the next of a batch on `base`. One that conflicts is tried
+    on `base` alone too, and if it conflicts there it is not merged again
+    when the batch before it changes, which it does with every request."""
+    why = SETTLED.get((base, asked.sha))
+    if isinstance(why, land.Conflict):
+        raise why
+    try:
+        return put_on(tip, asked)
+    except land.Conflict:
+        with contextlib.suppress(Nothing, land.Conflict):
+            put_on(base, asked)
+        raise
+
+
 def build(base: str, own: Request, waiting: list[Request], failed: list[frozenset],
-          say: Callable[[str], None] = land.say) -> tuple[str, list[Request]]:
+          say: Callable[[str], None] = land.say, seconds: float | None = None) -> tuple[str, list[Request]]:
     """The commits to check on `base`: this script's request, then what else
     waits and merges. Whoever was in a batch that failed goes into one of at
     most half its size, so the culprit is alone after a few runs, and what
-    failed alone goes with nobody."""
+    failed alone goes with nobody. After `seconds`, only what was merged
+    before still goes in."""
+    end = None if seconds is None else time.monotonic() + seconds
     left = {r.who for r in waiting} | {own.who}
 
     def most(asked: Request) -> int:
@@ -262,8 +300,10 @@ def build(base: str, own: Request, waiting: list[Request], failed: list[frozense
     for asked in waiting:
         if asked.ref == own.ref or len(batch) >= min(room, most(asked)):
             continue
+        if end is not None and time.monotonic() > end and (tip, asked.sha) not in SETTLED:
+            continue
         try:
-            tip = put_on(tip, asked)
+            tip = merges(base, tip, asked)
         except land.Conflict:
             say(f"{asked.ref.removeprefix('refs/heads/')} conflicts with this batch and waits for the next")
             continue
@@ -293,7 +333,11 @@ def failures(env: dict[str, str], waiting: list[Request], known: dict[str, froze
         # GitHub still hands out a commit that no branch holds any more.
         if land.git("fetch", "--quiet", "origin", sha, check=False).returncode != 0:
             continue
-        _, jobs, failed = land.verdict(env, sha)
+        try:
+            _, jobs, failed = land.asked(env, sha)
+        except land.Unanswered:
+            # Asked again the next time, or its culprit would be forgotten.
+            continue
         known[sha] = riders(sha) if land.broken(jobs, failed) else frozenset()
     names = {r.who for r in waiting}
     # A frozen spec is a commit of its request, not another request.
@@ -350,8 +394,10 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
                     waiting_for = holder
                 there = (holder, requests() if land.together() else [])
                 if there != prepared:
-                    prepared = there
+                    begun = time.monotonic()
                     foresee_batch(own, holder, there[1], failures(env, [own, *there[1]], known))
+                    # The rest after another look at the lock.
+                    prepared = there if time.monotonic() - begun < HURRY_SECONDS else None
                 time.sleep(WAIT_SECONDS)
                 continue
             if wrong:
@@ -362,12 +408,20 @@ def acquire(own: Request, env: dict[str, str], head: str, branch: str, known: di
             land.say(f"{holder[:9]} has landed and left its lock; taking it")
         # Past the day, a script started before it lands its own feature alone.
         waiting = requests() if land.together() else []
-        sha, batch = build(base, own, waiting, failures(env, [own, *waiting], known))
+        sha, batch = build(base, own, waiting, failures(env, [own, *waiting], known), seconds=HURRY_SECONDS)
         # `--force-with-lease=<ref>:` (an empty expected value) lets the push
         # through only if the branch does not exist. A lock left behind is
         # moved, not deleted: not every machine may delete a branch (D142).
-        done = land.git("push", f"--force-with-lease={land.LOCK}:{holder or ''}", "origin", f"{sha}:{land.LOCK}",
-                        check=False)
+        # GitHub deletes it too, often while this script merges. Then the
+        # commit is as good for the free lock, if master is where it was.
+        left = [holder] if holder is None else [holder, None]
+        for old in left:
+            if old != holder and (land.remote(land.LOCK) or land.remote("refs/heads/master") != base):
+                break
+            done = land.git("push", f"--force-with-lease={land.LOCK}:{old or ''}", "origin", f"{sha}:{land.LOCK}",
+                            check=False)
+            if done.returncode == 0:
+                break
         if done.returncode == 0:
             if holder is not None:
                 land.end_run(env, holder)
@@ -401,7 +455,7 @@ def foresee_batch(own: Request, holder: str, waiting: list[Request], failed: lis
     """Merge the next batch while the run before it is checked, for `put_on`
     to remember, so that the next run starts as soon as that one lands."""
     try:
-        build(holder, own, waiting, failed, say=lambda _: None)
+        build(holder, own, waiting, failed, say=lambda _: None, seconds=HURRY_SECONDS)
     except (land.Conflict, land.Stop):
         pass
 
@@ -417,9 +471,9 @@ def watch(env: dict[str, str], run: Run) -> tuple[dict[str, str], bool] | None:
     no failures. The first failure ends it, so the next run can start: the
     jobs that failed, and whether that is the commit's doing. None when
     another commit has taken the lock."""
-    pushed = time.monotonic()
+    patience = land.Patience()
     while True:
-        ci, jobs, failed = land.verdict(env, run.sha)
+        ci, jobs, failed = patience.verdict(env, run.sha)
         if passed(ci, jobs, failed):
             for job in jobs:
                 if job["name"] in land.TRIAL_JOBS and job["conclusion"] != "success":
@@ -431,8 +485,6 @@ def watch(env: dict[str, str], run: Run) -> tuple[dict[str, str], bool] | None:
             return None
         if failed:
             return failed, land.broken(jobs, failed)
-        if ci is None and time.monotonic() - pushed > land.RUN_APPEARS_MINUTES * 60:
-            raise land.Stop(1, "no CI run appeared for the push. In a new fork, enable Actions on its Actions tab")
         time.sleep(land.POLL_SECONDS if run.mine else WAIT_SECONDS)
 
 
@@ -522,6 +574,12 @@ def land_feature(args: argparse.Namespace) -> int:
         # interrupted, which takes this feature out of the run.
         if isinstance(stop, KeyboardInterrupt):
             give_up(own)
+        elif isinstance(stop, land.Conflict):
+            # The refitted feature takes this request's place (D797).
+            name = own.ref.removeprefix(REQUESTS)
+            land.say("the request stays, and what "
+                     + ("this branch" if branch else f"a branch called {name}")
+                     + " asks to land next takes its place in the line; `just land --withdraw` gives it up")
         elif alone or run is None:
             withdraw(own)
             # A run that failed goes on for its other jobs' results until

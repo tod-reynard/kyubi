@@ -9,10 +9,11 @@
 //! search.
 //!
 //! `room_info::Open` (`space o i`) opens it for the room in focus, where the
-//! layout core's `open(from, facts, OpenKind::Target)` places it (D8, D17),
-//! and asks the account's actor to follow the room
+//! layout core places a view beside a room (`one_place.rs`, D8, D961), and
+//! asks the account's actor to follow the room
 //! (`RoomInfoCommand::Open`), which reads its own store alone and sends
-//! again what changes, until no room info view shows the room.
+//! again what changes, until no room info view and no timeline shows the
+//! room: a timeline's header has its topic (`topic.rs`).
 //!
 //! A view longer than its panel scrolls with the source panel's keys
 //! (`source.rs`).
@@ -23,31 +24,33 @@
 use std::collections::HashMap;
 
 use gpui::{
-    Action, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    Action, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div,
 };
+use kyubi_core::encrypted_state::Shown;
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
+    AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole, SidePlace,
 };
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::encrypted_state::StateMarks;
 use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::room_info::{History, RoomDetails, RoomInfoCommand, RoomInfoEvent};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::JoinRule;
 
-use super::identity::Element;
+use super::badges::Badged as _;
 use super::key_tip::Words;
 use super::navigator_view::id_text;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::clipboard;
 use crate::scroll::scrolled;
 use crate::snapshot::ModelSnap;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, shape::Depth as _, spaced};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const ROOM_INFO_VIEW: &str = "room_info";
@@ -151,6 +154,28 @@ pub(super) fn role_text(role: MemberRole, power: Power) -> String {
 }
 
 /// How many are in the room.
+/// What there is to say of the `what` of a room whose state is encrypted, if
+/// it isn't simply the encrypted one.
+pub(super) fn state_note(what: &str, shown: Shown) -> Option<String> {
+    match shown {
+        Shown::Nothing | Shown::Plain | Shown::Sealed => None,
+        Shown::PlainMarked => Some(format!(
+            "The {what} is not encrypted. The homeserver can read it."
+        )),
+        Shown::SealedDespitePlain => Some(format!(
+            "Somebody set a {what} later that is not encrypted. It is not shown."
+        )),
+        Shown::Locked => Some(format!(
+            "The {what} is encrypted, and nobody has sent you its key. \
+             Ask a moderator to send it again."
+        )),
+        Shown::PlainWhileLocked => Some(format!(
+            "The {what} is encrypted now, and nobody has sent you its key. \
+             This one is from before, and the homeserver can read it."
+        )),
+    }
+}
+
 fn members_text(details: &RoomDetails) -> String {
     if details.invited == 0 {
         details.joined.to_string()
@@ -189,7 +214,7 @@ impl Workspace {
     pub(super) fn open_room_info(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let from = self.layout.focused_panel();
         let Some((account, room)) = self.room_in_focus() else {
-            self.status = Some("Refused: no room is in focus".into());
+            self.status = Some("Refused: go to a room first".into());
             cx.notify();
             return;
         };
@@ -202,7 +227,9 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        // The way there from the topic's card.
+        self.topics.close(from.raw());
+        self.open_beside(from, facts, SidePlace::Beside, window, cx);
     }
 
     /// Forgets the rooms of account `index`, which left the window.
@@ -228,8 +255,8 @@ impl Workspace {
         }
     }
 
-    /// Follows every room an info view shows, and stops following those
-    /// none shows any more.
+    /// Follows every room an info view or a timeline shows, and stops
+    /// following those none shows any more.
     pub(super) fn reconcile_room_info(&mut self) {
         let open: Vec<(u64, usize, RoomKey)> = self
             .layout
@@ -241,9 +268,17 @@ impl Workspace {
             })
             .collect();
         self.room_info.scrolls.retain(|key, _| open.contains(key));
-        let shown: Vec<(usize, RoomKey)> = open
-            .iter()
-            .map(|&(_, account, room)| (account, room))
+        let shown: Vec<(usize, RoomKey)> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| match self.panel_kind(p) {
+                PanelKind::RoomInfo(account, room) => Some((account, room)),
+                PanelKind::Timeline(account, room) if !self.not_joined_yet(account, room) => {
+                    Some((account, room))
+                }
+                _ => None,
+            })
             .collect();
         for key in open {
             self.room_info.scrolls.entry(key).or_default();
@@ -281,18 +316,30 @@ impl Workspace {
     ) {
         let RoomInfoEvent::Read { room, details } = event;
         if let Some(held) = self.room_info.rooms.get_mut(&(account, room)) {
-            *held = details.map_or(Followed::Unknown, Followed::Read);
+            let was = std::mem::replace(held, details.map_or(Followed::Unknown, Followed::Read));
+            let same = match (&was, &*held) {
+                (Followed::Read(was), Followed::Read(now)) => was.topic == now.topic,
+                _ => true,
+            };
+            if !same {
+                self.mask_topic((account, room));
+            }
             self.data_revision += 1;
             cx.notify();
         }
     }
 
     /// What (account, room) is, once the actor said.
-    fn room_details(&self, account: usize, room: RoomKey) -> Option<&RoomDetails> {
+    pub(super) fn room_details(&self, account: usize, room: RoomKey) -> Option<&RoomDetails> {
         match self.room_info.rooms.get(&(account, room))? {
             Followed::Read(details) => Some(details),
             Followed::Asked | Followed::Unknown => None,
         }
+    }
+
+    /// Whether the actor is asked what (account, room) is, answered or not.
+    pub(super) fn follows_room(&self, account: usize, room: RoomKey) -> bool {
+        self.room_info.rooms.contains_key(&(account, room))
     }
 
     /// Whether the focused room info view has an address to copy.
@@ -310,7 +357,7 @@ impl Workspace {
     pub(super) fn copy_room_name(&mut self, address: bool, cx: &mut Context<'_, Self>) {
         let PanelKind::RoomInfo(account, room) = self.panel_kind(self.layout.focused_panel())
         else {
-            self.status = Some("Refused: the focused panel is no room info".into());
+            self.status = Some("Refused: go to a room's info first".into());
             cx.notify();
             return;
         };
@@ -346,6 +393,7 @@ impl Workspace {
         panel: PanelId,
         account: usize,
         room: RoomKey,
+        cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
@@ -376,14 +424,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(12.))
-            .child(self.room_avatar(
-                account,
-                room,
-                details.face,
-                name,
-                56.,
-                Element::TimelineAvatars,
-            ))
+            .child(self.room_face(account, room, details.face, name, 56.))
             .child(
                 div()
                     .flex_1()
@@ -454,6 +495,13 @@ impl Workspace {
             ("members", "Members", Some(members_text(details))),
             ("messages", "Messages", Some(encrypted.to_owned())),
             (
+                "state",
+                "Name, topic and picture",
+                details
+                    .sealed
+                    .map(|_| "Encrypted too, where nothing else is said".to_owned()),
+            ),
+            (
                 "join",
                 "Who can join",
                 Some(join_text(details.join_rule).to_owned()),
@@ -481,15 +529,26 @@ impl Workspace {
                     .gap(scaled(16.))
                     .child(head)
                     .children(details.topic.as_ref().map(|topic| {
+                        let edit = details.may_set_topic.then(|| {
+                            self.icon_button(
+                                format!("{id}.edit_topic"),
+                                Icon::Pencil,
+                                "Edit the topic",
+                                false,
+                                Some(p),
+                                Box::new(super::topic::actions::Edit),
+                            )
+                        });
+                        let topic =
+                            self.draw_topic((ROOM_INFO_VIEW, p), (account, room), topic, cx);
                         div()
-                            .id(SharedString::from(format!("room-info-{p}-topic")))
-                            .role(Role::Paragraph)
-                            .aria_label(topic.clone())
-                            .accessibility_id(format!("{id}.topic"))
-                            .text_size(scaled(13.))
-                            .line_height(scaled(19.))
-                            .child(crate::emoji::text(topic.clone()))
+                            .flex()
+                            .flex_row()
+                            .gap(scaled(8.))
+                            .child(div().flex_1().min_w_0().child(topic))
+                            .children(edit)
                     }))
+                    .children(self.state_notes(&format!("room-info-{p}"), &id, details.sealed))
                     .child(ways)
                     .child(
                         div()
@@ -525,11 +584,51 @@ impl Workspace {
             div().flex_grow(1.).min_h_0(),
             body,
         );
-        match self.room_info.scroll_of(p, account, room) {
+        let body = match self.room_info.scroll_of(p, account, room) {
             Some(handle) => body.track(handle),
             None => body,
-        }
-        .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_grow(1.)
+            .min_h_0()
+            .child(body)
+            .children(
+                self.render_link_ask(p, false)
+                    .map(|ask| div().flex_none().px(scaled(14.)).child(ask)),
+            )
+            .into_any_element()
+    }
+
+    /// What there is to say of how a room with encrypted state has its name,
+    /// topic and picture, in the view `id`.
+    fn state_notes(&self, view: &str, id: &str, marks: Option<StateMarks>) -> Vec<AnyElement> {
+        let Some(marks) = marks else {
+            return Vec::new();
+        };
+        [
+            ("name", marks.name),
+            ("topic", marks.topic),
+            ("picture", marks.avatar),
+        ]
+        .into_iter()
+        .filter_map(|(what, shown)| {
+            let text = state_note(what, shown)?;
+            Some(
+                div()
+                    .id(SharedString::from(format!("{view}-{what}-note")))
+                    .role(Role::Note)
+                    .aria_label(text.clone())
+                    .accessibility_id(format!("{id}.{what}_note"))
+                    .text_size(scaled(12.))
+                    .line_height(scaled(17.))
+                    .text_color(self.tokens.text_muted)
+                    .child(text)
+                    .into_any_element(),
+            )
+        })
+        .collect()
     }
 
     /// A way on from panel `p`, a `view`, as a button with its words.
@@ -546,7 +645,11 @@ impl Workspace {
             .id(SharedString::from(format!("{view}-{p}-{part}")))
             .role(Role::Button)
             .aria_label(label)
-            .tooltip(self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone()))
+            .key_tipped(self.badge_tip(
+                Words::OnButton(label.into()),
+                Some(p),
+                action.boxed_clone(),
+            ))
             .pressable(
                 format!("kyubi.panel.{view}.{p}.{part}"),
                 crate::a11y::click_handler(Some(p), action),
@@ -559,7 +662,8 @@ impl Workspace {
             .items_center()
             .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(t.divider)
             .bg(t.surface_raised)
             .hover(|d| d.border_color(t.border))
@@ -572,24 +676,36 @@ impl Workspace {
     /// One thing panel `p`, a `view`, says: what, and the answer beside it.
     pub(super) fn info_line(
         &self,
-        (view, p): (&str, u64),
+        at: (&str, u64),
         part: &str,
         label: &'static str,
         value: String,
+    ) -> AnyElement {
+        self.info_line_of(at, part, (label, &value.clone()), value)
+    }
+
+    /// The same with an answer that is drawn as `value`, and of which a
+    /// screen reader hears `said`.
+    pub(super) fn info_line_of(
+        &self,
+        (view, p): (&str, u64),
+        part: &str,
+        (label, said): (&'static str, &str),
+        value: impl IntoElement,
     ) -> AnyElement {
         let t = &self.tokens;
         div()
             .id(SharedString::from(format!("{view}-{p}-fact-{part}")))
             .role(Role::Paragraph)
-            .aria_label(format!("{label}: {value}"))
+            .aria_label(format!("{label}: {said}"))
             .accessibility_id(format!("kyubi.panel.{view}.{p}.fact.{part}"))
-            .py(scaled(7.))
+            .py(spaced(7.))
             .flex()
             .flex_row()
             // In a narrow panel the answer goes under what it answers.
             .flex_wrap()
             .gap_x(scaled(12.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(12.5))
             .child(
@@ -614,6 +730,8 @@ impl Workspace {
         action: Box<dyn Action>,
     ) -> AnyElement {
         let t = &self.tokens;
+        let room = text.strip_prefix('!');
+        let (sigil, rest) = (room.map(|_| "!"), room.unwrap_or(text));
         div()
             .flex()
             .flex_row()
@@ -633,9 +751,20 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .font_family(MONO)
+                            .flex()
+                            .flex_row()
+                            .font_family(fonts::code())
                             .text_size(scaled(12.))
-                            .child(id_text(text.to_owned(), &[text])),
+                            // A line may break behind a `!`, which would
+                            // stand alone above the rest of a long room ID.
+                            .children(sigil.map(|sigil| div().flex_none().child(sigil)))
+                            .child(
+                                div()
+                                    .debug_selector(|| format!("{view}-{p}-{part}"))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(id_text(rest.to_owned(), &[rest])),
+                            ),
                     ),
             )
             .child(self.icon_button(
@@ -664,7 +793,9 @@ impl Workspace {
                 Some(Followed::Unknown) => "unknown",
                 Some(Followed::Asked) | None => "loading",
             },
-            topic: details.and_then(|d| d.topic.clone()),
+            topic: details
+                .and_then(|d| d.topic.as_ref())
+                .map(|topic| topic.text.to_string()),
             has_address: details.is_some_and(|d| d.address.is_some()),
             joined: details.map_or(0, |d| d.joined),
             invited: details.map_or(0, |d| d.invited),

@@ -11,18 +11,13 @@
 
 use std::fmt;
 
-use chacha20poly1305::XChaCha20Poly1305;
-use chacha20poly1305::aead::{Generate as _, Key};
-use zeroize::Zeroizing;
+use kyubi_platform::secret_mem::SecretKey;
 
 use super::secrets::{AcctId, SecretName, SecretStore, StoreError};
 
 /// A 32-byte key from the OS random number generator, zeroed on drop.
-pub(super) fn random_key() -> Result<Zeroizing<[u8; 32]>, StoreError> {
-    let key = Key::<XChaCha20Poly1305>::try_generate().map_err(|_rng| StoreError::Random)?;
-    let mut out = Zeroizing::new([0u8; 32]);
-    out.copy_from_slice(key.as_slice());
-    Ok(out)
+pub(super) fn random_key() -> Result<SecretKey, StoreError> {
+    SecretKey::filled(|key| getrandom::fill(key).map_err(|_rng| StoreError::Random))
 }
 
 /// A 64-bit seed from the OS random number generator, for a delay the core
@@ -37,14 +32,15 @@ pub fn random_seed() -> Result<u64, StoreError> {
     Ok(u64::from_le_bytes(*raw))
 }
 
-fn from_stored(bytes: &[u8]) -> Result<Zeroizing<[u8; 32]>, StoreError> {
-    let array: [u8; 32] = bytes.try_into().map_err(|_len| StoreError::BadName)?;
-    Ok(Zeroizing::new(array))
+/// The key that a secret store holds as `bytes`.
+pub(super) fn from_stored(bytes: &[u8]) -> Result<SecretKey, StoreError> {
+    let bytes = bytes.try_into().map_err(|_len| StoreError::BadName)?;
+    Ok(SecretKey::copied(bytes))
 }
 
 /// An account's store key: the key matrix-sdk-sqlite encrypts the
 /// account's stores with (D14).
-pub struct StoreKey(Zeroizing<[u8; 32]>);
+pub struct StoreKey(SecretKey);
 
 impl StoreKey {
     /// Creates a random store key for `acct` and stores it, replacing any
@@ -87,7 +83,7 @@ impl fmt::Debug for StoreKey {
 
 /// The installation's state key, under service `kyubi`, user
 /// `app/state-key` (D32).
-pub struct StateKey(Zeroizing<[u8; 32]>);
+pub struct StateKey(SecretKey);
 
 impl StateKey {
     /// Creates a random state key and stores it, replacing any there was.

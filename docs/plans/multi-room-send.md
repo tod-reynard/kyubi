@@ -257,7 +257,8 @@ has (RL-3).
   `m.mentions.room` in every target, and the summary line says how many
   rooms it notifies whole; a room where the account lacks the
   `notifications.room` power level is marked "@room will not notify
-  here", and still receives the message.
+  here", and still receives the message. Built on 2026-12-23
+  ([D236](../architecture.md#decision-records)).
 - **Attachments go as the text does**
   ([Q410](#q410-what-else-may-a-broadcast-carry), answered). The file
   goes through `kyubi-media`'s processing and the attachment review
@@ -445,10 +446,10 @@ Properties to state, for the specifier to sharpen:
 ### The shell
 
 - **`kyubi-feature-broadcast`**, a feature module (D10): id `broadcast`,
-  flag `features.broadcast` (on by default), the `/broadcast` command,
-  the `broadcast::` actions and their default bindings, and the settings
-  below. Its gate has no server or room tier: it only sends what the
-  composer sends.
+  no switch ([D651](../architecture.md#decision-records)), the
+  `/broadcast` command, the `broadcast::` actions and their default
+  bindings, and the settings below. Its gate has no server or room tier:
+  it only sends what the composer sends.
 - **`kyubi-ui`** hosts the picker (`workspace/broadcast.rs`), as it
   hosts the space browser for the spaces module, and runs the plan: a
   `cx.spawn` loop that asks `Run::step`, waits what it says, and sends
@@ -479,7 +480,6 @@ Properties to state, for the specifier to sharpen:
 
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
-| `features.broadcast` | profile | replace | `true` |
 | `broadcast.confirm_accounts` | profile (safety order `ask` ⊑ `allow`) | replace | `ask` |
 | `broadcast.preselect` | profile | replace | `room` (`room`, `group`, `shown` or `open`) |
 
@@ -742,5 +742,5 @@ account; polls and other module content stay out for now.
   event follows from the event format and was not re-read today.
 - fzf `master`, `man/man1/fzf.1`: `tab` is `toggle+down`, `shift-tab`
   `toggle+up`.
-- Kyubi at `origin/master` `07a3c7e`: the documents and code paths named
+- Kyubi at `origin/master` `cb5db31`: the documents and code paths named
   above.

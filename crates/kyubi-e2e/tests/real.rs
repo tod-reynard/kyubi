@@ -47,9 +47,14 @@ pub(crate) fn settings_route(
                 let found = values.iter().find(|(k, _)| k == key);
                 match found {
                     Some((_, value)) => Some(value.clone()),
-                    // Unread counts as read-only (D350), which would refuse
-                    // every test's writes.
-                    None if key == "composer.read_only" => Some(false.into()),
+                    // Unread counts as read-only (D350) and as kept out of
+                    // messages to several rooms (D237), which would refuse
+                    // the tests' writes.
+                    None if ["composer.read_only", "broadcast.keep_out"]
+                        .contains(&key.as_str()) =>
+                    {
+                        Some(false.into())
+                    }
                     None => None,
                 }
             };
@@ -178,8 +183,15 @@ pub(crate) struct Kyubi {
     pub(crate) hierarchy: Vec<(u64, HierarchyUpdate)>,
     /// Every thread event, in arrival order (`threads.rs`).
     pub(crate) threads: Vec<kyubi_matrix::account::threads::ThreadEvent>,
+    /// Each list of who asks to join a room, in arrival order
+    /// (`knocking.rs`, D742).
+    pub(crate) requests: Vec<kyubi_matrix::account::requests::RoomRequests>,
+    /// What became of the account's own requests to join, in order (D741).
+    pub(crate) answered: Vec<kyubi_matrix::account::requests::Answered>,
     /// The pinned-events lists the actor sent, in order.
     pub(crate) pins: Vec<kyubi_matrix::account::pins::PinEvent>,
+    /// How each preview of a room stood, in order (D730).
+    pub(crate) previews: Vec<kyubi_matrix::account::room_preview::PreviewState>,
     /// The event-focused timelines' events, in order (D68).
     pub(crate) focused: Vec<kyubi_matrix::account::focused::FocusEvent>,
     /// Each room-scope settings answer, in order (D54).
@@ -278,6 +290,7 @@ impl Kyubi {
             ipv4_only: false,
             require_tor: false,
             detect_environment: true,
+            key_exchange: kyubi_matrix::account::KeyExchange::default(),
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
             send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -323,19 +336,32 @@ impl Kyubi {
             rows: Vector::new(),
             hierarchy: Vec::new(),
             threads: Vec::new(),
+            requests: Vec::new(),
+            answered: Vec::new(),
             pins: Vec::new(),
+            previews: Vec::new(),
             focused: Vec::new(),
             room_settings: Vec::new(),
         }
     }
 
     /// Applies events until `done` holds or 30 s pass.
+    pub(crate) async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        self.until_within(30, what, done).await;
+    }
+
+    /// Applies events until `done` holds or `seconds` pass.
     #[expect(
         clippy::panic,
         reason = "a test helper that fails the test with what it waited for"
     )]
-    pub(crate) async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    pub(crate) async fn until_within(
+        &mut self,
+        seconds: u64,
+        what: &str,
+        done: impl Fn(&Self) -> bool,
+    ) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
         while !done(self) {
             let event = tokio::time::timeout_at(deadline, self.events.recv())
                 .await
@@ -354,6 +380,8 @@ impl Kyubi {
                 }
                 AccountEvent::State(_)
                 | AccountEvent::Spaces(_)
+                | AccountEvent::OutsideSpaces(_)
+                | AccountEvent::SpaceOrderNotShared
                 | AccountEvent::TabRooms { .. }
                 | AccountEvent::Verification { .. }
                 | AccountEvent::Recovery(_)
@@ -370,28 +398,49 @@ impl Kyubi {
                 | AccountEvent::Notification(_)
                 | AccountEvent::ReadUpTo { .. }
                 | AccountEvent::Deleted(_)
+                | AccountEvent::Arrived(_)
                 | AccountEvent::Activity(_)
+                | AccountEvent::Unread(_)
+                | AccountEvent::Looks(_)
                 | AccountEvent::Members(_)
                 | AccountEvent::Moderation(_)
                 | AccountEvent::Search(_)
+                | AccountEvent::History(_)
                 | AccountEvent::RoomInfo(_)
                 | AccountEvent::Person(_)
                 | AccountEvent::Typing { .. }
                 | AccountEvent::RedactRights { .. }
+                | AccountEvent::OfferedHistory { .. }
+                | AccountEvent::LackingKeys { .. }
+                | AccountEvent::SharingAhead(_)
+                | AccountEvent::AheadNotNoted { .. }
                 | AccountEvent::Held { .. }
+                | AccountEvent::IdentityNotice { .. }
+                | AccountEvent::OwnIdentity { .. }
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::SpaceSettings { .. }
                 | AccountEvent::Levels(_)
+                | AccountEvent::RoomMentions(_)
+                | AccountEvent::AccountMuted(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
                 | AccountEvent::Quotes { .. }
                 | AccountEvent::Preview { .. }
                 | AccountEvent::TextPreview { .. }
                 | AccountEvent::FileFacts { .. }
+                | AccountEvent::OlderPhotos(_)
                 | AccountEvent::ImagePacks { .. }
+                | AccountEvent::BotCommands { .. }
+                | AccountEvent::ReactionUses(_)
                 | AccountEvent::Mutes(_)
+                | AccountEvent::PutOut(_)
+                | AccountEvent::DeletedByOthers(_)
+                | AccountEvent::PutOutNotifies(_)
+                | AccountEvent::NetworkPulse(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
+                AccountEvent::Requests(list) => self.requests.push(list),
+                AccountEvent::Answered(answered) => self.answered.push(answered),
                 AccountEvent::RoomSettings { room, values, .. } => {
                     self.room_settings.push((room, values));
                 }
@@ -400,6 +449,7 @@ impl Kyubi {
                 }
                 AccountEvent::Threads(event) => self.threads.push(event),
                 AccountEvent::Pins(event) => self.pins.push(event),
+                AccountEvent::RoomPreview(state) => self.previews.push(state),
             }
         }
     }

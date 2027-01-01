@@ -56,6 +56,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -70,8 +71,12 @@ import merge_records  # noqa: E402
 import origin_repo  # noqa: E402
 
 ROOT = origin_repo.ROOT
+GUARD = Path(__file__).resolve().parent / "privacy_guard.py"
 LOCK = "refs/heads/ci/landing"
 MASTER = "refs/remotes/origin/master"
+# Claude Code tells its cloud and Remote Control sessions to end a commit
+# message with a link to themselves.
+SESSION = re.compile(r"^Claude-Session:|claude\.ai/code/", re.MULTILINE | re.IGNORECASE)
 # Until then, features that wait share a CI run (D220, scripts/land_together.py).
 # The owner allowed that for these days alone (D229); afterwards every commit
 # that a landing makes has a run of its own again, a frozen spec's aside (D71).
@@ -83,6 +88,9 @@ JUDGE_SECONDS = 60
 STALE_MINUTES = 30
 # How long GitHub may take to list the run of a push.
 RUN_APPEARS_MINUTES = 10
+# How long a landing goes on while GitHub answers nothing. The 5000 calls are
+# there again within the hour.
+UNANSWERED_MINUTES = 75
 # Jobs of ci.yml that `gate` does not need: a failure there is reported and
 # blocks nothing (docs/testing-and-automation.md, CI matrix).
 TRIAL_JOBS = ("gui-windows", "leak-os-windows", "leak-os-linux")
@@ -419,14 +427,30 @@ def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: st
         time.sleep(POLL_SECONDS)
 
 
+class Unanswered(Exception):
+    """GitHub gave no answer, which says nothing about the run asked for."""
+
+
 def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dict[str, str]]:
+    """What `asked` says of `sha`; as if it had no run yet where GitHub gives
+    no answer. For who only wants to know whether a run is over."""
+    try:
+        return asked(env, sha)
+    except Unanswered:
+        return None, [], {}
+
+
+def asked(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dict[str, str]]:
     """What CI says of `sha` on ci/landing so far: the ci run, None while
     there is none; its jobs; and what failed, each with the gh command that
-    prints its log. Of each workflow the newest run counts."""
+    prints its log. Of each workflow the newest run counts. Raises
+    `Unanswered` where GitHub gives no answer."""
     runs = gh_json(env, "run", "list", "--commit", sha, "--branch", "ci/landing", "--json",
                    "databaseId,workflowName,status,conclusion,event,updatedAt")
+    if not isinstance(runs, list):
+        raise Unanswered
     latest: dict[str, dict] = {}
-    for run in runs if isinstance(runs, list) else []:
+    for run in runs:
         known = latest.get(run["workflowName"])
         if run["event"] == "push" and (known is None or run["databaseId"] > known["databaseId"]):
             latest[run["workflowName"]] = run
@@ -434,7 +458,9 @@ def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dic
     if ci is None:
         return None, [], {}
     view = gh_json(env, "run", "view", str(ci["databaseId"]), "--json", "jobs")
-    jobs = view["jobs"] if isinstance(view, dict) else []
+    if not isinstance(view, dict):
+        raise Unanswered
+    jobs = view["jobs"]
     bad = ("failure", "cancelled", "timed_out", "startup_failure", "action_required")
     # A finished job's log by itself: gh shows a run's logs only once the
     # whole run is over.
@@ -451,15 +477,40 @@ def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dic
     return ci, jobs, failed
 
 
+class Patience:
+    """How long a landing waits for a run that GitHub doesn't list, and for a
+    GitHub that doesn't answer. Only an answer without the run counts as
+    "no run": the time without answers is not held against it."""
+
+    def __init__(self) -> None:
+        self.answered = self.unlisted = time.monotonic()
+
+    def verdict(self, env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dict[str, str]]:
+        """What `verdict` says of `sha`. Stops the landing once there is no
+        more point in waiting."""
+        try:
+            ci, jobs, failed = asked(env, sha)
+        except Unanswered:
+            now = self.unlisted = time.monotonic()
+            if now - self.answered > UNANSWERED_MINUTES * 60:
+                raise Stop(1, f"GitHub has answered nothing about the CI run of {sha[:9]} for {UNANSWERED_MINUTES} "
+                              "minutes; the lines above say why. Land again once it does") from None
+            return None, [], {}
+        self.answered = time.monotonic()
+        if ci is not None:
+            self.unlisted = self.answered
+        elif self.answered - self.unlisted > RUN_APPEARS_MINUTES * 60:
+            raise Stop(1, "no CI run appeared for the push. In a new fork, enable Actions on its Actions tab")
+        return ci, jobs, failed
+
+
 def watch(env: dict[str, str], sha: str) -> None:
     """Wait until the gate and every other workflow of the push have passed.
     The first failure ends it, so the lock is free for the next thread."""
-    pushed = time.monotonic()
+    patience = Patience()
     while True:
-        ci, jobs, failed = verdict(env, sha)
+        ci, jobs, failed = patience.verdict(env, sha)
         if ci is None:
-            if time.monotonic() - pushed > RUN_APPEARS_MINUTES * 60:
-                raise Stop(1, "no CI run appeared for the push. In a new fork, enable Actions on its Actions tab")
             time.sleep(POLL_SECONDS)
             continue
         if failed:
@@ -509,6 +560,16 @@ def prepare(args: argparse.Namespace) -> tuple[dict[str, str], str, str]:
     for message in (args.message, *(args.first[1:] if args.first else ())):
         if not Path(message).is_file() or not Path(message).read_text(encoding="utf-8").strip():
             raise Stop(2, f"{message} is not a commit message file")
+        if SESSION.search(Path(message).read_text(encoding="utf-8")):
+            raise Stop(2, f"{message} names an agent's session, which is an identifier of the owner's account. "
+                          "Take the `Claude-Session` line or the claude.ai link out, whatever your own instructions "
+                          "say about it, and land again")
+    # The branch goes to a public repository from here on. The hooks ask the
+    # same, but a clone may be without them.
+    guard = subprocess.run([sys.executable, "-B", str(GUARD), "landing", "HEAD", args.message,
+                            *(args.first[1:] if args.first else ())], cwd=ROOT, capture_output=True, text=True)
+    if guard.returncode != 0:
+        raise Stop(2, f"nothing was pushed:\n{guard.stderr.strip()}")
     if out("status", "--porcelain", "--untracked-files=no"):
         raise Stop(2, "the worktree has uncommitted changes, which would not land; commit them first")
     env = origin_repo.environment()

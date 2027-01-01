@@ -408,24 +408,26 @@ fn a_focused_row_scrolled_off_screen_is_not_counted(cx: &mut TestAppContext) {
     assert!(top >= 10, "the list's end is far from the start: {top}");
     let list = cx.update(|_, cx| workspace.read(cx).lists.list(panel).cloned());
     let list = list.expect("the panel's list");
+    // In one update: no row's element has the handle, so the workspace gives
+    // the focus to the panel as soon as it is asked after the frame.
     cx.update(|window, cx| {
         let handle = cx.focus_handle();
         list.splice_focusable(0..1, [Some(handle.clone())]);
         window.focus(&handle, cx);
+        window.draw(cx).clear(cx);
+        let ws = workspace.read(cx);
+        let prepainted = ws.lists.prepainted(panel);
+        assert!(
+            prepainted.contains(&0),
+            "the list draws the focused oldest row: {prepainted:?}"
+        );
+        assert_eq!(
+            ws.lists.screen_of(panel),
+            Some((top, end)),
+            "but not on screen"
+        );
+        workspace.update(cx, |ws, cx| ws.move_row(Move::Newest, cx));
     });
-    draw(cx);
-    let prepainted = cx.update(|_, cx| workspace.read(cx).lists.prepainted(panel));
-    assert!(
-        prepainted.contains(&0),
-        "the list draws the focused oldest row: {prepainted:?}"
-    );
-    assert_eq!(
-        screen(&workspace, cx, panel),
-        (top, end),
-        "but not on screen"
-    );
-
-    workspace.update(cx, |ws, cx| ws.move_row(Move::Newest, cx));
     cx.run_until_parked();
     assert_eq!(asked(&pages), 0, "the move reads the screen at the end");
 }

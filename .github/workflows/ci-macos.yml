@@ -9,6 +9,8 @@
 # run opens an issue labelled ci-macos, or comments on the open one, and the
 # next nightly run that passes closes it; a run cancelled for want of a runner
 # does neither. To check a fix, start this workflow on the fix's branch. Actions are pinned by commit SHA.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: ci-macos
 
 on:

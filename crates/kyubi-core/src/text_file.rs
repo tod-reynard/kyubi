@@ -31,7 +31,7 @@
 use vstd::prelude::*;
 
 mod bounds;
-mod claim;
+pub(crate) mod claim;
 mod rows;
 
 pub use bounds::{
@@ -39,6 +39,13 @@ pub use bounds::{
     MarkdownView, line_highlighted, markdown_view,
 };
 pub use claim::{TextClaim, text_claim};
+// How a declared type is read (TF-3), for `crate::decoding::drawing`.
+pub(crate) use claim::{characters, folded, type_places};
+#[cfg(verus_only)]
+pub(crate) use claim::{
+    lemma_type_parts, spec_before_parameters, spec_folded, spec_small, spec_without_first_spaces,
+    spec_without_last_spaces,
+};
 pub use rows::{CARD_CHARS, CARD_LINES, RowModel, TextRow, text_card, text_rows};
 
 verus! {

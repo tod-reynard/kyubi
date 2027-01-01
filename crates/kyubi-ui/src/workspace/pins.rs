@@ -38,7 +38,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled, Window, div,
 };
 use kyubi_core::navigator::Step;
-use kyubi_feature_api::host::HostError;
+use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 
@@ -49,14 +49,15 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::page_turns::AskedBy;
 use super::row_actions::Act;
+use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::{PanelKind, Workspace, labels, move_in};
 use crate::a11y::{self, Pressable as _};
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::scroll::scrolled;
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 
 /// The ID of the module whose resolution enables the list and the actions.
 const MODULE: &str = "pins";
@@ -164,34 +165,9 @@ fn entry_text(row: &TimelineRow) -> String {
 }
 
 impl Workspace {
-    /// Whether pinned messages are shown in `room` through account
-    /// `account`: its list, its button and the marks on its rows. Needs no
-    /// power to pin; the module's switch set off for the room alone takes
-    /// them away (SW-2, D650).
-    pub(super) fn pins_shown(&self, account: usize, room: RoomKey) -> bool {
-        self.features.offered(account, room, MODULE)
-    }
-
-    /// Whether the room whose messages panel `p` shows says which of them
-    /// are pinned.
-    pub(super) fn pins_shown_in(&self, p: u64) -> bool {
-        self.panel_numbered(p)
-            .and_then(|panel| self.message_panel(panel))
-            .is_some_and(|at| self.pins_shown(at.account, at.room))
-    }
-
-    /// Closes the lists of rooms where pinned messages are shown no more:
-    /// their switch was set off while the list was open.
-    pub(super) fn close_pins_off(&mut self) {
-        let before = self.pins.panels.len();
-        let features = &self.features;
-        self.pins
-            .panels
-            .retain(|_, shown| features.offered(shown.account, shown.room, MODULE));
-        if self.pins.panels.len() != before {
-            self.close_unshown_lists();
-            self.data_revision += 1;
-        }
+    /// Whether the pins module is active for account `account` as a whole.
+    pub(super) fn pins_active(&self, account: usize) -> bool {
+        self.features.account_active(account, MODULE) == Some(true)
     }
 
     /// Whether `timeline::ShowPinned` shows or hides the focused timeline's
@@ -200,7 +176,7 @@ impl Workspace {
         let panel = self.layout.focused_panel();
         self.pins.panels.contains_key(&panel.raw())
             || matches!(self.panel_kind(panel),
-                PanelKind::Timeline(account, room) if self.pins_shown(account, room))
+                PanelKind::Timeline(account, _) if self.pins_active(account))
     }
 
     /// Whether the focused panel's list is shown with entries to select.
@@ -219,13 +195,13 @@ impl Workspace {
     pub(super) fn toggle_pinned(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            self.status = Some("Refused: pinned messages show in a room's timeline".into());
+            self.status = Some("Refused: go to the room first".into());
             cx.notify();
             return;
         };
         if self.pins.panels.remove(&panel.raw()).is_none() {
-            if !self.pins_shown(account, room) {
-                self.status = Some("Refused: pinned messages are off here".into());
+            if !self.pins_active(account) {
+                self.status = Some("Refused: the account is not ready yet".into());
                 cx.notify();
                 return;
             }
@@ -312,7 +288,7 @@ impl Workspace {
         let from = self.layout.focused_panel();
         let panel = from.raw();
         let Some(shown) = self.pins.panels.get(&panel) else {
-            self.status = Some("Refused: show the pinned messages first (space o p)".into());
+            self.status = Some("Refused: show the pinned messages first".into());
             cx.notify();
             return;
         };
@@ -331,7 +307,7 @@ impl Workspace {
             .command(Command::Pins(PinCommand::Locate { room, entry, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -345,7 +321,7 @@ impl Workspace {
                 if let Some(row) = found {
                     // Selected where the core finds its row, and scrolled
                     // into view wherever it stands in the list.
-                    this.status = if this.select_key(from, row, AskedBy::Later, cx) {
+                    this.status = if this.jump_to_row(from, row, None, AskedBy::Later, cx) {
                         None
                     } else {
                         Some("Refused: that message is not here any more".into())
@@ -431,6 +407,25 @@ impl Workspace {
         }
     }
 
+    /// Has `request` pin or unpin the ticked messages of timeline panel
+    /// `panel`. False where it is about one: the selected message, or the
+    /// entry selected in the panel's pinned list.
+    pub(super) fn pins_ticked(
+        &mut self,
+        request: HostRequest,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let act = match request {
+            HostRequest::PinSelected => MessageAct::Pin,
+            HostRequest::UnpinSelected => MessageAct::Unpin,
+            _ => return false,
+        };
+        let listed = self.pins.panels.get(&panel).and_then(|p| p.selected);
+        (act == MessageAct::Pin || listed.is_none()) && self.act_on_ticked(act, window, cx)
+    }
+
     /// Carries out `pins::Pin` (`pin`) or `pins::Unpin` for `panel`, a
     /// timeline of `room` through account `account`.
     pub(super) fn pin_request(
@@ -466,34 +461,35 @@ impl Workspace {
             cx.notify();
             return Ok(());
         }
-        self.send_pin(pin, account, room, row, false, cx)
+        self.send_pin(pin, account, room, vec![row], false, cx)
     }
 
-    /// Sends the pin or unpin of `row` through account `account`, and
-    /// reports its answer. `confirmed` says the user confirmed acting on a
-    /// row the key pool decrypted.
+    /// Sends the pin or unpin of `rows`, one change of the room's list,
+    /// through account `account`, and reports its answer. `confirmed` says
+    /// the user confirmed acting on a row the key pool decrypted.
     pub(super) fn send_pin(
         &mut self,
         pin: bool,
         account: usize,
         room: RoomKey,
-        row: RowKey,
+        rows: Vec<RowKey>,
         confirmed: bool,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
+        let several = (rows.len() > 1).then_some(rows.len());
         let model = self.accounts.get(account).ok_or(HostError::NotHere)?;
         let (done, answer) = pin_reply();
         let command = if pin {
             PinCommand::Pin {
                 room,
-                row,
+                rows,
                 confirmed,
                 done,
             }
         } else {
             PinCommand::Unpin {
                 room,
-                row,
+                rows,
                 confirmed,
                 done,
             }
@@ -517,10 +513,11 @@ impl Workspace {
                 match (done, outcome) {
                     (Some(text), _) => {
                         this.status = None;
-                        this.notice = Some(text.into());
+                        let several = several.map(|n| format!("{text}: {n} messages"));
+                        this.notice = Some(several.map_or_else(|| text.into(), Into::into));
                     }
                     (None, Ok(Err(e))) => this.status = Some(format!("Refused: {e}").into()),
-                    (None, _) => this.status = Some("Refused: the account has stopped".into()),
+                    (None, _) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -558,13 +555,9 @@ impl Workspace {
     }
 
     /// The button of a timeline's header that shows and hides its pinned
-    /// events, where pinned messages are shown.
-    pub(super) fn pins_button(
-        &self,
-        p: u64,
-        (account, room): (usize, RoomKey),
-    ) -> Option<Stateful<Div>> {
-        self.pins_shown(account, room).then(|| {
+    /// events, where the pins module is active for the account.
+    pub(super) fn pins_button(&self, p: u64, account: usize) -> Option<Stateful<Div>> {
+        self.pins_active(account).then(|| {
             let shown = self.pins.panels.contains_key(&p);
             self.icon_button(
                 format!("kyubi.panel.timeline.{p}.pins"),
@@ -636,7 +629,7 @@ impl Workspace {
             .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned"))
             .flex()
             .flex_col()
-            .pb(scaled(6.))
+            .pb(spaced(6.))
             .when(rows.is_empty(), |d| {
                 d.child(
                     div()
@@ -666,7 +659,7 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .border_b_1()
+                .border_b(OUTLINE)
                 .border_color(t.divider)
                 .child(head)
                 .child(
@@ -768,23 +761,18 @@ impl Workspace {
             .rounded(RADIUS_CONTROL)
             .when(selected, |d| d.bg(t.selection))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .child(self.person_avatar(
-                shown.account,
-                shown.room,
-                r.face,
-                &r.sender_name,
-                20.,
-                Some(Element::TimelineAvatars),
-            ))
+            .child(self.sender_face(shown.account, shown.room, r.face, &r.sender_name, 20.))
             .child(
                 div()
                     .flex_none()
                     .max_w(scaled(160.))
-                    .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(name)
                     // A user ID for want of a name is drawn as one (D123).
-                    .child(super::id_draw::name_or_id(&r.sender_name, r.named_by_id())),
+                    .child(super::id_draw::name_on_one_line(
+                        &r.sender_name,
+                        r.named_by_id(),
+                    )),
             )
             .child(
                 div()
@@ -794,12 +782,14 @@ impl Workspace {
                     .child(crate::emoji::text(text.replace('\n', " "))),
             )
             .children(r.time.and_then(labels::moment).map(|time| {
-                div()
+                let drawn = div()
                     .flex_none()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(10.5))
                     .text_color(t.text_muted)
-                    .child(time)
+                    .child(time);
+                let id = format!("pinned-{p}-{}-time", r.key.0);
+                self.message_time(drawn, id, shown.account, r)
             }))
             .child(unpin)
             .into_any_element()

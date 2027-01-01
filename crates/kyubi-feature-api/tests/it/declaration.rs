@@ -120,12 +120,12 @@ static LEAKY_GATE: Gate = gate(
         egress(
             DestinationClass::Homeserver,
             Transport::Tcp,
-            Some("features.decl_leaky"),
+            Some("labs.decl_leaky"),
         ),
         egress(
             DestinationClass::ThirdParty,
             Transport::Udp,
-            Some("features.decl_leaky"),
+            Some("labs.decl_leaky"),
         ),
     ],
 );

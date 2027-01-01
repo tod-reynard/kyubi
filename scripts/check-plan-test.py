@@ -45,6 +45,9 @@ sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+# A cloud machine has git put the privacy guard in every new repository
+# (scripts/cloud.sh); these are for a moment.
+os.environ["GIT_TEMPLATE_DIR"] = ""
 NO_CARGO = str(ROOT / "no-such-cargo")
 
 spec = importlib.util.spec_from_file_location("check_plan", HERE / "check-plan.py")
@@ -118,7 +121,8 @@ def expect(label: str, got: object, want: object, report: str) -> None:
 STAGE_CASES: list[tuple[str, list[str], set[str], str]] = [
     ("documentation, CI and the other workspaces run no stage and no cargo",
      ["docs/architecture.md", "AGENTS.md", "TODO.md", "README.md", ".github/workflows/ci.yml",
-      ".agents/skills/rust/SKILL.md", "fuzz/fuzz_targets/socks_feed.rs", "lint-canary/src/main.rs",
+      ".agents/skills/rust/SKILL.md", ".agents/agents/a.md", ".codex/agents/a.toml",
+      "fuzz/fuzz_targets/socks_feed.rs", "lint-canary/src/main.rs",
       "e2e/harness/e2e.sh", "scripts/sweep.py", "scripts/check-plan-test.py", "rustfmt.toml",
       ".config/nextest.toml"],
      set(), NO_CARGO),
@@ -131,6 +135,8 @@ STAGE_CASES: list[tuple[str, list[str], set[str], str]] = [
     ("kyubi-media runs root clippy and its own gate",
      ["crates/kyubi-media/src/lib.rs"], {"clippy-root", "verus:kyubi-media"}, "cargo"),
     ("kyubi-socks runs tor clippy, its gate and its erasure", ["tor/kyubi-socks/src/lib.rs"], SOCKS, "cargo"),
+    ("kyubi-platform runs both clippies, since kyubi-tor uses it (D632)",
+     ["crates/kyubi-platform/src/harden.rs"], {"clippy-root", "clippy-tor"}, "cargo"),
     ("kyubi-tor runs tor clippy alone (kyubi-socks does not depend on it)",
      ["tor/kyubi-tor/src/main.rs"], {"clippy-tor"}, "cargo"),
     ("a tor/ file that kyubi-net includes runs both clippies",
@@ -162,7 +168,9 @@ def part_one() -> None:
         input=b"justfile\n", capture_output=True, check=True,
     ).stdout
     for label, paths, want in [
-        ("documentation alone is documentation alone", ["docs/architecture.md", "AGENTS.md", ".claude/agents/a.md"], "true"),
+        ("documentation alone is documentation alone",
+         ["docs/architecture.md", "AGENTS.md", ".agents/agents/a.md", ".claude/agents/a.md", ".codex/agents/a.toml"],
+         "true"),
         ("a workflow is not", ["docs/architecture.md", ".github/workflows/ci.yml"], "false"),
         ("a script is not", ["scripts/land.py"], "false"),
         ("a Markdown file inside a crate is not", ["crates/kyubi-ui/README.md"], "false"),

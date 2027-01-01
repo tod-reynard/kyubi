@@ -24,26 +24,33 @@ use std::rc::Rc;
 use eyeball_im::Vector;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, FollowMode, Global,
-    IntoElement as _, ListAlignment, ListState, ParentElement as _, Role, WeakEntity, Window,
-    WindowId, div, px,
+    IntoElement as _, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels, Role,
+    WeakEntity, Window, WindowId, div, px,
 };
 use gpui_base::input::{InputAccessibility, TextareaState};
+use kyubi_core::changes::Look;
+use kyubi_core::key_pool::{RowKind, selectable};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region,
+    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, SidePlace,
 };
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::navigator::Step;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadListFacts, ThreadMark,
-    UnreadCounts, UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
+    UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
 };
-use kyubi_core::timeline_list::{ListCall, ListRow, list_call, selection_after, selection_place};
+use kyubi_core::timeline::refills_first_screen;
+use kyubi_core::timeline_list::{
+    ListCall, ListRow, PageWatch, Screen, list_call, selection_after, selection_place,
+};
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{
     Broadcast, HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
 };
-use kyubi_matrix::account::actor::{Command, SendError};
+use kyubi_matrix::account::actor::{Command, SendError, diff_kind};
 use kyubi_matrix::account::drafts::DraftPlace;
+use kyubi_matrix::account::long_messages::Goes;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
@@ -51,24 +58,30 @@ use kyubi_matrix::account::rows::{
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{
-    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo,
+    Counts, ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo,
     ThreadKey, subscription_name,
 };
 
+use super::arrived::Arrived;
 use super::composer_marks::new_composer;
 use super::focused_row::Shows;
+use super::long_message::{self, LongAsk};
+use super::nontext::NonText;
 use super::rich_rows::as_said;
 use super::row_actions::{Act, Pointed};
 use super::runs::{self, LastRuns, Run};
 use super::send_as::{PendingSend, SEND_WAITS, SendNumber, UNCONFIRMED};
+use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::stickers::Sticker;
 use super::thread_reactions::{Asks, ThreadReaction};
+use super::timeline_list::{EARLIER_ROW_GONE, NO_EARLIER_ROW, Record, RowMove};
 use super::timeline_view::RowFrame;
+use super::to_bot::ToBot;
 use super::who_reacted::Card;
 use super::{PanelKind, Workspace, move_in, row_readers};
 use crate::accounts::Reader;
+use crate::features::Looks;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
 use crate::views::ViewKind;
@@ -137,15 +150,15 @@ pub(super) struct ListData {
     /// Whether the page loaded last could not be loaded.
     failed: bool,
     /// The room's main-timeline counts: the room badge's other input.
-    main: UnreadCounts,
+    main: Counts,
 }
 
 impl ListData {
     /// The room's badge: the core's, over its main timeline's counts and
-    /// every listed thread (TH-6 to TH-8).
-    pub(super) fn room_badge(&self) -> RoomBadge {
-        let facts: Vec<_> = self.entries.iter().map(|e| e.info.facts()).collect();
-        thread_rules::room_badge(self.main, &facts)
+    /// every listed thread (TH-6 to TH-8), where `@room` counts as `setting`.
+    pub(super) fn room_badge(&self, setting: RoomMentions) -> RoomBadge {
+        let facts: Vec<_> = self.entries.iter().map(|e| e.info.facts(setting)).collect();
+        thread_rules::room_badge(self.main.by(setting), &facts)
     }
 }
 
@@ -156,11 +169,7 @@ impl Default for ListData {
             paging: Paging::Loading,
             first_page_ended: false,
             failed: false,
-            main: UnreadCounts {
-                messages: 0,
-                notifications: 0,
-                mentions: 0,
-            },
+            main: Counts::NONE,
         }
     }
 }
@@ -171,6 +180,16 @@ enum ThreadWaiting {
     /// `PendingSend::Text` without a reply target, or a module's send held
     /// in it, such as a poll vote (`PendingSend::Module`).
     Send(PendingSend),
+    /// A long reply: how it goes is asked first (`long_message.rs`).
+    Long {
+        /// The question.
+        ask: LongAsk,
+        /// The reply.
+        body: DraftText,
+        /// Whether the user confirmed this reply to a pooled root, which it
+        /// carries again.
+        root_confirmed: bool,
+    },
     /// What `composer.confirm_send` asks about once the user has confirmed
     /// this reply to a pooled root, which it carries again.
     PooledSend(DraftText),
@@ -186,10 +205,18 @@ enum ThreadWaiting {
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
-    /// A sticker the actor refused for the same reason.
-    PooledSticker {
-        /// The sticker.
-        sticker: Sticker,
+    /// A sticker or a file the actor refused for the same reason.
+    PooledNonText {
+        /// The sticker or the file.
+        send: NonText,
+        /// Whether it already carried the user's confirmation that
+        /// `composer.confirm_send` asked for, which it carries again.
+        send_confirmed: bool,
+    },
+    /// A command to a bot the actor refused for the same reason.
+    PooledToBot {
+        /// The command.
+        send: ToBot,
         /// Whether it already carried the user's confirmation that
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
@@ -213,6 +240,8 @@ struct SentReply {
     send_confirmed: bool,
     /// Whether the user confirmed this reply to a pooled root.
     root_confirmed: bool,
+    /// The question it asks about its length, if it does.
+    ask: Option<LongAsk>,
 }
 
 /// Puts `arriving`, a thread panel's send that has to wait for the user,
@@ -240,6 +269,12 @@ const NO_UNREAD_THREAD: &str = "No other unread thread";
 struct PanelUi {
     /// A thread panel's selected row.
     row: Option<RowKey>,
+    /// The row that was selected before the keys came from the composer,
+    /// for `timeline::ReturnToRow` (D863).
+    earlier: Option<RowKey>,
+    /// The row a jump led to, drawn as selected while it is, also where the
+    /// composer has the keys (D521).
+    led: Option<RowKey>,
     /// Where the pointer is among a thread panel's rows.
     pointed: Pointed,
     /// A thread panel's open card about the selected row (`who_reacted.rs`,
@@ -263,6 +298,8 @@ impl Default for PanelUi {
     fn default() -> Self {
         Self {
             row: None,
+            earlier: None,
+            led: None,
             pointed: Pointed::default(),
             card: None,
             send_confirm: None,
@@ -282,7 +319,9 @@ impl PanelUi {
             Some(
                 ThreadWaiting::PooledRoot { .. }
                     | ThreadWaiting::PooledSend(_)
-                    | ThreadWaiting::Send(PendingSend::Text { .. })
+                    | ThreadWaiting::PooledToBot { .. }
+                    | ThreadWaiting::Long { .. }
+                    | ThreadWaiting::Send(PendingSend::Text { .. } | PendingSend::ToBot(_))
             )
         )
     }
@@ -323,9 +362,15 @@ impl ThreadState {
         if let Some(mut ui) = left.panels.remove(&old) {
             match &mut ui.send_confirm {
                 Some(ThreadWaiting::Send(pending)) => pending.move_to(now),
-                Some(ThreadWaiting::PooledSticker { sticker, .. }) => sticker.move_to(now),
+                Some(ThreadWaiting::PooledNonText { send, .. }) => send.move_to(now),
+                Some(ThreadWaiting::PooledToBot { send, .. }) => send.move_to(now),
                 Some(ThreadWaiting::Reaction { reaction, .. }) => reaction.move_to(now),
-                Some(ThreadWaiting::PooledSend(_) | ThreadWaiting::PooledRoot { .. }) | None => {}
+                Some(
+                    ThreadWaiting::PooledSend(_)
+                    | ThreadWaiting::PooledRoot { .. }
+                    | ThreadWaiting::Long { .. },
+                )
+                | None => {}
             }
             self.panels.insert(now.raw(), ui);
         }
@@ -351,7 +396,9 @@ pub(super) struct ThreadsUi {
     /// no panel shows the thread.
     confirmed_roots: HashSet<(usize, RoomKey, ThreadKey)>,
     /// Each thread panel's list, by `PanelId`.
-    shown: HashMap<u64, ShownThread>,
+    pub(super) shown: HashMap<u64, ShownThread>,
+    /// The paging watch of each thread shown (`thread_paging.rs`).
+    pub(super) watches: HashMap<(usize, RoomKey, ThreadKey), Rc<RefCell<PageWatch>>>,
     /// The threads, as (account, room, thread), a diff of which did not fit
     /// their rows (TL-3): opened again at the next reconcile.
     unfit: Vec<(usize, RoomKey, ThreadKey)>,
@@ -360,11 +407,18 @@ pub(super) struct ThreadsUi {
 /// A thread panel's list: one item for each row of its thread's mirror,
 /// oldest first, drawn or not, as a timeline panel's list holds
 /// (`timeline_list.rs`).
-struct ShownThread {
+pub(super) struct ShownThread {
     /// The thread the panel shows, as (account, room, thread).
-    thread: (usize, RoomKey, ThreadKey),
+    pub(super) thread: (usize, RoomKey, ThreadKey),
     /// The list GPUI draws.
-    list: ListState,
+    pub(super) list: ListState,
+    /// The revision of the rows: it moves with every change of them.
+    pub(super) revision: u64,
+    /// What the list drew in its latest layout.
+    pub(super) record: Record,
+    /// What the panel's latest step of its thread's watch saw: the rows'
+    /// revision and the rows on screen. None before its first step.
+    pub(super) stepped: Option<(u64, Option<Screen>)>,
     /// How its rows stood among their senders' messages when they were last
     /// drawn (D264).
     runs: LastRuns,
@@ -374,6 +428,27 @@ struct ShownThread {
 /// rows, as a timeline panel's does.
 const OVERDRAW: f32 = 400.;
 
+/// The rows of `list` in view, or none where the list stands at its end:
+/// GPUI names no row on screen there (verification.md §36, reading 38), and
+/// from there the newest row is the one the core answers.
+fn rows_in_view(list: &ListState) -> Option<Screen> {
+    if list.is_following_tail() || list.is_scrolled_to_end() != Some(false) {
+        return None;
+    }
+    let view = list.viewport_bounds();
+    let first = list.logical_scroll_top().item_ix;
+    let seen = (first..list.item_count())
+        .take_while(|place| {
+            let bounds = list.bounds_for_item(*place);
+            bounds.is_some_and(|bounds| bounds.intersects(&view))
+        })
+        .count();
+    Some(Screen {
+        first,
+        end: first + seen,
+    })
+}
+
 /// Carries out one call of the core's on a thread panel's list (TL-1), as
 /// a timeline panel's list does.
 fn carry_out(list: &ListState, call: ListCall) {
@@ -382,6 +457,32 @@ fn carry_out(list: &ListState, call: ListCall) {
         ListCall::Replace { index } => list.splice(index..index + 1, 1),
         ListCall::Reset { count } => list.reset(count),
         ListCall::Nothing | ListCall::Unfit => {}
+    }
+}
+
+/// Where a thread panel's list stands before a batch that changes its rows
+/// `held`: the key of the row at the top of its view and how far into that
+/// row, as a timeline panel's (`TimelineLists::anchor`). None when the list
+/// follows its tail, which the batch keeps.
+fn anchor_of(list: &ListState, held: &Vector<TimelineRow>) -> Option<(RowKey, Pixels)> {
+    if list.is_following_tail() {
+        return None;
+    }
+    let top = list.logical_scroll_top();
+    held.get(top.item_ix)
+        .map(|row| (row.key, top.offset_in_item))
+}
+
+/// Puts the list back where `anchor` says it stood, unless it still stands
+/// there. A key no row of `rows` holds leaves the list where it is.
+fn restore(list: &ListState, (key, offset_in_item): (RowKey, Pixels), rows: &Vector<TimelineRow>) {
+    if let Some(item_ix) = rows.iter().position(|row| row.key == key)
+        && list.logical_scroll_top().item_ix != item_ix
+    {
+        list.scroll_to(ListOffset {
+            item_ix,
+            offset_in_item,
+        });
     }
 }
 
@@ -441,6 +542,13 @@ impl ThreadsUi {
         self.panels.get(&panel)?.row
     }
 
+    /// Whether the row now selected in thread panel `panel` is one that a
+    /// jump led to.
+    fn points_out(&self, panel: u64) -> bool {
+        let ui = self.panels.get(&panel);
+        ui.is_some_and(|ui| ui.led.is_some() && ui.led == ui.row)
+    }
+
     /// Selects a row of thread panel `panel`, for the view tests.
     #[cfg(test)]
     pub(super) fn select(&mut self, panel: u64, row: RowKey) {
@@ -451,7 +559,7 @@ impl ThreadsUi {
     /// messages, where `places` holds the rows it draws; the rows that
     /// gained or lost their head since the last frame are measured again
     /// (D264).
-    pub(super) fn runs(&self, panel: u64, places: &[Option<usize>]) -> Vec<Run> {
+    pub(super) fn runs(&self, panel: u64, places: &[Option<usize>], arrived: &Arrived) -> Vec<Run> {
         let Some(shown) = self.shown.get(&panel) else {
             return Vec::new();
         };
@@ -459,7 +567,12 @@ impl ThreadsUi {
         let Some(rows) = self.rows(account, room, thread) else {
             return Vec::new();
         };
-        let runs = runs::runs(rows, |ix, _| places.get(ix).copied().flatten().is_some());
+        let drawn = |ix, row: &TimelineRow| {
+            matches!(row.content, RowContent::Virtual(Divider::Day(_)))
+                || places.get(ix).copied().flatten().is_some()
+        };
+        let reached = |row| arrived.reached(account, row);
+        let runs = runs::runs(rows, None, drawn, |_| true, reached);
         shown.runs.settle(&shown.list, rows, &runs);
         runs
     }
@@ -525,6 +638,8 @@ impl ThreadsUi {
                 let rows = data.timelines.entry((room, thread)).or_default();
                 let mut len = rows.len();
                 let mut calls = Vec::with_capacity(diffs.len());
+                let mut kinds = Vec::with_capacity(diffs.len());
+                let held = rows.clone();
                 for diff in diffs {
                     let step = list_call(len, crate::accounts::list_diff(&diff));
                     if step.call == ListCall::Unfit {
@@ -533,18 +648,36 @@ impl ThreadsUi {
                         }
                         break;
                     }
+                    kinds.push(diff_kind(&diff));
                     diff.apply(rows);
                     len = step.len;
                     calls.push(step.call);
                 }
                 for shown in self
                     .shown
-                    .values()
+                    .values_mut()
                     .filter(|s| s.thread == (index, room, thread))
                 {
+                    // A batch that replaces the rows, or takes them out and
+                    // puts them in again around older ones, loses the
+                    // list's scroll position: where it stood is read first.
+                    let anchor = anchor_of(&shown.list, &held);
                     for call in &calls {
                         carry_out(&shown.list, *call);
                     }
+                    if let Some(anchor) = anchor {
+                        restore(&shown.list, anchor, rows);
+                    }
+                    if calls.iter().any(|call| *call != ListCall::Nothing) {
+                        shown.revision = shown.revision.wrapping_add(1);
+                    }
+                }
+                // Whether the applied diffs replaced the rows is the core's
+                // (EF-10), as for a room's timeline.
+                if refills_first_screen(&kinds)
+                    && let Some(watch) = self.watches.get(&(index, room, thread))
+                {
+                    watch.borrow_mut().replaced();
                 }
             }
             ThreadEvent::Info {
@@ -619,11 +752,32 @@ impl ThreadsUi {
         self.composers.get(&panel)
     }
 
+    /// Takes the composer of thread panel `panel` out, with its text.
+    pub(super) fn take_composer(&mut self, panel: u64) -> Option<Entity<TextareaState>> {
+        self.composers.remove(&panel)
+    }
+
     /// Whether a send waits for the user in thread panel `panel`.
     pub(super) fn waits(&self, panel: u64) -> bool {
         self.panels
             .get(&panel)
             .is_some_and(|u| u.send_confirm.is_some())
+    }
+
+    /// The question thread panel `panel` asks about a long reply.
+    pub(super) fn long_ask(&self, panel: u64) -> Option<&LongAsk> {
+        match self.panels.get(&panel)?.send_confirm.as_ref()? {
+            ThreadWaiting::Long { ask, .. } => Some(ask),
+            _ => None,
+        }
+    }
+
+    /// As [`Self::long_ask`], to change what its box says.
+    pub(super) fn long_ask_mut(&mut self, panel: u64) -> Option<&mut LongAsk> {
+        match self.panels.get_mut(&panel)?.send_confirm.as_mut()? {
+            ThreadWaiting::Long { ask, .. } => Some(ask),
+            _ => None,
+        }
     }
 
     /// Drops an edit that waits for the user in thread panel `panel`.
@@ -642,21 +796,49 @@ impl ThreadsUi {
         hold_thread(slot, ThreadWaiting::Send(pending)).is_some()
     }
 
-    /// Has thread panel `panel` ask whether `sticker` may answer the
+    /// Has thread panel `panel` ask whether `send` may answer the
     /// thread's root, which another account's keys decrypted. Whether another
     /// send waits there, which stays (D70).
-    pub(super) fn hold_sticker(
-        &mut self,
-        panel: u64,
-        sticker: Sticker,
-        send_confirmed: bool,
-    ) -> bool {
+    pub(super) fn hold_nontext(&mut self, panel: u64, send: NonText, send_confirmed: bool) -> bool {
         let slot = &mut self.panels.entry(panel).or_default().send_confirm;
-        let arriving = ThreadWaiting::PooledSticker {
-            sticker,
+        let arriving = ThreadWaiting::PooledNonText {
+            send,
             send_confirmed,
         };
         hold_thread(slot, arriving).is_some()
+    }
+
+    /// The same for a command to a bot.
+    pub(super) fn hold_to_bot(&mut self, panel: u64, send: ToBot, send_confirmed: bool) -> bool {
+        let slot = &mut self.panels.entry(panel).or_default().send_confirm;
+        let arriving = ThreadWaiting::PooledToBot {
+            send,
+            send_confirmed,
+        };
+        hold_thread(slot, arriving).is_some()
+    }
+
+    /// `send_as::Cancel` in thread panel `panel`: drops its waiting send, and
+    /// gives back a sticker or a file. A reply's draft stays in the composer.
+    pub(super) fn drop_waiting(&mut self, panel: u64) -> Option<PendingSend> {
+        match self.panels.get_mut(&panel)?.send_confirm.take()? {
+            ThreadWaiting::Send(pending) => Some(pending),
+            ThreadWaiting::PooledNonText { send, .. } => Some(PendingSend::NonText(send)),
+            _ => None,
+        }
+    }
+
+    /// Whether what waits for the user in thread panel `panel` is file
+    /// `item` of its review dialog.
+    pub(super) fn file_waits(&self, panel: u64, item: u64) -> bool {
+        let waiting = self.panels.get(&panel).map(|ui| &ui.send_confirm);
+        matches!(
+            waiting,
+            Some(Some(
+                ThreadWaiting::Send(PendingSend::NonText(send))
+                    | ThreadWaiting::PooledNonText { send, .. }
+            )) if send.file() == Some(item)
+        )
     }
 
     /// Has thread panel `panel` ask what `reaction` waits for. Whether
@@ -761,6 +943,7 @@ impl ThreadsUi {
         account: usize,
         room: RoomKey,
         thread: ThreadKey,
+        setting: RoomMentions,
     ) -> (Vec<ThreadMark>, Option<usize>) {
         let Some(list) = self.list(account, room) else {
             return (Vec::new(), None);
@@ -768,7 +951,7 @@ impl ThreadsUi {
         let marks = list
             .entries
             .iter()
-            .map(|e| thread_rules::thread_badge(e.info.facts()).mark)
+            .map(|e| thread_rules::thread_badge(e.info.facts(setting)).mark)
             .collect();
         (marks, list.entries.iter().position(|e| e.thread == thread))
     }
@@ -833,7 +1016,27 @@ fn row_text(ws: &Workspace, p: u64, row: &TimelineRow) -> Option<String> {
     match &row.content {
         RowContent::Message { body, .. } => Some(ws.shown_body(p, row, body)),
         RowContent::Undecryptable => Some(super::row_actions::undecryptable_text(row)),
-        _ => None,
+        _ => super::changes::deletion(row).map(|line| line.label),
+    }
+}
+
+/// What thread panels draw `row` by, a row of their room's threads: as the
+/// room's timeline does, but that each deleted message stands by itself
+/// (D1033).
+fn row_kind(
+    row: &TimelineRow,
+    dispatched: super::row_actions::Dispatched<'_>,
+    looks: &Looks,
+) -> RowKind {
+    match &row.content {
+        RowContent::Change(change) if change.is_deleted_message() => {
+            if looks.of(row, change) == Look::Hidden {
+                RowKind::Undrawn
+            } else {
+                RowKind::Change
+            }
+        }
+        _ => super::row_actions::row_kind(row, dispatched),
     }
 }
 
@@ -871,7 +1074,7 @@ impl Global for Hosts {}
 struct Host;
 
 /// The workspace of `window`, which hosts its modules' views.
-fn workspace_of(window: &Window, app: &App) -> Result<Entity<Workspace>, HostError> {
+pub(super) fn workspace_of(window: &Window, app: &App) -> Result<Entity<Workspace>, HostError> {
     let id = window.window_handle().window_id();
     app.try_global::<Hosts>()
         .and_then(|h| h.0.get(&id).cloned())
@@ -1085,7 +1288,10 @@ impl Workspace {
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         self.threads.composers.entry(panel.raw())
                     {
-                        slot.insert(cx.new(|cx| new_composer(window, cx)));
+                        // One that edits goes on with an edit set aside.
+                        let of = (account, room, Some(thread));
+                        let edits = self.edits.bring_back(of, panel);
+                        slot.insert(edits.unwrap_or_else(|| cx.new(|cx| new_composer(window, cx))));
                     }
                     if let (Some(state), Some(model)) = (
                         self.threads.composers.get(&panel.raw()),
@@ -1115,6 +1321,9 @@ impl Workspace {
                 _ => {}
             }
         }
+        self.threads
+            .watches
+            .retain(|key, _| shown_threads.contains(key));
         // A confirmation for a pooled root lasts while a panel shows its
         // thread: reopened later, the thread asks again (D46).
         self.threads
@@ -1197,7 +1406,8 @@ impl Workspace {
             let focused = self.layout.focused_panel() == panel;
             let list = self.threads.list_facts(account, room);
             let draft = self.thread_draft_held(panel, cx);
-            let (marks, at) = self.threads.list_marks(account, room, thread);
+            let setting = self.room_mentions(account, room);
+            let (marks, at) = self.threads.list_marks(account, room, thread, setting);
             let Some(ui) = self.threads.panels.get_mut(&panel.raw()) else {
                 continue;
             };
@@ -1225,10 +1435,13 @@ impl Workspace {
         }
     }
 
-    /// Whether thread panel `panel`'s composer holds a draft.
+    /// Whether thread panel `panel` holds what the user has yet to send: a
+    /// draft in its composer, or a file under review.
     fn thread_draft_held(&self, panel: PanelId, cx: &App) -> bool {
-        self.thread_composer(panel)
-            .is_some_and(|composer| !composer.read(cx).value().is_empty())
+        self.review_dialogs.dialogs.contains_key(&panel.raw())
+            || self
+                .thread_composer(panel)
+                .is_some_and(|composer| !composer.read(cx).value().is_empty())
     }
 
     /// Makes thread panel `panel`'s list, at the length of its thread's
@@ -1262,6 +1475,9 @@ impl Workspace {
             ShownThread {
                 thread,
                 list,
+                revision: 0,
+                record: Record::default(),
+                stepped: None,
                 runs: LastRuns::default(),
             },
         );
@@ -1270,7 +1486,7 @@ impl Workspace {
     /// The rows of a thread as the selection reads them: every row of its
     /// mirror, in its order, with its key and the kind the panel draws it
     /// by (KS-35; a module's row by the core's choice for the room, D55).
-    fn thread_list_rows(
+    pub(super) fn thread_list_rows(
         &self,
         account: usize,
         room: RoomKey,
@@ -1279,13 +1495,14 @@ impl Workspace {
     ) -> Vec<ListRow> {
         let modules = super::row_actions::modules_or_none(cx);
         let dispatched = self.thread_dispatched(&modules, account, room, cx);
+        let looks = self.looks(account, room, LookupFor::Thread, cx);
         self.threads
             .rows(account, room, thread)
             .map_or_else(Vec::new, |rows| {
                 rows.iter()
                     .map(|r| ListRow {
                         key: r.key.0,
-                        kind: super::row_actions::row_kind(r, dispatched),
+                        kind: row_kind(r, dispatched, &looks),
                     })
                     .collect()
             })
@@ -1337,14 +1554,14 @@ impl Workspace {
     /// newest row, and otherwise stops following and reveals the row, as a
     /// timeline panel's move does (TL-7).
     fn reveal_thread_row(
-        &self,
+        &mut self,
         panel: u64,
         account: usize,
         room: RoomKey,
         thread: ThreadKey,
         cx: &App,
     ) {
-        let Some(list) = self.threads.list_of(panel) else {
+        let Some(list) = self.threads.list_of(panel).cloned() else {
             return;
         };
         let rows = self.thread_list_rows(account, room, thread, cx);
@@ -1357,12 +1574,66 @@ impl Workspace {
         let Some(at) = selection_place(&rows, selected) else {
             return;
         };
+        let before = self.jump_begins(&list);
         if at.newest {
             list.set_follow_mode(FollowMode::Tail);
         } else {
             list.pause_following_tail();
-            list.scroll_to_reveal_item(at.place);
+            super::timeline_list::reveal_row(&list, at.place);
         }
+        self.jump_ends(before, &list, at.newest, cx);
+    }
+
+    /// Moves the selection of thread panel `panel`, whose composer the keys
+    /// have just left, by `step`, as a timeline panel's (D863).
+    pub(super) fn move_thread_row(
+        &mut self,
+        panel: PanelId,
+        step: RowMove,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
+            return;
+        };
+        let rows = self.thread_list_rows(account, room, thread, cx);
+        let screen = self.threads.list_of(panel.raw()).and_then(rows_in_view);
+        let ui = self.threads.panels.entry(panel.raw()).or_default();
+        let before = ui.row;
+        let to = step.to(&rows, before.map(|key| key.0), screen);
+        ui.row = to.and_then(|to| rows.get(to.place)).map(|r| RowKey(r.key));
+        if before.is_some() && before != ui.row {
+            ui.earlier = before;
+        }
+        if step != RowMove::FromComposer {
+            self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+            self.page_at_press(panel.raw(), cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `timeline::ReturnToRow` in thread panel `panel`.
+    pub(super) fn return_to_thread_row(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) {
+        let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
+            return;
+        };
+        let ui = self.threads.panels.entry(panel.raw()).or_default();
+        let Some(earlier) = ui.earlier else {
+            self.status = Some(NO_EARLIER_ROW.into());
+            cx.notify();
+            return;
+        };
+        let before = ui.row;
+        let rows = self.thread_list_rows(account, room, thread, cx);
+        if selection_place(&rows, Some(earlier.0)).is_none() {
+            self.refuse(EARLIER_ROW_GONE, cx);
+            return;
+        }
+        let ui = self.threads.panels.entry(panel.raw()).or_default();
+        (ui.row, ui.earlier) = (Some(earlier), before.or(ui.earlier));
+        self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// Selects row `key` of `thread` in the thread panel of `at` and shows
@@ -1387,7 +1658,7 @@ impl Workspace {
     pub(super) fn select_thread_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
-            self.status = Some("Refused: the focused panel is no thread panel".into());
+            self.status = Some("Refused: go to a thread first".into());
             cx.notify();
             return;
         };
@@ -1410,9 +1681,20 @@ impl Workspace {
         }
         self.threads.panels.entry(panel.raw()).or_default().row = Some(RowKey(row));
         self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+        self.page_at_press(panel.raw(), cx);
         self.status = None;
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Selects `row` in the focused thread panel and points it out, as a
+    /// jump there. Says whether the panel lists it.
+    pub(super) fn jump_in_thread(&mut self, row: RowKey, cx: &mut Context<'_, Self>) -> bool {
+        self.select_thread_row(row.0, cx);
+        let panel = self.layout.focused_panel().raw();
+        let ui = self.threads.panels.entry(panel).or_default();
+        ui.led = ui.row.filter(|now| *now == row);
+        ui.led.is_some()
     }
 
     /// The (account, room) whose thread list `panel` shows: a thread list's
@@ -1433,11 +1715,11 @@ impl Workspace {
         &self,
         panel: u64,
         thread: ThreadKey,
-    ) -> Option<(usize, ThreadInfo)> {
+    ) -> Option<(usize, RoomKey, ThreadInfo)> {
         let (account, room) = self.thread_list_of(self.panel_numbered(panel)?)?;
         let entries = self.shown_entries(panel, account, room);
         let entry = entries.iter().find(|e| e.thread == thread)?;
-        Some((account, entry.info))
+        Some((account, room, entry.info))
     }
 
     /// Whether `thread` is open in a thread panel through `account`.
@@ -1468,7 +1750,7 @@ impl Workspace {
     pub(super) fn select_thread_entry(&mut self, thread: u64, cx: &mut Context<'_, Self>) -> bool {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.thread_list_of(panel) else {
-            self.status = Some("Refused: the focused panel shows no thread list".into());
+            self.status = Some("Refused: go to a room's list of threads first".into());
             cx.notify();
             return false;
         };
@@ -1676,6 +1958,9 @@ impl Workspace {
                 | HostRequest::SelectThreadRoot,
                 PanelKind::Thread(account, room, thread),
             ) => {
+                if request == HostRequest::SelectNextThread && self.steps_down(panel, window, cx) {
+                    return Ok(());
+                }
                 let modules = super::row_actions::modules_or_none(cx);
                 let dispatched = self.thread_dispatched(&modules, account, room, cx);
                 let keys: Vec<RowKey> =
@@ -1701,6 +1986,7 @@ impl Workspace {
                     move_in(at, keys.len(), step).and_then(|i| keys.get(i).copied())
                 };
                 self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+                self.page_at_press(panel.raw(), cx);
                 Ok(())
             }
             // Which thread is the next with something unread is the core's
@@ -1714,10 +2000,11 @@ impl Workspace {
                 } else {
                     UnreadMove::Prev
                 };
+                let setting = self.room_mentions(account, room);
                 let entries = self.shown_entries(panel.raw(), account, room);
                 let marks: Vec<ThreadMark> = entries
                     .iter()
-                    .map(|e| thread_rules::thread_badge(e.info.facts()).mark)
+                    .map(|e| thread_rules::thread_badge(e.info.facts(setting)).mark)
                     .collect();
                 let ui = self.threads.panels.entry(panel.raw()).or_default();
                 let at = ui
@@ -1742,7 +2029,8 @@ impl Workspace {
                 };
                 self.threads.drop_refused_list(account, room);
                 let list = self.threads.list_facts(account, room);
-                let (marks, at) = self.threads.list_marks(account, room, thread);
+                let setting = self.room_mentions(account, room);
+                let (marks, at) = self.threads.list_marks(account, room, thread, setting);
                 let ui = self.threads.panels.entry(panel.raw()).or_default();
                 match ui.unread.pressed(thread.0, step, list, &marks, at) {
                     UnreadPress::Show(place) => {
@@ -1766,6 +2054,16 @@ impl Workspace {
             }
             // The pins and reporting modules' requests (`pins.rs`,
             // `reporting.rs`).
+            (HostRequest::PinSelected | HostRequest::UnpinSelected, PanelKind::Timeline(..))
+                if self.pins_ticked(request, panel.raw(), window, cx) =>
+            {
+                Ok(())
+            }
+            (HostRequest::ReportSelectedEvent, PanelKind::Timeline(..))
+                if self.act_on_ticked(MessageAct::Report, window, cx) =>
+            {
+                Ok(())
+            }
             (
                 HostRequest::PinSelected | HostRequest::UnpinSelected,
                 PanelKind::Timeline(account, room),
@@ -1953,6 +2251,17 @@ impl Workspace {
             .get(&room)
             .and_then(|rows| rows.iter().find(|r| r.key == row))
             .cloned();
+        // A change is no message that a thread could begin with, but one that
+        // began a thread and was deleted still leads to it (D1033).
+        if let Some(selected) = &selected
+            && let Some(why) = super::row_actions::no_message(selected)
+            && selected.thread.is_none()
+        {
+            self.status = Some(why.into());
+            self.data_revision += 1;
+            cx.notify();
+            return Ok(());
+        }
         if let Some(selected) = selected
             && self.asks_first(panel.raw(), &Act::OpenThread, &selected)
         {
@@ -2043,7 +2352,7 @@ impl Workspace {
         clippy::too_many_arguments,
         reason = "where to open, from which panel, and the thread's context, each needed once"
     )]
-    fn open_thread_in(
+    pub(super) fn open_thread_in(
         &mut self,
         in_tab: bool,
         from: PanelId,
@@ -2063,29 +2372,45 @@ impl Workspace {
         self.activate_sidebar(from.raw(), false);
         let share = self.thread_share(from.raw());
         let groups = self.layout.reading_order(Region::Centre).len();
+        let replaces = tab_replaces(&profile, cx);
+        // The room whose tab a thread is, where only asking makes a tab and
+        // `threads.tab_replaces` asks for one for each thread.
+        let asked = self.tabs_only_when_asked(cx);
+        let navigator = self.layout.find(ViewKind::Navigator.key());
+        let tabs_of = (asked && in_tab && !replaces)
+            .then(|| self.layout.side_opener(from, navigator))
+            .flatten();
         match (from_timeline, in_tab) {
+            _ if let Some(room) = tabs_of => {
+                self.edit(window, cx, |l| l.open_thread_tab(room, facts, false));
+            }
+            // The one place beside the room (D961).
+            _ if asked => {
+                let place = if in_tab {
+                    SidePlace::OwnGroup
+                } else {
+                    SidePlace::Beside
+                };
+                self.open_beside(from, facts, place, window, cx);
+            }
             // `tab` (D60): a tab of the timeline's own group, in place of
             // its earlier thread tab when `threads.tab_replaces` is on
             // (LT-43).
             (true, true) => {
-                let replaces = tab_replaces(&profile, cx);
                 self.edit(window, cx, |l| l.open_thread_tab(from, facts, replaces));
             }
             // `split`: the timeline's thread place, which the core makes
             // with the first thread (LT-30). It never makes the navigator's
             // sidebar one (D94), so nothing is asked of it here.
-            (true, false) => {
-                self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread));
-                // A split made for it leaves the list beside the room's
-                // messages where it can (D613); one that was there keeps the
-                // widths it has.
-                if let Some(share) =
-                    share.filter(|_| self.layout.reading_order(Region::Centre).len() > groups)
-                {
-                    self.share_width(from, self.layout.focused_panel(), share, cx);
-                }
-            }
+            (true, false) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Thread)),
             (false, _) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target)),
+        }
+        // A split made for it leaves the list beside the room's messages
+        // where it can (D613); one that was there keeps the widths it has.
+        if let Some(share) = share.filter(|_| {
+            from_timeline && !in_tab && self.layout.reading_order(Region::Centre).len() > groups
+        }) {
+            self.share_width(from, self.layout.focused_panel(), share, cx);
         }
         if let Some(model) = self.accounts.get(account) {
             let _sent = model
@@ -2171,7 +2496,7 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.replace_context(panel, facts));
+        self.edited_in_place(panel, window, cx, |l| l.replace_context(panel, facts));
         if let Some(model) = self.accounts.get(account) {
             let _sent = model
                 .handle
@@ -2192,7 +2517,7 @@ impl Workspace {
         let Some(facts) = self.thread_list_facts(account, room) else {
             return;
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_beside(from, facts, SidePlace::Beside, window, cx);
         self.ask_thread_list(account, room);
     }
 
@@ -2216,7 +2541,7 @@ impl Workspace {
             per_room: true,
         };
         let from = self.layout.focused_panel();
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_like_a_room(from, facts, window, cx);
     }
 
     /// Subscribes to or unsubscribes from a thread, where the core offers it
@@ -2272,7 +2597,7 @@ impl Workspace {
     }
 
     /// Sends a threaded read receipt for the thread (MSC3771), public or
-    /// private as `privacy.receipts.public` resolves for the thread's room:
+    /// private as `privacy.receipts.send` resolves for the thread's room:
     /// the actor reads it, as it does for an automatic receipt (D54). The
     /// handler that asks runs on the focused thread panel, whose account is
     /// the one that sends (D11).
@@ -2325,9 +2650,14 @@ impl Workspace {
         let Some(composer) = self.thread_composer(panel) else {
             return true;
         };
-        let Some(at) = self.messages_at(panel).filter(|at| !self.sending_at(*at)) else {
+        let Some(at) = self.messages_at(panel) else {
             return true;
         };
+        if self.sending_at(at) {
+            self.status = Some(super::outages::STILL_SENDING.into());
+            cx.notify();
+            return true;
+        }
         let body = self.draft_in(&composer, account, cx);
         if body.text.trim().is_empty() {
             return true;
@@ -2343,6 +2673,10 @@ impl Workspace {
                     composer.update(cx, |state, cx| state.set_value("", window, cx));
                     self.vim.refilled(composer.entity_id());
                 }
+                return true;
+            }
+            super::slash::Composed::ToBot(order) => {
+                self.send_order(at, *order, window, cx);
                 return true;
             }
         };
@@ -2405,7 +2739,7 @@ impl Workspace {
             }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -2414,13 +2748,20 @@ impl Workspace {
             thread: Some(thread),
         };
         self.drafts.begin_send(account, place, None);
+        self.watch_send(account, place, cx);
         let number = self.next_send();
         let ui = self.threads.panels.entry(panel.raw()).or_default();
         ui.sends.push(number);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(ThreadError::Gone));
+            let refused = match &outcome {
+                Err(ThreadError::SendAs(refused)) => Some(refused),
+                _ => None,
+            };
+            let ask = long_message::asked(&this, cx, (account, room, true), refused).await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 let sent = SentReply {
+                    ask,
                     place,
                     body,
                     send_confirmed: confirmed,
@@ -2451,6 +2792,7 @@ impl Workspace {
             body,
             send_confirmed,
             root_confirmed,
+            ask,
         } = sent;
         let _none = self.drafts.end_send(account, place);
         if outcome.is_ok() {
@@ -2476,6 +2818,11 @@ impl Workspace {
         // What waits for the user where the reply came from.
         let arriving = match outcome {
             Ok(()) => None,
+            Err(ThreadError::SendAs(SendError::Long(_))) => ask.map(|ask| ThreadWaiting::Long {
+                ask,
+                body,
+                root_confirmed,
+            }),
             Err(ThreadError::SendAs(SendError::ConfirmSend)) => Some(if root_confirmed {
                 ThreadWaiting::PooledSend(body)
             } else {
@@ -2553,27 +2900,42 @@ impl Workspace {
             ThreadWaiting::Send(change @ PendingSend::Change { .. }) => {
                 Some((change.name(), super::send_as::confirm_text(label)))
             }
-            ThreadWaiting::Send(sticker @ PendingSend::Sticker(_)) => {
-                Some((sticker.name(), super::send_as::confirm_text(label)))
+            ThreadWaiting::Send(send @ (PendingSend::NonText(_) | PendingSend::ToBot(_))) => {
+                Some((send.name(), super::send_as::question(send, label, reader)))
             }
-            ThreadWaiting::Send(
-                PendingSend::Text { .. }
-                | PendingSend::React { .. }
-                | PendingSend::Attachment { .. },
-            )
+            ThreadWaiting::Send(PendingSend::Text { .. } | PendingSend::React { .. })
             | ThreadWaiting::PooledSend(_) => {
                 Some(("thread_reply", super::send_as::confirm_text(label)))
             }
-            ThreadWaiting::PooledRoot { .. } | ThreadWaiting::PooledSticker { .. } => {
+            // A question of its own (`long_message.rs`).
+            ThreadWaiting::Long { .. } | ThreadWaiting::Send(PendingSend::Long { .. }) => None,
+            ThreadWaiting::PooledRoot { .. }
+            | ThreadWaiting::PooledNonText { .. }
+            | ThreadWaiting::PooledToBot { .. } => {
                 let by = self.root_decrypter(reader, account, room, thread);
                 Some((
                     POOLED_THREAD_REPLY,
-                    super::row_actions::confirm_text(&Act::Reply, label, &by),
+                    super::row_actions::confirm_text(&Act::Reply, 1, label, &by),
                 ))
             }
             ThreadWaiting::Reaction { reaction, asks } => {
                 Some(("react", self.reaction_question(reader, reaction, *asks)?))
             }
+        }
+    }
+
+    /// The user ID that the same dialog draws, where the command that waits is
+    /// for a bot whose name does not tell it apart.
+    pub(super) fn thread_waiting_bot(&self, panel: PanelId) -> Option<&str> {
+        match self
+            .threads
+            .panels
+            .get(&panel.raw())?
+            .send_confirm
+            .as_ref()?
+        {
+            ThreadWaiting::Send(send) => send.bot()?.drawn_id(),
+            _ => None,
         }
     }
 
@@ -2648,6 +3010,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // A long reply waits for its own answers.
+        if self.long_ask(panel.raw()).is_some() {
+            return;
+        }
         let Some(pending) = self
             .threads
             .panels
@@ -2672,19 +3038,27 @@ impl Workspace {
             ThreadWaiting::Send(PendingSend::Change { at, row, change }) => {
                 self.send_change(at, row, change, true, window, cx);
             }
-            ThreadWaiting::Send(PendingSend::Sticker(sticker)) => {
-                self.send_sticker(sticker, true, window, cx);
+            ThreadWaiting::Send(PendingSend::NonText(send)) => {
+                self.send_nontext(send, true, window, cx);
             }
-            ThreadWaiting::PooledSticker {
-                sticker,
+            ThreadWaiting::PooledNonText {
+                send,
                 send_confirmed,
-            } => self.send_sticker(sticker.confirmed_root(), send_confirmed, window, cx),
+            } => self.send_nontext(send.confirmed_root(), send_confirmed, window, cx),
+            ThreadWaiting::Send(PendingSend::ToBot(send)) => {
+                self.send_to_bot(send, true, window, cx);
+            }
+            ThreadWaiting::PooledToBot {
+                send,
+                send_confirmed,
+            } => self.send_to_bot(send.confirmed_root(), send_confirmed, window, cx),
             ThreadWaiting::Reaction { reaction, asks } => {
                 self.send_thread_reaction(reaction.confirmed(asks), window, cx);
             }
-            // A thread panel holds its reactions as its own, and it sends no
-            // attachment.
-            ThreadWaiting::Send(PendingSend::React { .. } | PendingSend::Attachment { .. }) => {}
+            // A thread panel holds its reactions as its own, and its long
+            // reply is answered by `Self::thread_long_answer`.
+            ThreadWaiting::Send(PendingSend::React { .. } | PendingSend::Long { .. })
+            | ThreadWaiting::Long { .. } => {}
             ThreadWaiting::PooledRoot {
                 body,
                 send_confirmed,
@@ -2694,11 +3068,24 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `send_as::Cancel` in a thread panel: drops its waiting reply; the
-    /// draft stays in the composer.
-    pub(super) fn thread_send_confirm_cancel(&mut self, panel: PanelId) {
-        if let Some(ui) = self.threads.panels.get_mut(&panel.raw()) {
-            ui.send_confirm = None;
+    /// Sends the long reply thread panel `panel` asks about again, as `goes`
+    /// says.
+    pub(super) fn thread_long_answer(
+        &mut self,
+        panel: PanelId,
+        goes: Goes,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let ui = self.threads.panels.get_mut(&panel.raw());
+        if let Some(ThreadWaiting::Long {
+            mut body,
+            root_confirmed,
+            ..
+        }) = ui.and_then(|ui| ui.send_confirm.take())
+        {
+            body.goes = goes;
+            self.send_thread_reply(panel, body, false, root_confirmed, window, cx);
         }
     }
 
@@ -2749,6 +3136,7 @@ impl Workspace {
         cx: &App,
     ) -> (Vec<Option<usize>>, usize) {
         let dispatched = self.thread_dispatched(modules, account, room, cx);
+        let looks = self.looks(account, room, LookupFor::Thread, cx);
         let mut count = 0;
         let places = self
             .threads
@@ -2756,7 +3144,7 @@ impl Workspace {
             .map_or_else(Vec::new, |rows| {
                 rows.iter()
                     .map(|r| {
-                        super::row_actions::is_listed(r, dispatched).then(|| {
+                        selectable(row_kind(r, dispatched, &looks)).then(|| {
                             count += 1;
                             count - 1
                         })
@@ -2788,7 +3176,11 @@ impl Workspace {
             return empty();
         };
         if let RowContent::Virtual(day @ Divider::Day(_)) = r.content {
-            return self.render_divider_row(day);
+            return if run.rule {
+                self.render_divider_row(day)
+            } else {
+                empty()
+            };
         }
         let Some(at) = places.get(ix).copied().flatten() else {
             return empty();
@@ -2810,7 +3202,7 @@ impl Workspace {
                 row: r,
                 at: Some((at, loaded)),
                 selected: is_selected,
-                shown: self.selection_shown(p),
+                shown: self.selection_shown(p) || self.threads.points_out(p),
                 label: drawn.label,
                 readers: Some(row_readers::at_row(rows, places, ix)),
                 run,
@@ -2863,7 +3255,7 @@ impl Workspace {
             row: r,
             at: Some((at, loaded)),
             selected: is_selected,
-            shown: self.selection_shown(p),
+            shown: self.selection_shown(p) || self.threads.points_out(p),
             label,
             readers: Some(row_readers::at_row(rows, places, ix)),
             run,
@@ -2871,12 +3263,18 @@ impl Workspace {
         };
         // A message's formatted body is drawn as the timeline draws it, and
         // its links and spoilers act (D382).
-        let body = if matches!(r.content, RowContent::Message { .. }) {
+        let body = if let Some(line) = super::changes::deletion(r) {
+            self.render_deleted(&line)
+        } else if matches!(r.content, RowContent::Message { .. }) {
             self.render_panel_body(THREAD_VIEW, (p, ix), (account, room), r, text, cx)
         } else {
             div().child(crate::emoji::text(text)).into_any_element()
         };
         let mut below = vec![body];
+        below.extend(
+            self.messages_at(panel)
+                .and_then(|at| self.render_buttons(at, r)),
+        );
         below.extend(self.render_reactions(THREAD_VIEW, p, r));
         let row = self.row_frame(frame, below);
         let at = (p, account);
@@ -2891,7 +3289,8 @@ impl Workspace {
                 let model = self.accounts.get(account)?;
                 let info = self.threads.info(account, room, thread);
                 let facts = info.map(|(_, i)| *i);
-                let badge = facts.map(|i| thread_rules::thread_badge(i.facts()));
+                let setting = model.room_mentions(room);
+                let badge = facts.map(|i| thread_rules::thread_badge(i.facts(setting)));
                 let modules = super::row_actions::modules_or_none(cx);
                 let dispatched = self.thread_dispatched(&modules, account, room, cx);
                 let (places, _) = self.thread_positions(account, room, thread, &modules, cx);
@@ -2904,6 +3303,7 @@ impl Workspace {
                             .filter(|(at, _)| places.get(*at).is_some_and(Option::is_some))
                             .map(|(at, r)| RowSnap {
                                 key: r.key.0,
+                                ticked: false,
                                 sender: r.sender.map(|s| s.0),
                                 own: r.own,
                                 state: match r.send_state {
@@ -2939,7 +3339,7 @@ impl Workspace {
                                             crate::module_rows::row_text(r, c, &formatted)
                                         })
                                     }
-                                    _ => None,
+                                    _ => super::changes::deletion(r).map(|line| line.label),
                                 },
                                 undecryptable: r.content == RowContent::Undecryptable,
                                 pinned: false,
@@ -2982,6 +3382,7 @@ impl Workspace {
                     editing: self.edits.editing(panel.raw()).map(|k| k.0),
                     deletion: self.deletion_snap(panel.raw(), cx),
                     unsent: self.held_snap(panel.raw()),
+                    identity: self.identity_snap(panel.raw()),
                     completion: self.completion_snap(panel.raw()).map(Box::new),
                     vim: self.vim_state(panel, cx).map(Into::into),
                     command: self.command_snap(panel, cx).map(Box::new),
@@ -2991,8 +3392,11 @@ impl Workspace {
                     send_as: self
                         .thread_send_waiting(Reader::Tree, panel)
                         .map(|(send, text)| SendAsSnap { send, text }),
+                    long_message: self.long_ask(panel.raw()).map(LongAsk::snap),
                     read_only: self.reads_only(panel),
                     paste: self.paste_question(Reader::Tree, panel),
+                    put_out: self.put_out_snap(account, room),
+                    attachment: self.review_snap(panel.raw(), cx).map(Box::new),
                 })
             }
             PanelKind::ThreadList(account, room) => self.thread_list_model(panel, account, room),
@@ -3009,15 +3413,16 @@ impl Workspace {
         room: RoomKey,
     ) -> Option<ModelSnap> {
         let model = self.accounts.get(account)?;
+        let setting = model.room_mentions(room);
         let list = self.threads.list(account, room);
         let ui = self.threads.panels.get(&panel.raw());
-        let room_badge = list.map(ListData::room_badge);
+        let room_badge = list.map(|list| list.room_badge(setting));
         let selected = ui.and_then(|u| u.thread);
         let entries = self
             .shown_entries(panel.raw(), account, room)
             .into_iter()
             .map(|e| {
-                let badge = thread_rules::thread_badge(e.info.facts());
+                let badge = thread_rules::thread_badge(e.info.facts(setting));
                 ThreadEntrySnap {
                     thread: e.thread.0,
                     root_sender: super::people::label_of(&e.root),
@@ -3111,23 +3516,27 @@ impl ThreadsUi {
 #[cfg(test)]
 mod tests {
     use eyeball_im::VectorDiff;
+    use kyubi_core::levels::everyone::RoomMentions;
     use kyubi_core::thread_rules::{
         Subscription, ThreadMark, UnreadCounts, UnreadMove, UnreadPress, UnreadWait,
     };
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_matrix::account::rows::{Person, UserKey};
     use kyubi_matrix::account::threads::{
-        ListUpdate, Paging, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
+        Counts, ListUpdate, Paging, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
     };
 
     use super::{ThreadsUi, mark_name, paging_name};
     use crate::workspace::PanelKind;
 
-    fn counts(messages: u64, notifications: u64, mentions: u64) -> UnreadCounts {
-        UnreadCounts {
-            messages,
-            notifications,
-            mentions,
+    fn counts(messages: u64, notifications: u64, mentions: u64) -> Counts {
+        Counts {
+            unread: UnreadCounts {
+                messages,
+                notifications,
+                mentions,
+            },
+            everyone: 0,
         }
     }
 
@@ -3195,14 +3604,17 @@ mod tests {
         );
         let list = ui.list(0, room).expect("the list");
         assert_eq!(list.entries.len(), 2);
-        assert_eq!(list.main.notifications, 1);
+        assert_eq!(list.main.unread.notifications, 1);
         assert_eq!(paging_name(list), "more");
         // The core's badge for each: the quiet thread counts nothing, the
         // one the user took part in counts in full (TH-2, TH-5).
         let marks: Vec<&str> = list
             .entries
             .iter()
-            .map(|e| mark_name(kyubi_core::thread_rules::thread_badge(e.info.facts()).mark))
+            .map(|e| {
+                let facts = e.info.facts(RoomMentions::Mention);
+                mark_name(kyubi_core::thread_rules::thread_badge(facts).mark)
+            })
             .collect();
         assert_eq!(marks, ["quiet", "unread"]);
         ui.apply(
@@ -3266,7 +3678,8 @@ mod tests {
         // What a press in a panel that shows `thread` answers, with the
         // thread it names.
         let press = |ui: &ThreadsUi, account: usize, thread: u64, step| {
-            let (marks, at) = ui.list_marks(account, room, ThreadKey(thread));
+            let (marks, at) =
+                ui.list_marks(account, room, ThreadKey(thread), RoomMentions::Mention);
             let list = ui.list_facts(account, room);
             let press = UnreadWait::none().pressed(thread, step, list, &marks, at);
             let shown = match press {

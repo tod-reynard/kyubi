@@ -13,6 +13,7 @@
 use std::rc::Rc;
 
 use gpui::{App, KeyBinding, KeyBindingContextPredicate, Keystroke, OperatingSystem};
+use kyubi_settings::groups::{Keymap, KeymapPreset};
 
 /// A name for a keystroke prefix in the which-key overlay: the module's
 /// part of the key-group registry
@@ -46,9 +47,46 @@ impl KeyGroupSpec {
     }
 }
 
+/// Which keymaps have a binding (D564), as the core's own table marks its
+/// rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Layer {
+    /// Every one: a chord, or a key that types nothing, such as `enter`,
+    /// that is in nobody's way.
+    #[default]
+    Every,
+    /// The `kyubi` and the `vim` preset: a bare key that types a character,
+    /// or a sequence that starts with one. In `standard` such a key is for
+    /// writing (D568).
+    Bare,
+    /// The `kyubi` preset: a bare key that Vim gives another meaning, or has
+    /// a `space` sequence for.
+    Kyubi,
+    /// The `standard` preset: a chord or a named key, never a sequence.
+    Standard,
+    /// The `vim` preset. A sequence that starts with `space` goes here, for
+    /// no other preset has a leader (D119, D50).
+    Vim,
+}
+
+impl Layer {
+    /// Whether `keys` has the bindings of this layer.
+    pub fn is_in(self, keys: Keymap) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Bare => keys.preset != KeymapPreset::Standard,
+            Self::Kyubi => keys.preset == KeymapPreset::Kyubi,
+            Self::Standard => keys.preset == KeymapPreset::Standard,
+            Self::Vim => keys.preset == KeymapPreset::Vim,
+        }
+    }
+}
+
 /// One default binding of a module's action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyBindingSpec {
+    /// The keymaps that have it.
+    pub layer: Layer,
     /// The key-context predicate, such as `Composer`.
     pub context: &'static str,
     /// The keystrokes, such as `secondary-shift-p`.

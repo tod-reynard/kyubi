@@ -12,11 +12,13 @@ use gpui::{
     VisualTestContext, point, px,
 };
 use kyubi_core::layout::{NodeView, Region, Visibility};
+use kyubi_matrix::account::members::MembersEvent;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::context_menu::actions::{At, Open, Subject};
 use super::drag_tests::{groups, open, panel_of, press, reading, rooms, run, status, two_and_one};
 use super::navigator::tab_key;
+use super::view_tests::commands::ordinary;
 use super::view_tests::{feed, members_two, message_row};
 use super::{Workspace, node_name};
 use crate::a11y::Pressables;
@@ -398,7 +400,9 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "open_tab",
                 "open_right",
                 "open_below",
+                "mark",
                 "members",
+                "invite",
                 "manage",
                 "search",
                 "info",
@@ -414,7 +418,10 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
     );
     let beside = bounds(cx, "context-menu");
     let gap = beside.left() - at.x;
-    assert!(gap > px(4.) && gap < px(12.), "{gap:?} for the tip");
+    assert!(
+        gap > px(18.) && gap < px(28.),
+        "{gap:?} for the pointer and the tip"
+    );
     assert!(beside.top() < at.y && at.y < beside.top() + px(30.));
     assert_eq!(groups(&workspace, cx), [vec![1]], "nothing opened yet");
     // A right click elsewhere opens the menu of what is there instead.
@@ -429,6 +436,68 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
     assert_eq!(menu(&workspace, cx), None);
     assert_eq!(groups(&workspace, cx), [vec![1, 3], vec![2]]);
     assert_eq!(reading(&workspace, cx), Some(2));
+}
+
+/// The bounds of the one pressable part whose ID starts and ends so.
+fn whole(cx: &mut VisualTestContext, start: &str, end: &str) -> Bounds<Pixels> {
+    cx.update(|window, cx| {
+        let all = Pressables::drawn(window, cx).into_iter();
+        let mut of = all.filter(|d| d.id.starts_with(start) && d.id.ends_with(end));
+        of.next().expect("it is drawn").bounds
+    })
+}
+
+/// D705: a menu stands clear of what it is for, wherever on it the pointer
+/// was, and is at the same place when it was opened by key: under a tab,
+/// and beside an account's picture.
+#[gpui::test]
+fn a_menu_stands_at_its_thing_not_at_the_pointer(cx: &mut TestAppContext) {
+    let (workspace, cx) = two_and_one(cx);
+    let first = panel_of(&workspace, 1, cx).raw();
+    let tab = whole(cx, "kyubi.tab", &format!(".{first}"));
+    let face = whole(cx, "kyubi.panel.navigator.", ".account.1");
+    for (thing, under) in [(tab, true), (face, false)] {
+        let corners = [
+            thing.origin + point(px(3.), px(3.)),
+            thing.center(),
+            thing.bottom_right() - point(px(3.), px(3.)),
+        ];
+        let places = corners.map(|at| {
+            right_click(cx, at);
+            let menu = bounds(cx, "context-menu");
+            press(cx, "escape");
+            menu
+        });
+        let [menu, ..] = places;
+        assert_eq!(places, [menu; 3], "the pointer's place does not matter");
+        let gap = if under {
+            menu.top() - thing.bottom()
+        } else {
+            menu.left() - thing.right()
+        };
+        assert!(gap > px(8.) && gap < px(16.), "{gap:?} for the tip");
+        let middle = thing.center();
+        if under {
+            assert!(menu.left() < middle.x && middle.x < menu.right());
+        } else {
+            assert!(menu.top() < middle.y && middle.y < menu.bottom());
+        }
+    }
+}
+
+/// D705: letting go of the right button does nothing, even where the menu
+/// has no place but under the pointer.
+#[gpui::test]
+fn letting_go_of_the_right_button_presses_no_entry(cx: &mut TestAppContext) {
+    let (workspace, cx) = rooms(cx);
+    let second = entry_of(&workspace, 2, cx);
+    let at = drawn(cx, "kyubi.panel.navigator.", &format!(".entry.{second}"));
+    right_click(cx, at);
+    let entry = bounds(cx, "context-menu").center();
+    cx.simulate_mouse_up(entry, MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    assert!(menu(&workspace, cx).is_some(), "the menu stays open");
+    assert!(groups(&workspace, cx).concat().is_empty(), "nothing opened");
 }
 
 /// The interned key of room `room` of the first account.
@@ -458,7 +527,8 @@ fn a_menu_is_used_by_keys(cx: &mut TestAppContext) {
     // The navigator has the keys again.
     press(cx, "j .");
     press(cx, "up");
-    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(13), "wraps");
+    let (entries, selected) = menu(&workspace, cx).expect("the menu");
+    assert_eq!(selected + 1, entries.len(), "wraps");
     press(cx, "down down enter");
     assert_eq!(menu(&workspace, cx), None);
     assert_eq!(open(&workspace, cx), [(2, false)], "in a new tab");
@@ -541,12 +611,15 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
     assert_eq!(
         entries(&workspace, cx),
         [
+            "pin_tab",
             "unread",
+            "mark_read",
             "search",
             "info",
             "close",
             "close_others",
             "close_group",
+            "reopen",
             "split_right",
             "split_down",
             "zoom",
@@ -556,6 +629,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "to_right",
             "to_bottom",
             "members",
+            "invite",
             "manage",
             "leave"
         ]
@@ -570,6 +644,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
         entries(&workspace, cx),
         [
             "unread",
+            "mark_read",
             "search",
             "info",
             "close",
@@ -580,6 +655,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "toggle",
             "auto_hide",
             "members",
+            "invite",
             "manage",
             "leave"
         ]
@@ -675,11 +751,13 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     right_click(cx, at);
     let direct = [
         "browse",
+        "pause",
         "connection",
         "devices",
         "verify",
         "settings",
         "mute",
+        "rail",
         "manage",
         "remove",
     ];
@@ -693,7 +771,7 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let mut over_tor = direct.to_vec();
-    over_tor.insert(1, "new_circuit");
+    over_tor.insert(2, "new_circuit");
     for (start, end) in [
         ("kyubi.panel.navigator.", ".account.1"),
         ("kyubi.status", ".account.1"),
@@ -730,15 +808,30 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
     let (workspace, cx) = rooms(cx);
     press(cx, "shift-enter");
     run(cx, super::members::actions::OpenMembers);
-    workspace.update(cx, |ws, cx| ws.members_event(0, members_two(), cx));
+    let mut read = members_two();
+    let MembersEvent::List { rights, .. } = &mut read;
+    *rights = Some(ordinary());
+    workspace.update(cx, |ws, cx| ws.members_event(0, read, cx));
     cx.run_until_parked();
     let (panel, _) = focused(&workspace, cx);
     let at = drawn(cx, "kyubi.panel.", ".member.42");
     right_click(cx, at);
     assert_eq!(
         entries(&workspace, cx),
-        ["profile", "profile_right", "chat", "verify"]
+        [
+            "profile",
+            "profile_right",
+            "chat",
+            "verify",
+            "share_history",
+            "role"
+        ]
     );
+    // The role is only said here: the keys go past it.
+    press(cx, "k");
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(4));
+    press(cx, "j");
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(0));
     let selected = cx.update(|_, cx| workspace.read(cx).members_selected(panel));
     assert_eq!(selected.map(|m| m.0), Some(42));
 }
@@ -793,4 +886,30 @@ fn a_menu_closes_and_stays_in_the_window(cx: &mut TestAppContext) {
     run(cx, actions::palette::Open);
     assert_eq!(menu(&workspace, cx), None);
     assert!(cx.update(|_, cx| workspace.read(cx).palette.is_some()));
+}
+
+/// A menu taller than the window scrolls with the keys: the selected entry
+/// is drawn inside the window, whichever way the keys go (B498).
+#[gpui::test]
+fn a_tall_menu_scrolls_with_the_keys(cx: &mut TestAppContext) {
+    let (workspace, cx) = two_and_one(cx);
+    let first = panel_of(&workspace, 1, cx).raw();
+    let low = px(300.);
+    cx.simulate_resize(gpui::size(px(1000.), low));
+    let at = drawn(cx, "kyubi.tab", &format!(".{first}"));
+    right_click(cx, at);
+    let (items, _) = menu(&workspace, cx).expect("the menu");
+    let mut steps = vec!["down"; items.len()];
+    steps.extend(vec!["up"; items.len()]);
+    for step in steps {
+        press(cx, step);
+        let (items, selected) = menu(&workspace, cx).expect("the menu");
+        let id = format!("kyubi.menu.item.{}", items[selected]);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let row = cx.update(|window, cx| {
+            let mut all = Pressables::drawn(window, cx).into_iter();
+            all.find(|p| p.id.as_ref() == id).expect("drawn").bounds
+        });
+        assert!(row.top() >= px(0.) && row.bottom() <= low, "{id}: {row:?}");
+    }
 }

@@ -20,7 +20,7 @@ pub(super) const UNNAMED_PERSON: &str = "someone without a display name";
 /// `name` for a text of several names: on one line and in one direction, so
 /// that no name forges another line or reorders what follows it. Line
 /// breaks and other controls become spaces, and direction controls go.
-pub(super) fn plain_name(name: &str) -> String {
+pub(crate) fn plain_name(name: &str) -> String {
     let kept: String = name
         .chars()
         .filter(|c| {
@@ -59,7 +59,7 @@ impl Naming {
         self.text.push_str(words);
     }
 
-    fn id(&mut self, id: &str) {
+    pub(super) fn id(&mut self, id: &str) {
         let from = self.text.len();
         self.text.push_str(id);
         self.ids.push(from..self.text.len());
@@ -94,11 +94,6 @@ impl Naming {
     /// The text for a line of its own.
     pub(super) fn drawn(&self) -> Drawn {
         id_draw::draw_ids(&self.text, &self.ids)
-    }
-
-    /// The text for a tooltip, which names each escaped character (D130).
-    pub(super) fn tip(&self) -> Drawn {
-        id_draw::tip_text(&self.text, &self.ids)
     }
 }
 

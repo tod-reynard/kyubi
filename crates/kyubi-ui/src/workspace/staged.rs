@@ -17,10 +17,12 @@ use gpui::{
     WeakEntity, Window, div,
 };
 use kyubi_matrix::account::actor::AccountHandle;
+use kyubi_matrix::storage::AcctId;
 
 use super::session_file::Windows;
 use super::status::StatusLine;
 use super::{Workspace, threads};
+use crate::at_rest::LastTouch;
 use crate::emoji::faces::EmojiFaces as _;
 use crate::stage::Stage;
 
@@ -37,6 +39,8 @@ pub(crate) struct Seat {
     pub(crate) resting: bool,
     /// The windows' file, which it saves its own entry in.
     pub(crate) windows: Rc<RefCell<Windows>>,
+    /// When the window was last touched, which the stage hears of.
+    pub(crate) touched: LastTouch,
 }
 
 impl Seat {
@@ -48,6 +52,7 @@ impl Seat {
             number: 0,
             resting: false,
             windows: Rc::default(),
+            touched: LastTouch::default(),
         }
     }
 }
@@ -78,7 +83,7 @@ impl InPlace for WeakEntity<Workspace> {
 impl Workspace {
     /// Runs `f`, and gives the focus back to what had it if this workspace
     /// may not take it.
-    pub(super) fn keeping_focus<R>(
+    pub(crate) fn keeping_focus<R>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -117,32 +122,44 @@ impl Workspace {
         kyubi_core::capture::capture_exclusion(self.capture_read(cx))
     }
 
+    /// `key` was let go in the window.
+    pub(crate) fn key_released(&self, key: &gpui::Keystroke) {
+        self.held_keys.borrow_mut().released(key);
+    }
+
+    /// The modifiers held in the window changed.
+    pub(crate) fn key_modifiers_changed(&self) {
+        self.held_keys.borrow_mut().modifiers_changed();
+    }
+
     /// Gives the focus to the focused panel.
     pub(crate) fn give_focus(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.sync_focus(window, cx);
     }
 
     /// The workspace is the one the window shows from now on: it takes the
-    /// window's title, theme, module host and focus. Capture exclusion waits
+    /// window's theme, module host and focus. Capture exclusion waits
     /// for the stage, which knows what is still on screen.
     pub(crate) fn come_forward(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.shown = true;
         self.covered = false;
-        self.title = None;
         self.held_keys.borrow_mut().forget();
         threads::register_host(window, cx.entity().downgrade(), cx);
         self.apply_appearance(window, cx);
         self.sync_focus(window, cx);
         self.open_state_changed(cx);
+        self.window_activity(window, cx);
+        self.network_map_come_forward(cx);
         cx.notify();
     }
 
     /// Another workspace takes the window. What was open over this one
-    /// closes, its typing notice ends, and its layout is saved with the
-    /// window's place as it is now.
+    /// closes, its typing notice ends, its sound is paused, and its layout is
+    /// saved with the window's place as it is now.
     pub(crate) fn step_back(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.see_window(window, cx);
         self.end_presence();
+        self.leave_room();
         self.hand_back_first_hidden(cx);
         self.palette = None;
         let _ticks = self.end_list();
@@ -151,21 +168,31 @@ impl Workspace {
         self.emoji_picker = None;
         self.layout_list = None;
         self.layout_list_back = None;
+        self.viewer = None;
+        self.pause_sound();
         drop(self.save_now(cx));
         self.quotes.step_back();
+        self.motions.close();
         self.shown = false;
         self.covered = false;
+        self.network_map_step_back(cx);
+        self.follow_focus(cx);
         cx.notify();
     }
 
     /// The profile is being disconnected: its last layout is saved, and its
     /// accounts are handed over to be stopped.
     pub(crate) fn retire(&mut self, cx: &mut Context<'_, Self>) -> Vec<Arc<dyn AccountHandle>> {
+        // Its accounts can be stopped a while from now.
+        self.cut_tasks(cx);
         drop(self.save_now(cx));
         drop(self.save_drafts_now(cx));
         // Nothing of it is saved after this: its accounts stop, and what
         // they no longer answer must not read as gone from the layout.
         self.session.saving = super::session_plan::Saving::Off;
+        self.rests.leave();
+        self.viewer = None;
+        self.media.sound = None;
         self.accounts
             .iter()
             .filter(|a| !a.removed)
@@ -193,6 +220,15 @@ impl Workspace {
                 .get(index)
                 .map_or_else(String::new, |a| a.name(reader).to_owned())
         })
+    }
+
+    /// What the switcher calls account `acct`, while it is here.
+    pub(crate) fn title_of_account(&self, acct: AcctId) -> Option<crate::accounts::Text> {
+        let at = |a: &crate::accounts::AccountModel| !a.removed && a.acct == acct;
+        self.accounts
+            .iter()
+            .position(at)
+            .map(|index| self.account_title(index))
     }
 
     /// Lets go of account `index`, which moves to another profile (D242):
@@ -230,6 +266,16 @@ impl Workspace {
         self.pending_logins > 0 || self.removal.pending > 0 || self.reroutes.any()
     }
 
+    /// Whether account `acct` can be signed out and removed now: nothing
+    /// else is asked about it or done with it that would refuse that.
+    pub(crate) fn may_leave(&self, acct: AcctId) -> bool {
+        let at = |a: &crate::accounts::AccountModel| !a.removed && a.acct == acct;
+        self.accounts
+            .iter()
+            .position(at)
+            .is_some_and(|index| !self.reroutes.runs(index) && !self.deed_of(index))
+    }
+
     /// The theme's colours it draws with.
     pub(crate) fn tokens(&self) -> crate::theme::Tokens {
         self.tokens.clone()
@@ -244,7 +290,6 @@ impl Workspace {
     ) -> AnyElement {
         self.frames = self.frames.wrapping_add(1);
         self.window_units = super::window_units(window);
-        self.update_title(window);
         self.hints.begin_frame(window, cx);
         self.read_frame_keys(window, cx);
         let t = self.tokens.clone();
@@ -257,7 +302,7 @@ impl Workspace {
             .flex_col()
             .bg(t.background)
             .text_color(t.text)
-            .font_family(crate::assets::SANS)
+            .font_family(crate::theme::fonts::interface())
             .emoji_faces()
             .text_size(crate::theme::scaled(crate::theme::TEXT))
             .child(self.render_window_bar(window, cx))
@@ -288,11 +333,14 @@ impl Workspace {
     }
 
     /// Another workspace of the window wrote a setting, which may be one of
-    /// every profile's: what does not touch the window is read again. The
-    /// rest is read when the workspace comes forward.
+    /// every profile's: what does not touch the window is read again, and the
+    /// accounts read theirs. The rest is read when the workspace comes
+    /// forward. A view that writes a setting of the accounts alone calls it
+    /// too.
     pub(crate) fn settings_written_elsewhere(&mut self, cx: &mut Context<'_, Self>) {
         self.refresh_markers(cx);
         self.notifications_settings_changed(cx);
         self.refresh_features(cx);
+        self.network_map_settings_changed(cx);
     }
 }

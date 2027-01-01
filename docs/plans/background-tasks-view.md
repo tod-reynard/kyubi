@@ -1,7 +1,10 @@
 # Plan: unified background tasks view
 
-Status: **proposed** (researched 2026-12-08). No code depends on this
-plan yet. Tracked in
+Status: **superseded in part** (researched 2026-12-08). The view was
+built on 2026-12-23 after
+[D680, D681 and D682](../architecture.md#decision-records), which
+replace this plan where they differ from it; as built it is in
+[ui-and-keyboard.md](../ui-and-keyboard.md#tasks). What is left is in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Problem and goals
@@ -237,7 +240,7 @@ Properties for Verus to prove:
 | Key backup upload | `kyubi-matrix` | Items (`RoomKeyCounts`) | No | No | Auto |
 | Key backup one-shot recovery | `kyubi-matrix` | Indeterminate / room count | No | No | Yes |
 | Key file export / import | `kyubi-matrix` | Indeterminate | No | Discard result | Yes |
-| `ffmpeg` HEIC/AVIF/video step | `kyubi-media` | Indeterminate (stderr parse optional) | No | Kill child | Yes |
+| Conversion of HEIC, AVIF and video (D852) | `kyubi-media` | Indeterminate | No | End the process | Yes |
 | Account removal (`ST-13..17`) | `kyubi-matrix` | Steps | No | Before start | Yes |
 | Tor bootstrap | `kyubi-net` | Steps / bootstrap % | No | Stop helper | Restart |
 | Local AI model download | `kyubi-net` | Bytes + SHA-256 verify | Optional | Yes | Yes |

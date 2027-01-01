@@ -57,8 +57,8 @@ pub mod actions {
         pub minutes: Option<u64>,
     }
 
-    /// Open the room a desktop notification is about, through the account
-    /// it names first; with no `id`, the latest notification's.
+    /// Open the message a desktop notification is about in its room, through
+    /// the account it names first; with no `id`, the latest notification's.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = notifications)]
     pub struct Open {
@@ -67,7 +67,7 @@ pub mod actions {
         pub id: Option<u64>,
     }
 
-    /// What the inbox lists.
+    /// Which messages the inbox lists.
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
     #[serde(rename_all = "snake_case")]
     pub enum FilterArg {
@@ -79,11 +79,29 @@ pub mod actions {
         Direct,
         /// Replies in threads.
         Threads,
-        /// Invitations.
-        Invites,
     }
 
-    /// List only one kind of thing in the inbox, or everything.
+    /// A tab of the inbox (D437).
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum TabArg {
+        /// The messages that would have notified.
+        Notifications,
+        /// The invitations.
+        Invites,
+        /// Who asks to join a room (D742).
+        Requests,
+    }
+
+    /// Show a tab of the inbox, and open the inbox where it is not shown.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct SetTab {
+        /// The tab.
+        pub tab: TabArg,
+    }
+
+    /// List only one kind of message in the inbox, or all.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = notifications)]
     pub struct SetFilter {
@@ -91,8 +109,9 @@ pub mod actions {
         pub filter: FilterArg,
     }
 
-    /// Select a row of the inbox: a room's, or a message's under it.
-    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    /// Select a row of the inbox: a room's, a message's under it, or that of
+    /// somebody who asks to join a room.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = notifications)]
     pub struct Select {
         /// A room's row, by its interned (account, room) key, as in its
@@ -102,6 +121,47 @@ pub mod actions {
         /// A message's row, by its number, as in its `.message.<n>` ID.
         #[serde(default)]
         pub message: Option<u64>,
+        /// Another row of `room` than its own.
+        #[serde(default)]
+        pub row: Option<RowArg>,
+        /// Who asks to join `room`, by their interned key, as in their
+        /// `.room.<k>.asks.<n>` ID.
+        #[serde(default)]
+        pub user: Option<u64>,
+    }
+
+    /// A row of the inbox that is no message and no room's own.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum RowArg {
+        /// The one that shows its other messages.
+        More,
+        /// The one that looks for its older messages.
+        Older,
+        /// The folded line of the bans from other rooms, which goes without
+        /// a room.
+        Bans,
+    }
+
+    /// List all messages the inbox holds of a room, or only the newest five
+    /// again.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct ShowMore {
+        /// The room, by its interned (account, room) key; the selected
+        /// row's when absent.
+        #[serde(default)]
+        pub room: Option<u64>,
+    }
+
+    /// Look further back for unread messages of a room (D434).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct LookFurther {
+        /// The room, by its interned (account, room) key; the selected
+        /// row's when absent.
+        #[serde(default)]
+        pub room: Option<u64>,
     }
 
     /// Which side of the target a split opens on.
@@ -161,12 +221,26 @@ pub mod actions {
             ConfirmMarkAll,
             /// Close the question and mark nothing read.
             CancelMarkAll,
-            /// List the next kind of thing in the inbox.
+            /// Show the inbox's next tab.
+            NextTab,
+            /// Show the inbox's previous tab.
+            PrevTab,
+            /// List the next kind of message in the inbox.
             NextFilter,
-            /// List the previous kind of thing in the inbox.
+            /// List the previous kind of message in the inbox.
             PrevFilter,
             /// Show or hide the messages already read.
             ToggleRead,
+            /// Show or hide the bans from rooms you were never in (D439).
+            ToggleBans,
+            /// Let the person of the selected request into the room (D742).
+            LetIn,
+            /// Turn the selected request down, after a question that takes a
+            /// reason.
+            TurnDown,
+            /// Ban the person of the selected request from the room, after a
+            /// question that takes a reason.
+            BanAsker,
         ]
     );
 }
@@ -178,6 +252,12 @@ pub const APP_ID: &str = "Kyubi";
 
 /// The name the operating system shows for kyubi's notifications.
 pub const APP_NAME: &str = "Kyubi";
+
+/// The name of kyubi's desktop file, without its ending. The windows carry it
+/// as their application ID (`WM_CLASS` on X11), which is how a Linux desktop
+/// joins them to that file, and the badge names the file (D832). Windows and
+/// macOS do not read it.
+pub const DESKTOP_ID: &str = "kyubi";
 
 /// Whether the desktop's notifications are the freedesktop.org ones, which
 /// `gpui_platform` posts on these systems.
@@ -396,7 +476,8 @@ fn clear_history() {
         use windows::UI::Notifications::ToastNotificationManager;
         let cleared = ToastNotificationManager::History()
             .and_then(|history| history.ClearWithId(&windows::core::HSTRING::from(APP_ID)));
-        tracing::info!(
+        log_events::ended!(
+            cleared.is_ok(), debug | warn,
             name: log_events::NOTIFICATIONS_HISTORY_CLEARED,
             ok = cleared.is_ok()
         );

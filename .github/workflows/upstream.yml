@@ -7,6 +7,8 @@
 # it closes itself once the list no longer holds it. The job reads other
 # projects and writes nothing there. Actions are pinned by commit SHA; each
 # comment names the tag the SHA was read from.
+# In a new GitHub repository it exists only once a push to master has changed
+# this file (`just github-setup` says which are missing).
 name: upstream
 
 on:

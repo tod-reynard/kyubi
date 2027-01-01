@@ -5,16 +5,17 @@
     package.py linux   --app DIR --out DIR --runtime FILE   an AppImage
     package.py windows --app DIR --out DIR                  an installer
 
-DIR holds what app.yml puts together: the programs `kyubi` and `kyubi-tor`,
-`commit`, and on Linux `lib/`, the libraries the AppImage brings along. FILE
-is the AppImage runtime (https://github.com/AppImage/type2-runtime).
+DIR holds what app.yml puts together: the programs `kyubi`, `kyubi-decoder`,
+`kyubi-player` and `kyubi-tor`, `commit`, and on Linux `lib/`, the libraries
+the AppImage brings along. FILE is the AppImage runtime
+(https://github.com/AppImage/type2-runtime).
 
 Both are made on Linux, from the distribution's own tools: patchelf, strip
 and mksquashfs for the AppImage, makensis for the installer.
 
 The version is the workspace's, and for a build between two releases the
 commit's time and hash too, so that a later build has a higher version:
-0.0.0+20261223141923.f95a3d63d. A build of the tag v<version> has the
+0.0.0+20261223141923.3bd7712ea. A build of the tag v<version> has the
 version alone.
 
 Before it packs anything, it refuses programs that hold a path of the
@@ -39,10 +40,12 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_paths  # noqa: E402
+import windows_needs  # noqa: E402
 
 release_check = importlib.import_module("release-check")
 
 ROOT = Path(__file__).resolve().parent.parent
+PROGRAMS = ("kyubi", "kyubi-decoder", "kyubi-player", "kyubi-tor")
 LINUX = ROOT / "packaging" / "linux"
 WINDOWS = ROOT / "packaging" / "windows"
 
@@ -50,17 +53,6 @@ WINDOWS = ROOT / "packaging" / "windows"
 # this glibc is Debian 12's (2023); the rest comes along in `lib/`.
 OF_LINUX = {"ld-linux-x86-64.so.2", "libc.so.6", "libgcc_s.so.1", "libm.so.6", "libxcb.so.1"}
 NEWEST_GLIBC = (2, 36)
-# Parts of every Windows 10 since version 1903, seen in the programs built on
-# 2026-12-23. vcruntime140.dll is none, and a program that needs it does not
-# start on a clean machine.
-OF_WINDOWS = {
-    f"{name}.dll"
-    for name in (
-        "advapi32 api-ms-win-shcore-scaling-l1-1-1 bcrypt bcryptprimitives combase comctl32 crypt32 "
-        "d3d11 dcomp dwmapi dwrite dxgi gdi32 icuuc imm32 iphlpapi kernel32 ntdll ole32 oleaut32 pdh "
-        "powrprof psapi shell32 uiautomationcore user32 userenv winmm ws2_32"
-    ).split()
-}
 
 
 def die(reason: str) -> None:
@@ -90,9 +82,7 @@ def check_needs(system: str, app: Path, programs: list[Path]) -> None:
     """Refuse a program that needs what a clean machine may lack."""
     for program in programs:
         if system == "windows":
-            lines = run("objdump", "-p", program).splitlines()
-            needs = {line.split()[-1].lower() for line in lines if "DLL Name:" in line}
-            strange = {n for n in needs if n not in OF_WINDOWS and not n.startswith("api-ms-win-core-")}
+            strange = windows_needs.strange(program)
         else:
             lines = run("readelf", "-dW", program).splitlines()
             needs = {line.split("[")[1].rstrip("]") for line in lines if "(NEEDED)" in line}
@@ -103,8 +93,8 @@ def check_needs(system: str, app: Path, programs: list[Path]) -> None:
             )
             if newest > NEWEST_GLIBC:
                 strange.add("glibc " + ".".join(map(str, newest)))
-        if not needs:
-            die(f"found nothing that {program.name} needs, which cannot be")
+            if not needs:
+                die(f"found nothing that {program.name} needs, which cannot be")
         if strange:
             die(f"{program.name} needs what a clean machine may lack: {', '.join(sorted(strange))}")
 
@@ -117,7 +107,7 @@ def appimage(app: Path, work: Path, out: Path, name: str, runtime: Path, when: i
     tree = work / "AppDir"
     program = tree / "usr" / "lib" / "kyubi"
     program.mkdir(parents=True)
-    for binary in ("kyubi", "kyubi-tor"):
+    for binary in PROGRAMS:
         to = program / binary
         shutil.copyfile(app / binary, to)
         executable(to)
@@ -169,7 +159,7 @@ def appimage(app: Path, work: Path, out: Path, name: str, runtime: Path, when: i
 def installer(app: Path, work: Path, out: Path, name: str, when: int) -> Path:
     files = work / "app"
     files.mkdir()
-    for file in ("kyubi.exe", "kyubi-tor.exe", "commit"):
+    for file in (*(f"{program}.exe" for program in PROGRAMS), "commit"):
         shutil.copyfile(app / file, files / file)
     shutil.copyfile(LINUX / "icons" / "128.png", files / "kyubi.png")
     shutil.copyfile(ROOT / "LICENSE", files / "LICENSE.txt")
@@ -205,7 +195,7 @@ def main() -> int:
     if args.system == "linux" and args.runtime is None:
         die("an AppImage needs --runtime")
     exe = ".exe" if args.system == "windows" else ""
-    programs = [args.app / f"kyubi{exe}", args.app / f"kyubi-tor{exe}"]
+    programs = [args.app / f"{program}{exe}" for program in PROGRAMS]
     if found := build_paths.of_files(programs):
         die("a program holds paths of the machine that built it:\n  " + "\n  ".join(found))
     if any(release_check.contains(p, release_check.sentinel()) for p in programs):

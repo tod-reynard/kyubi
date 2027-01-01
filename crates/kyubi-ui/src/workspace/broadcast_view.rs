@@ -21,22 +21,27 @@ use kyubi_core::broadcast::Checks;
 use kyubi_core::navigator::Step;
 
 use super::Workspace;
+use super::badges::Badged as _;
 use super::broadcast::{BroadcastStep, Flow, ForwardRoom, SeveralFile, actions, rooms_text};
 use super::broadcast_tree::{Kind, Node, index};
 use super::forward::{Tick, actions as forward};
-use super::identity::Element;
-use super::key_tip::Words;
+use super::key_tip::{ButtonLook as _, Words};
+use super::tick::{tick_box, whole};
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Text;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, icon};
 use crate::device_px::preview_size;
 use crate::live_region::{self, LiveRegion};
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, fonts, row_height, scaled, shape::Depth as _, spaced,
+};
 
 /// A row's height.
-const ROW: f32 = 28.;
+fn high() -> f32 {
+    row_height(28., 20.)
+}
 /// How many rows are in view at most. The half row shows that there is more.
 const IN_VIEW: f32 = 13.5;
 /// How far each step of the tree is moved in.
@@ -82,6 +87,26 @@ fn holds(flow: &Flow) -> Option<String> {
     named.sort_unstable();
     named.dedup();
     (!named.is_empty()).then(|| format!("The file still holds: {}.", named.join(", ")))
+}
+
+/// Whom the message notifies, in words.
+pub(super) fn calls(flow: &Flow) -> Vec<String> {
+    let everyone = flow
+        .notified()
+        .filter(|n| *n > 0)
+        .map(|n| format!("@room may notify everyone in {}.", rooms_text(n)));
+    let people = match flow.people() {
+        0 => None,
+        1 => Some("one person".to_owned()),
+        n => Some(format!("{n} people")),
+    };
+    let people = people.map(|who| {
+        format!(
+            "The message mentions {who}. A room they are in may notify them; the others get a \
+             link to them."
+        )
+    });
+    everyone.into_iter().chain(people).collect()
 }
 
 /// What is sent, in one line: the message, or the file and its caption.
@@ -137,10 +162,10 @@ impl Workspace {
             .gap(scaled(6.))
             .p(scaled(9.))
             .bg(t.overlay)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .shadow_lg()
+            .floats()
             .occlude()
     }
 
@@ -166,7 +191,7 @@ impl Workspace {
             }),
         )
         .track_scroll(&flow.scroll)
-        .h(scaled(ROW * in_view))
+        .h(scaled(high() * in_view))
         .min_h_0();
         let empty = (count == 0).then(|| {
             let text = if flow.reads() {
@@ -179,7 +204,7 @@ impl Workspace {
                 .role(Role::Status)
                 .aria_label(text)
                 .px(scaled(9.))
-                .py(scaled(5.))
+                .py(spaced(5.))
                 .text_color(t.text_muted)
                 .child(text)
         });
@@ -253,7 +278,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(9.))
-                .border_b_1()
+                .border_b(OUTLINE)
                 .border_color(t.divider)
                 .child(icon(Icon::Search, 14.).text_color(t.text_muted))
                 .child(div().flex_1().child(Input::new(&flow.filter))),
@@ -317,7 +342,7 @@ impl Workspace {
                 )
                 .debug_selector(|| format!("broadcast-row-{row}"))
                 .w_full()
-                .h(scaled(ROW))
+                .h(scaled(high()))
                 .pl(scaled(6. + INDENT * depth(node.depth)))
                 // Clear of the scroll bar.
                 .pr(scaled(16.))
@@ -335,14 +360,14 @@ impl Workspace {
                     }
                 })
                 .child(self.fold_mark(row, folds, folded))
-                .child(self.tick_box(mark.checks, muted))
+                .child(tick_box(t, mark.checks, muted))
                 .children(self.row_face(flow, at))
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
                         .when(heading, |d| d.font_weight(FontWeight::SEMIBOLD))
-                        .when(node.kind == Kind::Account, |d| d.font_family(MONO))
+                        .when(node.kind == Kind::Account, |d| d.font_family(fonts::code()))
                         .text_color(if muted || (holds && !heading) {
                             t.text_muted
                         } else {
@@ -394,7 +419,7 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(label)
             .rounded(RADIUS_CONTROL)
-            .hover(|d| d.bg(t.divider))
+            .hover(|d| d.bg(t.selection))
             .pressable(
                 format!("kyubi.broadcast.row.{row}.fold"),
                 move |event, window, cx| {
@@ -407,39 +432,11 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The box that shows whether a row is ticked.
-    fn tick_box(&self, checks: Checks, muted: bool) -> gpui::Div {
-        let t = &self.tokens;
-        let ticked = checks != Checks::None;
-        div()
-            .flex_none()
-            .size(scaled(15.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
-            .border_color(if muted {
-                t.divider
-            } else if ticked {
-                t.accent
-            } else {
-                t.border
-            })
-            .when(ticked, |d| d.bg(t.accent))
-            .when(checks == Checks::All, |d| {
-                d.child(icon(Icon::Check, 11.).text_color(t.on_accent))
-            })
-            .when(checks == Checks::Some, |d| {
-                d.child(div().w(scaled(7.)).h(scaled(2.)).bg(t.on_accent))
-            })
-    }
-
     /// The avatar of an account's or a room's row.
     fn row_face(&self, flow: &Flow, at: usize) -> Option<gpui::Div> {
         let node = flow.tree.nodes.get(at)?;
         if let Some(account) = node.account {
-            return Some(self.held_account_avatar(account, 18., Element::OnScreenAvatar));
+            return Some(self.held_account_face(account, 18.));
         }
         if node.kind != Kind::Room {
             return None;
@@ -453,7 +450,23 @@ impl Workspace {
             .rooms
             .iter()
             .find(|e| e.room == room)?;
-        Some(self.held_room_avatar(account, entry.face, name, 18., Element::OnScreenAvatar))
+        Some(self.held_room_face(account, entry.face, name, 18.))
+    }
+
+    /// That accounts have not said which rooms they keep out (D237), if
+    /// there are any. By their labels, since the line is read out too.
+    pub(super) fn silent_text(&self, flow: &Flow) -> Option<String> {
+        let names: Vec<String> = flow
+            .silent
+            .iter()
+            .map(|at| self.account_name(*at, crate::accounts::Reader::Tree))
+            .collect();
+        (!names.is_empty()).then(|| {
+            format!(
+                "{} did not answer, so a room kept out there may not be shown as such.",
+                names.join(", ")
+            )
+        })
     }
 
     /// What the ticked rooms come to, what to know of it, and the buttons.
@@ -471,6 +484,8 @@ impl Workspace {
                 false,
             ));
         }
+        notes.extend(flow.passed_text().map(|text| (format!("{text}."), true)));
+        notes.extend(self.silent_text(flow).map(|text| (text, true)));
         if flow.left_first > 0 {
             let n = flow.left_first;
             notes.push((
@@ -483,12 +498,7 @@ impl Workspace {
                 false,
             ));
         }
-        if let Some(n) = flow.notified().filter(|n| *n > 0) {
-            notes.push((
-                format!("@room may notify everyone in {}.", rooms_text(n)),
-                true,
-            ));
-        }
+        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links_short(sent(flow)), true));
@@ -501,8 +511,8 @@ impl Workspace {
             .flex_col()
             .gap(scaled(6.))
             .px(scaled(9.))
-            .pt(scaled(7.))
-            .border_t_1()
+            .pt(spaced(7.))
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .children(self.notes(notes))
             .child(
@@ -552,11 +562,6 @@ impl Workspace {
         tick: &Tick,
         press: impl Fn(&mut Window, &mut App) + 'static,
     ) -> AnyElement {
-        let checks = if tick.ticked {
-            Checks::All
-        } else {
-            Checks::None
-        };
         // One that is ticked can be unticked, whatever became of its room.
         let open = tick.ticked || tick.barred.is_none();
         div()
@@ -569,7 +574,7 @@ impl Workspace {
             .flex_none()
             // The whole height of the row, so that a press beside the box
             // does not open the room.
-            .size(scaled(ROW))
+            .size(scaled(28.))
             .flex()
             .items_center()
             .justify_center()
@@ -580,7 +585,7 @@ impl Workspace {
                 cx.stop_propagation();
                 press(window, cx);
             })
-            .child(self.tick_box(checks, !open))
+            .child(tick_box(&self.tokens, whole(tick.ticked), !open))
             .into_any_element()
     }
 
@@ -619,8 +624,8 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(6.))
                 .px(scaled(9.))
-                .pt(scaled(7.))
-                .border_t_1()
+                .pt(spaced(7.))
+                .border_t(OUTLINE)
                 .border_color(t.divider)
                 .child(
                     div()
@@ -749,12 +754,12 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(9.))
-                .child(self.held_account_avatar(*account, 20., Element::OnScreenAvatar))
+                .child(self.held_account_face(*account, 20.))
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_family(MONO)
+                        .font_family(fonts::code())
                         .child(crate::emoji::text(text.drawn)),
                 )
                 .child(div().flex_1())
@@ -783,10 +788,14 @@ impl Workspace {
                 )
         });
         let mut notes: Vec<(String, bool)> = Vec::new();
+        notes.extend(flow.note.clone().map(|note| (note, true)));
+        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links(flow), true));
         }
+        notes.extend(flow.passed_text().map(|text| (format!("{text}."), true)));
+        notes.extend(self.silent_text(flow).map(|text| (text, true)));
         if flow.left_out() > 0 {
             notes.push((
                 format!(
@@ -825,7 +834,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .px(scaled(9.))
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .rounded(RADIUS_CONTROL)
                     .bg(t.surface)
                     .flex()
@@ -910,7 +919,7 @@ impl Workspace {
         let t = &self.tokens;
         let label = label.into();
         let named = action.boxed_clone();
-        let tip = self.key_tip_in(Words::OnButton(label.clone()), vec![keys], move |_| {
+        let tip = self.badge_tip_in(Words::OnButton(label.clone()), vec![keys], move |_| {
             vec![named.boxed_clone()]
         });
         div()
@@ -919,18 +928,13 @@ impl Workspace {
             .aria_label(label.clone())
             .debug_selector(|| format!("broadcast-{id}"))
             .pressable(format!("kyubi.broadcast.{id}"), click_handler(None, action))
-            .tooltip(tip)
+            .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(if strong { t.accent } else { t.divider })
-            .bg(t.surface_raised)
-            .hover(|d| d.border_color(t.border))
-            .text_size(scaled(12.5))
-            .when(strong, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .button_look(t, strong)
             .child(label)
             .into_any_element()
     }
@@ -941,7 +945,9 @@ impl Workspace {
         let t = &self.tokens;
         let (text, buttons) = if let Some(run) = self.broadcast_run() {
             let total = run.sent + run.failed + run.sending + run.waiting;
-            let text = format!("Broadcast: {} of {total} sent", run.sent);
+            let held = self.broadcast_is_held();
+            let paused = if held { ", paused" } else { "" };
+            let text = format!("Broadcast: {} of {total} sent{paused}", run.sent);
             let stop: Vec<(&'static str, &'static str, Box<dyn Action>)> =
                 vec![("stop", "Stop", Box::new(actions::Stop))];
             (text, stop)
@@ -960,7 +966,11 @@ impl Workspace {
                 .debug_selector(|| format!("broadcast-status-{id}"))
                 .role(Role::Button)
                 .aria_label(label)
-                .tooltip(self.key_tip(Words::OnButton(label.into()), None, action.boxed_clone()))
+                .key_tipped(self.badge_tip(
+                    Words::OnButton(label.into()),
+                    None,
+                    action.boxed_clone(),
+                ))
                 .pressable(
                     format!("kyubi.status.broadcast.{id}"),
                     click_handler(None, action),

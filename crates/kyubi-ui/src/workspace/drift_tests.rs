@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use gpui::TestAppContext;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::KeymapPreset;
 
 use super::preset_tests::workspace_with;
 
@@ -63,6 +63,21 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "absolute select",
         &["timeline::SelectNextRow", "timeline::SelectPrevRow"],
     ),
+    (
+        "timeline::MarkMessage",
+        "a click on the row's box, or with `ctrl` held",
+        &["timeline::Mark"],
+    ),
+    (
+        "timeline::MarkTo",
+        "a click with `shift` held",
+        &["timeline::Mark"],
+    ),
+    (
+        "timeline::RowAlone",
+        "what a button drawn on a message dispatches before its act",
+        &["timeline::ClearMarks"],
+    ),
     // A press on a link of the document, which hint mode presses too.
     ("media_viewer::OpenLink", "a link's press", &["hint::Start"]),
     (
@@ -74,6 +89,43 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "navigator::ShowTab",
         "absolute select",
         &["navigator::NextTab", "navigator::PrevTab"],
+    ),
+    (
+        "theme_editor::Select",
+        "absolute select",
+        &["theme_editor::SelectNext", "theme_editor::SelectPrev"],
+    ),
+    (
+        "theme_editor::Slide",
+        "what a press on a slider does; the keyboard moves the same slider",
+        &["theme_editor::Adjust", "theme_editor::NextSlider"],
+    ),
+    (
+        "share_ahead::Choose",
+        "absolute select",
+        &["share_ahead::NextChoice", "share_ahead::PrevChoice"],
+    ),
+    (
+        "privacy::Select",
+        "absolute select",
+        &["privacy::SelectNext", "privacy::SelectPrev"],
+    ),
+    (
+        "network_map::SelectNode",
+        "absolute select of a graph node by click",
+        &["network_map::StepNext", "network_map::StepPrev"],
+    ),
+    (
+        "network_map::AdjustForce",
+        "what a press on a force stepper in the Display & Forces popover does; \
+         the popover also opens from the keyboard and ResetForces resets them",
+        &["network_map::ToggleControls", "network_map::ResetForces"],
+    ),
+    (
+        "network_map::SetPeopleCaps",
+        "what a press on a people-cap stepper in the Display & Forces popover \
+         does; the same caps are editable in settings_editor",
+        &["network_map::ToggleControls"],
     ),
     (
         "settings_editor::Select",
@@ -100,9 +152,19 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["settings_editor::NextTarget", "settings_editor::PrevTarget"],
     ),
     (
+        "button_form::Choose",
+        "what a click on an offered value does; the keyboard goes through them",
+        &["button_form::NextChoice", "button_form::PreviousChoice"],
+    ),
+    (
         "broadcast::Press",
         "what a click on a row does; the keyboard acts on the selected row",
         &["broadcast::Toggle", "broadcast::Fold", "broadcast::Unfold"],
+    ),
+    (
+        "search::PickDepth",
+        "what a click on an answer does; the keyboard goes to the next",
+        &["search::NextDepth"],
     ),
     (
         "verification::Select",
@@ -130,8 +192,28 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["members::SelectNext", "members::SelectPrev"],
     ),
     (
+        "navigator::MarkEntry",
+        "a click on the row's box, or with `ctrl` held",
+        &["navigator::Mark"],
+    ),
+    (
+        "navigator::MarkTo",
+        "a click with `shift` held",
+        &["navigator::Mark"],
+    ),
+    (
+        "navigator::MarkTab",
+        "a click on a space's tab with `ctrl` held",
+        &["navigator::MarkSpace"],
+    ),
+    (
+        "rooms::MarkRoom",
+        "a click on the box of a room the question lists",
+        &["rooms::Mark"],
+    ),
+    (
         "members::MarkMember",
-        "a click with `ctrl` held",
+        "a click on the row's box, or with `ctrl` held",
         &["members::Mark"],
     ),
     (
@@ -160,14 +242,55 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["manage::NextValue", "manage::PrevValue", "manage::Edit"],
     ),
     (
+        "several::Select",
+        "absolute select",
+        &["several::SelectNext", "several::SelectPrev"],
+    ),
+    (
+        "several::Choose",
+        "what a click on a value does",
+        &["several::NextValue", "several::PrevValue"],
+    ),
+    // The button on a room's chip, which hint mode presses too.
+    (
+        "several::TakeOut",
+        "the button on a room of the page",
+        &["hint::Start"],
+    ),
+    (
+        "several::ShowSide",
+        "a click on one of the two tabs",
+        &["several::OtherSide"],
+    ),
+    (
+        "several::Group",
+        "a click on one of the two ways",
+        &["several::GroupByRoom"],
+    ),
+    (
+        "several::MarkChange",
+        "what a click on a box does",
+        &["several::Mark"],
+    ),
+    (
         "notifications::Select",
         "absolute select",
         &["notifications::SelectNext", "notifications::SelectPrev"],
     ),
     (
+        "tasks::Select",
+        "absolute select",
+        &["tasks::SelectNext", "tasks::SelectPrev"],
+    ),
+    (
         "search::Select",
         "absolute select",
         &["search::SelectNext", "search::SelectPrev"],
+    ),
+    (
+        "search::SetScope",
+        "the buttons over the field, one for each scope",
+        &["search::ToggleScope"],
     ),
     (
         "log::Select",
@@ -257,6 +380,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["emoji_picker::NextCategory", "emoji_picker::PrevCategory"],
     ),
     (
+        "invite_dialog::Take",
+        "a click on a person the invite dialog suggests",
+        &["invite_dialog::SelectNext", "invite_dialog::Send"],
+    ),
+    (
         "add_account::UseConnection",
         "a click on one of the form's connections",
         &["add_account::NextConnection"],
@@ -280,6 +408,24 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["timeline::OpenLink"],
     ),
     (
+        "app::Escape",
+        "presses escape, for ctrl-c in the kyubi and the vim preset (D569); \
+         escape is bound wherever it does something",
+        &["palette::Close", "composer::Leave"],
+    ),
+    (
+        "palette::FocusFilter",
+        "goes back to the filter of a new tab, which the vim preset's \
+         escape alone leaves (D567)",
+        &["palette::SelectNext"],
+    ),
+    (
+        "link::FromOutside",
+        "takes the link as its argument, as another program gives it to \
+         Kyubi (D711); the question it brings up has keys of its own",
+        &["link_question::GoTo"],
+    ),
+    (
         "workspace::ResizeDock",
         "TODO.md, The dock resize keys: space d <, >, - and + are unbound; \
          in a dock with no split on the axis, the relative resizes change \
@@ -289,11 +435,10 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
 ];
 
 /// Every keymap preset.
-pub(super) const PRESETS: [Keymap; 4] = [
-    Keymap::plain(KeymapPreset::Kyubi),
-    Keymap::vim(KeymapPreset::Kyubi),
-    Keymap::plain(KeymapPreset::Standard),
-    Keymap::vim(KeymapPreset::Standard),
+pub(super) const PRESETS: [KeymapPreset; 3] = [
+    KeymapPreset::Kyubi,
+    KeymapPreset::Standard,
+    KeymapPreset::Vim,
 ];
 
 fn is_test_only(name: &str) -> bool {
@@ -311,7 +456,7 @@ pub(super) fn is_kyubis(name: &str) -> bool {
 /// Every kyubi action is documented, builds by name and is reachable.
 #[gpui::test]
 fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppContext) {
-    let (_, cx) = workspace_with(cx, Keymap::vim(KeymapPreset::Standard));
+    let (_, cx) = workspace_with(cx, KeymapPreset::Vim);
     let bound: BTreeSet<&'static str> = PRESETS
         .into_iter()
         .flat_map(|preset| {
@@ -366,6 +511,10 @@ fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppCont
         for (name, _, keyboard) in UNREACHED {
             assert!(cx.all_action_names().contains(name), "{name} is gone");
             for preset in PRESETS {
+                // What `ctrl-c` stands for is asked only where it does (D569).
+                if *name == "app::Escape" && preset == KeymapPreset::Standard {
+                    continue;
+                }
                 let bound_here: BTreeSet<&'static str> = crate::keymap::defaults(preset)
                     .into_iter()
                     .map(|d| d.action.name())

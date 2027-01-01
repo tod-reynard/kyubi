@@ -13,25 +13,29 @@ use gpui::{
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, div, uniform_list,
 };
 use kyubi_core::moderation::{Act, Lasting};
+use kyubi_matrix::account::members::Power;
 use kyubi_matrix::account::moderation::Answer;
 
-use super::acting::{Acting, Stage, Target, actions, answer_text, counted};
-use super::navigator_view::id_text;
+use super::acting::{Acting, Stage, Target, actions, answer_text, counted, role_words};
+use super::navigator_view::{id_text, id_wrap};
 use super::questions::Answer as Button;
-use super::{Workspace, id_draw};
+use super::tick::{tick_box, whole};
+use super::{Workspace, id_draw, reason_field};
 use crate::a11y::{self, Pressable as _};
-use crate::assets::MONO;
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 
 /// How high one line of the list of people is, in design pixels.
 const LINE: f32 = 24.;
 /// How many lines the list shows before it scrolls.
 const LINES: usize = 7;
 
-/// What an act is called on its button.
-const fn verb(act: Act) -> &'static str {
+/// What an act is called on its button. For this and what follows, `asking`
+/// says that it is about people who ask to join.
+const fn verb(act: Act, asking: bool) -> &'static str {
     match act {
+        Act::Invite if asking => "Let in",
+        Act::Remove if asking => "Turn down",
         Act::Invite => "Invite",
         Act::Remove => "Remove",
         Act::Ban => "Ban",
@@ -41,8 +45,10 @@ const fn verb(act: Act) -> &'static str {
 }
 
 /// The question itself: `who`, in `rooms`.
-fn title(act: Act, who: &str, rooms: &str) -> String {
+fn title(act: Act, asking: bool, who: &str, rooms: &str) -> String {
     match act {
+        Act::Invite if asking => format!("Let {who} in to {rooms}?"),
+        Act::Remove if asking => format!("Turn down {who}, asking to join {rooms}?"),
         Act::Invite => format!("Invite {who} to {rooms}?"),
         Act::Remove => format!("Remove {who} from {rooms}?"),
         Act::Ban => format!("Ban {who} from {rooms}?"),
@@ -52,11 +58,20 @@ fn title(act: Act, who: &str, rooms: &str) -> String {
 }
 
 /// What the act does, and what a newcomer may not know of it.
-const fn about(act: Act) -> Option<&'static str> {
+const fn about(act: Act, asking: bool) -> Option<&'static str> {
     match act {
+        Act::Remove if asking => Some("They can ask again."),
         Act::Remove => Some("They can come back if the room lets them in."),
         Act::Ban => Some("They cannot come back until the ban is lifted."),
         Act::Invite | Act::Unban | Act::SetLevel(_) => None,
+    }
+}
+
+/// What stands above the field for a reason.
+const fn reason_label(act: Act) -> &'static str {
+    match act {
+        Act::Remove | Act::Ban => reason_field::REMOVAL_LABEL,
+        Act::Invite | Act::Unban | Act::SetLevel(_) => reason_field::LABEL,
     }
 }
 
@@ -104,7 +119,7 @@ impl Workspace {
             Some(first) if rooms == 1 => room_name(&first.target),
             _ => counted(rooms, "room", "rooms"),
         };
-        let mut title = title(question.act, &who, &place);
+        let mut title = title(question.act, question.asking, &who, &place);
         if question.dry {
             title = format!("{}: a dry run", title.trim_end_matches('?'));
         } else if question.stage == Stage::Finished {
@@ -115,7 +130,7 @@ impl Workspace {
             if question.dry {
                 lines.push("Nothing is done: this only shows what would happen.".to_owned());
             }
-            lines.extend(about(question.act).map(str::to_owned));
+            lines.extend(about(question.act, question.asking).map(str::to_owned));
             if question.unshared {
                 lines.push(
                     "They will not be able to read what was written before they join.".to_owned(),
@@ -136,11 +151,26 @@ impl Workspace {
         } else {
             Vec::new()
         };
+        let own = question
+            .own_accounts()
+            .filter(|_| question.stage == Stage::Asked)
+            .map(|(count, asked, others)| {
+                let text = if count == 1 {
+                    self.own_text(question.account, asked, others.first().copied())
+                } else {
+                    self.own_text_of_several(question.account, count, &others)
+                };
+                let mut ids = self.own_ids(question.account, None);
+                ids.extend(others);
+                (text, ids)
+            });
         let label = format!(
-            "{title} As {}. {} {}",
+            "{title} As {}. {} {} {} {}",
             model.label,
             lines.join(" "),
-            warnings.join(" ")
+            warnings.join(" "),
+            own.as_ref().map_or("", |(text, _)| text.label.as_str()),
+            Self::ahead_label(question),
         );
         // One person's user ID stands under the title, and one room's people
         // in the list, so that nobody is taken for a namesake.
@@ -151,7 +181,7 @@ impl Workspace {
             .and_then(|l| l.target.id.clone())
             .map(|id| {
                 div()
-                    .font_family(MONO)
+                    .font_family(fonts::code())
                     .text_size(scaled(11.5))
                     .text_color(t.text_muted)
                     .child(id_text(id.clone(), &[id.as_str()]))
@@ -161,7 +191,7 @@ impl Workspace {
                 .listed
                 .first()
                 .and_then(|l| l.answer)
-                .is_some_and(|a| !answer_text(a).is_empty()))
+                .is_some_and(|a| !matches!(a, Answer::AsksOwn(_)) && !answer_text(a).is_empty()))
         .then(|| self.render_acting_list(p, &base, question, people > 1, rooms > 1, cx));
         Some(
             div()
@@ -172,9 +202,9 @@ impl Workspace {
                 .flex_none()
                 .my(scaled(6.))
                 .px(scaled(12.))
-                .py(scaled(10.))
+                .py(spaced(10.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()
@@ -214,7 +244,14 @@ impl Workspace {
                         .text_color(t.warning)
                         .child(line)
                 }))
+                .children(own.map(|(text, ids)| {
+                    div()
+                        .text_size(scaled(12.5))
+                        .text_color(t.warning)
+                        .child(id_wrap(&text.drawn, &ids, &format!("{base}-own")))
+                }))
                 .children(self.render_space_rooms(p, &base, question))
+                .children(self.render_ahead(p, &base, question, cx))
                 .children(
                     (!question.dry
                         && !matches!(question.act, Act::SetLevel(_))
@@ -224,7 +261,7 @@ impl Workspace {
                             Stage::Finished => question.retries(),
                         })
                     .then(|| {
-                        self.add_field(super::reason_field::LABEL, "ActingField", &question.reason)
+                        self.add_field(reason_label(question.act), "ActingField", &question.reason)
                     }),
                 )
                 .child(self.render_acting_buttons(p, &base, question))
@@ -333,7 +370,7 @@ impl Workspace {
                                     div()
                                         .min_w_0()
                                         .truncate()
-                                        .font_family(MONO)
+                                        .font_family(fonts::code())
                                         .text_size(scaled(11.))
                                         .text_color(t.text_muted)
                                         .child(id_text(id.clone(), &[id.as_str()]))
@@ -369,13 +406,31 @@ impl Workspace {
             return None;
         }
         let t = &self.tokens;
-        let roles = question.roles().into_iter().map(|(name, given)| {
+        // What everybody asked about has now, where that is one role.
+        let mut had = question.listed.iter().map(|listed| {
+            let target = &listed.target;
+            self.role_now(question.account, target.room, target.user)
+        });
+        let now = had
+            .next()
+            .flatten()
+            .filter(|now| had.all(|other| other == Some(*now)));
+        let named = question.roles();
+        // A level that is no choice here is said beside them.
+        let other = now
+            .filter(|(_, power)| !named.iter().any(|(_, of)| *power == Power::Level(*of)))
+            .map(|(role, power)| {
+                format!("Now: {}", role_words(role, power, question.everyone).exact)
+            });
+        let roles = named.into_iter().map(|(name, given)| {
             let chosen = given == level;
+            let held = now.is_some_and(|(_, power)| power == Power::Level(given));
+            let said = if held { ", the role now" } else { "" };
             let id = format!("{base}.role.{}", name.to_lowercase());
             div()
                 .id(SharedString::from(id.clone()))
                 .role(Role::RadioButton)
-                .aria_label(format!("{name}, power level {given}"))
+                .aria_label(format!("{name}, power level {given}{said}"))
                 .aria_toggled(chosen.into())
                 .pressable(
                     id,
@@ -383,13 +438,17 @@ impl Workspace {
                 )
                 .cursor_pointer()
                 .px(scaled(9.))
-                .py(scaled(4.))
+                .py(spaced(4.))
                 .rounded(RADIUS_CONTROL)
                 .text_size(scaled(12.5))
                 .text_color(if chosen { t.text } else { t.text_muted })
                 .when(chosen, |d| d.bg(t.selection))
                 .when(!chosen, |d| d.hover(|d| d.bg(t.hover)))
-                .child(name)
+                .child(if held {
+                    format!("{name} (now)")
+                } else {
+                    name.to_owned()
+                })
         });
         Some(
             div()
@@ -409,6 +468,17 @@ impl Workspace {
                         .gap(scaled(3.))
                         .children(roles),
                 )
+                .children(other.map(|text| {
+                    div()
+                        .id(SharedString::from(format!("acting-{p}-now")))
+                        .role(Role::Paragraph)
+                        .aria_label(text.clone())
+                        .accessibility_id(format!("{base}.now"))
+                        .py(spaced(4.))
+                        .text_size(scaled(12.5))
+                        .text_color(t.text_muted)
+                        .child(text)
+                }))
                 .child(
                     self.add_field("Or a power level", "ActingField", &question.level)
                         .w(scaled(110.)),
@@ -451,19 +521,7 @@ impl Workspace {
         panel: Option<u64>,
         action: Box<dyn gpui::Action>,
     ) -> AnyElement {
-        let t = &self.tokens;
-        let mark = div()
-            .flex_none()
-            .size(scaled(14.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
-            .border_color(if on { t.accent } else { t.border })
-            .when(on, |d| {
-                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
-            });
+        let mark = tick_box(&self.tokens, whole(on), false);
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::CheckBox)
@@ -495,7 +553,7 @@ impl Workspace {
                 .role(Role::Status)
                 .aria_label(text.clone())
                 .accessibility_id(format!("{base}.status"))
-                .py(scaled(5.))
+                .py(spaced(5.))
                 .text_size(scaled(12.5))
                 .text_color(self.tokens.text_muted)
                 .child(text)
@@ -506,16 +564,19 @@ impl Workspace {
         let row = match question.stage {
             Stage::Checking => row.child(status("Checking…".to_owned())),
             Stage::Asked if question.going() > 0 && !question.dry => {
-                answers.push(confirm(verb(question.act)));
+                answers.push(confirm(verb(question.act, question.asking)));
                 row
             }
             Stage::Acting => {
                 let told = question.listed.iter().filter(|l| l.answer.is_some());
-                row.child(status(format!(
-                    "{} of {}…",
-                    told.count(),
-                    question.listed.len()
-                )))
+                let mut text = format!("{} of {}…", told.count(), question.listed.len());
+                if let Some(task) = question.running() {
+                    answers.extend(self.task_answers(task));
+                    if let Some(note) = self.task_note(task) {
+                        text = format!("{text} {note}");
+                    }
+                }
+                row.child(status(text))
             }
             Stage::Finished if question.retries() => {
                 answers.push(confirm("Try again"));

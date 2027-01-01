@@ -4,7 +4,7 @@
 //! Room-scope settings lookups through the account actor
 //! ([D54](../../../docs/architecture.md#decision-records)).
 //!
-//! A setting whose max scope is `room` (a module's `features.<id>` flag,
+//! A setting whose max scope is `room` (a module's `labs.<id>` flag,
 //! `timeline.unsupported_events`) resolves for a room only with the room's
 //! ID, its condition facts and the account's space graph. `kyubi-ui`
 //! holds rooms as `RoomKey`s, so the actor reads those inputs here, sends
@@ -28,11 +28,12 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kyubi_core::send::PrivacyRead;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
@@ -45,7 +46,9 @@ use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
 use super::rows::RoomKey;
+use crate::fault;
 use crate::log_events;
+use crate::storage::account_settings::Locked;
 use crate::storage::rooms::RoomsRead;
 use crate::storage::{self, AcctId, StoreKey};
 
@@ -116,6 +119,8 @@ pub enum RoomRequest {
     Given(RoomsGiven),
     /// Say what the sealed text is with changes made to it.
     Edit(RoomEdit),
+    /// Say what it is with changes made in several spaces.
+    EditSpaces(SpacesEdit),
     /// Resolve one setting in each of the account's spaces.
     Spaces(SpacesLookup),
     /// Resolve one setting in many of the account's rooms.
@@ -133,10 +138,14 @@ impl RoomRequest {
         match self {
             Self::Lookup(lookup) => Some(lookup),
             Self::Given(given) => {
-                let _gone = given.taken.send(());
+                let _gone = given.taken.send(None);
                 None
             }
-            Self::Edit(_) | Self::Spaces(_) | Self::Rooms(_) | Self::Report(_) => None,
+            Self::Edit(_)
+            | Self::EditSpaces(_)
+            | Self::Spaces(_)
+            | Self::Rooms(_)
+            | Self::Report(_) => None,
         }
     }
 }
@@ -174,6 +183,10 @@ pub struct SpaceSetting {
     /// The value that applies in a space with one of its own, or `None` where
     /// it did not resolve.
     pub applies: Option<Value>,
+    /// What the space's own table holds beside a plain value: each value
+    /// under a condition, whether or not it holds, and `None` for each part
+    /// that could not be read, where a value may have stood.
+    pub beside: Vec<Option<Value>>,
 }
 
 impl std::fmt::Debug for SpaceSetting {
@@ -236,8 +249,11 @@ pub struct RoomsGiven {
     pub account: String,
     /// What the file holds.
     pub rooms: RoomsRead,
-    /// Answered once the store has taken them.
-    pub taken: oneshot::Sender<()>,
+    /// Answered once the store has taken them: with a text to seal in their
+    /// place, where the account's own settings still held tables of rooms
+    /// from before those were sealed on their own (D621). Once that text is
+    /// given in turn, the store takes the old tables away.
+    pub taken: oneshot::Sender<Option<Zeroizing<String>>>,
 }
 
 /// One change to a room's or a space's own settings.
@@ -258,6 +274,24 @@ impl std::fmt::Debug for RoomChange {
     }
 }
 
+/// A room or a space that has settings of its own, as the settings store
+/// names it. It carries a room ID, as [`RoomLookup`] does.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OwnPlace {
+    /// The room ID.
+    pub id: String,
+    /// Whether it is a space.
+    pub space: bool,
+}
+
+impl std::fmt::Debug for OwnPlace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OwnPlace")
+            .field("space", &self.space)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What becomes of a room's or a space's own settings.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RoomEditKind {
@@ -265,6 +299,24 @@ pub enum RoomEditKind {
     Change(Vec<RoomChange>),
     /// They all go.
     Clear,
+    /// A text the user edited outside kyubi takes their place (D622).
+    Text(TypedText),
+}
+
+/// A text as the user typed it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedText {
+    /// The text.
+    pub typed: Zeroizing<String>,
+    /// The text it started from, which it is to replace and no other; `None`
+    /// replaces whatever is there.
+    pub base: Option<Zeroizing<String>>,
+}
+
+impl std::fmt::Debug for TypedText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypedText").finish_non_exhaustive()
+    }
 }
 
 /// A change to one room's or space's own settings, for the store to check
@@ -280,7 +332,16 @@ pub struct RoomEdit {
     /// What becomes of its settings.
     pub kind: RoomEditKind,
     /// The new text, or why the changes are refused.
-    pub reply: oneshot::Sender<Result<Zeroizing<String>, String>>,
+    pub reply: oneshot::Sender<Result<Zeroizing<String>, RoomRefusal>>,
+}
+
+/// Why the store refused a change of a room's settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RoomRefusal {
+    /// They are no longer what [`TypedText::base`] says.
+    Changed,
+    /// A message that names no room and no value.
+    Because(String),
 }
 
 impl std::fmt::Debug for RoomEdit {
@@ -288,6 +349,25 @@ impl std::fmt::Debug for RoomEdit {
         f.debug_struct("RoomEdit")
             .field("space", &self.space)
             .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Changes to the own settings of several spaces, which the store applies
+/// together or not at all. It carries room IDs, as [`RoomLookup`] does.
+pub struct SpacesEdit {
+    /// The account's `acct-id`.
+    pub account: String,
+    /// Each space, and what changes in its own settings.
+    pub changes: Vec<(OwnedRoomId, Vec<RoomChange>)>,
+    /// The new text, or why the changes are refused.
+    pub reply: oneshot::Sender<Result<Zeroizing<String>, RoomRefusal>>,
+}
+
+impl std::fmt::Debug for SpacesEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpacesEdit")
+            .field("spaces", &self.changes.len())
             .finish_non_exhaustive()
     }
 }
@@ -335,9 +415,15 @@ pub enum RoomSettingsError {
     /// The store refused the change, with its reason.
     #[error("{0}")]
     Refused(String),
+    /// They are no longer what the typed text started from.
+    #[error("the settings were changed meanwhile")]
+    Changed,
     /// The sealed file could not be written, or set aside.
     #[error("the room settings could not be saved")]
     NotSaved,
+    /// Another program kept the sealed file for itself for too long.
+    #[error("another program is changing the room settings")]
+    InUse,
 }
 
 /// What `SealedRooms::discard` did.
@@ -351,15 +437,16 @@ pub enum Discarded {
 }
 
 /// An account's sealed room settings: the file, its key and the store that
-/// reads its text. The actor's command loop makes one change at a time, so
-/// each starts from the text the last one left.
+/// reads its text. The actor's command loop makes one change at a time, and
+/// each starts, under a lock, from what the file holds then, which another
+/// program such as `kyubi config edit` may have written.
 pub(crate) struct SealedRooms {
     lookups: Option<RoomSettingsLookups>,
     data: PathBuf,
     acct: AcctId,
     key: Arc<StoreKey>,
-    /// Whether the last read of the file gave no text.
-    unopened: AtomicBool,
+    /// What the store was given last.
+    given: Mutex<Option<RoomsRead>>,
 }
 
 impl SealedRooms {
@@ -374,7 +461,7 @@ impl SealedRooms {
             data,
             acct,
             key,
-            unopened: AtomicBool::new(false),
+            given: Mutex::new(None),
         }
     }
 
@@ -383,20 +470,69 @@ impl SealedRooms {
         let rooms = tokio::task::spawn_blocking(move || storage::rooms::read(&data, acct, &key))
             .await
             .unwrap_or(RoomsRead::Unread);
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_READ, outcome = rooms.name());
-        self.unopened
-            .store(rooms == RoomsRead::Unread, Ordering::Relaxed);
+        log_events::ended!(
+            rooms != RoomsRead::Unread, debug | warn,
+            name: log_events::ACCOUNT_ROOMS_READ,
+            outcome = rooms.name()
+        );
         rooms
+    }
+
+    /// Keeps other programs from changing the file until the answer is
+    /// dropped.
+    async fn lock(&self) -> Result<Option<std::fs::File>, RoomSettingsError> {
+        let (data, acct) = (self.data.clone(), self.acct);
+        tokio::task::spawn_blocking(move || {
+            storage::account_settings::lock(&data, acct, Locked::Rooms)
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(RoomSettingsError::InUse)
+    }
+
+    fn given(&self) -> MutexGuard<'_, Option<RoomsRead>> {
+        self.given.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Gives the store `rooms`. The answer is a text to seal in their place,
+    /// if the store has one.
+    async fn give(&self, rooms: RoomsRead) -> Result<Option<Zeroizing<String>>, RoomSettingsError> {
+        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        let more = lookups
+            .give(self.acct, rooms.clone())
+            .await
+            .ok_or(RoomSettingsError::NoStore)?;
+        *self.given() = Some(rooms);
+        Ok(more)
     }
 
     /// Reads the file and gives the store what it holds. Called before
     /// anything asks for a room's settings; until then the store resolves
-    /// none.
+    /// none. Old tables of rooms in the account's own settings are sealed
+    /// here with the rest; until that works they apply from where they are.
     pub(crate) async fn load(&self) {
-        let Some(lookups) = &self.lookups else {
+        if self.lookups.is_none() {
             return;
-        };
-        let _taken = lookups.give(self.acct, self.read().await).await;
+        }
+        let lock = self.lock().await;
+        let more = self.give(self.read().await).await;
+        if let (Ok(_lock), Ok(Some(text))) = (lock, more)
+            && self.write(&text).await.is_ok()
+        {
+            // The store takes the old tables away once it has this.
+            let _taken = self.give(RoomsRead::Text(text)).await;
+        }
+    }
+
+    /// Reads the file again and gives the store what it holds, if that is
+    /// something else than before. Answers whether it was.
+    pub(crate) async fn reload(&self) -> Result<bool, RoomSettingsError> {
+        let rooms = self.read().await;
+        if self.given().as_ref() == Some(&rooms) {
+            return Ok(false);
+        }
+        self.give(rooms).await.map(|_more| true)
     }
 
     /// Edits the own settings of a room, or of a space: the store checks the
@@ -408,36 +544,77 @@ impl SealedRooms {
         space: bool,
         kind: RoomEditKind,
     ) -> Result<(), RoomSettingsError> {
-        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
         let (reply, answer) = oneshot::channel();
+        let account = self.acct.to_string();
+        let edit = RoomEdit {
+            account,
+            room_id,
+            space,
+            kind,
+            reply,
+        };
+        self.change(RoomRequest::Edit(edit), answer).await
+    }
+
+    /// Edits the own settings of several spaces together: all of it is
+    /// written, or nothing.
+    pub(crate) async fn edit_spaces(
+        &self,
+        changes: Vec<(OwnedRoomId, Vec<RoomChange>)>,
+    ) -> Result<(), RoomSettingsError> {
+        let (reply, answer) = oneshot::channel();
+        let edit = SpacesEdit {
+            account: self.acct.to_string(),
+            changes,
+            reply,
+        };
+        self.change(RoomRequest::EditSpaces(edit), answer).await
+    }
+
+    /// Asks the store for the text an edit makes of what the file holds now,
+    /// seals and writes it, and gives it to the store. Other programs are kept
+    /// from the file meanwhile.
+    async fn change(
+        &self,
+        edit: RoomRequest,
+        answer: oneshot::Receiver<Result<Zeroizing<String>, RoomRefusal>>,
+    ) -> Result<(), RoomSettingsError> {
+        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        let _lock = self.lock().await?;
+        self.reload().await?;
         lookups
             .0
-            .send(RoomRequest::Edit(RoomEdit {
-                account: self.acct.to_string(),
-                room_id,
-                space,
-                kind,
-                reply,
-            }))
+            .send(edit)
             .map_err(|_closed| RoomSettingsError::NoStore)?;
         let text = answer
             .await
             .map_err(|_closed| RoomSettingsError::NoStore)?
-            .map_err(RoomSettingsError::Refused)?;
+            .map_err(|refusal| match refusal {
+                RoomRefusal::Changed => RoomSettingsError::Changed,
+                RoomRefusal::Because(why) => RoomSettingsError::Refused(why),
+            })?;
+        self.write(&text).await?;
+        self.give(RoomsRead::Text(text)).await.map(|_more| ())
+    }
+
+    /// Seals `text` and writes it.
+    async fn write(&self, text: &Zeroizing<String>) -> Result<(), RoomSettingsError> {
         let (data, acct, key) = (self.data.clone(), self.acct, Arc::clone(&self.key));
         let sealed = text.clone();
         let written =
             tokio::task::spawn_blocking(move || storage::rooms::write(&data, acct, &key, &sealed))
                 .await;
-        let ok = matches!(written, Ok(Ok(())));
-        tracing::info!(name: log_events::ACCOUNT_ROOMS_WRITTEN, ok);
+        let why = fault::blocked(&written);
+        let ok = why.is_none();
+        log_events::ended!(
+            ok, debug | warn,
+            name: log_events::ACCOUNT_ROOMS_WRITTEN,
+            ok, why
+        );
         if !ok {
             return Err(RoomSettingsError::NotSaved);
         }
-        lookups
-            .give(self.acct, RoomsRead::Text(text))
-            .await
-            .ok_or(RoomSettingsError::NoStore)
+        Ok(())
     }
 
     /// Has the store report the settings of the room `inputs` describe,
@@ -469,15 +646,15 @@ impl SealedRooms {
     /// that did not open is read once more first, since what stopped it may
     /// have passed, such as another program holding it.
     pub(crate) async fn discard(&self) -> Result<Discarded, RoomSettingsError> {
-        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
-        if self.unopened.load(Ordering::Relaxed) {
+        if self.lookups.is_none() {
+            return Err(RoomSettingsError::NoStore);
+        }
+        let _lock = self.lock().await?;
+        let unopened = *self.given() == Some(RoomsRead::Unread);
+        if unopened {
             let rooms = self.read().await;
             if matches!(rooms, RoomsRead::Text(_)) {
-                return lookups
-                    .give(self.acct, rooms)
-                    .await
-                    .map(|()| Discarded::ReadAgain)
-                    .ok_or(RoomSettingsError::NoStore);
+                return self.give(rooms).await.map(|_more| Discarded::ReadAgain);
             }
         }
         let (data, acct) = (self.data.clone(), self.acct);
@@ -486,11 +663,9 @@ impl SealedRooms {
         if !matches!(set_aside, Ok(Ok(()))) {
             return Err(RoomSettingsError::NotSaved);
         }
-        lookups
-            .give(self.acct, RoomsRead::Missing)
+        self.give(RoomsRead::Missing)
             .await
-            .map(|()| Discarded::SetAside)
-            .ok_or(RoomSettingsError::NoStore)
+            .map(|_more| Discarded::SetAside)
     }
 }
 
@@ -539,14 +714,11 @@ impl RoomSettingsLookups {
         self.send(account, None, false, keys).await
     }
 
-    async fn send(
-        &self,
-        account: &str,
-        room: Option<&RoomInputs>,
-        as_space: bool,
-        keys: &[String],
-    ) -> Option<Vec<Option<Value>>> {
+    /// The facts of a lookup outside any room, and for one that the client
+    /// does not know.
+    const fn unknown() -> Facts {
         const NO_ROOM: Facts = Facts {
+            os: SYSTEM,
             direct: false,
             encrypted: false,
             join_rule: JoinRule::Other,
@@ -555,13 +727,23 @@ impl RoomSettingsLookups {
             favourite: false,
             thread: false,
         };
+        NO_ROOM
+    }
+
+    async fn send(
+        &self,
+        account: &str,
+        room: Option<&RoomInputs>,
+        as_space: bool,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
         let (reply, answer) = oneshot::channel();
         self.0
             .send(RoomRequest::Lookup(RoomLookup {
                 account: account.to_owned(),
                 room_id: room.map(|r| r.room_id.clone()),
                 as_space,
-                facts: room.map_or(NO_ROOM, |r| r.facts),
+                facts: room.map_or(Self::unknown(), |r| r.facts),
                 graph: room.map_or_else(|| SpaceGraph { rooms: Vec::new() }, RoomInputs::graph),
                 keys: keys.to_vec(),
                 reply,
@@ -623,8 +805,9 @@ impl RoomSettingsLookups {
     }
 
     /// Gives the store an account's room settings, and waits until it has
-    /// taken them. `None` when nothing serves the route any more.
-    async fn give(&self, acct: AcctId, rooms: RoomsRead) -> Option<()> {
+    /// taken them. The answer is a text to seal in their place, if there is
+    /// one; `None` when nothing serves the route any more.
+    async fn give(&self, acct: AcctId, rooms: RoomsRead) -> Option<Option<Zeroizing<String>>> {
         let (taken, answer) = oneshot::channel();
         self.0
             .send(RoomRequest::Given(RoomsGiven {
@@ -635,6 +818,22 @@ impl RoomSettingsLookups {
             .ok()?;
         answer.await.ok()
     }
+}
+
+/// What reading the room-scope setting `key` for `room` gave: its value,
+/// or none when nothing answers; and nothing at all without a `route`, the
+/// account's `acct-id` and its settings route.
+pub(crate) async fn value(
+    client: &Client,
+    route: Option<&(String, RoomSettingsLookups)>,
+    room: &Room,
+    target: LookupFor,
+    key: &str,
+) -> Option<Option<Value>> {
+    let (account, lookups) = route?;
+    let inputs = read_inputs_for(client, room, target).await;
+    let values = lookups.ask(account, &inputs, &[key.to_owned()]).await;
+    Some(values.and_then(|values| values.into_iter().next().flatten()))
 }
 
 /// What reading the boolean room-scope setting `key` for `room` gave: its
@@ -648,15 +847,10 @@ pub(crate) async fn privacy(
     target: LookupFor,
     key: &str,
 ) -> PrivacyRead {
-    let Some((account, lookups)) = route else {
+    let Some(value) = value(client, route, room, target, key).await else {
         return PrivacyRead::Absent;
     };
-    let inputs = read_inputs_for(client, room, target).await;
-    let value = lookups
-        .ask(account, &inputs, &[key.to_owned()])
-        .await
-        .and_then(|values| values.into_iter().next().flatten())
-        .and_then(|value| value.as_bool());
+    let value = value.and_then(|value| value.as_bool());
     value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
 }
 
@@ -688,7 +882,7 @@ impl std::fmt::Debug for RoomSettingValues {
 
 /// One room or space of the graph, as read; compared to tell whether the
 /// inputs changed.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Node {
     id: String,
     joined_space: bool,
@@ -697,6 +891,13 @@ struct Node {
     /// Each `m.space.parent` event: the parent, its `canonical` flag and
     /// its sender's level in the parent.
     parents: Vec<(String, bool, i64)>,
+    /// What is listed, and named as a parent, with no server to join
+    /// through. It counts for nothing in the settings chain, while the room
+    /// tree shows it all the same.
+    bare_children: Vec<String>,
+    bare_parents: Vec<String>,
+    /// Whether the store gave both lists; one it could not give is empty.
+    whole: bool,
 }
 
 /// What a room-scope lookup of one room needs: the room's ID, its
@@ -710,6 +911,12 @@ pub(crate) struct RoomInputs {
 }
 
 impl RoomInputs {
+    /// The room's own facts, without the spaces they were read with.
+    pub(crate) fn into_own(self) -> OwnInputs {
+        let node = self.nodes.into_iter().next();
+        OwnInputs(node.map(|node| (self.room_id, (self.facts, node))))
+    }
+
     /// The same inputs, for a thread of the room.
     pub(crate) fn in_thread(&self) -> Self {
         let mut inputs = self.clone();
@@ -744,7 +951,26 @@ pub(crate) struct ManyInputs {
     spaces: Spaces,
 }
 
+/// What [`ManyInputs`] holds of one room.
+pub(crate) struct OwnInputs(Option<(OwnedRoomId, (Facts, Node))>);
+
 impl ManyInputs {
+    /// Those of rooms that were read before, with `spaces`.
+    pub(crate) fn of(rooms: Vec<OwnInputs>, spaces: Spaces) -> Self {
+        Self {
+            rooms: rooms.into_iter().filter_map(|own| own.0).collect(),
+            spaces,
+        }
+    }
+
+    /// Makes the first room's lists ones that the store could not give.
+    #[cfg(test)]
+    pub(crate) fn lose_lists(&mut self) {
+        if let Some((_, node)) = self.rooms.values_mut().next() {
+            node.whole = false;
+        }
+    }
+
     /// Reads them from the client's local state: nothing is sent.
     pub(crate) async fn read(client: &Client) -> Self {
         let mut inputs = Self {
@@ -753,6 +979,23 @@ impl ManyInputs {
         };
         for room in client.joined_rooms() {
             inputs.read_room(client, &room).await;
+        }
+        inputs
+    }
+
+    /// Reads what a setting depends on in these rooms, whether the account is
+    /// in them or was.
+    pub(crate) async fn read_of(client: &Client, rooms: Vec<Room>) -> Self {
+        let mut inputs = Self {
+            rooms: BTreeMap::new(),
+            spaces: Spaces::read(client).await,
+        };
+        for room in rooms {
+            let read = (
+                facts(&room, LookupFor::Room).await,
+                node(client, &room).await,
+            );
+            inputs.rooms.insert(room.room_id().to_owned(), read);
         }
         inputs
     }
@@ -802,6 +1045,32 @@ impl ManyInputs {
         if a_space {
             self.spaces = Spaces::read(client).await;
         }
+    }
+
+    /// Each joined space with each room or space it lists, and with each
+    /// that names it as its parent, whoever said so (BR-21).
+    pub(crate) fn listings(&self) -> impl Iterator<Item = (&str, &str)> {
+        let spaces = || self.spaces.0.iter().map(|(_, node)| node);
+        let lists = spaces().flat_map(|space| {
+            let children = space.children.iter().chain(&space.bare_children);
+            children.map(move |child| (space.id.as_str(), child.as_str()))
+        });
+        let named = spaces()
+            .chain(self.rooms.values().map(|(_, node)| node))
+            .flat_map(|node| {
+                let parents = node.parents.iter().map(|(parent, ..)| parent);
+                let parents = parents.chain(&node.bare_parents);
+                parents.map(move |parent| (parent.as_str(), node.id.as_str()))
+            })
+            .filter(move |(parent, _)| spaces().any(|space| space.id == *parent));
+        lists.chain(named)
+    }
+
+    /// Whether the store gave every list of children and parents.
+    pub(crate) fn whole(&self) -> bool {
+        let spaces = self.spaces.0.iter().map(|(_, node)| node);
+        let rooms = self.rooms.values().map(|(_, node)| node);
+        spaces.chain(rooms).all(|node| node.whole)
     }
 
     /// How many rooms there are.
@@ -888,6 +1157,13 @@ impl Spaces {
     }
 }
 
+impl From<&SpaceInputs> for Spaces {
+    fn from(inputs: &SpaceInputs) -> Self {
+        let ids = inputs.spaces.iter().map(|(id, _)| id.clone());
+        Self(ids.zip(inputs.nodes.iter().cloned()).collect())
+    }
+}
+
 /// [`read_inputs_for`] with the account's spaces read before.
 pub(crate) async fn read_inputs_beside(
     client: &Client,
@@ -902,6 +1178,25 @@ pub(crate) async fn read_inputs_beside(
     RoomInputs {
         room_id: room.room_id().to_owned(),
         facts,
+        nodes,
+    }
+}
+
+/// The inputs of a lookup for `room`, which the client does not know: the
+/// account reads it without being in it (D730). Its join rule is not known,
+/// which the `[public]` condition takes for public, and it stands in the
+/// joined spaces that list it. Nothing is sent.
+pub(crate) async fn stranger_inputs(client: &Client, room: &RoomId) -> RoomInputs {
+    let mut nodes = vec![Node {
+        id: room.to_string(),
+        child_level: i64::MAX,
+        ..Node::default()
+    }];
+    let spaces = Spaces::read(client).await;
+    nodes.extend(spaces.0.into_iter().map(|(_, space)| space));
+    RoomInputs {
+        room_id: room.to_owned(),
+        facts: RoomSettingsLookups::unknown(),
         nodes,
     }
 }
@@ -926,9 +1221,14 @@ pub(crate) async fn read_space_inputs(client: &Client) -> SpaceInputs {
     inputs
 }
 
+/// The system in the facts this file gathers, which are a room's. The settings
+/// store that answers a lookup puts in the one it answers for (D530).
+const SYSTEM: System = System::Linux;
+
 /// A room's condition facts, for a lookup for itself or for a thread of it.
 async fn facts(room: &Room, target: LookupFor) -> Facts {
     Facts {
+        os: SYSTEM,
         // An unreadable store reads as "not direct": a condition that does
         // not hold applies nothing.
         direct: room.is_direct().await.unwrap_or(false),
@@ -956,46 +1256,52 @@ pub(super) fn join_rule(rule: Option<&SdkJoinRule>) -> JoinRule {
     }
 }
 
-/// The children an `m.space.child` event names in the room's state. A
-/// redacted event, or one with no `via`, is a removed edge (spec v1.19,
-/// spaces) and names nothing.
-async fn children(room: &Room) -> Vec<String> {
-    room.get_state_events_static::<SpaceChildEventContent>()
+/// The children an `m.space.child` event names in the room's state, each
+/// with whether it has a `via`: one without is a removed edge (spec v1.19,
+/// spaces). A redacted event names nothing. `None` when the store could not
+/// give them.
+pub(super) async fn children(room: &Room) -> Option<Vec<(String, bool)>> {
+    let events = room
+        .get_state_events_static::<SpaceChildEventContent>()
         .await
-        .unwrap_or_default()
+        .ok()?;
+    let children = events
         .iter()
         .filter_map(|raw| match raw.deserialize().ok()? {
-            SyncOrStrippedState::Sync(SyncStateEvent::Original(ev))
-                if !ev.content.via.is_empty() =>
-            {
-                Some(ev.state_key.to_string())
+            SyncOrStrippedState::Sync(SyncStateEvent::Original(ev)) => {
+                Some((ev.state_key.to_string(), !ev.content.via.is_empty()))
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    Some(children)
 }
 
 /// The room's `m.space.parent` events: each parent, its `canonical` flag
-/// and its sender. A redacted event, or one with no `via`, names nothing.
-async fn parent_events(room: &Room) -> Vec<(String, bool, OwnedUserId)> {
-    room.get_state_events_static::<SpaceParentEventContent>()
+/// and its sender, which is left out where the event has no `via` and so
+/// makes no parent. A redacted event names nothing. `None` when the store
+/// could not give them.
+pub(super) async fn parent_events(room: &Room) -> Option<Vec<(String, bool, Option<OwnedUserId>)>> {
+    let events = room
+        .get_state_events_static::<SpaceParentEventContent>()
         .await
-        .unwrap_or_default()
+        .ok()?;
+    let parents = events
         .iter()
         .filter_map(|raw| match raw.deserialize().ok()? {
-            SyncOrStrippedState::Sync(SyncStateEvent::Original(ev))
-                if !ev.content.via.is_empty() =>
-            {
-                Some((ev.state_key.to_string(), ev.content.canonical, ev.sender))
+            SyncOrStrippedState::Sync(SyncStateEvent::Original(ev)) => {
+                let sender = (!ev.content.via.is_empty()).then_some(ev.sender);
+                Some((ev.state_key.to_string(), ev.content.canonical, sender))
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    Some(parents)
 }
 
 /// A user's power level in a room, with a room creator's unlimited power
 /// (room version 12, MSC4289) as `i64::MAX`.
-async fn level_in(room: &Room, user: &UserId) -> i64 {
+pub(super) async fn level_in(room: &Room, user: &UserId) -> i64 {
     let rules = room.clone_info().room_version_rules_or_default();
     if rules.authorization.explicitly_privilege_room_creators
         && room
@@ -1024,7 +1330,19 @@ async fn node(client: &Client, room: &Room) -> Node {
             .for_state(StateEventType::SpaceChild),
     );
     let mut parents = Vec::new();
-    for (parent, canonical, sender) in parent_events(room).await {
+    let (named, children) = (parent_events(room).await, children(room).await);
+    let whole = named.is_some() && children.is_some();
+    let (children, bare): (Vec<_>, Vec<_>) = children
+        .unwrap_or_default()
+        .into_iter()
+        .partition(|(_, has_via)| *has_via);
+    let ids = |of: Vec<(String, bool)>| of.into_iter().map(|(id, _)| id).collect();
+    let mut bare_parents = Vec::new();
+    for (parent, canonical, sender) in named.unwrap_or_default() {
+        let Some(sender) = sender else {
+            bare_parents.push(parent);
+            continue;
+        };
         let joined = RoomId::parse(&parent)
             .ok()
             .and_then(|id| client.get_room(&id))
@@ -1038,8 +1356,11 @@ async fn node(client: &Client, room: &Room) -> Node {
     Node {
         id: room.room_id().to_string(),
         joined_space: room.is_space() && room.state() == RoomState::Joined,
-        children: children(room).await,
+        children: ids(children),
         child_level,
         parents,
+        bare_children: ids(bare),
+        bare_parents,
+        whole,
     }
 }

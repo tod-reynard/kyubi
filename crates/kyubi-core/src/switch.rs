@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What a feature switch turns off: whether a module's `features.<id>`
-//! setting lets it run, whether what it shows in a room is offered there,
-//! and how an event is drawn whose module is not active (D650).
+//! What the switch of an experiment turns off: whether a module's
+//! `labs.<id>` setting lets it run, whether what it shows in a room is
+//! offered there, and how an event is drawn whose module is not active
+//! (D651).
 //!
 //! Component 133 of [verification.md](../../../docs/verification.md),
-//! properties SW-1 to SW-6. A feature module declares a switch or none;
-//! Kyubi's basic parts, spaces first, have none.
+//! properties SW-1 to SW-6. A feature module has a switch while it is an
+//! experiment, and none afterwards.
 //!
 //! - [`switch_value`]: the `flag` that [`resolve`](crate::gate::resolve)
 //!   takes for a module, from whether it has a switch and what reading that
 //!   gave;
 //! - [`offered_in_room`]: whether what a module shows in a room, such as the
-//!   list of pinned messages, is offered there. The power to act in the room
+//!   commands of its bots, is offered there. The power to act in the room
 //!   does not matter to it, and every other check of the gate does;
 //! - [`fallback_setting`]: the `timeline.unsupported_events` that
 //!   [`fallback_row`](crate::renderer::fallback_row) takes, so that `hide`
@@ -71,7 +72,7 @@ pub open spec fn spec_stopped_by(reason: GateReason, tier: ServerTier) -> Resolu
 }
 
 /// Decides whether a module's switch lets it run, from whether the module
-/// declares a switch and what reading `features.<id>` for the context gave.
+/// declares a switch and what reading `labs.<id>` for the context gave.
 /// The answer is the `flag` that [`resolve`](crate::gate::resolve) takes.
 ///
 /// SW-1: a module without a switch is on, whatever a read gave: its key is
@@ -162,7 +163,8 @@ pub proof fn lemma_sw1_only_a_switch_turns_a_module_off(
     crate::gate::lemma_gt4_reason_is_first_failed_check(gate, on, server, room);
 }
 
-/// SW-2 in values, with the list of pinned messages as the example. `whole`
+/// SW-2 in values, with a list that everybody may read and not everybody may
+/// add to, as pinned messages are, as the example. `whole`
 /// is the module active for the account, `off` its switch set off, and
 /// `no_power` a room where the account may not pin.
 pub proof fn lemma_sw2_pinned_messages_by_example(tier: ServerTier)

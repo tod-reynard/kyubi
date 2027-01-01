@@ -13,7 +13,8 @@
 pub struct EventDecl {
     /// The event's name, lowercase and dotted.
     pub name: &'static str,
-    /// Its level.
+    /// Its level, by the table in `kyubi-matrix`'s `log_events` (D770). An
+    /// event with two has the usual one first and a `|` between them.
     pub level: &'static str,
     /// Its fields' names and JSON types.
     pub fields: &'static [(&'static str, &'static str)],
@@ -27,8 +28,13 @@ pub const TOR_HELPER_SPAWN_FAILED: &str = "net.tor_helper_spawn_failed";
 pub const TOR_HELPER_EXITED: &str = "net.tor_helper_exited";
 /// The helper reported its SOCKS port.
 pub const TOR_HELPER_LISTENING: &str = "net.tor_helper_listening";
-/// The helper reported bootstrap progress.
+/// The helper reported bootstrap progress: `info` once it is ready, `debug`
+/// on the way there.
 pub const TOR_BOOTSTRAP: &str = "net.tor_bootstrap";
+/// Tor cannot connect at all, as arti sees it: its bootstrap stopped at
+/// `percent`. Said once until it goes on. Arti's own words for it stay out,
+/// since they can name an address.
+pub const TOR_BLOCKED: &str = "net.tor_blocked";
 /// The helper reported a recoverable error.
 pub const TOR_HELPER_ERROR: &str = "net.tor_helper_error";
 /// A line the helper wrote to stderr, passed on for the redactor.
@@ -60,13 +66,18 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: TOR_HELPER_LISTENING,
-        level: "info",
+        level: "debug",
         fields: &[("new_port", "boolean")],
     },
     EventDecl {
         name: TOR_BOOTSTRAP,
-        level: "info",
+        level: "debug|info",
         fields: &[("percent", "number"), ("ready", "boolean")],
+    },
+    EventDecl {
+        name: TOR_BLOCKED,
+        level: "warn",
+        fields: &[("percent", "number")],
     },
     EventDecl {
         name: TOR_HELPER_ERROR,
@@ -85,7 +96,7 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: TOR_GAVE_UP,
-        level: "warn",
+        level: "error",
         fields: &[("maybe_outdated", "boolean")],
     },
     EventDecl {

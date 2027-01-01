@@ -24,10 +24,13 @@
 //! What is reported:
 //!
 //! - `at_tail`: whether the panel draws its newest row. A timeline panel
-//!   reads it from its list (`timeline_list.rs`), and a thread panel from
-//!   its own (`threads.rs`): the list follows its tail or is scrolled to
-//!   its end;
+//!   takes it from its reader (`reading.rs`, D520), which holds it back until
+//!   the room has found its first unread message and then reads its list
+//!   (`timeline_list.rs`), and a thread panel from its own list
+//!   (`threads.rs`): the list follows its tail or is scrolled to its end;
 //! - `window_active`: GPUI's window activation;
+//! - `covered`: whether something lies over the messages, or asks the user
+//!   something first ([`Workspace::messages_covered`]);
 //! - `composer_focused` and `draft_nonempty`: the focused panel's composer.
 //!
 //! So a read receipt is asked once per (account, context, newest row): a
@@ -39,14 +42,14 @@
 
 use std::collections::HashMap;
 
-use gpui::{Context, Entity, Focusable as _, Subscription, Window};
+use gpui::{App, Context, Entity, Focusable as _, Subscription, Window};
 use gpui_base::input::{InputEvent, TextareaState};
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{FocusFacts, PanelContext, ReceiptPermit, ReceiptWatch, TypingStop};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::receipts::ReceiptCommand;
-use kyubi_matrix::account::rows::RowKey;
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::{PanelKind, Workspace};
 
@@ -61,6 +64,9 @@ pub(super) struct ReceiptsUi {
     watch: ReceiptWatch,
     /// The panel whose draft changed since the last evaluation.
     typed: Option<u64>,
+    /// The (account, room)s that send no automatic receipt now, once for
+    /// each reason: the user is on the way to a message further back (D435).
+    held: Vec<(usize, RoomKey)>,
 }
 
 impl ReceiptsUi {
@@ -80,6 +86,7 @@ impl Default for ReceiptsUi {
             activation: None,
             watch: ReceiptWatch::idle(),
             typed: None,
+            held: Vec::new(),
         }
     }
 }
@@ -96,6 +103,7 @@ pub(super) struct Focused {
 
 /// The focus facts the core reads, put together from what the workspace
 /// reports, combining nothing: a panel without a context reports none.
+/// Nothing lies over the panels, unless the caller says so.
 pub(super) fn facts(
     focused: Option<&Focused>,
     composer_focused: bool,
@@ -108,6 +116,7 @@ pub(super) fn facts(
         draft_nonempty,
         at_tail: focused.is_some_and(|f| f.at_tail),
         window_active,
+        covered: false,
     }
 }
 
@@ -122,6 +131,20 @@ fn account_of(permit: &ReceiptPermit) -> Option<usize> {
 }
 
 impl Workspace {
+    /// Sends no automatic read receipt in (`account`, `room`) until each
+    /// hold is released.
+    pub(super) fn hold_receipt(&mut self, account: usize, room: RoomKey) {
+        self.receipts.held.push((account, room));
+    }
+
+    /// Releases one hold. The next frame asks the core again.
+    pub(super) fn release_receipt(&mut self, account: usize, room: RoomKey) {
+        let mut held = self.receipts.held.iter();
+        if let Some(at) = held.position(|held| *held == (account, room)) {
+            self.receipts.held.swap_remove(at);
+        }
+    }
+
     /// The focused panel's context, if it shows one room through one
     /// account: a timeline (the main timeline) or a thread panel.
     pub(super) fn focused_context(&self) -> Option<Focused> {
@@ -147,7 +170,7 @@ impl Workspace {
                     .and_then(|m| m.timelines.get(&room))
                     .and_then(|rows| rows.last())
                     .map(|row| row.key),
-                self.lists.at_tail(panel.raw()),
+                self.shows_newest(panel.raw()),
             ),
             Some(thread) => (
                 self.thread_composer(panel),
@@ -162,7 +185,9 @@ impl Workspace {
             context,
             composer,
             newest,
-            at_tail,
+            // The newest row is no news while the user is on the way to
+            // another.
+            at_tail: at_tail && !self.receipts.held.contains(&(account, room)),
         })
     }
 
@@ -172,7 +197,12 @@ impl Workspace {
     /// every frame's reconcile.
     pub(super) fn update_receipts(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.watch_composers(window, cx);
-        let focused = self.focused_context();
+        // Before the receipt goes out, which moves on.
+        self.follow_readers(window.is_window_active(), cx);
+        // A room the account is out of takes neither (D438).
+        let focused = self
+            .focused_context()
+            .filter(|_| !self.is_out_of(self.layout.focused_panel()));
         let (composer_focused, draft_nonempty) = focused
             .as_ref()
             .and_then(|f| f.composer.as_ref())
@@ -183,20 +213,17 @@ impl Workspace {
                     .contains_focused(window, cx);
                 (focused, !composer.read(cx).value().is_empty())
             });
-        let facts = facts(
-            focused.as_ref(),
-            composer_focused,
-            draft_nonempty,
-            window.is_window_active(),
-        );
+        let facts = FocusFacts {
+            covered: self.messages_covered(cx),
+            ..facts(
+                focused.as_ref(),
+                composer_focused,
+                draft_nonempty,
+                window.is_window_active(),
+            )
+        };
         let draft_changed = self.receipts.typed.take() == Some(self.layout.focused_panel().raw());
         let newest = focused.as_ref().and_then(|f| f.newest).map(|key| key.0);
-        // Before the receipt goes out, which moves on.
-        let reading = facts
-            .panel
-            .filter(|_| facts.window_active)
-            .map(|context| (context, newest.is_some()));
-        self.follow_reading(reading, cx);
         // Which permits go out, and which typing notice ends first, is the
         // core's (SA-13, SA-14).
         let asks = self.receipts.watch.step(facts, newest, draft_changed);
@@ -215,12 +242,25 @@ impl Workspace {
         }
     }
 
+    /// Whether something keeps the focused panel's messages from being read:
+    /// the window's profile switcher, whatever over the panels or in the
+    /// panel has the keys, a question under the messages, the panel's own
+    /// list where it is drawn over them, or the hints of a key sequence.
+    pub(super) fn messages_covered(&self, cx: &App) -> bool {
+        let panel = self.layout.focused_panel().raw();
+        self.covered
+            || self.holds_the_keys()
+            || self.asks_below_messages(panel)
+            || self.sidebar_covers(panel)
+            || self.which_key.read(cx).shown()
+    }
+
     /// Reports that no panel has the focus, as when another workspace takes
     /// the window: a typing notice that is on ends, and the row in view is
     /// asked about again when the workspace comes back.
     pub(super) fn end_presence(&mut self) {
         self.receipts.typed = None;
-        self.unread.end_reading();
+        self.readers.end_reading();
         let asks = self
             .receipts
             .watch
@@ -288,7 +328,7 @@ impl Workspace {
                             this.receipts.typed = Some(raw);
                             // A draft in a preview keeps it (D99).
                             if !composer.read(cx).value().is_empty() {
-                                this.keep_preview(raw, cx);
+                                this.keep_used(raw, cx);
                             }
                         }
                         cx.notify();

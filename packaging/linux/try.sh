@@ -88,7 +88,7 @@ as_user() {
 
     home_files >before
     ./old.AppImage --install
-    for library in "$app/kyubi" "$app/kyubi-tor" "$app"/lib/*; do
+    for library in "$app/kyubi" "$app/kyubi-decoder" "$app/kyubi-player" "$app/kyubi-tor" "$app"/lib/*; do
         ! ldd "$library" | grep 'not found' || fail "$library lacks a library"
     done
     ok "installed, and every library is found"
@@ -104,6 +104,14 @@ as_user() {
     grep -q '"type":"listening"' tor.log || fail "the Tor helper does not start"
     rm -rf t tor.log
     ok "the Tor helper starts"
+
+    # The decoder says its version, and that it can reach nothing (D850).
+    hello=$("$app/kyubi-decoder" </dev/null | od -An -tx1 | tr -d ' \n')
+    case $hello in
+    ????????00) ;;
+    *) fail "the decoder of received pictures says '$hello'" ;;
+    esac
+    ok "the decoder of received pictures starts and can reach nothing"
 
     # As the menu starts it.
     starts "the version before" sh -c "exec $(sed -n 's/^Exec=//p' "$entry")"
@@ -135,7 +143,11 @@ as_user() {
 
     "$app/setup" --remove
     [ -f "$data/of-the-user" ] && [ -f "$HOME/.config/kyubi/settings.jsonc" ] || fail "removing took the user's data"
-    left=$(home_files | grep -E 'kyubi' | grep -vE '^\./\.(config|cache|local/share)/kyubi(/|$)' || true)
+    # The socket that a second start hands links to is of the session, not of the
+    # installation: `starts` ended kyubi by a signal, which leaves it, and only
+    # here is the session's folder in the home folder.
+    left=$(home_files | grep -E 'kyubi' | grep -vE '^\./\.(config|cache|local/share)/kyubi(/|$)' |
+        grep -vE '^\./run/kyubi-[0-9a-f]+\.sock$' || true)
     [ -z "$left" ] || { echo "$left"; fail "removing left files"; }
     ok "removed; the user's data stays"
 

@@ -6,7 +6,7 @@
 //! [Egress needs](../../../docs/features-and-mscs.md#egress-needs)).
 //!
 //! [`declaration_of`] converts a module's [`Gate`](crate::gate::Gate) and
-//! its `features.<id>` flag's metadata into the core's
+//! its `labs.<id>` flag's metadata into the core's
 //! `ModuleDeclaration`, copying every field and deciding nothing: how a
 //! missing flag, an unreadable default and a merge kind are read is the
 //! core's `flag_as_read` (RG-12). Then
@@ -28,7 +28,7 @@ use crate::registry::Modules;
 use crate::{FeatureModule, ModuleId};
 
 /// `module`'s declaration in the core's terms. The switch of an egress
-/// entry is `ModuleFlag` when it names the module's own `features.<id>`
+/// entry is `ModuleFlag` when it names the module's own `labs.<id>`
 /// key. What the module registers of its flag is passed as it is found:
 /// the core's `flag_as_read` reads a module with no flag, a default that
 /// is no boolean and each merge kind (RG-12).

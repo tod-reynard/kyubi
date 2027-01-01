@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::config::SyncSettings;
+use matrix_sdk::encryption::CrossSigningResetAuthType;
 use matrix_sdk::encryption::verification::VerificationRequest;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::room::MessagesOptions;
@@ -40,6 +41,7 @@ use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::history_visibility::{
     HistoryVisibility, RoomHistoryVisibilityEventContent,
 };
+use matrix_sdk::ruma::events::room::join_rules::RoomJoinRulesEventContent;
 use matrix_sdk::ruma::events::room::message::{
     MessageType, OriginalSyncRoomMessageEvent, Relation, RoomMessageEventContent,
 };
@@ -47,10 +49,10 @@ use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
-use matrix_sdk::ruma::room::RoomType;
+use matrix_sdk::ruma::room::{AllowRule, JoinRule, Restricted, RoomType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
-    EventId, Int, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId,
+    EventId, Int, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, UInt, UserId,
 };
 use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncMode, VersionBuilder};
 use matrix_sdk::store::RoomLoadSettings;
@@ -466,16 +468,41 @@ impl Peer {
         let Some(challenge) = err.as_uiaa_response() else {
             return Err(PeerError::at("cross-signing")(err));
         };
+        let auth = self.password_for(password, challenge.session.clone())?;
+        encryption
+            .bootstrap_cross_signing(Some(auth))
+            .await
+            .map_err(PeerError::at("cross-signing"))
+    }
+
+    /// The answer to a homeserver that asks for the peer's `password`.
+    fn password_for(&self, password: &str, session: Option<String>) -> Result<AuthData, PeerError> {
         let user = self.client.user_id().ok_or(PeerError::NoSession)?;
         let mut auth = Password::new(
             UserIdentifier::Matrix(MatrixUserIdentifier::new(user.to_string())),
             password.to_owned(),
         );
-        auth.session.clone_from(&challenge.session);
-        encryption
-            .bootstrap_cross_signing(Some(AuthData::Password(auth)))
-            .await
-            .map_err(PeerError::at("cross-signing"))
+        auth.session = session;
+        Ok(AuthData::Password(auth))
+    }
+
+    /// Replaces the peer's cross-signing identity with a new one, which
+    /// signs this device, as somebody does who lost their devices.
+    ///
+    /// # Errors
+    ///
+    /// When the homeserver does not take the new keys.
+    pub async fn reset_cross_signing(&self, password: &str) -> Result<(), PeerError> {
+        let reset = self.client.encryption().reset_cross_signing().await;
+        let Some(asked) = reset.map_err(PeerError::at("reset"))? else {
+            return Ok(());
+        };
+        // The peer signs in by password, so it has no approval page to open.
+        let CrossSigningResetAuthType::Uiaa(challenge) = asked.auth_type() else {
+            return Err(PeerError::NoSession);
+        };
+        let auth = self.password_for(password, Some(challenge.session().to_owned()))?;
+        asked.auth(auth).await.map_err(PeerError::at("reset"))
     }
 
     /// Sets up recovery for the peer's user, as a plain matrix-sdk client's
@@ -581,6 +608,21 @@ impl Peer {
         Ok(room.room_id().to_owned())
     }
 
+    /// Lists `child` in `space`, with this peer's server as its `via`.
+    ///
+    /// # Errors
+    ///
+    /// When the peer has no session, the space is unknown or the request
+    /// fails.
+    pub async fn add_child(&self, space: &RoomId, child: &RoomId) -> Result<(), PeerError> {
+        let via = self
+            .client
+            .user_id()
+            .map(|u| u.server_name().to_owned())
+            .ok_or(PeerError::NoSession)?;
+        self.add_to_space(space, child, via).await
+    }
+
     /// Creates a public space named `name`, which anyone may join and whose
     /// children anyone may page, whose children are `children`. Each child
     /// gets an `m.space.child` state event with this peer's server as its
@@ -669,6 +711,84 @@ impl Peer {
         Ok(())
     }
 
+    /// Creates a room named `name` whose join rule lets people ask to join.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn create_knock_room(&self, name: &str) -> Result<OwnedRoomId, PeerError> {
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PrivateChat);
+        request.initial_state = vec![
+            InitialStateEvent::with_empty_state_key(RoomJoinRulesEventContent::new(
+                JoinRule::Knock,
+            ))
+            .to_raw_any(),
+        ];
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
+    /// Creates an encrypted room named `name` that the members of `space`
+    /// may join by themselves (a `restricted` join rule), whose history is
+    /// `shared`: what a room of a space usually is.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn create_space_members_room(
+        &self,
+        name: &str,
+        space: &RoomId,
+    ) -> Result<OwnedRoomId, PeerError> {
+        let rule = JoinRule::Restricted(Restricted::new(vec![AllowRule::room_membership(
+            space.to_owned(),
+        )]));
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PrivateChat);
+        request.initial_state = vec![
+            InitialStateEvent::with_empty_state_key(
+                RoomEncryptionEventContent::with_recommended_defaults(),
+            )
+            .to_raw_any(),
+            InitialStateEvent::with_empty_state_key(RoomHistoryVisibilityEventContent::new(
+                HistoryVisibility::Shared,
+            ))
+            .to_raw_any(),
+            InitialStateEvent::with_empty_state_key(RoomJoinRulesEventContent::new(rule))
+                .to_raw_any(),
+        ];
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
+    /// Asks to join a room, with a reason.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer asks as another client would"
+    )]
+    pub async fn knock(&self, room: &RoomId, reason: &str) -> Result<(), PeerError> {
+        self.client
+            .knock(room.to_owned().into(), Some(reason.to_owned()), Vec::new())
+            .await
+            .map_err(PeerError::at("knock"))?;
+        Ok(())
+    }
+
     /// Marks a room this peer has joined as direct in its own `m.direct`,
     /// with every other member as the room's target, as a client does when
     /// its user accepts a direct invite.
@@ -690,6 +810,10 @@ impl Peer {
     /// # Errors
     ///
     /// When the sync fails, the room is unknown or the request fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer pins as another client would"
+    )]
     pub async fn pin(&self, room: &RoomId, event: &EventId) -> Result<(), PeerError> {
         self.sync_once().await?;
         self.room(room)?
@@ -757,6 +881,10 @@ impl Peer {
     ///
     /// When the room is unknown, the peer is not logged in, or the request
     /// fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer's own membership, which every client sends in the clear"
+    )]
     pub async fn set_room_display_name(&self, room: &RoomId, name: &str) -> Result<(), PeerError> {
         use matrix_sdk::ruma::events::room::member::{MembershipState, RoomMemberEventContent};
         let me = self
@@ -771,6 +899,28 @@ impl Peer {
             .await
             .map(drop)
             .map_err(PeerError::at("room display name"))
+    }
+
+    /// Lists `child` in the space `space`, found through `via`.
+    ///
+    /// # Errors
+    ///
+    /// When the space is unknown or the request fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer's child of a space, which every client sends in the clear"
+    )]
+    pub async fn add_to_space(
+        &self,
+        space: &RoomId,
+        child: &RoomId,
+        via: OwnedServerName,
+    ) -> Result<(), PeerError> {
+        self.room(space)?
+            .send_state_event_for_key(child, SpaceChildEventContent::new(vec![via]))
+            .await
+            .map(drop)
+            .map_err(PeerError::at("space child"))
     }
 
     /// Sends a plain-text message and returns its event ID.

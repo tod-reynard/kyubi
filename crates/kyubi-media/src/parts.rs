@@ -264,49 +264,57 @@ const fn entropy_follows(marker: u8) -> bool {
     matches!(marker, 0xda | 0xd0..=0xd7)
 }
 
+/// The marker at or after `at` with its data, and with the entropy-coded data
+/// of a scan. Before it there may be fill bytes alone. `None` where the file
+/// is broken there or at its end.
+fn jpeg_part(b: &[u8], at: usize) -> Option<Part> {
+    if *b.get(at)? != 0xff {
+        return None;
+    }
+    // Fill bytes: any number of 0xFF before the marker code.
+    let mut start = at;
+    while b.get(start + 1) == Some(&0xff) {
+        start += 1;
+    }
+    let marker = *b.get(start + 1)?;
+    let mut end = start + 2;
+    let data = if lengthless(marker) {
+        end..end
+    } else {
+        let len = usize::from(u16::from_be_bytes([*b.get(end)?, *b.get(end + 1)?]));
+        if len < 2 || end + len > b.len() {
+            return None;
+        }
+        let data = end + 2..end + len;
+        end += len;
+        data
+    };
+    if entropy_follows(marker) {
+        // Entropy-coded data runs to the next marker: a 0xFF that is
+        // neither stuffing (0xFF00) nor followed by another fill byte.
+        loop {
+            match (b.get(end), b.get(end + 1)) {
+                (Some(0xff), Some(&next)) if next != 0x00 => break,
+                (Some(_), _) => end += 1,
+                (None, _) => return None,
+            }
+        }
+    }
+    Some(Part {
+        verdict: jpeg_verdict(marker, b.get(data)?),
+        span: start..end,
+    })
+}
+
 fn jpeg(b: &[u8]) -> Option<Listing> {
     let mut parts = Vec::new();
     let mut at = 0;
     loop {
-        if *b.get(at)? != 0xff {
-            return None;
-        }
-        // Fill bytes: any number of 0xFF before the marker code.
-        let mut start = at;
-        while b.get(start + 1) == Some(&0xff) {
-            start += 1;
-        }
-        let marker = *b.get(start + 1)?;
-        let mut end = start + 2;
-        let data = if lengthless(marker) {
-            end..end
-        } else {
-            let len = usize::from(u16::from_be_bytes([*b.get(end)?, *b.get(end + 1)?]));
-            if len < 2 || end + len > b.len() {
-                return None;
-            }
-            let data = end + 2..end + len;
-            end += len;
-            data
-        };
-        if entropy_follows(marker) {
-            // Entropy-coded data runs to the next marker: a 0xFF that is
-            // neither stuffing (0xFF00) nor followed by another fill byte.
-            loop {
-                match (b.get(end), b.get(end + 1)) {
-                    (Some(0xff), Some(&next)) if next != 0x00 => break,
-                    (Some(_), _) => end += 1,
-                    (None, _) => return None,
-                }
-            }
-        }
-        let verdict = jpeg_verdict(marker, b.get(data)?);
-        parts.push(Part {
-            verdict,
-            span: start..end,
-        });
-        at = end;
-        if verdict == Verdict::End {
+        let part = jpeg_part(b, at)?;
+        at = part.span.end;
+        let last = part.verdict == Verdict::End;
+        parts.push(part);
+        if last {
             break;
         }
     }
@@ -427,6 +435,73 @@ fn frame_chunk_spans(data: &[u8]) -> Option<Vec<(Verdict, Range<usize>)>> {
     Some(chunks)
 }
 
+/// Whether a WebP file is as large as what it says of itself (B688):
+/// `image-webp` 0.2.4 takes memory for two claims before it looks further,
+/// and cannot be given a limit through `image` 0.25.10.
+///
+/// - A colour profile or an EXIF block gets the size its chunk claims, up to
+///   4 GiB. Here it must lie within the file.
+/// - A lossy frame gets the size its own header claims, up to 400 MB, and is
+///   compared with the picture's size only once it is decoded. Here it must
+///   be no larger than the picture, whose size the decoder's limits judge.
+///
+/// The decoder looks for chunks at the places this walk visits.
+pub(crate) fn webp_claims_fit(b: &[u8]) -> bool {
+    let canvas = match b.get(12..30) {
+        Some(head) if head.starts_with(b"VP8X") => Some((
+            u32::from_le_bytes([head[12], head[13], head[14], 0]) + 1,
+            u32::from_le_bytes([head[15], head[16], head[17], 0]) + 1,
+        )),
+        _ => None,
+    };
+    let mut at = 12;
+    while let Some((code, data, next)) = webp_chunk(b, at) {
+        let fits = match &code {
+            b"ICCP" | b"EXIF" => data.end <= b.len(),
+            b"VP8 " => webp_frame_fits(b, data.start, canvas),
+            // An animation's frame: 16 bytes, then chunks of its own.
+            b"ANMF" => {
+                let frame = &b[..data.end.min(b.len())];
+                let mut at = data.start.saturating_add(16);
+                let mut fits = true;
+                while let Some((code, data, next)) = webp_chunk(frame, at) {
+                    fits &= code != *b"VP8 " || webp_frame_fits(b, data.start, canvas);
+                    at = next;
+                }
+                fits
+            }
+            _ => true,
+        };
+        if !fits {
+            return false;
+        }
+        at = next;
+    }
+    true
+}
+
+/// The RIFF chunk whose header is at `at`: its code, where its data would
+/// lie, which may be past the end of `b`, and where the next chunk begins.
+fn webp_chunk(b: &[u8], at: usize) -> Option<([u8; 4], Range<usize>, usize)> {
+    let head = b.get(at..)?.get(..8)?;
+    let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+    let end = (at + 8).saturating_add(size);
+    let code = [head[0], head[1], head[2], head[3]];
+    Some((code, at + 8..end, end.saturating_add(size % 2)))
+}
+
+/// Whether the lossy frame whose data begins at `at` is no larger than
+/// `canvas`. A frame too short to say its size is the decoder's to refuse.
+fn webp_frame_fits(b: &[u8], at: usize, canvas: Option<(u32, u32)>) -> bool {
+    match (canvas, b.get(at..).and_then(|frame| frame.get(6..10))) {
+        (Some((width, height)), Some(size)) => {
+            u32::from(u16::from_le_bytes([size[0], size[1]]) & 0x3fff) <= width
+                && u32::from(u16::from_le_bytes([size[2], size[3]]) & 0x3fff) <= height
+        }
+        _ => true,
+    }
+}
+
 fn gif(b: &[u8]) -> Option<Listing> {
     // The header ("GIF87a" or "GIF89a") and the logical screen descriptor,
     // whose packed byte says whether a global colour table follows.
@@ -523,9 +598,9 @@ fn sub_blocks(b: &[u8], mut at: usize) -> Option<usize> {
 /// are kyubi's.
 ///
 /// Each harness checks every file of one fixed length, a few lengths per
-/// walk: a file of symbolic length did not finish in 40 minutes on
-/// 2026-12-18, and an 18-byte GIF lost its runner while solving (probably
-/// to memory). The harnesses check the listings, not `strip`: Kani unrolls
+/// walk, or one step of a walk from anywhere in it. A file of symbolic
+/// length did not finish in 40 minutes on 2026-12-18, and an 18-byte GIF
+/// lost its runner while solving (probably to memory). The harnesses check the listings, not `strip`: Kani unrolls
 /// the recursive clone of img-parts' RIFF chunks that `strip` can reach,
 /// which did not finish, and with a copy of the kept parts even the 4-byte
 /// check lost its runner within three minutes. They call
@@ -537,7 +612,7 @@ fn sub_blocks(b: &[u8], mut at: usize) -> Option<usize> {
 mod model_check {
     use std::mem::ManuallyDrop;
 
-    use super::{Listing, frame_chunk_spans, gif, jpeg};
+    use super::{Listing, frame_chunk_spans, gif, jpeg, jpeg_part, webp_claims_fit};
 
     /// Checks that `listing` lists `bytes` in order: the head first, then
     /// parts that are not empty and do not overlap, the last ending the
@@ -587,11 +662,28 @@ mod model_check {
         jpeg_of::<4>();
     }
 
-    /// Room for one segment, a fill byte or a scan.
+    /// One step of the walk over a JPEG, from anywhere in every file of 12
+    /// bytes: it never panics or loops, what it lists is not empty and lies
+    /// in the file, and before it there are only fill bytes. [`jpeg`] takes
+    /// each step from where the last ended. The whole walk over a file with
+    /// room for a segment took the solver between three minutes and more
+    /// memory than a runner has, by what else had changed in the workspace.
     #[kani::proof]
-    #[kani::unwind(10)]
-    fn a_jpeg_of_8_bytes_lists_every_byte_but_fill() {
-        jpeg_of::<8>();
+    #[kani::unwind(13)]
+    fn a_part_of_a_jpeg_follows_fill_bytes_alone() {
+        let file: [u8; 12] = kani::any();
+        let at: usize = kani::any();
+        kani::assume(at <= file.len());
+        if let Some(part) = jpeg_part(&file, at) {
+            assert!(at <= part.span.start);
+            assert!(part.span.start + 2 <= part.span.end);
+            assert!(part.span.end <= file.len());
+            // Any of them, and so all.
+            let between: usize = kani::any();
+            if at <= between && between < part.span.start {
+                assert!(file[between] == 0xff);
+            }
+        }
     }
 
     /// Every GIF of `N` bytes: the walk never panics or loops, and a
@@ -656,5 +748,45 @@ mod model_check {
     #[kani::unwind(6)]
     fn a_frame_of_40_bytes_reads_as_whole_chunks() {
         frame_of::<40>();
+    }
+
+    /// Every file of `N` bytes: the walk never panics or loops for ever, and
+    /// a profile or an EXIF block that is the first or the second chunk and
+    /// claims more than the file holds is found.
+    fn claims_of<const N: usize>() {
+        let file: [u8; N] = kani::any();
+        let fits = webp_claims_fit(&file);
+        let claims = |at: usize| {
+            let size = u32::from_le_bytes([file[at + 4], file[at + 5], file[at + 6], file[at + 7]]);
+            let named = file[at..at + 4] == *b"ICCP" || file[at..at + 4] == *b"EXIF";
+            (named, size as usize)
+        };
+        let (named, size) = claims(12);
+        if named && size > N - 20 {
+            assert!(!fits);
+        }
+        if N >= 28 && size == 0 {
+            let (named, size) = claims(20);
+            if named && size > N - 28 {
+                assert!(!fits);
+            }
+        }
+        if N < 28 && !(named && size > N - 20) {
+            assert!(fits);
+        }
+    }
+
+    /// One chunk with no data.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn a_webp_of_20_bytes_holds_what_it_claims() {
+        claims_of::<20>();
+    }
+
+    /// Two chunks and a few bytes.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn a_webp_of_32_bytes_holds_what_it_claims() {
+        claims_of::<32>();
     }
 }

@@ -38,6 +38,7 @@ use matrix_sdk_ui::timeline::TimelineBuilder;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::actor_timelines::STEP;
 use crate::mock_server::Server;
 
 const KIB: usize = 1024;
@@ -124,8 +125,15 @@ impl Account {
 
     /// The homeserver has `bytes` as the file `id`.
     async fn serves(&self, id: &str, bytes: Vec<u8>) {
+        self.serves_after(id, bytes, Duration::ZERO).await;
+    }
+
+    /// The same, with an answer that takes `delay` to come.
+    async fn serves_after(&self, id: &str, bytes: Vec<u8>, delay: Duration) {
         let path = format!("/_matrix/client/v1/media/download/example.org/{id}");
-        let answer = ResponseTemplate::new(200).set_body_raw(bytes, "application/octet-stream");
+        let answer = ResponseTemplate::new(200)
+            .set_body_raw(bytes, "application/octet-stream")
+            .set_delay(delay);
         Mock::given(matchers::path(path))
             .respond_with(answer)
             .mount(self.server.server())
@@ -437,20 +445,31 @@ async fn an_unsent_file_is_read_from_the_accounts_own_store() {
 /// fetch.
 #[tokio::test(flavor = "multi_thread")]
 async fn loads_end_with_the_account_and_with_their_asker() {
+    // Longer than the test may take: only its asker's leaving ends the load.
+    const HELD_BACK: Duration = Duration::from_secs(600);
     let mut account = Account::new().await;
-    account.serves("fox", b"fox\n".to_vec()).await;
+    account
+        .serves_after("fox", b"fox\n".to_vec(), HELD_BACK)
+        .await;
     let want = account.want(&sent(plain("fox"), Some(4)));
     let (done, answer) = oneshot::channel();
     account.texts.view(want.file, want.room, done);
+    tokio::time::timeout(STEP, async {
+        while account.asked().await == 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the file is asked for");
     assert_eq!(account.busy.get(), 1);
     drop(answer);
-    for _ in 0..200 {
-        if account.busy.get() == 0 {
-            break;
+    tokio::time::timeout(STEP, async {
+        while account.busy.get() != 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert_eq!(account.busy.get(), 0);
+    })
+    .await
+    .expect("the load ends");
     let before = account.asked().await;
     let other = account.want(&sent(plain("hare"), Some(4)));
     account.texts.load(vec![other]);

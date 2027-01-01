@@ -36,6 +36,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::actor::Busy;
 use super::devices::{self, DeviceKey};
 use super::rows::Keys;
+use crate::fault;
 use crate::log_events;
 
 /// What the user asks for.
@@ -327,7 +328,12 @@ impl Running {
 
     fn tell(&self) {
         let stage = self.course.stage();
-        tracing::info!(
+        let failed = matches!(
+            stage,
+            DeedStage::Ended(DeedOutcome::Refused | DeedOutcome::NoWay | DeedOutcome::Unknown)
+        );
+        log_events::ended!(
+            !failed, info | warn,
             name: log_events::ACCOUNT_DEED,
             deed = deed_name(self.course.deed()),
             stage = stage_name(stage)
@@ -374,6 +380,8 @@ async fn send(
         Err(error) => {
             if let Some(info) = error.as_uiaa_response() {
                 session.clone_from(&info.session);
+            } else {
+                fault::failed("deed", &error);
             }
             end_of(&error)
         }

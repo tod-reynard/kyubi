@@ -16,6 +16,10 @@ license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 kyubi-socks = { path = "kyubi-socks" }
+# Of the root workspace, the one crate both use: the operating-system calls
+# (D35, D632). It depends on no other kyubi crate and on no Matrix one, so
+# the two workspaces stay apart (D5).
+kyubi-platform = { path = "../crates/kyubi-platform" }
 
 # Verus (D1). The same exact pin as the root Cargo.toml.
 vstd = "=0.0.0-2026-11-22-0344"

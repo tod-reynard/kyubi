@@ -39,9 +39,39 @@ pub enum Purpose {
     ThreadMemory,
     /// The account's drafts, another such custom value (D412).
     Drafts,
+    /// How often the account sent each reaction, another such custom value
+    /// (D516).
+    ReactionUses,
     /// The timed mutes of the account and its rooms (D340), a custom value
     /// in the account's SDK state store, under the account's store key.
     Mutes,
+    /// The rooms whose state is encrypted, and which events were read there
+    /// (D1090).
+    EncryptedState,
+    /// The verifications that are owed (D873), another such custom value.
+    OwedVerifications,
+    /// The rooms the account was put out of (D438), another such custom
+    /// value.
+    PutOut,
+    /// The offers of older messages an account remembers (D1101), in its
+    /// SDK state store.
+    HistoryOffers,
+    /// What an account noted of the history it shared ahead (D1105), and the
+    /// sessions of each upload, other such custom values.
+    HistoryAhead,
+    /// Which rooms this device joined itself and whose invitations to spaces
+    /// it accepted (D1107), another such custom value.
+    OwnJoins,
+    /// When a room's messages came in (D709), such a custom value for each
+    /// room: the room's name, hashed under the account's store key, is in
+    /// the label, so that one room's does not open in another's place.
+    Arrivals([u8; 32]),
+    /// The bans from rooms the account's client had never heard of (D439),
+    /// another such custom value.
+    OtherBans,
+    /// The account's messages that somebody else deleted (D1081), another
+    /// such custom value.
+    OwnDeleted,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
     /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
@@ -58,8 +88,22 @@ impl Purpose {
             Self::Session => b"kyubi session.enc v1",
             Self::ThreadMemory => b"kyubi thread memory v1",
             Self::Drafts => b"kyubi drafts v1",
+            Self::ReactionUses => b"kyubi reaction uses v1",
             Self::Mutes => b"kyubi mutes v1",
+            Self::EncryptedState => b"kyubi encrypted state v1",
+            Self::OwedVerifications => b"kyubi owed verifications v1",
+            Self::PutOut => b"kyubi put out v1",
+            Self::HistoryOffers => b"kyubi history offers v1",
+            Self::HistoryAhead => b"kyubi history ahead v1",
+            Self::OwnJoins => b"kyubi own joins v1",
+            Self::OtherBans => b"kyubi other bans v1",
+            Self::OwnDeleted => b"kyubi own deleted v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
+            Self::Arrivals(room) => {
+                let mut label = b"kyubi arrivals v1 ".to_vec();
+                label.extend(room);
+                return label.into();
+            }
             Self::AccountSettings(acct) => {
                 return format!("kyubi settings.enc v1 {acct}").into_bytes().into();
             }
@@ -171,8 +215,10 @@ pub fn read_sealed(
 }
 
 /// Writes `bytes` to a temporary file beside `path`, flushes it to disk and
-/// renames it over `path`, which on Unix is flushed too, so a reader sees the old file or the new one,
-/// never a partial one. The parent directory is created if needed.
+/// renames it over `path`, so a reader sees the old file or the new one,
+/// never a partial one. The parent directory is created if needed. The new
+/// name is flushed too, as far as the drive does that; whoever deletes what
+/// the file stands for asks for it by itself (`flush_name`).
 ///
 /// # Errors
 ///
@@ -200,16 +246,30 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.sync_all()?;
         drop(file);
         std::fs::rename(&temp, path)?;
-        // The new name is on the disk too before anything that it replaces
-        // elsewhere goes. Only Unix can open a directory for this.
-        #[cfg(unix)]
-        std::fs::File::open(dir)?.sync_all()?;
+        // Not a failure: the file is in its place, for every reader.
+        let _tried = flush_name(path);
         Ok(())
     })();
     if result.is_err() {
         let _removed = std::fs::remove_file(&temp);
     }
     result
+}
+
+/// Has the disk hold that `file` is there under its name, before anything is
+/// deleted that it stands for: after a power cut a file that was only renamed
+/// may be gone. A drive that knows no such order has nothing more to give and
+/// is no failure.
+///
+/// # Errors
+///
+/// When the disk says that it failed.
+pub(super) fn flush_name(file: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    match kyubi_sqlite::flush_directory(file) {
+        Err(e) if matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput) => Ok(()),
+        flushed => flushed,
+    }
 }
 
 /// The prefix of the names of `file`'s set-aside copies, before their

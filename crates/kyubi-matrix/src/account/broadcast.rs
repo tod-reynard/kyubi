@@ -25,6 +25,7 @@
 use std::time::Duration;
 
 use kyubi_core::attachment::AttachmentPermit;
+use kyubi_core::broadcast::{KeepsOut, keeps_out};
 use kyubi_core::broadcast_queue::{
     Admission, End, Failure, Heard, Refusal, Step, Taken, Unsent, Waiting, admit, hear, look,
 };
@@ -32,8 +33,9 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     CoreGate, RoomPredicate, SendLevel, ServerFacts, ServerRequirement, TransportNeeds, resolve,
 };
-use kyubi_core::send::SendPermit;
+use kyubi_core::send::{PrivacyRead, SendPermit};
 use kyubi_media::Prepared;
+use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{OwnedTransactionId, TransactionId};
 use matrix_sdk::send_queue::{
@@ -44,6 +46,7 @@ use tokio::sync::{broadcast, oneshot};
 
 use super::actor::{Halts, SendError};
 use super::attachments::{self, ReviewedFile};
+use super::encrypted_state::room_name;
 use super::facts::{SendType, room_facts_under};
 use super::mentions::DraftText;
 use super::room_settings::LookupFor;
@@ -51,6 +54,7 @@ use super::rows::{Keys, RoomKey};
 use super::send_as::SendAs;
 use super::spaces::SpaceRef;
 use super::threads::{ThreadError, ThreadKey};
+use crate::fault;
 
 /// How long a send may go without an outcome. The SDK gives up on a request
 /// far sooner (its short retry); this ends a run whose report never comes,
@@ -86,6 +90,14 @@ pub enum BroadcastCommand {
         places: Vec<(RoomKey, LookupFor)>,
         /// Answered with those that do not ask.
         done: oneshot::Sender<Vec<(RoomKey, LookupFor)>>,
+    },
+    /// The message as every account can send it: whom it mentions by this
+    /// account's keys, as links (D236). Nothing is sent or requested.
+    Carry {
+        /// The message, as this account's composer holds it.
+        draft: DraftText,
+        /// Answered with it.
+        done: oneshot::Sender<DraftText>,
     },
     /// Send one message to one room or open thread, under the send-as
     /// check, and answer when the server has it or it failed.
@@ -125,6 +137,10 @@ pub enum BroadcastError {
     /// The thread refused it.
     #[error(transparent)]
     Thread(#[from] ThreadError),
+    /// The room is kept out of messages to several rooms (D237), or whether
+    /// it is could not be read.
+    #[error(transparent)]
+    KeptOut(#[from] KeptOut),
     /// An earlier failure stopped the room's queue.
     #[error("the room's queue is stopped")]
     Stopped,
@@ -150,6 +166,40 @@ pub enum BroadcastError {
     StillQueued,
 }
 
+/// The setting that keeps a room out of messages to several rooms (D237).
+pub const KEEP_OUT: &str = "broadcast.keep_out";
+
+/// Why the account sends none of a broadcast to a room. The messages name no
+/// identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum KeptOut {
+    /// The setting is on.
+    #[error("the room takes no message to several rooms (broadcast.keep_out)")]
+    Set,
+    /// The setting could not be read; nothing was sent.
+    #[error("broadcast.keep_out could not be read")]
+    Unread,
+}
+
+impl From<KeepsOut> for KeptOut {
+    fn from(why: KeepsOut) -> Self {
+        match why {
+            KeepsOut::Set => Self::Set,
+            KeepsOut::Unread => Self::Unread,
+        }
+    }
+}
+
+/// Whether what reading [`KEEP_OUT`] gave lets a broadcast into the room, as
+/// the core reads it (BR-19).
+///
+/// # Errors
+///
+/// Why it does not.
+pub fn lets_in(read: PrivacyRead) -> Result<(), KeptOut> {
+    keeps_out(read).map_or(Ok(()), |why| Err(why.into()))
+}
+
 /// A joined room as the picker is told of it. `Debug` prints no name.
 #[derive(Clone)]
 pub struct BroadcastRoom {
@@ -167,6 +217,9 @@ pub struct BroadcastRoom {
     pub upgraded: bool,
     /// Whether the store says it is encrypted.
     pub encrypted: bool,
+    /// Whether the store says it is not, so that neither says that the store
+    /// does not know.
+    pub clear: bool,
     /// Whether the account may send `m.room.message`.
     pub may_send_message: bool,
     /// Whether the account may send `m.room.encrypted`.
@@ -177,6 +230,13 @@ pub struct BroadcastRoom {
     /// on for the room, or cannot be read (D350). [`rooms`] leaves it off;
     /// the account's gate fills it in. A thread may have its own value.
     pub read_only: bool,
+    /// What reading `broadcast.keep_out` for the room gave (D237), filled in
+    /// with [`Self::read_only`]. What it means, and for which accounts, is
+    /// the core's to say. A thread follows its room.
+    pub keep_out: PrivacyRead,
+    /// Whether it is a space the room is in that keeps it out, and not what
+    /// the room's own settings come to (BR-21).
+    pub out_by_space: bool,
 }
 
 impl std::fmt::Debug for BroadcastRoom {
@@ -247,17 +307,18 @@ pub async fn rooms(client: &Client, keys: &Keys) -> Vec<BroadcastRoom> {
         found.push(BroadcastRoom {
             handle,
             room: key,
-            name: room
-                .cached_display_name()
-                .map_or_else(String::new, |name| name.to_string()),
+            name: room_name(keys, &room).unwrap_or_default(),
             direct: room.direct_targets_length() != 0,
             space: room.is_space(),
             upgraded: room.is_tombstoned(),
             encrypted: state.is_encrypted(),
+            clear: !state.is_encrypted() && !state.is_unknown(),
             may_send_message,
             may_send_encrypted,
             may_notify,
             read_only: false,
+            keep_out: PrivacyRead::Absent,
+            out_by_space: false,
         });
     }
     found
@@ -278,10 +339,10 @@ impl Ready {
     /// `again` starts a stopped one.
     pub(crate) async fn of(room: &Room, again: bool) -> Result<Self, BroadcastError> {
         let queue = room.send_queue();
-        let (held, updates) = queue
-            .subscribe()
-            .await
-            .map_err(|_refused| BroadcastError::Queue)?;
+        let (held, updates) = queue.subscribe().await.map_err(|error| {
+            fault::failed("broadcast", &error);
+            BroadcastError::Queue
+        })?;
         match admit(&waiting(&held, None), queue.is_enabled(), again) {
             Admission::Take => {}
             Admission::StartAndTake => queue.set_enabled(true),
@@ -318,7 +379,10 @@ pub async fn queue(
         .queue
         .send(message.with_relation(None).into())
         .await
-        .map_err(|_refused| BroadcastError::Queue)?;
+        .map_err(|error| {
+            fault::failed("broadcast", &error);
+            BroadcastError::Queue
+        })?;
     Ok(ready.queued(handle))
 }
 
@@ -336,7 +400,7 @@ pub async fn queue_file(
     again: bool,
 ) -> Result<Queued, BroadcastError> {
     let ready = Ready::of(room, again).await?;
-    let handle = attachments::upload(room, None, send, permit, item).await?;
+    let handle = attachments::upload(room, None, send, permit, item, Mentions::new()).await?;
     Ok(ready.queued(handle))
 }
 

@@ -280,7 +280,7 @@ unless the owner asks for it.
 | `profile::OpenWindow { name }` | `secondary-enter` in the picker | a new window on that profile; activates it first |
 | `profile::Unload { name }` | `secondary-backspace` in the picker, and a button on an active profile's row | the owner's "disconnect and unload"; asks first when a send or upload is in flight; a window showing it switches to the most recently shown other active profile, or shows the picker when none is active |
 | `profile::Next` / `profile::Previous` | none by default | over active profiles; for users who bind them |
-| `profile::Create`, `profile::Rename`, `profile::Delete` | palette | delete refuses while accounts belong to it, naming how to move them |
+| `profile::Create`, `profile::Rename`, `profile::Delete` | palette | delete asks what becomes of each account ([D244](../architecture.md#decision-records), which replaced refusing while there are any) |
 
 The picker's snapshot lists profile keys, labels, colour indices and
 states, never an account's user ID. The switcher has role button, a

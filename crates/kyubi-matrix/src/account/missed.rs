@@ -25,21 +25,27 @@ use std::hash::{BuildHasher as _, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use kyubi_core::levels::{Level, Matched};
+use kyubi_core::levels::Level;
 use kyubi_core::notify::{FetchedEvent, GAP_EVENTS, GapFacts, NotifySession, missed_events};
 use matrix_sdk::deserialized_responses::TimelineEvent;
-use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
-use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
+use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::events::receipt::ReceiptThread;
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId};
 use matrix_sdk::sync::RoomUpdates;
 use matrix_sdk::{Client, Room};
+use serde_json::Value;
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::time::Instant;
 
 use super::late_keys::id_of;
 use super::levels;
+use super::look::{LookAsk, Looks, said_by};
 use super::mark_read::thread_root;
 use super::notify::Arrived;
+use super::own_reads;
+use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// How long a room's newest messages wait for what was missed before them,
@@ -59,15 +65,26 @@ pub(super) struct Part {
     events: Vec<OwnedEventId>,
     /// The `origin_server_ts` of the newest.
     newest_sent: Option<u64>,
+    /// Those that the account sent and that say what it had read.
+    pub(super) own: Vec<TimelineEvent>,
 }
 
-/// The parts of a sync answer that hold events.
-pub(super) fn parts(updates: RoomUpdates) -> Vec<Part> {
+impl Part {
+    /// The newest of the events.
+    pub(super) fn newest(&self) -> Option<&OwnedEventId> {
+        self.events.last()
+    }
+}
+
+/// The parts of a sync answer that hold events. `own` is the account's user.
+pub(super) fn parts(updates: RoomUpdates, own: Option<&ruma::UserId>) -> Vec<Part> {
     let joined = updates.joined.into_iter();
     joined
         .filter_map(|(room, update)| {
             let timeline = update.timeline;
             let newest_sent = sent(timeline.events.last()?);
+            let said = |event: &&TimelineEvent| own.is_some_and(|own| said_by(event, own));
+            let own = timeline.events.iter().filter(said).cloned().collect();
             Some(Part {
                 room,
                 cut: timeline.limited,
@@ -78,6 +95,7 @@ pub(super) fn parts(updates: RoomUpdates) -> Vec<Part> {
                     .map(ToOwned::to_owned)
                     .collect(),
                 newest_sent,
+                own,
             })
         })
         .collect()
@@ -184,6 +202,13 @@ pub(super) struct Found {
     pub(super) flagged: Vec<Arrived>,
     /// The events whose deletion was missed.
     pub(super) deleted: Vec<OwnedEventId>,
+    /// The deletions that no sync brought, oldest first, those too that a
+    /// receipt covers: another app that shows none sends receipts all the
+    /// same (D1081).
+    pub(super) deletions: Vec<Raw<AnySyncTimelineEvent>>,
+    /// The missed events that the account sent itself and that say what it
+    /// had read, oldest first.
+    pub(super) own: Vec<TimelineEvent>,
 }
 
 /// What the report loop keeps of the gaps it asked about.
@@ -287,7 +312,8 @@ fn lock(known: &Mutex<Known>) -> MutexGuard<'_, Known> {
 }
 
 /// Asks about the gaps, one after another in the order heard, and answers
-/// each. A request that fails gives up its gap and those that waited then
+/// each. While none waits it looks through rooms for what waited before the
+/// session started, one request at a time (D434). A request that fails gives up its gap and those that waited then
 /// (NT-27). There is no limit of time here: matrix-sdk 0.20.1 goes on with
 /// a request that nobody waits for any more, and a second one beside it
 /// would only add to it.
@@ -296,9 +322,34 @@ pub(super) async fn ask(
     gaps: Gaps,
     mut asked: mpsc::UnboundedReceiver<Gap>,
     found: mpsc::UnboundedSender<Found>,
+    mut looks: Looks,
+    mut to_look: mpsc::UnboundedReceiver<LookAsk>,
 ) {
     let mut failed_at: Option<Instant> = None;
-    while let Some(gap) = asked.recv().await {
+    loop {
+        while let Ok(ask) = to_look.try_recv() {
+            looks.hear(ask).await;
+        }
+        let gap = if looks.idle() {
+            tokio::select! {
+                biased;
+                gap = asked.recv() => gap,
+                Some(ask) = to_look.recv() => {
+                    looks.hear(ask).await;
+                    continue;
+                }
+            }
+        } else {
+            match asked.try_recv() {
+                Ok(gap) => Some(gap),
+                Err(TryRecvError::Empty) => {
+                    looks.step().await;
+                    continue;
+                }
+                Err(TryRecvError::Disconnected) => None,
+            }
+        };
+        let Some(gap) = gap else { break };
         let facts = GapFacts {
             failed_since: failed_at.is_some_and(|at| at >= gap.heard),
             ..gap.facts
@@ -307,16 +358,24 @@ pub(super) async fn ask(
             room: gap.room,
             flagged: Vec::new(),
             deleted: Vec::new(),
+            deletions: Vec::new(),
+            own: Vec::new(),
         };
         if gap.session.asks_for_missed(facts) {
             let ended = search(&client, &gap.session, &gaps.known, &gap.newest, &mut answer).await;
-            if ended.is_none() {
+            if ended.is_err() {
                 failed_at = Some(Instant::now());
             }
-            tracing::debug!(
+            let failed = ended.is_err();
+            let Cause { why, status, code } = ended.err().unwrap_or_default();
+            log_events::ended!(
+                !failed, debug | warn,
                 name: log_events::ACCOUNT_MISSED_ASKED,
                 flagged = answer.flagged.len(),
-                failed = ended.is_none(),
+                failed,
+                why,
+                status,
+                code
             );
         }
         if found.send(answer).is_err() {
@@ -334,35 +393,43 @@ async fn search(
     known: &Mutex<Known>,
     newest: &EventId,
     answer: &mut Found,
-) -> Option<()> {
-    let (cache, _keep) = client
-        .event_cache()?
+) -> Result<(), Cause> {
+    let caches = client.event_cache().ok_or_else(Cause::default)?;
+    let (cache, _keep) = caches
         .room(answer.room.room_id())
         .await
-        .ok()?;
+        .map_err(|error| fault::cause(&error))?;
     let pages = cache.pagination();
     let mut covered = Covered::load(&answer.room, known, newest).await;
     let mut fetched: Vec<TimelineEvent> = Vec::new();
     let mut facts: Vec<FetchedEvent> = Vec::new();
     let mut requests = 0;
     let ended = loop {
-        let Ok(page) = pages.run_backwards_once(GAP_EVENTS).await else {
-            break None;
+        let page = match pages.run_backwards_once(GAP_EVENTS).await {
+            Ok(page) => page,
+            Err(error) => break Err(fault::cause(&error)),
         };
         requests += 1;
         let from = facts.len();
         fetched.extend(page.events);
         for event in fetched.get(from..).unwrap_or_default() {
+            let known = lock(known);
+            if !covered.heard_of(&known, answer.room.room_id(), event)
+                && deletes(&answer.room, event.raw()).is_some()
+            {
+                answer.deletions.push(event.raw().clone());
+            }
             facts.push(FetchedEvent {
-                known: covered.covers(&lock(known), answer.room.room_id(), event),
+                known: covered.covers(&known, answer.room.room_id(), event),
                 sent: sent(event),
             });
         }
         let batch = facts.get(from..).unwrap_or_default();
         if !session.asks_again(batch, requests, page.reached_start) {
-            break Some(());
+            break Ok(());
         }
     };
+    answer.deletions.reverse();
     for at in missed_events(&facts) {
         let Some(event) = fetched.get(at) else {
             continue;
@@ -370,8 +437,11 @@ async fn search(
         if let Some(id) = event.event_id() {
             lock(known).add_missed(answer.room.room_id(), id);
         }
-        if let Some(gone) = deletes(&answer.room, event) {
+        if let Some(gone) = deletes(&answer.room, event.raw()) {
             answer.deleted.push(gone);
+        }
+        if said_by(event, answer.room.own_user_id()) {
+            answer.own.push(event.clone());
         }
         answer.flagged.extend(flagged(&answer.room, event).await);
     }
@@ -379,27 +449,34 @@ async fn search(
 }
 
 /// The event that `event` deletes, if it is a deletion.
-fn deletes(room: &Room, event: &TimelineEvent) -> Option<OwnedEventId> {
-    let kind = event.raw().get_field::<String>("type").ok().flatten()?;
+pub(super) fn deletes(room: &Room, event: &Raw<AnySyncTimelineEvent>) -> Option<OwnedEventId> {
+    let kind = event.get_field::<String>("type").ok().flatten()?;
     if kind != "m.room.redaction" {
         return None;
     }
-    let event = event
-        .raw()
-        .deserialize_as_unchecked::<SyncRoomRedactionEvent>()
-        .ok()?;
+    let outer = event.get_field::<OwnedEventId>("redacts").ok().flatten();
+    let content = event.get_field::<Value>("content").ok().flatten();
+    let inner = content
+        .as_ref()
+        .and_then(|content| content.get("redacts"))
+        .and_then(Value::as_str)
+        .and_then(|id| EventId::parse(id).ok());
     let rules = room.clone_info().room_version_rules_or_default().redaction;
-    event.redacts(&rules).map(ToOwned::to_owned)
+    if rules.content_field_redacts {
+        inner.or(outer)
+    } else {
+        outer.or(inner)
+    }
 }
 
 /// A fetched event, if the push rules do not leave it out. matrix-sdk 0.20.1
 /// does not run them on a fetched event that it could not decrypt, as it does
 /// in a sync; [`levels::matches`] does.
-async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Arrived> {
+pub(super) async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Arrived> {
     let raw = event.raw();
     let matches = levels::matches(room, raw).await?;
     let decrypted = event.encryption_info().is_some();
-    (matches.matched() != Matched::Nothing).then(|| Arrived::new(raw.clone(), decrypted))
+    (!matches.left_out()).then(|| Arrived::new(raw.clone(), decrypted))
 }
 
 /// What of a room's history, read from its newest event back, was not missed:
@@ -407,6 +484,9 @@ async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Arrived> {
 /// of, and what the account's own receipts cover, from any device, as its
 /// store holds them.
 struct Covered {
+    /// Whether everything from here back was there before the first event the
+    /// session heard of.
+    before: bool,
     /// The events that receipts for the room with its threads name.
     whole: Vec<OwnedEventId>,
     /// Those that receipts for the room without its threads name.
@@ -422,7 +502,7 @@ impl Covered {
     /// covers the gap from its start.
     async fn load(room: &Room, known: &Mutex<Known>, newest: &EventId) -> Self {
         let mut to = [Vec::new(), Vec::new()];
-        for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
+        for kind in own_reads::kinds() {
             for (thread, to) in [ReceiptThread::Unthreaded, ReceiptThread::Main]
                 .iter()
                 .zip(&mut to)
@@ -439,11 +519,22 @@ impl Covered {
                 .any(|event| known.is_since(room.room_id(), event, newest))
         };
         Self {
+            before: false,
             all: later(&whole),
             outside_threads: later(&main),
             whole,
             main,
         }
+    }
+
+    /// Whether the session heard of `event`, the next one back, or the event
+    /// was there before all it heard of.
+    fn heard_of(&mut self, known: &Known, room: &RoomId, event: &TimelineEvent) -> bool {
+        let Some(id) = event.event_id() else {
+            return true;
+        };
+        self.before |= known.is_first(room, id);
+        self.before || known.holds(room, id)
     }
 
     /// Whether `event`, the next one back, was not missed. An event without

@@ -5,6 +5,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Vendored copies that no check of the workspace builds by themselves:
+# matrix-sdk-base is upstream's code but for one line, which upstream's own
+# checks are for (D1095); the tests of matrix-sdk-crypto need files and crates
+# that its copy does not bring (D444). Each is built as a dependency alone.
+exclude = ["crates/matrix-sdk-base", "crates/matrix-sdk-crypto"]
 # Only shipping crates. The dev-only crates (kyubi-automation,
 # kyubi-automation-proto, kyubi-ctl, kyubi-e2e-peer, kyubi-e2e) are built
 # with --workspace or -p, never by a bare `cargo build`.
@@ -12,19 +17,23 @@ default-members = [
   "crates/gpui_tokio",
   "crates/kyubi",
   "crates/kyubi-core",
+  "crates/kyubi-decoder",
   "crates/kyubi-feature-api",
+  "crates/kyubi-feature-bots",
   "crates/kyubi-feature-broadcast",
   "crates/kyubi-feature-pins",
   "crates/kyubi-feature-polls",
   "crates/kyubi-feature-reporting",
   "crates/kyubi-feature-spaces",
   "crates/kyubi-feature-threads",
+  "crates/kyubi-fonts",
   "crates/kyubi-matrix",
   "crates/kyubi-media",
   "crates/kyubi-net",
   "crates/kyubi-platform",
   "crates/kyubi-settings",
   "crates/kyubi-settings-macros",
+  "crates/kyubi-sound",
   "crates/kyubi-ui",
 ]
 
@@ -41,20 +50,25 @@ gpui_tokio = { path = "crates/gpui_tokio" }
 kyubi-automation = { path = "crates/kyubi-automation" }
 kyubi-automation-proto = { path = "crates/kyubi-automation-proto" }
 kyubi-core = { path = "crates/kyubi-core" }
+kyubi-decoder = { path = "crates/kyubi-decoder" }
 kyubi-e2e-peer = { path = "crates/kyubi-e2e-peer" }
 kyubi-feature-api = { path = "crates/kyubi-feature-api" }
+kyubi-feature-bots = { path = "crates/kyubi-feature-bots" }
 kyubi-feature-broadcast = { path = "crates/kyubi-feature-broadcast" }
 kyubi-feature-pins = { path = "crates/kyubi-feature-pins" }
 kyubi-feature-polls = { path = "crates/kyubi-feature-polls" }
 kyubi-feature-reporting = { path = "crates/kyubi-feature-reporting" }
 kyubi-feature-spaces = { path = "crates/kyubi-feature-spaces" }
 kyubi-feature-threads = { path = "crates/kyubi-feature-threads" }
+kyubi-fonts = { path = "crates/kyubi-fonts" }
 kyubi-matrix = { path = "crates/kyubi-matrix" }
 kyubi-media = { path = "crates/kyubi-media" }
 kyubi-net = { path = "crates/kyubi-net" }
 kyubi-platform = { path = "crates/kyubi-platform" }
+kyubi-player = { path = "crates/kyubi-player" }
 kyubi-settings = { path = "crates/kyubi-settings" }
 kyubi-settings-macros = { path = "crates/kyubi-settings-macros" }
+kyubi-sound = { path = "crates/kyubi-sound" }
 kyubi-sqlite = { path = "crates/kyubi-sqlite" }
 kyubi-ui = { path = "crates/kyubi-ui" }
 
@@ -77,6 +91,9 @@ comrak = { version = "1.4.0", default-features = false }
 # gpui-component's optional `syntect` feature names.
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
+# Unpacks the tables of countries and networks that ship with kyubi (D980), in
+# kyubi-matrix only. The version lopdf resolves.
+brotli-decompressor = "5.0.3"
 # The version gpui resolves, named by kyubi-ui's live region, whose
 # `write_a11y_info` takes an `accesskit::Node`.
 accesskit = "0.24.1"
@@ -88,21 +105,42 @@ jiff = "1.0.2"
 unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
-matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "qrcode", "sso-login"] }
+# `experimental-encrypted-state-events` is for sending alone (D1095).
+matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "experimental-encrypted-state-events", "experimental-send-custom-to-device", "qrcode", "sso-login"] }
+# matrix-sdk-base writes its store traits with it, and the message index
+# (D890) stands in for one of them.
+async-trait = "0.1.92"
 matrix-sdk-base = "0.20.1"
 matrix-sdk-test = "0.20.1"
 matrix-sdk-ui = "0.20.1"
 ruma = "0.18.0"
+rpassword = "7.5.5"
 eyeball = "0.8.8"
 eyeball-im = "0.9.1"
 futures-channel = "0.3.34"
 # As futures-channel: the platform trait names its `SmallVec`.
 smallvec = "1.16.6"
+futures-executor = { version = "0.3.34", default-features = false, features = ["std"] }
 futures-util = { version = "0.3.34", default-features = false }
 tokio = "1.54.1"
 
+# Cleaning the font files of themes (D888), in kyubi-fonts only: the OpenType
+# Sanitizer with the decompressors that are written in Rust, and what writes a
+# font without its programs.
+fontsan = { version = "0.8.0", default-features = false, features = ["libz-rs", "wuff"] }
+write-fonts = { version = "0.56.0", features = ["read"] }
+
 # HTTP, in kyubi-net only. No system-proxy, no native TLS (D20).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "socks", "http2", "gzip", "stream"] }
+# The TLS configuration kyubi-net hands to reqwest, which has no option for
+# the key exchange order (D720). Since 0.23.48 the default order starts with
+# X25519MLKEM768 whatever features are on, so no older version will do. The
+# features are those reqwest's own dependencies turn on.
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# The verifier reqwest's `rustls` feature uses, at the version it locks.
+rustls-platform-verifier = "0.7.1"
+# Key pairs for the test servers of kyubi-net's TLS tests (dev-only).
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # The bundled Mozilla roots for clients without the core's revocation permit (Q76).
 webpki-root-certs = "1.0.12"
 
@@ -116,9 +154,9 @@ jsonc-parser = { version = "0.34.0", features = ["cst"] }
 jsonschema = { version = "0.63.2", default-features = false }
 miette = "7.6.0"
 notify = "9.0.0"
-notify-debouncer-full = "0.8.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
+roxmltree = { version = "0.21.2", default-features = false, features = ["std"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "2.2.0"
@@ -137,6 +175,8 @@ lofty = "0.25.5"
 lopdf = { version = "0.47.0", default-features = false }
 moxcms = "0.8.1"
 nom-exif = "3.8.0"
+# The version gpui has, so the lockfile gains no crate (D931).
+resvg = { version = "0.49.0", default-features = false, features = ["raster-images", "text"] }
 zip = { version = "9.9.0", default-features = false }
 
 # Keys, secrets and the keyring (D14).
@@ -157,6 +197,10 @@ blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 # gives each connection its key. rusqlite is the version matrix-sdk-sqlite
 # resolves.
 cc = "1.11.3"
+# The sound card (D853): the sound server of a Linux session over its socket,
+# and WASAPI or Core Audio elsewhere.
+cpal = "0.18.2"
+pulseaudio = "0.3.2"
 libsqlite3-sys = "0.39.1"
 rusqlite = "0.41.1"
 sqlite3mc-src = "=208.0.0"
@@ -172,17 +216,26 @@ proptest-state-machine = "0.9.0"
 insta = { version = "1.49.0", features = ["json", "yaml"] }
 # The check that the bundled monospace face tells look-alike characters
 # apart (D123): the version swash already locks. A dev-dependency only;
-# chosen over ttf-parser, which RUSTSEC-2026-0192 marks unmaintained.
+# chosen over ttf-parser, which RUSTSEC-2026-0192 marks unmaintained. On
+# Windows it also gives the digits of the taskbar badge their outlines, and
+# tiny-skia, at the version resvg locks, fills them (D832).
 skrifa = "0.44.0"
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 # Emoji presentation (D133): grapheme clusters and the Emoji and
 # Emoji_Presentation properties the shell hands the core (EX-3), at the
 # versions the lockfile already holds through gpui-pre and rustybuzz.
 unicode-properties = { version = "0.1.3", default-features = false, features = ["emoji"] }
 unicode-segmentation = "1.13.3"
+# A link's address taken apart and written as browsers read it (D902), in
+# kyubi-ui: the version ruma and gpui already lock.
+url = "2.5.9"
 # Every emoji with its names, short codes and category, for the composer's
 # completion and the emoji picker (D410, D411), in kyubi-ui only, at the
 # version matrix-sdk-ui brings.
 emojis = "0.9.1"
+# The arithmetic and the units of `/calculate` and `/convert` (D465), in
+# kyubi-ui only. No dependencies, no I/O.
+fend-core = "1.5.9"
 directories = "6.0.0"
 # The Windows icon resource of the kyubi binary (its build script): the
 # version gpui already locks for its manifest. A build-dependency only.
@@ -204,6 +257,7 @@ widestring = "1.2.1"
 
 # Platform calls (D35): GPUI's major, so the crate is shared and features unify.
 windows = "0.62.2"
+windows-registry = "0.6.1"
 # Platform calls on Unix (D35): the version the lockfile already holds.
 libc = "0.2.191"
 # The window handle GPUI hands out, for the one platform call kyubi-ui makes (D35, D42).
@@ -216,14 +270,31 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "s
 # they already enable, so the lockfile gains no crate.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
+block2 = "0.6.2"
+# logind on Linux, for the screen's lock and sleep (D636), and the badge of
+# the taskbar's icon (D832): the version ashpd has, so the lockfile gains no
+# crate.
+zbus = { version = "5.19.3", default-features = false, features = ["async-io"] }
+# The connection to the user's message bus (D990): the runtime zbus uses for
+# it, and the hand-over of an open socket. Both are zbus's own versions.
+async-io = "2.6"
+rustix = { version = "1.1", features = ["net"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 x11rb = "0.13.2"
 
-# SQLite with page encryption in place of plain SQLite (D630).
 [patch.crates-io]
+# The desktop portal and the keyring over a connection that kyubi gives them
+# (D990).
+ashpd = { path = "crates/ashpd" }
+zbus-secret-service-keyring-store = { path = "crates/zbus-secret-service-keyring-store" }
+# SQLite with page encryption in place of plain SQLite (D630).
 libsqlite3-sys = { path = "crates/libsqlite3-sys" }
+# Reads no encrypted room state by itself; Kyubi does (D1095).
+matrix-sdk-base = { path = "crates/matrix-sdk-base" }
+# A blocked device gets no key, whatever `encryption.send_to` is (D444).
+matrix-sdk-crypto = { path = "crates/matrix-sdk-crypto" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
@@ -324,9 +395,28 @@ resvg = { opt-level = 3 }
 # Stretching a passphrase takes many seconds without it.
 argon2 = { opt-level = 3 }
 blake2 = { opt-level = 3 }
+# The keys of an encrypted test's devices take ten seconds without it (D444).
+curve25519-dalek = { opt-level = 3 }
 # SQLite, which encrypts every page (D630).
 libsqlite3-sys = { opt-level = 3 }
+# The decoding process has only so much time for a picture (D850), and a
+# photo of 50 megapixels takes minutes without these.
+fdeflate = { opt-level = 3 }
+image = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+kyubi-fonts = { opt-level = 3 }
+kyubi-media = { opt-level = 3 }
+moxcms = { opt-level = 3 }
+png = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+usvg = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).
 gpui = { opt-level = 1 }
 gpui-base = { opt-level = 1 }
 gpui-component = { opt-level = 1 }
+
+# A mock server that cannot hang a test as it is dropped (D337). Tests only.
+[patch.crates-io.wiremock]
+path = "crates/wiremock"

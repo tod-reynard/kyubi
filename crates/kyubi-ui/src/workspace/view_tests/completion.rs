@@ -13,7 +13,7 @@ use eyeball_im::VectorDiff;
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, Modifiers, TestAppContext, VisualTestContext,
 };
-use gpui_base::input::{InlineToken, InlineTokenSpan, TextareaState};
+use gpui_base::input::{InlineToken, InlineTokenSpan, Redo, TextareaState};
 use kyubi_core::composer::{DraftEdit, Mention, edit_mentions};
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
@@ -333,6 +333,49 @@ fn people_stand_by_fit_and_then_by_who_wrote_last(cx: &mut TestAppContext) {
     assert_eq!(w.offered()[..3], ["Joanna", "Annette", "Annabel"]);
 }
 
+/// An entry replaces the whole word the caret stands in, whatever it is of
+/// (D413): no rest of it is left, what ends the word stays, and one `undo`
+/// brings the old word back.
+#[gpui::test]
+fn an_entry_replaces_the_whole_word(cx: &mut TestAppContext) {
+    let mut w = Window::whole(cx, false);
+    w.write();
+    // What stands there, how far the caret goes back, and what an entry gives.
+    for (text, back, then) in [
+        ("@carl", 2, "@Carol "),
+        ("ask @carl, now", 7, "ask @Carol, now"),
+        ("(@carl)", 3, "(@Carol)"),
+        ("@carl. Yes", 7, "@Carol. Yes"),
+        ("@carl:example.org hi", 17, "@Carol hi"),
+        ("a :tada", 1, "a 🎉 "),
+        ("a :tada: b", 4, "a 🎉 b"),
+    ] {
+        // Pasted, since a short code typed whole is an emoji at once.
+        let copied = ClipboardItem::new_string(text.to_owned());
+        w.cx.write_to_clipboard(copied);
+        w.keys("secondary-v");
+        w.keys(&"left ".repeat(back));
+        assert!(w.menu().is_some(), "{text}");
+        w.keys("tab");
+        assert_eq!(w.text(), then, "of {text}");
+        w.keys("secondary-z");
+        assert_eq!(w.text(), text, "undone");
+        w.cx.dispatch_action(Redo);
+        w.cx.run_until_parked();
+        assert!(w.text().starts_with(then.trim_end()), "done again");
+        w.keys("secondary-a backspace");
+    }
+    // `tab` completes a word without a sign the same way, and what is sent
+    // names the person.
+    w.typed("hi carl");
+    w.keys("left tab tab");
+    assert_eq!(w.text(), "hi @Carol ");
+    w.keys("enter");
+    let sent = w.asked().sent[0].clone();
+    assert_eq!(sent.mentions.len(), 1);
+    assert_eq!(sent.mentions[0].to, MentionTo::User(UserKey(1)));
+}
+
 /// The keys of the menu: they move and wrap, `escape` closes it for the
 /// word and then leaves the composer, `secondary-enter` sends, and `tab`
 /// opens it for a word without a sign and again after `escape`.
@@ -612,6 +655,39 @@ fn a_messages_sender_is_mentioned(cx: &mut TestAppContext) {
     w.typed("tada");
     w.keys("enter");
     assert_eq!(w.text(), "@Dave 🎉");
+}
+
+/// A short code with letters left out is taken like a right one. After a
+/// slip the menu shows what was probably meant and selects nothing: `enter`
+/// sends the text as it is, `tab` takes the first, and the arrows select.
+#[gpui::test]
+fn a_mistyped_short_code_is_offered(cx: &mut TestAppContext) {
+    let mut w = Window::whole(cx, false);
+    w.write();
+    w.typed(":thmbup");
+    let menu = w.menu().expect("a menu");
+    assert_eq!((menu.0[0].as_str(), menu.1), ("👍, +1", 1));
+    w.keys("enter");
+    assert_eq!(w.text(), "👍 ");
+    w.typed(":thumsbup");
+    let menu = w.menu().expect("a menu");
+    assert_eq!((menu.0[0].as_str(), menu.1), ("👍, +1", 0));
+    w.keys("tab");
+    assert_eq!(w.text(), "👍 👍 ");
+    w.typed(":haert");
+    w.keys("down");
+    assert_eq!(w.menu().expect("a menu").1, 1);
+    w.keys("up");
+    let menu = w.menu().expect("a menu");
+    assert_eq!(menu.1, menu.0.len(), "from the first to the last");
+    w.keys("down enter");
+    assert_eq!(w.text(), "👍 👍 ❤\u{FE0F} ");
+    w.typed(":haert");
+    w.keys("enter");
+    assert_eq!(w.asked().sent[0].text, "👍 👍 ❤\u{FE0F} :haert");
+    // Its colon closes no code that has a slip.
+    w.each(":thumsbup:");
+    assert_eq!(w.text(), ":thumsbup:");
 }
 
 /// The picker of a composer: the common emoji and then every other by

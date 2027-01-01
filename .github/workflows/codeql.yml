@@ -48,6 +48,12 @@ jobs:
         # supports no other mode (GitHub's "CodeQL build options and steps
         # for compiled languages", Building Rust, read 2026-12-07).
         language: [actions, python, rust]
+    env:
+      # The Rust extractor turns `cfg(test)` on by itself (its config.rs at
+      # CodeQL 2.27.7). Off, the test modules inside a source file are left
+      # out, which no path can say. Test files of their own must stay in the
+      # configuration's `paths-ignore`: a file in no module is still scanned.
+      CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: "-test"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

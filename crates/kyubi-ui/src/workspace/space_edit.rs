@@ -211,6 +211,11 @@ impl JoinedSets {
         self.by_account.remove(&index);
     }
 
+    /// The rooms the account at `index` was last known to have joined.
+    pub(super) fn of(&self, index: usize) -> &[u64] {
+        self.by_account.get(&index).map_or(&[], Vec::as_slice)
+    }
+
     /// The accounts, by their indices, that have joined `room`: the core's
     /// `joined_by` over the sets known, in account order.
     pub(super) fn joined(&self, room: &SpaceRef) -> Vec<usize> {
@@ -286,17 +291,14 @@ impl Workspace {
             EditKind::Add { chosen: None }
         } else {
             let Some(selected) = ui.selected() else {
-                self.refuse("Refused: no room is selected", cx);
+                self.refuse("Refused: select a room first", cx);
                 return Err(HostError::NothingSelected);
             };
             // A child shown in place belongs to its subspace, whose own
             // browser edits it: whether the row can be removed here is the
             // core's answer (SH-12).
             if !may_remove(selected.list) {
-                self.refuse(
-                    "Refused: remove it from its own space's browser (space o b)",
-                    cx,
-                );
+                self.refuse("Refused: remove it from its own space's browser", cx);
                 return Err(HostError::NotHere);
             }
             let child = selected.child;
@@ -502,7 +504,7 @@ impl Workspace {
         let name = Text::new(|reader| model.name(reader).to_owned());
         let (done, answer) = space_reply::<Vec<JoinedRoom>>();
         if model.handle.command(Command::JoinedRooms { done }).is_err() {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return Err(HostError::NotHere);
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -572,7 +574,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         let name = if room.name.is_empty() {
@@ -712,7 +714,7 @@ impl Workspace {
             })
             .is_err()
         {
-            self.refuse("Refused: the account has stopped", cx);
+            self.refuse("Refused: the account is not connected", cx);
             return;
         }
         cx.spawn(async move |this, cx| {

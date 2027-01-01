@@ -9,11 +9,13 @@
 //! What the menu completes, and which bytes of the draft an entry replaces,
 //! is the core's `completion_at` (CM-1 to CM-5), asked in every frame about
 //! the focused composer; so is which entry a step selects (`menu_move`,
-//! CM-6) and whether a space follows an entry (`space_after`, CM-7). What
+//! CM-6), where the word an entry replaces ends (`word_end`, CM-14, D413)
+//! and whether a space follows an entry (`space_after`, CM-7). What
 //! `enter` and `escape` do while the menu is open is `enter_step`'s and
 //! `escape_step`'s. The entries for a query are in the order of the core's
-//! `keys::rank_named` (D551). This file gathers what there is to offer,
-//! shows it, and puts an entry in the draft.
+//! `keys::rank_named` (D551), and the emoji in that of its `emoji_search`
+//! (D517). This file gathers what there is to offer, shows it, and puts an
+//! entry in the draft.
 //!
 //! A person or a room goes in as one inline token (`draft_text.rs`). The
 //! people are the room's members as the panel's account has them: from its
@@ -28,12 +30,13 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, deferred, div,
     prelude::FluentBuilder as _,
 };
-use gpui_base::input::{Textarea, TextareaState};
-use kyubi_core::completion::{Completes, MenuStep, completion_at, menu_move, space_after};
+use gpui_base::input::{Textarea, TextareaState, Undo};
+use kyubi_core::completion::{
+    Completes, MenuStep, completion_at, menu_move, space_after, word_end,
+};
 use kyubi_core::composer::{CompletionMenu, Mention};
-use kyubi_core::ids::MatrixUri;
 use kyubi_feature_api::command_line::usage_line;
-use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
+use kyubi_feature_api::composer::{CommandSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::image_packs::PackImage;
@@ -44,10 +47,12 @@ use kyubi_matrix::account::spaces::JoinedRoom;
 use tokio::sync::oneshot;
 
 use super::Workspace;
+use super::bot_commands::{self, BotEntry, BotName, spoken, typed_word};
 use super::command_line::{self, Offers};
 use super::command_table::{Does, IN};
-use super::custom_emoji::{self, pack_name, placed, written};
+use super::custom_emoji::{pack_name, placed, written};
 use super::draft_text;
+use super::emoji_search::{self, Found, Search};
 use super::identity::Element;
 use super::messages_at::MessagesAt;
 use super::navigator_view::id_text;
@@ -56,20 +61,34 @@ use super::people_commands::PeopleCommand;
 use super::previews::Shown;
 use super::rich_rows::PILL_WASH;
 use super::slash::{self, Known};
+use super::sums::{Answer, SumKind};
 use crate::a11y::{Pressable as _, click_handler};
-use crate::accounts::composer;
-use crate::assets::MONO;
+use crate::accounts::{Reader, composer};
 use crate::live_region;
 use crate::palette::fold;
 use crate::snapshot::CompletionSnap;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, fonts, row_height, scaled, shape::Depth as _,
+};
 
 /// How many entries the menu shows at once, and how many people, rooms or
 /// emoji it has. Commands and flags are few, and it has them all.
 const SHOWN: u8 = 8;
 
+/// The place of the selected entry while none is, since the best match is too
+/// far from what was typed for `enter` to take it (D517). No menu holds it, so
+/// `enter` sends (SL-12) and a step goes to the first or the last (CM-6).
+const UNSELECTED: usize = usize::MAX;
+
+/// The place `tab` takes: the selected one, or the first while none is.
+const fn or_first(selected: usize) -> usize {
+    if selected == UNSELECTED { 0 } else { selected }
+}
+
 /// The height of an entry, in pixels before scaling.
-const ENTRY_HEIGHT: f32 = 28.;
+fn entry_height() -> f32 {
+    row_height(28., 20.)
+}
 
 /// The side of a custom emoji's picture in a draft, in pixels before
 /// scaling.
@@ -92,10 +111,98 @@ enum Choice {
         image: PackImage,
         pack: SharedString,
     },
-    Command(CommandSpec),
-    Flag(FlagSpec),
-    /// One of the words a flag takes, and what it does.
-    Value(&'static str, &'static str),
+    Command(CommandChoice),
+    Flag(FlagChoice),
+    /// One of the words a flag or a parameter takes, and what it does.
+    Value(String, String),
+    /// What a sum comes to (D464).
+    Answer(Answer),
+}
+
+/// A slash command in the menu.
+#[derive(Clone)]
+struct CommandChoice {
+    /// What is typed behind the slash.
+    handle: String,
+    /// The handle and what stands behind it, but for the flags.
+    usage: String,
+    summary: String,
+    /// Its name without the bot's, and what the bot is called, for a command of
+    /// a bot.
+    bot: Option<BotOf>,
+}
+
+/// Whose command an entry is.
+#[derive(Clone)]
+struct BotOf {
+    key: UserKey,
+    name: String,
+    called: BotName,
+}
+
+/// A flag in the menu.
+#[derive(Clone)]
+struct FlagChoice {
+    long: String,
+    short: Option<char>,
+    help: String,
+}
+
+impl CommandChoice {
+    /// The entry of one of Kyubi's own.
+    fn own(known: &Known) -> Self {
+        known.with_spec(|spec| Self {
+            handle: spec.name.to_owned(),
+            usage: usage_line(&CommandSpec {
+                flags: &[],
+                ..*spec
+            }),
+            summary: spec.summary.to_owned(),
+            bot: None,
+        })
+    }
+
+    /// The entry of a bot's.
+    fn of_bot(entry: &BotEntry) -> Self {
+        let BotEntry {
+            command,
+            handle,
+            bot,
+        } = entry;
+        let required = bot_commands::required_usage(command);
+        Self {
+            usage: format!("/{handle} {required}").trim_end().to_owned(),
+            handle: handle.clone(),
+            summary: command
+                .description
+                .as_deref()
+                .unwrap_or_default()
+                .to_owned(),
+            bot: Some(BotOf {
+                key: command.bot,
+                name: command.typed.to_string(),
+                called: bot.clone(),
+            }),
+        }
+    }
+
+    fn label(&self) -> String {
+        let name = self.bot.as_ref().map_or(&self.handle, |bot| &bot.name);
+        let Some(bot) = &self.bot else {
+            return with_help(&format!("/{name}"), &self.summary);
+        };
+        let what = with_help(&format!("/{name}"), &self.summary);
+        format!("{}, from {}", spoken(&what), bot.called.said(Reader::Tree))
+    }
+}
+
+/// `name` with what it does behind it, where that is said.
+fn with_help(name: &str, help: &str) -> String {
+    if help.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name}, {help}")
+    }
 }
 
 /// What the menu completes.
@@ -105,6 +212,8 @@ enum Kind {
     Message(Completes),
     /// What it completes in a slash command's own words (D462).
     Command(Offers),
+    /// What it puts in the place of a whole `/calculate` or `/convert`.
+    Sum(SumKind),
 }
 
 impl Kind {
@@ -156,7 +265,7 @@ fn person_text(name: Option<String>, user_id: &str) -> String {
 }
 
 /// A user ID without its server, by which a person is found too.
-fn local_part(user_id: &str) -> &str {
+pub(super) fn local_part(user_id: &str) -> &str {
     let id = user_id.strip_prefix('@').unwrap_or(user_id);
     id.split_once(':').map_or(id, |(local, _)| local)
 }
@@ -176,9 +285,10 @@ impl Choice {
             Self::Picture { image, .. } => {
                 Put::Mention(MentionTo::Emoji(image.uri.to_string()), written(image))
             }
-            Self::Command(command) => Put::Text(format!("/{}", command.name)),
+            Self::Command(command) => Put::Text(format!("/{}", command.handle)),
             Self::Flag(flag) => Put::Text(format!("--{}", flag.long)),
-            Self::Value(word, _) => Put::Text((*word).to_owned()),
+            Self::Value(word, _) => Put::Text(typed_word(word)),
+            Self::Answer(answer) => Put::Text(answer.text.clone()),
         }
     }
 
@@ -194,9 +304,10 @@ impl Choice {
                 format!("{}, {}", emoji.as_str(), crate::emoji_table::code(emoji))
             }
             Self::Picture { image, pack } => format!("{}, {pack}", written(image)),
-            Self::Command(command) => format!("/{}, {}", command.name, command.summary),
-            Self::Flag(flag) => format!("--{}, {}", flag.long, flag.help),
-            Self::Value(word, help) => format!("{word}, {help}"),
+            Self::Command(command) => command.label(),
+            Self::Flag(flag) => with_help(&format!("--{}", flag.long), &spoken(&flag.help)),
+            Self::Value(word, help) => with_help(&spoken(word), &spoken(help)),
+            Self::Answer(answer) => with_help(&answer.text, answer.note),
         }
     }
 }
@@ -220,7 +331,11 @@ struct Menu {
     /// What was typed of the entry.
     query: String,
     entries: Vec<Choice>,
+    /// The selected entry's place, or [`UNSELECTED`].
     selected: usize,
+    /// Whether the entries are the answers to a sum that has changed since,
+    /// and stand only until the new ones come. None of them is taken.
+    stale: bool,
 }
 
 /// The members a composer may mention, as far as they are known.
@@ -279,6 +394,16 @@ impl CompletionUi {
         Some(person.user_id.clone())
     }
 
+    /// A sum's answers came.
+    pub(super) const fn sum_worked_out(&mut self) {
+        self.answers += 1;
+    }
+
+    /// The commands of a room's bots came, which a menu may offer.
+    pub(super) const fn answered(&mut self) {
+        self.answers += 1;
+    }
+
     /// A room's image packs came, whose emoji a menu may offer.
     pub(super) const fn packs_loaded(&mut self) {
         self.answers += 1;
@@ -295,7 +420,8 @@ impl CompletionUi {
     /// The menu open in panel `panel`, as `enter_step` and `escape_step`
     /// take it.
     pub(super) fn open_in(&self, panel: u64) -> Option<CompletionMenu> {
-        let menu = self.menu.as_ref().filter(|menu| menu.panel == panel)?;
+        let menu = self.menu.as_ref();
+        let menu = menu.filter(|menu| menu.panel == panel && !menu.stale)?;
         Some(CompletionMenu {
             entries: menu.entries.len(),
             selected: Some(menu.selected),
@@ -313,9 +439,43 @@ impl CompletionUi {
     }
 }
 
+/// Whose commands stand below a line of the menu.
+enum Heading {
+    Kyubi,
+    Bot(BotName),
+}
+
+/// The heading above each entry that needs one: the first of Kyubi's commands
+/// and of each bot's, where there are commands of bots.
+fn headings(entries: &[Choice]) -> Vec<Option<Heading>> {
+    let handle = |choice: &Choice| match choice {
+        Choice::Command(command) => Some(command.bot.as_ref().map(|bot| bot.key)),
+        _ => None,
+    };
+    let owners: Vec<_> = entries.iter().map(handle).collect();
+    let any = owners.iter().any(|owner| matches!(owner, Some(Some(_))));
+    let mut last = None;
+    entries
+        .iter()
+        .zip(owners)
+        .map(|(entry, owner)| {
+            if !any || last == Some(owner) {
+                return None;
+            }
+            last = Some(owner);
+            match entry {
+                Choice::Command(CommandChoice { bot: Some(bot), .. }) => {
+                    Some(Heading::Bot(bot.called.clone()))
+                }
+                _ => Some(Heading::Kyubi),
+            }
+        })
+        .collect()
+}
+
 /// The entries of `all` that `query` finds by their name, the best first
 /// (D551).
-fn ranked<T>(query: &str, all: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
+pub(super) fn ranked<T>(query: &str, all: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
     ranked_by(query, all, |one| (name(one), String::new()))
 }
 
@@ -353,6 +513,32 @@ fn mentions_in(state: &TextareaState) -> Vec<Mention> {
         .collect()
 }
 
+/// Before the field of `state` handles an `undo`: where that takes back
+/// nothing but the space a completion put behind a mention, it goes on to the
+/// mention, so that one `undo` brings the word back that was completed (D413).
+/// The field keeps the two as steps of their own and has no way to join them.
+pub(super) fn undone(state: &Entity<TextareaState>, window: &Window, cx: &mut App) {
+    let before = state.read(cx).value();
+    let state = state.downgrade();
+    window.defer(cx, move |window, cx| {
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let state = state.read(cx);
+        let now = state.value();
+        let only_the_space = state.tokens().iter().any(|token| {
+            now.split_at_checked(token.range().end)
+                .is_some_and(|(to, from)| {
+                    let rest = before.strip_prefix(to);
+                    rest.and_then(|rest| rest.strip_prefix(' ')) == Some(from)
+                })
+        });
+        if only_the_space && state.focus_handle(cx).is_focused(window) {
+            window.dispatch_action(Box::new(Undo), cx);
+        }
+    });
+}
+
 impl Workspace {
     /// Opens, changes or closes the completion menu after what the focused
     /// composer holds now. It runs in every frame.
@@ -382,19 +568,35 @@ impl Workspace {
             if trigger.kind.people() {
                 let room = match trigger.kind {
                     Kind::Command(_) => self.command_scope(at, caret, cx).room,
-                    Kind::Message(_) => at.room,
+                    Kind::Message(_) | Kind::Sum(_) => at.room,
                 };
                 self.ask_people(at.account, room, false, cx);
             } else if trigger.kind.rooms() {
                 self.ask_joined(at.account, cx);
             } else if trigger.kind == Kind::Message(Completes::Emoji) {
                 self.load_packs((at.account, at.room), false);
+            } else if trigger.kind == Kind::Message(Completes::Command) {
+                self.load_bots(at.account, at.room);
             }
         }
         let query = text.get(trigger.query..caret).unwrap_or_default();
+        if let Kind::Sum(kind) = trigger.kind
+            && self.sums.of(kind, query).is_none()
+        {
+            self.ask_sum(kind, query, cx);
+            let menu = self.completion.menu.take();
+            let menu = menu.filter(|menu| (menu.panel, menu.trigger) == (panel, trigger));
+            self.completion.menu = menu.map(|menu| Menu {
+                stale: true,
+                ..menu
+            });
+            return;
+        }
         let open = self.completion.menu.as_ref();
         let same = open.is_some_and(|menu| {
-            (menu.panel, menu.trigger, menu.caret) == (panel, trigger, caret) && menu.query == query
+            !menu.stale
+                && (menu.panel, menu.trigger, menu.caret) == (panel, trigger, caret)
+                && menu.query == query
         });
         // A word that nothing completes has no menu, and is not looked up
         // again in every frame.
@@ -409,9 +611,22 @@ impl Workspace {
         // An answer that comes while the menu is open keeps the selection.
         let selected = open
             .filter(|menu| menu.panel == panel && menu.trigger == trigger && menu.query == query)
-            .map_or(0, |menu| menu.selected);
+            .map(|menu| menu.selected);
         self.completion.made_with = self.completion.answers;
-        let entries = self.choices(at, trigger.kind, query, caret, cx);
+        let (entries, near) = match trigger.kind {
+            Kind::Message(Completes::Emoji) => self.emoji_and_near(at, query),
+            kind => (self.choices(at, kind, query, caret, cx), true),
+        };
+        let selected = match selected {
+            Some(UNSELECTED) => UNSELECTED,
+            Some(entry) => entry.min(entries.len().saturating_sub(1)),
+            None if near => 0,
+            None => {
+                // No entry's place brings the list back to its top.
+                self.completion.scroll.set_offset(gpui::Point::default());
+                UNSELECTED
+            }
+        };
         self.completion.nothing = entries
             .is_empty()
             .then(|| (at, trigger, caret, query.to_owned()));
@@ -420,11 +635,26 @@ impl Workspace {
             trigger,
             caret,
             query: query.to_owned(),
-            selected: selected.min(entries.len() - 1),
+            selected,
             entries,
+            stale: false,
         });
-        self.completion.scroll.scroll_to_item(selected);
+        self.scroll_completion();
         self.data_revision += 1;
+    }
+
+    /// Shows the menu's selected entry, if it has one. A heading above the
+    /// entries of a bot is a line of the list too.
+    fn scroll_completion(&self) {
+        if let Some(menu) = &self.completion.menu
+            && let Some(upto) = menu.entries.get(..=menu.selected)
+        {
+            let headings = headings(&menu.entries).into_iter().take(upto.len());
+            let line = menu.selected + headings.flatten().count();
+            // The heading above the first entry of a list comes with it.
+            let line = if menu.selected == 0 { 0 } else { line };
+            self.completion.scroll.scroll_to_item(line);
+        }
     }
 
     /// Puts the emoji or the custom emoji for a short code that the colon just typed behind it
@@ -546,7 +776,12 @@ impl Workspace {
             }
             (None, trigger) => trigger,
         }?;
-        Some((at, text, trigger, caret))
+        // A sum's answer takes the place of all of it, wherever the caret is.
+        let end = match trigger.kind {
+            Kind::Sum(_) => text.len(),
+            _ => caret,
+        };
+        Some((at, text, trigger, end))
     }
 
     /// What the slash command in the composer of `at` completes at a caret,
@@ -562,7 +797,10 @@ impl Workspace {
         }
         let draft = self.draft_in(&composer, at.account, cx);
         let (known, rest) = self.command_in(at, &draft, cx)?;
-        let spec = *known.spec();
+        let sum = match &known {
+            Known::Sum(command) => Some(command.kind),
+            Known::Own(_) | Known::Module(..) | Known::Bot(_) => None,
+        };
         // It may be typed by another name it has.
         let name = slash::split(&draft).map_or_else(|typed| typed.name.len(), |_| 0);
         Some(move |caret: usize, wanted| {
@@ -570,8 +808,24 @@ impl Workspace {
             if caret < rest || rest == name + 1 {
                 return Err(());
             }
-            let found = command_line::spot(&spec, &draft, rest, caret, wanted)?;
-            Ok(found.map(|spot| Word {
+            let found = match &known {
+                Known::Bot(entry) => Ok(bot_commands::spot(
+                    &entry.command,
+                    &draft,
+                    rest,
+                    caret,
+                    wanted,
+                )),
+                _ => known.with_spec(|spec| command_line::spot(spec, &draft, rest, caret, wanted)),
+            };
+            if let (Some(kind), Err(())) = (sum, &found) {
+                return Ok(Some(Word {
+                    kind: Kind::Sum(kind),
+                    start: 0,
+                    query: rest,
+                }));
+            }
+            Ok(found?.map(|spot| Word {
                 kind: Kind::Command(spot.offers),
                 start: spot.start,
                 query: spot.query,
@@ -629,45 +883,122 @@ impl Workspace {
         let Some((known, rest)) = self.command_in(at, &draft, cx) else {
             return Vec::new();
         };
-        let spec = known.spec();
+        // What a word in quotation marks says is looked for without them.
+        let word = query.trim_start_matches(['"', '\'']);
+        let of_words = |words: Vec<(String, String)>| {
+            if words.iter().any(|(known, _)| known == word) {
+                return Vec::new();
+            }
+            ranked_by(word, words, |(word, help)| (word.clone(), help.clone()))
+                .into_iter()
+                .map(|(word, help)| Choice::Value(word, help))
+                .collect()
+        };
         match offers {
-            Offers::Flags => {
-                let whole = |flag: &FlagSpec| flag.long == query;
+            Offers::Flags => known.with_spec(|spec| {
                 let letters = !query.is_empty()
                     && draft.text.get(..caret).is_some_and(|text| {
                         let word = text.strip_suffix(query).unwrap_or_default();
                         word.ends_with('-') && !word.ends_with("--")
                     });
                 let known = |c| spec.flags.iter().any(|flag| flag.short == Some(c));
-                if spec.flags.iter().any(whole) || letters && query.chars().all(known) {
+                if spec.flags.iter().any(|flag| flag.long == query)
+                    || letters && query.chars().all(known)
+                {
                     return Vec::new();
                 }
                 let open = command_line::open_flags(spec, &draft, rest, caret);
-                let flags = open.into_iter().filter_map(|n| spec.flags.get(n).copied());
-                ranked(query, flags.collect(), |flag| flag.long.to_owned())
+                let flags = open.into_iter().filter_map(|n| spec.flags.get(n));
+                let flags = flags.map(|flag| FlagChoice {
+                    long: flag.long.to_owned(),
+                    short: flag.short,
+                    help: flag.help.to_owned(),
+                });
+                ranked(query, flags.collect(), |flag| flag.long.clone())
                     .into_iter()
                     .map(Choice::Flag)
                     .collect()
-            }
+            }),
             Offers::Values(flag) => {
-                let takes = spec.flags.get(flag).map(|flag| flag.takes);
-                let Some(
-                    FlagTakes::One(ValueKind::OneOf(words) | ValueKind::Suggested(words), _)
-                    | FlagTakes::Many(ValueKind::OneOf(words) | ValueKind::Suggested(words), _),
-                ) = takes
-                else {
-                    return Vec::new();
-                };
-                if words.iter().any(|(word, _)| *word == query) {
-                    return Vec::new();
-                }
-                ranked(query, words.to_vec(), |(word, _)| (*word).to_owned())
-                    .into_iter()
-                    .map(|(word, help)| Choice::Value(word, help))
-                    .collect()
+                known.with_spec(|spec| match spec.flags.get(flag).map(|flag| flag.takes) {
+                    Some(
+                        FlagTakes::One(ValueKind::OneOf(words) | ValueKind::Suggested(words), _)
+                        | FlagTakes::Many(ValueKind::OneOf(words) | ValueKind::Suggested(words), _),
+                    ) => {
+                        let owned =
+                            |(word, help): &(&str, &str)| ((*word).to_owned(), (*help).to_owned());
+                        of_words(words.iter().map(owned).collect())
+                    }
+                    _ => Vec::new(),
+                })
             }
+            Offers::Choices { first, last } => match &known {
+                Known::Bot(entry) => {
+                    of_words(bot_commands::choices_of(&entry.command, first, last))
+                }
+                _ => Vec::new(),
+            },
             Offers::People | Offers::Rooms => Vec::new(),
         }
+    }
+
+    /// The slash commands that `query` finds: Kyubi's own, and behind them
+    /// each bot's.
+    fn commands_for(&self, at: MessagesAt, query: &str, cx: &App) -> Vec<Choice> {
+        // A command typed whole is run by `enter`, and not completed first.
+        if self
+            .command_named(query, at.account, at.room, cx)
+            .is_some_and(|known| !matches!(known, Known::Module(_, false)))
+        {
+            return Vec::new();
+        }
+        let typed = query.to_lowercase();
+        let own = self.commands_at(at.account, at.room, cx).into_iter();
+        // `enter` accepts what is chosen, so a name is only found by letters
+        // that stand together in it.
+        let own = own.filter_map(|known| {
+            let aliases = known.with_spec(|spec| {
+                let mut names = std::iter::once(&spec.name).chain(spec.aliases);
+                names
+                    .any(|name| name.contains(&typed))
+                    .then(|| spec.aliases.join(" "))
+            })?;
+            let usable = !matches!(known, Known::Module(_, false));
+            usable.then(|| (CommandChoice::own(&known), aliases))
+        });
+        let names =
+            |(choice, aliases): &(CommandChoice, String)| (choice.handle.clone(), aliases.clone());
+        let mut all: Vec<Choice> = ranked_by(query, own.collect(), names)
+            .into_iter()
+            .map(|(choice, _)| Choice::Command(choice))
+            .collect();
+        let mut bots: Vec<(UserKey, Vec<CommandChoice>)> = Vec::new();
+        for entry in self.bot_entries(at.account, at.room).iter() {
+            let command = &entry.command;
+            // The bot behind the `@` is looked for once one is typed.
+            let whole = format!("{}{}", command.typed, command.bot_id).to_lowercase();
+            let name = entry.handle.to_lowercase();
+            let found = if typed.contains('@') {
+                whole.contains(&typed) || name.contains(&typed)
+            } else {
+                command.typed.to_lowercase().contains(&typed)
+            };
+            if !found {
+                continue;
+            }
+            let bot = command.bot;
+            let choice = CommandChoice::of_bot(entry);
+            match bots.iter_mut().find(|(of, _)| *of == bot) {
+                Some((_, choices)) => choices.push(choice),
+                None => bots.push((bot, vec![choice])),
+            }
+        }
+        let name = query.split('@').next().unwrap_or_default();
+        for (_, choices) in bots {
+            let ranked = ranked(name, choices, |choice| choice.handle.clone());
+            all.extend(ranked.into_iter().map(Choice::Command));
+        }
+        all
     }
 
     /// The entries for `query`, the best first.
@@ -680,9 +1011,21 @@ impl Workspace {
         cx: &App,
     ) -> Vec<Choice> {
         match kind {
-            Kind::Command(offers @ (Offers::Flags | Offers::Values(_))) => {
-                self.command_choices(at, offers, query, caret, cx)
+            Kind::Sum(kind) => {
+                let answers = self
+                    .sums
+                    .of(kind, query)
+                    .and_then(|known| known.as_ref().ok());
+                answers
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(Choice::Answer)
+                    .collect()
             }
+            Kind::Command(
+                offers @ (Offers::Flags | Offers::Values(_) | Offers::Choices { .. }),
+            ) => self.command_choices(at, offers, query, caret, cx),
             Kind::Message(Completes::People) => self.people_for(at, query),
             // A command acts on people it names, and `@room` is nobody.
             Kind::Command(Offers::People) => {
@@ -714,58 +1057,42 @@ impl Workspace {
                 rooms
             }
             Kind::Message(Completes::Emoji) => self.emoji_for(at, query),
-            Kind::Message(Completes::Command) => {
-                let mut commands: Vec<CommandSpec> = self
-                    .commands_at(at.account, at.room, cx)
-                    .into_iter()
-                    .filter(|known| !matches!(known, Known::Module(_, false)))
-                    .map(|known| *known.spec())
-                    .collect();
-                // A command typed whole is run by `enter`, and not completed
-                // first.
-                let whole =
-                    |spec: &CommandSpec| spec.name == query || spec.aliases.contains(&query);
-                if commands.iter().any(whole) {
-                    return Vec::new();
-                }
-                let names = |spec: &CommandSpec| (spec.name.to_owned(), spec.aliases.join(" "));
-                // `enter` accepts what is chosen, so a name is only found by
-                // letters that stand together in it.
-                let typed = query.to_lowercase();
-                commands.retain(|spec| {
-                    let mut names = std::iter::once(&spec.name).chain(spec.aliases);
-                    names.any(|name| name.contains(&typed))
-                });
-                ranked_by(query, commands, names)
-                    .into_iter()
-                    .map(Choice::Command)
-                    .collect()
-            }
+            Kind::Message(Completes::Command) => self.commands_for(at, query, cx),
         }
     }
 
-    /// The emoji whose code `query` stands in: Unicode's, and behind them the
-    /// packs', which have half of the menu where both would fill it. One of
-    /// theirs called exactly that comes first.
+    /// The emoji whose code `query` finds, Unicode's and the packs' in one
+    /// order (D517).
     fn emoji_for(&self, at: MessagesAt, query: &str) -> Vec<Choice> {
+        self.emoji_and_near(at, query).0
+    }
+
+    /// As [`Self::emoji_for`], and whether the first is near what was typed.
+    fn emoji_and_near(&self, at: MessagesAt, query: &str) -> (Vec<Choice>, bool) {
         let packs = self.image_packs(at.account, at.room);
-        let custom = custom_emoji::found(&packs, |image| image.emoji, query, false);
-        let named = custom_emoji::before_unicode(&packs, &custom, query);
-        let known = crate::emoji_table::by_code(query);
-        let shown = usize::from(SHOWN);
-        let known = known.into_iter().take(shown - custom.len().min(shown / 2));
-        let known = known.map(|emoji| crate::emoji_table::toned(emoji, self.emoji_tone));
-        let mut custom = custom.into_iter().filter_map(|(n, image)| {
-            let pack = packs.get(n)?;
-            Some(Choice::Picture {
-                image: pack.images.get(image)?.clone(),
-                pack: pack_name(pack),
-            })
-        });
-        let mut all: Vec<Choice> = custom.by_ref().take(named.min(shown)).collect();
-        all.extend(known.map(Choice::Emoji).chain(custom));
-        all.truncate(shown);
-        all
+        let search = Search {
+            unicode: true,
+            packs: &packs,
+            takes: |image| image.emoji,
+            words: false,
+            used: &self.used_emoji(at.account),
+        };
+        let found = emoji_search::shared(search.found(query), SHOWN.into());
+        let near = found.first().is_some_and(|(_, near)| *near);
+        let choice = |(one, _)| match one {
+            Found::Emoji(emoji) => {
+                let emoji = crate::emoji_table::toned(emoji, self.emoji_tone);
+                Some(Choice::Emoji(emoji))
+            }
+            Found::Picture(n, image) => {
+                let pack = packs.get(n)?;
+                Some(Choice::Picture {
+                    image: pack.images.get(image)?.clone(),
+                    pack: pack_name(pack),
+                })
+            }
+        };
+        (found.into_iter().filter_map(choice).collect(), near)
     }
 
     /// The people to mention for `query`, and `@room`, by how well it fits
@@ -901,7 +1228,7 @@ impl Workspace {
     pub(super) fn step_completion(&mut self, step: MenuStep, cx: &mut Context<'_, Self>) {
         if let Some(menu) = &mut self.completion.menu {
             menu.selected = menu_move(menu.entries.len(), menu.selected, step);
-            self.completion.scroll.scroll_to_item(menu.selected);
+            self.scroll_completion();
             self.data_revision += 1;
             cx.notify();
         }
@@ -947,24 +1274,49 @@ impl Workspace {
         }
     }
 
+    /// Where the bytes end that an entry of `menu` replaces: with the word
+    /// the caret stands in (D413).
+    fn replaced_to(&self, menu: &Menu, cx: &App) -> usize {
+        // What stands in a command ends as the command's name does.
+        let kind = if let Kind::Message(kind) = menu.trigger.kind {
+            kind
+        } else {
+            Completes::Command
+        };
+        let panels = self.layout.panels().into_iter();
+        let mut at = panels.filter(|p| p.raw() == menu.panel);
+        let composer = at.find_map(|p| self.composer_at(self.messages_at(p)?));
+        composer.map_or(menu.caret, |composer| {
+            let state = composer.read(cx);
+            let (text, mentions) = (state.value(), mentions_in(state));
+            word_end(text.as_bytes(), menu.caret, &mentions, kind)
+        })
+    }
+
     /// Puts the menu's entry at place `entry`, from 0, in the draft of its
-    /// composer, and a space behind it where the core says so.
+    /// composer for the word the caret stands in (D413), and a space behind it
+    /// where the core says so.
     pub(super) fn accept_completion(
         &mut self,
         entry: Option<usize>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(menu) = self.completion.menu.take() else {
+        let menu = self.completion.menu.take_if(|menu| !menu.stale);
+        let Some(menu) = menu else {
             return self.refuse("Refused: nothing is offered to complete", cx);
         };
         let Some(put) = menu
             .entries
-            .get(entry.unwrap_or(menu.selected))
+            .get(entry.unwrap_or(or_first(menu.selected)))
             .map(Choice::put)
         else {
             self.completion.menu = Some(menu);
             return self.refuse("Refused: the menu has no entry at that place", cx);
+        };
+        let menu = Menu {
+            caret: self.replaced_to(&menu, cx),
+            ..menu
         };
         let at = self
             .layout
@@ -972,7 +1324,8 @@ impl Workspace {
             .into_iter()
             .find(|p| p.raw() == menu.panel);
         if let Some(at) = at.and_then(|panel| self.messages_at(panel)) {
-            self.put_in(at, menu.trigger.start..menu.caret, &put, true, window, cx);
+            let spaced = !matches!(menu.trigger.kind, Kind::Sum(_));
+            self.put_in(at, menu.trigger.start..menu.caret, &put, spaced, window, cx);
         }
     }
 
@@ -994,31 +1347,29 @@ impl Workspace {
         let acct = model.acct;
         composer.update(cx, |state, cx| {
             let spaced = and_space && space_after(state.value().as_bytes(), range.end);
+            let space = if spaced { " " } else { "" };
             state.set_selected_range(range.clone(), cx);
             let text = match put {
                 Put::Text(text) => text,
                 Put::Mention(to, text) => {
                     let token = draft_text::token(acct, to, text.clone());
-                    if state
-                        .replace_range_with_token(range, token, window, cx)
-                        .is_ok()
-                    {
-                        ""
-                    } else {
-                        // A name the field takes no token for.
-                        text
+                    let put = state.replace_range_with_token(range, token, window, cx);
+                    if put.is_ok() {
+                        if spaced {
+                            // A step of its own for `undo`: see `undone`.
+                            state.insert(space, window, cx);
+                        }
+                        return;
                     }
+                    // A name the field takes no token for.
+                    text
                 }
             };
-            if !text.is_empty() {
-                state.replace(text.to_owned(), window, cx);
-            }
-            if spaced {
-                state.insert(" ", window, cx);
-            }
+            // One edit, so that one `undo` takes it back.
+            state.replace(format!("{text}{space}"), window, cx);
         });
         // An entry in a preview's draft keeps it, as typing does (D99).
-        self.keep_preview(at.panel.raw(), cx);
+        self.keep_used(at.panel.raw(), cx);
         self.completion.wanted = None;
         self.data_revision += 1;
         cx.notify();
@@ -1035,7 +1386,7 @@ impl Workspace {
     ) {
         if let Some(composer) = self.composer_at(at) {
             composer.update(cx, |state, cx| state.replace(emoji.to_owned(), window, cx));
-            self.keep_preview(at.panel.raw(), cx);
+            self.keep_used(at.panel.raw(), cx);
             self.data_revision += 1;
             cx.notify();
         }
@@ -1065,7 +1416,7 @@ impl Workspace {
             return;
         }
         let Some((at, row)) = self.focused_message() else {
-            return self.refuse("Refused: no message selected", cx);
+            return self.refuse("Refused: select a message first", cx);
         };
         let Some(sender) = row.sender.filter(|_| may_mention(row)) else {
             return self.refuse("Refused: nobody else sent this message", cx);
@@ -1076,7 +1427,7 @@ impl Workspace {
         let id = row.sender_id.as_deref().unwrap_or(&row.sender_name);
         let put = Put::Mention(MentionTo::User(sender), person_text(named, id));
         let Some(composer) = self.composer_at(at) else {
-            return self.refuse("Refused: the focused panel has no composer", cx);
+            return self.refuse("Refused: go to a room first", cx);
         };
         let range = composer.read(cx).selected_range();
         self.put_in(at, range, &put, true, window, cx);
@@ -1109,11 +1460,7 @@ impl Workspace {
             }
             MentionTo::Room(of) => Self::timeline_entry(model, *of).map(|entry| entry.face.seed),
             MentionTo::Everyone | MentionTo::Nobody | MentionTo::Emoji(_) => None,
-            MentionTo::Link(href) => {
-                let uri = MatrixUri::parse_link(href)?;
-                let id = std::str::from_utf8(uri.id()).ok()?;
-                Some(kyubi_matrix::account::avatars::seed(id))
-            }
+            MentionTo::Link(href) => self.link_seed(Some(account), href),
         };
         draft
             .mentions
@@ -1224,11 +1571,12 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .rounded(RADIUS_OVERLAY)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(t.border)
                     .bg(t.overlay)
-                    .shadow_lg()
+                    .floats()
                     .text_size(scaled(13.))
+                    .child(crate::paint::overlay_mark())
                     .children(menu.map(|menu| self.render_menu(menu, at, view)))
                     .children(hint),
             )
@@ -1250,7 +1598,8 @@ impl Workspace {
             Kind::Command(Offers::People) => "People",
             Kind::Command(Offers::Rooms) => "Rooms",
             Kind::Command(Offers::Flags) => "Flags",
-            Kind::Command(Offers::Values(_)) => "Values",
+            Kind::Command(Offers::Values(_) | Offers::Choices { .. }) => "Values",
+            Kind::Sum(_) => "Answers",
         };
         let count = menu.entries.len();
         // The keys stay in the composer, so what they chose is spoken here.
@@ -1261,6 +1610,8 @@ impl Workspace {
             menu.selected,
             count,
         );
+        let headings = headings(&menu.entries).into_iter();
+        let headings = headings.map(|heading| Some(self.completion_heading(&heading?)));
         let rows = menu.entries.iter().enumerate().map(|(n, choice)| {
             let selected = n == menu.selected;
             let (mark, name, note) = self.completion_row(at, choice);
@@ -1283,7 +1634,7 @@ impl Workspace {
                 .gap(scaled(8.))
                 .px(scaled(8.))
                 .flex_none()
-                .h(scaled(ENTRY_HEIGHT))
+                .h(scaled(entry_height()))
                 .rounded(RADIUS_CONTROL)
                 .when(selected, |d| d.bg(t.selection))
                 .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
@@ -1304,13 +1655,54 @@ impl Workspace {
             .aria_label(what)
             .accessibility_id(base.clone())
             // Half an entry more tells that the list goes on.
-            .max_h(scaled(ENTRY_HEIGHT * (f32::from(SHOWN) + 0.5)))
+            .max_h(scaled(entry_height() * (f32::from(SHOWN) + 0.5)))
             .overflow_y_scroll()
             .track_scroll(&self.completion.scroll)
             .flex()
             .flex_col()
-            .children(rows)
+            .children(
+                headings
+                    .zip(rows)
+                    .flat_map(|(heading, row)| heading.into_iter().chain([row.into_any_element()])),
+            )
             .children(chosen)
+            .into_any_element()
+    }
+
+    /// The line above the commands of Kyubi or of a bot. Each entry's label
+    /// says whose it is, so this one says nothing to a screen reader.
+    fn completion_heading(&self, heading: &Heading) -> AnyElement {
+        let t = &self.tokens;
+        let bot = match heading {
+            Heading::Kyubi => None,
+            Heading::Bot(bot) => Some(bot),
+        };
+        let name = bot.map_or(Some("Kyubi"), BotName::name);
+        let id = bot.and_then(BotName::drawn_id);
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .px(scaled(8.))
+            .pt(scaled(5.))
+            .pb(scaled(3.))
+            .text_size(scaled(11.))
+            .text_color(t.text_muted)
+            .children(name.map(|name| {
+                let name = crate::emoji::text(name.to_owned());
+                div().min_w_0().truncate().child(name)
+            }))
+            .children(id.map(|id| {
+                let id = id_text(id.to_owned(), &[id]);
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(fonts::code())
+                    .child(id)
+            }))
+            .when(bot.is_some(), |d| d.child(super::bot_marks::tag(t)))
             .into_any_element()
     }
 
@@ -1349,20 +1741,18 @@ impl Workspace {
             Choice::Person(person) => {
                 let named = person_name(person);
                 let shown = named.clone().unwrap_or_else(|| person.user_id.clone());
-                let mark = self.person_avatar(
-                    at.account,
-                    at.room,
-                    person.face,
-                    &shown,
-                    20.,
-                    Some(Element::TimelineAvatars),
-                );
+                let mark = self.sender_face(at.account, at.room, person.face, &shown, 20.);
                 let id = || id_text(person.user_id.clone(), &[person.user_id.as_str()]);
                 let colour = t.hashed(person.face.seed);
                 let (name, id) = match named {
                     Some(named) => (
                         name(named, colour).flex_none().max_w(gpui::relative(0.6)),
-                        note(div().font_family(MONO).child(id()).into_any_element()),
+                        note(
+                            div()
+                                .font_family(fonts::code())
+                                .child(id())
+                                .into_any_element(),
+                        ),
                     ),
                     None => (
                         div().min_w_0().truncate().text_color(colour).child(id()),
@@ -1386,7 +1776,7 @@ impl Workspace {
                 let mark = face.map_or_else(
                     || sign("#"),
                     |face| {
-                        self.room_avatar(at.account, *room, face, of, 20., Element::RoomListAvatar)
+                        self.room_face(at.account, *room, face, of, 20.)
                             .into_any_element()
                     },
                 );
@@ -1404,7 +1794,12 @@ impl Workspace {
                         .flex_none()
                         .max_w(gpui::relative(0.6))
                         .into_any_element(),
-                    note(div().font_family(MONO).child(address).into_any_element()),
+                    note(
+                        div()
+                            .font_family(fonts::code())
+                            .child(address)
+                            .into_any_element(),
+                    ),
                 )
             }
             Choice::Emoji(emoji) => (
@@ -1431,17 +1826,11 @@ impl Workspace {
             }
             Choice::Command(command) => (
                 sign("/"),
-                name(
-                    usage_line(&CommandSpec {
-                        flags: &[],
-                        ..*command
-                    }),
-                    t.text,
-                )
-                .flex_none()
-                .max_w(gpui::relative(0.6))
-                .into_any_element(),
-                note(command.summary.into_any_element()),
+                name(command.usage.clone(), t.text)
+                    .flex_none()
+                    .max_w(gpui::relative(0.6))
+                    .into_any_element(),
+                note(crate::emoji::text(command.summary.clone()).into_any_element()),
             ),
             Choice::Flag(flag) => (
                 flag.short
@@ -1449,14 +1838,17 @@ impl Workspace {
                 name(format!("--{}", flag.long), t.text)
                     .flex_none()
                     .into_any_element(),
-                note(flag.help.into_any_element()),
+                note(crate::emoji::text(flag.help.clone()).into_any_element()),
+            ),
+            Choice::Answer(answer) => (
+                sign("="),
+                name(answer.text.clone(), t.text).into_any_element(),
+                note(answer.note.into_any_element()),
             ),
             Choice::Value(word, help) => (
                 sign(""),
-                name((*word).to_owned(), t.text)
-                    .flex_none()
-                    .into_any_element(),
-                note(help.into_any_element()),
+                name(word.clone(), t.text).flex_none().into_any_element(),
+                note(crate::emoji::text(help.clone()).into_any_element()),
             ),
         }
     }
@@ -1471,10 +1863,11 @@ impl Workspace {
                 Kind::Message(Completes::Emoji) => "emoji",
                 Kind::Message(Completes::Command) => "commands",
                 Kind::Command(Offers::Flags) => "flags",
-                Kind::Command(Offers::Values(_)) => "values",
+                Kind::Command(Offers::Values(_) | Offers::Choices { .. }) => "values",
+                Kind::Sum(_) => "answers",
             },
             entries: menu.entries.iter().map(Choice::label).collect(),
-            selected: menu.selected + 1,
+            selected: menu.selected.checked_add(1).unwrap_or(0),
         })
     }
 }

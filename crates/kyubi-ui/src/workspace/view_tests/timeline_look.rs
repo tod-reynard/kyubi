@@ -21,7 +21,9 @@ use gpui::{
     VisualTestContext, point, px,
 };
 use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
+use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoEvent};
+use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::topic::Topic;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
@@ -194,10 +196,127 @@ fn selection(
     })
 }
 
+/// `ctrl-up` and `ctrl-down` in the composer select the newest message, and
+/// go on from there among the messages (D860, D863; the panel modifier's
+/// arrows on macOS). The reply they leave behind waits in the composer,
+/// where one press of `escape` would have cleared it.
+#[gpui::test]
+fn ctrl_and_an_arrow_leave_the_composer_for_the_messages(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    let rows = (1..=4).map(|k| message_row(k, false)).collect();
+    let (workspace, cx, panel) = shown(cx, rows);
+    let mac = crate::keymap::host_os() == gpui::OperatingSystem::Mac;
+    let arrow = |to: &str| format!("ctrl-{}{to}", if mac { "alt-" } else { "" });
+    let press = |cx: &mut VisualTestContext, to: &str| {
+        cx.simulate_keystrokes(&arrow(to));
+        draw(cx);
+    };
+    let write = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(crate::accounts::FocusComposer);
+        draw(cx);
+    };
+    let replying = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ui = workspace.read(cx).timeline_ui.get(&panel);
+            ui.is_some_and(|ui| ui.reply_to.is_some())
+        })
+    };
+    write(cx);
+    press(cx, "up");
+    assert_eq!(selection(&workspace, cx, panel), (Some(4), true));
+    press(cx, "up");
+    assert_eq!(selection(&workspace, cx, panel), (Some(3), true));
+    press(cx, "down");
+    assert_eq!(selection(&workspace, cx, panel), (Some(4), true));
+
+    cx.dispatch_action(crate::accounts::Reply);
+    draw(cx);
+    assert!(replying(cx));
+    let writing = workspace.update_in(cx, |ws, window, cx| {
+        let composer = ws.composers.get(&panel).expect("a composer");
+        composer.read(cx).focus_handle(cx).is_focused(window)
+    });
+    assert!(writing, "a reply is written in the composer");
+    press(cx, "up");
+    assert_eq!(selection(&workspace, cx, panel), (Some(4), true));
+    assert!(replying(cx), "the reply waits");
+}
+
+/// Scrolled far up with an old message selected, `ctrl-up` from the composer
+/// goes to the newest and shows it; `escape` takes the newest message on
+/// screen and scrolls nothing; and `g b` leads back to the old one, and
+/// again to where it came from (D863).
+#[gpui::test]
+fn the_composer_is_left_for_what_is_on_screen(cx: &mut TestAppContext) {
+    let rows = (1..=200).map(|k| message_row(k, false)).collect();
+    let (workspace, cx, panel) = shown(cx, rows);
+    let list = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let list = workspace.read(cx).lists.list(panel).cloned();
+            list.expect("the panel's list")
+        })
+    };
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        draw(cx);
+    };
+    let write = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(crate::accounts::FocusComposer);
+        draw(cx);
+    };
+    // The last message in view, by its key, which is its place from 1.
+    let last_seen = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).lists.screen_of(panel))
+            .map(|(_, end)| end as u64)
+    };
+    let mac = crate::keymap::host_os() == gpui::OperatingSystem::Mac;
+    let up = if mac { "ctrl-alt-up" } else { "ctrl-up" };
+
+    write(cx);
+    press(cx, "escape");
+    assert_eq!(selection(&workspace, cx, panel), (Some(200), true));
+    assert!(list(cx).is_following_tail(), "the end stays in view");
+    press(cx, "g b");
+    assert_eq!(
+        selection(&workspace, cx, panel),
+        (Some(200), true),
+        "nothing was selected before"
+    );
+
+    press(cx, "g g");
+    assert_eq!(selection(&workspace, cx, panel), (Some(1), true));
+    write(cx);
+    let before = list(cx).logical_scroll_top();
+    press(cx, "escape");
+    let seen = last_seen(cx).expect("the rows on screen");
+    assert!((2..100).contains(&seen), "{seen}");
+    assert_eq!(selection(&workspace, cx, panel), (Some(seen), true));
+    let after = list(cx).logical_scroll_top();
+    assert_eq!(
+        (after.item_ix, after.offset_in_item),
+        (before.item_ix, before.offset_in_item),
+        "nothing scrolls"
+    );
+    press(cx, "g b");
+    assert_eq!(selection(&workspace, cx, panel), (Some(1), true));
+    press(cx, "g b");
+    assert_eq!(selection(&workspace, cx, panel), (Some(seen), true));
+
+    write(cx);
+    press(cx, up);
+    assert_eq!(selection(&workspace, cx, panel), (Some(200), true));
+    assert!(list(cx).is_following_tail(), "and shows it");
+    press(cx, up);
+    assert_eq!(selection(&workspace, cx, panel), (Some(199), true));
+    press(cx, "g b");
+    assert_eq!(selection(&workspace, cx, panel), (Some(seen), true));
+}
+
 /// A timeline's selection is drawn only while its list holds the keys: with
 /// the keys in its composer, or in another panel, the row keeps its
-/// selection but is not drawn as selected; back in the list it is drawn
-/// where it was. `j` from no selection takes the oldest row on screen
+/// selection but is not drawn as selected; back from the other panel it is
+/// drawn where it was, and from the composer the newest on screen is
+/// selected (D863). `j` from no selection takes the oldest row on screen
 /// (TL-18), the first of the three.
 #[gpui::test]
 fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext) {
@@ -229,8 +348,8 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(1), true),
-        "back in the list"
+        (Some(3), true),
+        "back in the list, on the newest on screen (D863)"
     );
 
     cx.dispatch_action(crate::actions::OpenNavigator);
@@ -239,15 +358,16 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     assert_ne!(focused, panel, "the navigator has the keys");
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(1), false),
+        (Some(3), false),
         "in another panel"
     );
 
-    cx.dispatch_action(crate::actions::ActivatePanel { panel });
+    // Not by its tab, which would give the keys to the composer (D964).
+    cx.dispatch_action(crate::actions::ToggleDockFocus);
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(1), true),
+        (Some(3), true),
         "back again"
     );
 }
@@ -510,12 +630,28 @@ fn a_sender_line_draws_the_user_id_after_the_name_in_monospace(cx: &mut TestAppC
             alone: true
         }]
     );
-    let faces: Vec<Option<&str>> = sender_parts(&named)
-        .into_iter()
-        .chain(sender_parts(&unnamed))
-        .map(SenderPart::family)
-        .collect();
-    assert_eq!(faces, [None, Some(MONO), Some(MONO)]);
+    let faces = || -> Vec<Option<gpui::SharedString>> {
+        let parts = [sender_parts(&named), sender_parts(&unnamed)].concat();
+        parts.into_iter().map(SenderPart::family).collect()
+    };
+    let mono = || Some(MONO.into());
+    assert_eq!(faces(), [None, mono(), mono()]);
+    // They follow the font of code (D1009).
+    crate::theme::fonts::pretend_installed(&["Example Mono"]);
+    let wanted = kyubi_settings::groups::AppearanceFonts {
+        code: "Example Mono".to_owned().try_into().expect("a font's name"),
+        ..Default::default()
+    };
+    cx.update(|cx| crate::theme::fonts::set(&wanted, &[None, None], cx));
+    let example = || Some("Example Mono".into());
+    assert_eq!(faces(), [None, example(), example()]);
+    cx.update(|cx| {
+        crate::theme::fonts::set(
+            &kyubi_settings::groups::AppearanceFonts::default(),
+            &[None, None],
+            cx,
+        )
+    });
     assert_eq!(sender_label(&named), "Carol");
     assert_eq!(sender_label(&unnamed), UNNAMED_SENDER);
 
@@ -574,8 +710,8 @@ fn painted_row(panel: u64, key: u64, what: &str) -> f32 {
 /// row, for a named sender and one without a display name, at scale
 /// factors 1, 1.25, 1.5 and 2, at four text sizes and in a wide panel and
 /// a narrow one. Rows are whole device pixels and compared exactly: a text
-/// one pixel off fails. The notes and the time after them stand at the
-/// head's right edge, after the sender line, the time last (D138).
+/// one pixel off fails. The time stands at the head's right edge, after the
+/// sender line (D703).
 #[gpui::test]
 fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut TestAppContext) {
     let mut named = sent_by(1, Some("Carol"), "@carol:example.org");
@@ -610,17 +746,12 @@ fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut T
                         );
                     }
                     let head = head_part(cx, panel, key, "head").expect("the head is drawn");
-                    let marks = head_part(cx, panel, key, "marks").expect("the marks are drawn");
                     let time = head_part(cx, panel, key, "time").expect("the time is drawn");
                     let line =
                         head_part(cx, panel, key, "sender").expect("the sender line is drawn");
                     assert!(
-                        (f32::from(head.right()) - f32::from(marks.right())).abs() <= SNAP,
-                        "{case}, row {key}'s marks {marks:?} end at the head's edge {head:?}"
-                    );
-                    assert!(
-                        (f32::from(marks.right()) - f32::from(time.right())).abs() <= SNAP,
-                        "{case}, row {key}'s time {time:?} ends its marks {marks:?}"
+                        (f32::from(head.right()) - f32::from(time.right())).abs() <= SNAP,
+                        "{case}, row {key}'s time {time:?} ends the head {head:?}"
                     );
                     assert!(
                         time.left() > line.right(),
@@ -634,11 +765,12 @@ fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut T
     cx.update(|window, _| window.set_rem_size(px(16.)));
 }
 
-/// D135: a row the SDK gives a red or a grey shield draws it before its
-/// time, on the head's line, a row another account decrypted draws that
-/// account's, and a row without one draws none.
+/// D135, D703: a row the SDK gives a red or a grey shield draws it at its
+/// right edge, on its first line, a row another account decrypted draws that
+/// account's, and a row without one draws none. The shields stand in one
+/// column, that of a row without a head (D264) too.
 #[gpui::test]
-fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext) {
+fn the_shields_stand_in_one_column(cx: &mut TestAppContext) {
     use kyubi_matrix::account::rows::{RowSource, Shield};
     let source = |shield| {
         Some(Arc::new(RowSource {
@@ -646,6 +778,7 @@ fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext
             latest_edit: None,
             encrypted: true,
             shield,
+            shared: None,
             html: None,
             caption_html: None,
             addressed: None,
@@ -675,18 +808,25 @@ fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext
         room: RoomKey(1),
         shield: Shield::Red("unsigned device"),
     });
-    let (_workspace, cx, panel) = shown(cx, vec![red, grey, none, pooled]);
-    for key in [1, 2, 4] {
+    let mut follows = sent_by(5, Some("Fay"), "@fay:example.org");
+    (follows.sender, follows.time) = (pooled.sender, pooled.time);
+    follows.source = source(Shield::Red("unsigned device"));
+    let (_workspace, cx, panel) = shown(cx, vec![red, grey, none, pooled, follows]);
+    assert!(
+        head_part(cx, panel, 5, "head").is_none(),
+        "it goes on from 4"
+    );
+    let first = head_part(cx, panel, 1, "shield").expect("the shield is drawn");
+    for key in [1, 2, 4, 5] {
         let shield = head_part(cx, panel, key, "shield").expect("the shield is drawn");
         let time = head_part(cx, panel, key, "time").expect("the time is drawn");
-        let marks = head_part(cx, panel, key, "marks").expect("the marks are drawn");
         assert!(
-            shield.right() <= time.left(),
-            "row {key}'s shield {shield:?} stands before its time {time:?}"
+            shield.left() >= time.right(),
+            "row {key}'s shield {shield:?} stands after its time {time:?}"
         );
         assert!(
-            (f32::from(marks.left()) - f32::from(shield.left())).abs() <= SNAP,
-            "row {key}'s shield {shield:?} leads its marks {marks:?}"
+            (f32::from(first.left()) - f32::from(shield.left())).abs() <= SNAP,
+            "row {key}'s shield {shield:?} stands under the first {first:?}"
         );
         assert!(
             shield.top() < time.bottom() && time.top() < shield.bottom(),
@@ -1035,6 +1175,128 @@ fn the_composer_s_hint_never_splits_an_identifier(cx: &mut TestAppContext) {
     assert!(cut, "some width is narrower than the longest identifier");
 }
 
+/// A platform whose monospace face is wider than its other faces, as the
+/// app's own faces are; the one the tests get has one width for all.
+struct TwoWidths;
+
+/// The number of the monospace face in [`TwoWidths`].
+const WIDE: gpui::FontId = gpui::FontId(1);
+
+impl gpui::PlatformTextSystem for TwoWidths {
+    fn add_fonts(&self, _: Vec<std::borrow::Cow<'static, [u8]>>) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn all_font_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn font_id(&self, font: &gpui::Font) -> anyhow::Result<gpui::FontId> {
+        Ok(if font.family == crate::assets::MONO {
+            WIDE
+        } else {
+            gpui::FontId(2)
+        })
+    }
+    fn font_metrics(&self, id: gpui::FontId) -> gpui::FontMetrics {
+        gpui::NoopTextSystem.font_metrics(id)
+    }
+    fn typographic_bounds(
+        &self,
+        id: gpui::FontId,
+        glyph: gpui::GlyphId,
+    ) -> anyhow::Result<Bounds<f32>> {
+        gpui::NoopTextSystem.typographic_bounds(id, glyph)
+    }
+    fn advance(&self, id: gpui::FontId, glyph: gpui::GlyphId) -> anyhow::Result<gpui::Size<f32>> {
+        gpui::NoopTextSystem.advance(id, glyph)
+    }
+    fn glyph_for_char(&self, id: gpui::FontId, c: char) -> Option<gpui::GlyphId> {
+        gpui::NoopTextSystem.glyph_for_char(id, c)
+    }
+    fn glyph_raster_bounds(
+        &self,
+        params: &gpui::RenderGlyphParams,
+    ) -> anyhow::Result<Bounds<gpui::DevicePixels>> {
+        gpui::NoopTextSystem.glyph_raster_bounds(params)
+    }
+    fn rasterize_glyph(
+        &self,
+        params: &gpui::RenderGlyphParams,
+        bounds: Bounds<gpui::DevicePixels>,
+    ) -> anyhow::Result<(gpui::Size<gpui::DevicePixels>, Vec<u8>)> {
+        gpui::NoopTextSystem.rasterize_glyph(params, bounds)
+    }
+    /// A line with any monospace text in it is as wide as the tests'
+    /// usual platform makes it, any other three quarters of that.
+    fn layout_line(&self, text: &str, size: Pixels, runs: &[gpui::FontRun]) -> gpui::LineLayout {
+        let mut line = gpui::NoopTextSystem.layout_line(text, size, runs);
+        if runs.iter().all(|run| run.font_id != WIDE) {
+            line.width *= 0.75;
+        }
+        line
+    }
+    fn recommended_rendering_mode(
+        &self,
+        id: gpui::FontId,
+        size: Pixels,
+    ) -> gpui::TextRenderingMode {
+        gpui::NoopTextSystem.recommended_rendering_mode(id, size)
+    }
+}
+
+/// B499: where the composer's hint cuts a localpart short, it says so with
+/// an ellipsis that lies inside its box. GPUI looks for the place to cut in
+/// the face around the text: in the narrower sans face the localpart seemed
+/// to fit, and lost its last characters at the edge without a mark, so the
+/// hint named an address nobody has.
+#[gpui::test]
+fn a_cut_address_in_the_composer_s_hint_says_so(cx: &mut TestAppContext) {
+    let mut cx =
+        TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, Arc::new(TwoWidths));
+    let (workspace, cx, panel) = shown(&mut cx, vec![message_row(1, false)]);
+    let own = "@averyverylonglocalpartindeed:example.net";
+    let localpart = own.split_at(own.find(':').unwrap_or(own.len())).0;
+    workspace.update(cx, |ws, cx| {
+        ws.accounts.get_mut(0).expect("the account").user_id = Some(own.to_owned());
+        cx.notify();
+    });
+    let hint = format!("kyubi.panel.timeline.{panel}.composer-hint");
+    let selector: &'static str = format!("{hint}-id-0-local").leak();
+    let (mut whole, mut cut) = (0, 0);
+    for width in (300..1000).step_by(10) {
+        super::super::head_line::probes::clear();
+        cx.simulate_resize(gpui::size(
+            px(f32::from(u16::try_from(width).unwrap_or(0))),
+            px(900.),
+        ));
+        draw(cx);
+        let room = f32::from(cx.debug_bounds(selector).expect("a localpart").size.width);
+        let at = workspace.update(cx, |ws, _| {
+            let model = ws.accounts.first().expect("the account");
+            Workspace::composer_hint_parts(
+                super::super::timeline_view::ComposerPlace::Timeline,
+                model,
+                RoomKey(1),
+            )
+            .user
+            .start
+        });
+        let drawn = super::super::head_line::probes::text(&format!("{hint}-at-{at}"))
+            .expect("the localpart is painted");
+        let chars = f32::from(u16::try_from(drawn.chars().count()).unwrap_or(u16::MAX));
+        assert!(
+            7.2 * chars <= room + SNAP,
+            "{drawn:?} lies inside its {room} px at {width} px"
+        );
+        if drawn == localpart {
+            whole += 1;
+        } else {
+            assert!(drawn.ends_with('\u{2026}'), "{drawn:?} at {width} px");
+            cut += 1;
+        }
+    }
+    assert!(whole > 0 && cut > 0, "{whole} whole, {cut} cut");
+}
+
 /// D123: where identifiers stand in a drawn text, for the monospace face:
 /// every place each stands, in order, and of two that overlap the one that
 /// starts first, or the longer, so a longer look-alike is drawn whole. A
@@ -1132,8 +1394,16 @@ fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppC
         let model = ws.accounts.get_mut(0).expect("the account");
         let mut entry = model.rooms.get(0).cloned().expect("the room");
         entry.name = "Room \u{1f3e0}".to_owned();
-        entry.topic = Some("Topic \u{1f4cc}".to_owned());
         model.rooms.set(0, entry);
+        let details = RoomDetails {
+            topic: Topic::plain("Topic \u{1f4cc}"),
+            ..super::search::details()
+        };
+        let event = RoomInfoEvent::Read {
+            room: RoomKey(1),
+            details: Some(Box::new(details)),
+        };
+        ws.room_info_event(0, event, cx);
         ws.status = Some("Said \u{1f44d}".into());
         cx.notify();
     });
@@ -1184,10 +1454,23 @@ fn successive_messages_of_one_person_have_one_head(cx: &mut TestAppContext) {
     move_to(cx, before[1].center());
     draw(cx);
     assert_eq!(frames(cx), before, "pointing at a row moves nothing");
+    // B710: the pointed row's buttons are on the row, where the pointer
+    // gets to them; those of the row the keys are on leave its words clear.
     let buttons: &'static str = format!("row-buttons-{panel}-2").leak();
-    let buttons = cx.debug_bounds(buttons).expect("the pointed row's buttons");
+    let pointed = cx.debug_bounds(buttons).expect("the pointed row's buttons");
+    let middle = before[1].center().y;
+    assert!(pointed.top() < middle && pointed.bottom() > middle, "on it");
+    workspace.update(cx, |ws, cx| {
+        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(3));
+        cx.notify();
+    });
+    cx.simulate_keystrokes("k");
+    draw(cx);
+    let keyed = cx
+        .debug_bounds(buttons)
+        .expect("the selected row's buttons");
     let words = before[1].top() + px(10.);
-    assert!(buttons.bottom() < words, "clear of the message's words");
+    assert!(keyed.bottom() < words, "clear of the message's words");
 
     feed(
         &workspace,
@@ -1250,4 +1533,81 @@ fn a_button_leads_back_to_the_newest_message(cx: &mut TestAppContext) {
     assert!(writing(cx), "the composer keeps the keys");
     assert!(workspace.update(cx, |ws, _| ws.lists.at_tail(panel)));
     assert!(frame_of(cx, panel, 60).size.height > px(0.));
+}
+
+/// With `alt` held the wheel goes five times as far through the messages,
+/// and the next scroll without it as far as ever (D862).
+#[gpui::test]
+fn alt_and_the_wheel_scroll_faster(cx: &mut TestAppContext) {
+    let rows = (1..=200).map(|k| message_row(k, false)).collect();
+    let (workspace, cx, panel) = shown(cx, rows);
+    // How far the end is, since rows above the view are only guessed at.
+    let from_end = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let list = workspace.read(cx).lists.list(panel).cloned();
+            let list = list.expect("the panel's list");
+            let end = list.max_offset_for_scrollbar().y;
+            f32::from(end + list.scroll_px_offset_for_scrollbar().y)
+        })
+    };
+    let at = cx.update(|_, cx| {
+        let list = workspace.read(cx).lists.list(panel).cloned();
+        list.expect("the panel's list").viewport_bounds().center()
+    });
+    let mut scrolled = |modifiers: Modifiers| {
+        let before = from_end(cx);
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(40.))),
+            modifiers,
+            ..gpui::ScrollEvent::default()
+        });
+        draw(cx);
+        from_end(cx) - before
+    };
+    let plain = Modifiers::default();
+    let ways = [plain, Modifiers::alt(), plain].map(&mut scrolled);
+    for (way, expected) in ways.into_iter().zip([40., 200., 40.]) {
+        assert!((way - expected).abs() < 1., "{ways:?}");
+    }
+}
+
+/// The built-in Floating Cards theme (D1008): each message lies on a card of
+/// its own, in one colour and with round corners, as far from the next one
+/// as the theme says, also where they come from one person; and a user who
+/// says otherwise has none.
+#[gpui::test]
+fn messages_lie_on_cards_of_their_own(cx: &mut TestAppContext) {
+    use super::super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    let theme = r#""appearance.theme": "floating-cards""#;
+    for (more, cards) in [
+        ("", true),
+        (r#", "appearance.shape.message_cards": false"#, false),
+    ] {
+        let config = Config::new(&[]);
+        config.write("settings.jsonc", &format!("{{ {theme}{more} }}"));
+        let settings = config.load();
+        cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+        let rows = (1..=3).map(|key| message_row(key, false)).collect();
+        let (workspace, cx, panel) = shown(cx, rows);
+        workspace.update_in(cx, Workspace::apply_appearance);
+        draw(cx);
+        let frames = [1, 2, 3].map(|key| frame_of(cx, panel, key));
+        let gaps = [0, 1].map(|at| f32::from(frames[at + 1].top() - frames[at].bottom()));
+        let (quads, _, scale) = crate::paint::redraw(cx);
+        let ground = |frame: &Bounds<Pixels>| {
+            let quads = quads.iter().filter(|q| q.bounds == frame.scale(scale));
+            quads.map(|q| q.corner_radii.top_left.0).fold(0., f32::max)
+        };
+        let round = frames.iter().map(ground).fold(f32::MAX, f32::min);
+        if cards {
+            assert!(gaps.iter().all(|gap| (gap - 6.).abs() < 1.), "{gaps:?}");
+            assert!((round / scale - 10.).abs() < 0.1, "{round}");
+        } else {
+            assert!(gaps.iter().all(|gap| *gap < 5.), "{gaps:?}");
+            assert!(round < 0.1, "{round}");
+        }
+    }
 }

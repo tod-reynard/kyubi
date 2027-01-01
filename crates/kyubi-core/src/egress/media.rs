@@ -4,7 +4,7 @@
 //! and whether one media item loads without a click.
 //!
 //! Component 13 of [verification.md](../../../../docs/verification.md),
-//! "Previews and media", properties EG-23, EG-24 and EG-27. Both requests go
+//! "Previews and media", properties EG-23, EG-24, EG-27 and EG-30. The requests go
 //! to the account's own homeserver over the account's route (egress inventory rows
 //! 3 and 4), so [`super::route`] allows them; what is decided here is
 //! whether they are made at all
@@ -21,7 +21,10 @@
 //! another server than the account's own hosts also waits for a click unless
 //! `privacy.media.autoload_other_servers` was read as on (EG-27), and
 //! [`own_media_server`] says whose server an item's is.
-use crate::notify::{Read, RoomEncryption};
+//!
+//! [`link_looked_up`] says whether the homeserver is asked for the message
+//! or the picture that a link names, for the link's tooltip (EG-30, D713).
+use crate::notify::{Read, RoomEncryption, counts_as_encrypted};
 use crate::room_list::Membership;
 #[cfg(verus_only)]
 use crate::settings::spec_effective_autoload;
@@ -94,6 +97,38 @@ pub closed spec fn spec_media_loads(item: MediaItem) -> bool {
     item.clicked || spec_autoloads(item)
 }
 
+/// EG-30. Whether the homeserver is asked for what a link names, to say it in
+/// the link's tooltip: never for a link in a text that only another account's
+/// keys decrypted; under `unencrypted` only where the link stands in a message
+/// that came in the clear, in a room known not to be encrypted; under `always`
+/// in any other; and not under `never`, nor under a setting that could not be
+/// read.
+pub closed spec fn spec_link_looked_up(
+    setting: Read<LinkLookUp>,
+    encryption: RoomEncryption,
+    came_encrypted: bool,
+    pooled: bool,
+) -> bool {
+    !pooled && match setting {
+        Read::Value(LinkLookUp::Always) => true,
+        Read::Value(LinkLookUp::Unencrypted) => !came_encrypted && encryption is NotEncrypted,
+        _ => false,
+    }
+}
+
+/// `privacy.tooltips.look_up` (D713): where the homeserver may be asked for what
+/// a link names, without a click.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LinkLookUp {
+    /// Nowhere.
+    Never,
+    /// For a link in a message that is not encrypted, which the homeserver
+    /// can read anyway.
+    Unencrypted,
+    /// For a link in any message.
+    Always,
+}
+
 /// What kind of thing a media item is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MediaKind {
@@ -157,6 +192,44 @@ pub fn preview_requested(setting: &Read<bool>, encryption: RoomEncryption) -> (r
         Read::Failed | Read::Absent => false,
     };
     on && matches!(encryption, RoomEncryption::NotEncrypted)
+}
+
+/// Decides whether the account's homeserver may be asked, without a click, for
+/// the message or the picture that a link names. `setting` is what reading
+/// `privacy.tooltips.look_up` gave for the room the link stands in, `encryption`
+/// what the client knows of that room's encryption, `came_encrypted` whether
+/// the message with the link arrived encrypted, and `pooled` whether only
+/// another account's keys decrypted it (D46).
+///
+/// EG-30: a request tells the homeserver that somebody has the link before
+/// them. In an encrypted room that is content, so under `unencrypted`, the
+/// default, nothing is asked for a link in a room that is encrypted or whose
+/// encryption is not known, nor for one in a message that came encrypted
+/// whatever the room's state says, as NT-11 has it for a notification. For a link in a pooled text nothing is ever asked,
+/// since this account's homeserver would learn what only another account
+/// could read. A setting that could not be read is `never`. EG-10: the
+/// function has no precondition and never panics.
+pub fn link_looked_up(
+    setting: &Read<LinkLookUp>,
+    encryption: RoomEncryption,
+    came_encrypted: bool,
+    pooled: bool,
+) -> (asks: bool)
+    ensures
+        asks == spec_link_looked_up(*setting, encryption, came_encrypted, pooled),
+        asks ==> !pooled,
+        asks && (came_encrypted || !(encryption is NotEncrypted)) ==> *setting == Read::Value(
+            LinkLookUp::Always,
+        ),
+{
+    if pooled {
+        return false;
+    }
+    match setting {
+        Read::Value(LinkLookUp::Always) => true,
+        Read::Value(LinkLookUp::Unencrypted) => !counts_as_encrypted(encryption, came_encrypted),
+        Read::Value(LinkLookUp::Never) | Read::Failed | Read::Absent => false,
+    }
 }
 
 /// Decides whether one media item or avatar is fetched.
@@ -262,6 +335,40 @@ pub proof fn lemma_eg23_no_preview_in_an_encrypted_room(
         setting is Failed || setting is Absent || setting == Read::Value(false)
             ==> !spec_preview_requested(setting, encryption),
         spec_preview_requested(Read::Value(true), RoomEncryption::NotEncrypted),
+{
+}
+
+/// EG-30. Each value in turn, and that the three are in order: `never` asks
+/// nowhere; `unencrypted` exactly where the message came in the clear and a
+/// preview could be asked for too (EG-23); `always` for every link whose text this account could read itself.
+/// What a stricter value asks, a looser one asks as well. A setting that was
+/// not read is as `never`.
+pub proof fn lemma_eg30_where_a_link_is_looked_up(
+    encryption: RoomEncryption,
+    came: bool,
+    pooled: bool,
+)
+    ensures
+        !spec_link_looked_up(Read::Value(LinkLookUp::Never), encryption, came, pooled),
+        !spec_link_looked_up(Read::Failed, encryption, came, pooled),
+        !spec_link_looked_up(Read::Absent, encryption, came, pooled),
+        spec_link_looked_up(Read::Value(LinkLookUp::Unencrypted), encryption, came, pooled)
+            <==> !pooled && !came && spec_preview_requested(Read::Value(true), encryption),
+        spec_link_looked_up(Read::Value(LinkLookUp::Always), encryption, came, pooled) <==> !pooled,
+        spec_link_looked_up(Read::Value(LinkLookUp::Unencrypted), encryption, came, pooled)
+            ==> spec_link_looked_up(Read::Value(LinkLookUp::Always), encryption, came, pooled),
+        !spec_link_looked_up(
+            Read::Value(LinkLookUp::Unencrypted),
+            RoomEncryption::Encrypted,
+            came,
+            pooled,
+        ),
+        !spec_link_looked_up(
+            Read::Value(LinkLookUp::Unencrypted),
+            RoomEncryption::Unknown,
+            came,
+            pooled,
+        ),
 {
 }
 

@@ -19,6 +19,8 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
+use super::super::drafts::ReplyTo;
+use super::super::message_tasks::ReactAll;
 use super::super::row_actions::{Act, Pending};
 use super::super::send_as::PendingSend;
 use super::super::{PanelKind, Workspace};
@@ -47,6 +49,7 @@ fn message(key: u64) -> TimelineRow {
             latest_edit: None,
             encrypted: false,
             shield: Shield::None,
+            shared: None,
             html: None,
             caption_html: None,
             addressed: None,
@@ -64,6 +67,7 @@ fn message(key: u64) -> TimelineRow {
         pinned: false,
         face: kyubi_matrix::account::avatars::Face::default(),
         mention: false,
+        everyone: false,
         edited: false,
         reply: None,
         reactions: Vec::new(),
@@ -154,27 +158,37 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
     let source = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
     workspace.update(cx, |ws, _| {
         let ui = ws.timeline_ui.entry(panel).or_default();
-        ui.reply_to = Some((RowKey(2), false, target));
+        ui.reply_to = Some(ReplyTo {
+            notify: false,
+            ..ReplyTo::of(2, target)
+        });
         ui.confirm = Some(Pending {
             act: Act::Pin,
             row: RowKey(4),
+            several: vec![RowKey(4), RowKey(5)],
             by: acct,
             by_room: RoomKey(1),
+            others: Vec::new(),
         });
         ui.send_confirm = Some(PendingSend::React {
             row: RowKey(5),
             key: "👍".to_owned(),
             pooled: false,
+            several: Some(ReactAll {
+                rows: vec![RowKey(5), RowKey(4)],
+                adds: true,
+            }),
             target,
         });
         ui.spoilers.insert(RowKey(1));
+        ui.codes.insert((RowKey(2), 1));
     });
     reset(&workspace, cx, messages(11..=15), &moved_by(1..=5, 10));
     workspace.update(cx, |ws, _| {
         let ui = ws.timeline_ui.entry(panel).or_default();
         assert_eq!(ui.selected, Some(RowKey(13)), "the selection");
         assert_eq!(
-            ui.reply_to.as_ref().map(|r| r.0),
+            ui.reply_to.as_ref().filter(|r| !r.notify).map(|r| r.row),
             Some(RowKey(12)),
             "the reply target"
         );
@@ -183,13 +197,19 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
             Some(RowKey(14)),
             "the waiting confirmation"
         );
+        assert_eq!(
+            ui.confirm.as_ref().map(|p| p.several.as_slice()),
+            Some([RowKey(14), RowKey(15)].as_slice()),
+            "and the other messages it is about"
+        );
         assert!(
             matches!(
-                ui.send_confirm,
+                &ui.send_confirm,
                 Some(PendingSend::React {
                     row: RowKey(15),
+                    several: Some(all),
                     ..
-                })
+                }) if all.rows == [RowKey(15), RowKey(14)]
             ),
             "the waiting send"
         );
@@ -197,6 +217,11 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
             ui.spoilers.iter().copied().collect::<Vec<_>>(),
             [RowKey(11)],
             "the revealed spoilers"
+        );
+        assert_eq!(
+            ui.codes.iter().copied().collect::<Vec<_>>(),
+            [(RowKey(12), 1)],
+            "the drawing shown as code"
         );
     });
     let (kind, model) = cx.update(|_, cx| {

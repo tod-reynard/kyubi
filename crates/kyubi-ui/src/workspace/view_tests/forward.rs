@@ -352,6 +352,7 @@ pub(super) fn file(key: u64, name: &str, caption: Option<&str>, html: Option<&st
             kind: FileKind::File,
             name: Arc::from(name),
             bytes: Some(3),
+            length: None,
             captioned: caption.is_some(),
             text: kyubi_core::text_file::text_claim(name, ""),
         });
@@ -480,7 +481,7 @@ fn a_text_goes_behind_a_stored_draft(cx: &mut TestAppContext) {
     };
     let draft = Draft {
         text: stored.clone(),
-        answers: None,
+        ..Draft::default()
     };
     let done = two.log(1, |a| a.drafts.take());
     let done = done.expect("the store is asked");

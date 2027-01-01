@@ -9,18 +9,20 @@
 //!
 //! An attachment goes out in two commands. `PrepareAttachment` reads the
 //! room's attachment settings (`privacy.attachments.strip`,
-//! `.original_quality`, `.keep_filenames`, `.unstrippable`, `.review`,
+//! `.original_quality`, `.filename_mode`, `.unstrippable`, `.review`,
 //! `.max_dimension` and `.jpeg_quality`, `room_attachments`), runs `kyubi-media`'s processing step under them
 //! on the bytes the user gave, on a
 //! blocking thread, keeps the [`Prepared`] item under its handle together
 //! with the room and the original name, and answers with a [`Review`]: what
 //! the review panel shows. `SendAttachment` names the handle, the caption,
-//! whether the user kept the original name, and the findings the user
-//! confirmed. The actor asks the send-as check for the room, reads
+//! the way the file is to be named, and the findings the user confirmed,
+//! beside the message it answers or the thread it goes to (B1060). The actor
+//! asks the send-as check for the room, reads
 //! `privacy.attachments.unstrippable`, and asks the core's
-//! `attachment_permit` over the kept item's inventory; only its permit,
+//! `attachment_permit` over the kept item's inventory. Only that permit,
 //! with the send-as permit and the item itself, reaches [`upload`], which
-//! is the only code in kyubi that calls one of the SDK's upload or
+//! with `upload_own`, for the picture the account is shown with in a room
+//! (D469), is the only code in kyubi that calls one of the SDK's upload or
 //! attachment methods (clippy's `disallowed-methods` and `kyubi-e2e`'s
 //! inventory test hold that).
 //!
@@ -53,32 +55,43 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use image::RgbaImage;
 use kyubi_core::attachment::{
-    AttachmentPermit, Finding, NotClean, Sniffed, Unstrippable, Upload, UploadDest,
-    attachment_permit,
+    AttachmentPermit, Finding, NameMode, NameSources, Naming, NotClean, Sniffed, Unstrippable,
+    Upload, UploadDest, attachment_permit, naming, outbound_name,
 };
+use kyubi_core::decoding::MOST_LONGER_SIDE;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::send::SendPermit;
+use kyubi_decoder::Kind;
 pub use kyubi_media::{Done, MediaError};
-use kyubi_media::{Prepared, Settings};
+use kyubi_media::{ImageFormat, Prepared, Settings};
 use matrix_sdk::attachment::{
     AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
 };
-use matrix_sdk::room::reply::Reply;
-use matrix_sdk::ruma::UInt;
+use matrix_sdk::config::RequestConfig;
+use matrix_sdk::room::reply::{Reply, ReplyError};
 use matrix_sdk::ruma::events::Mentions;
-use matrix_sdk::ruma::events::room::message::TextMessageEventContent;
+use matrix_sdk::ruma::events::room::message::{
+    RoomMessageEventContent, RoomMessageEventContentWithoutRelation, TextMessageEventContent,
+};
+use matrix_sdk::ruma::{OwnedMxcUri, UInt};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Error;
+use sha2::{Digest as _, Sha256};
 use tokio::sync::Semaphore;
 
 use super::actor::SendError;
+use super::long_messages::{self, TooLarge};
+use super::pictures::Pictures;
 use super::previews::PreviewPixels;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::storage::AcctId;
+use crate::storage::keys::random_seed;
 
 /// A file as the user gave it: its bytes and the name it had on disk.
 pub struct Attachment {
@@ -99,13 +112,14 @@ impl std::fmt::Debug for Attachment {
 }
 
 /// What the user chose for a prepared item in the review panel.
+#[derive(Clone)]
 pub struct AttachmentSend {
     /// The prepared item's handle, from its [`Review`].
     pub item: u64,
     /// The caption, if the user wrote one.
     pub caption: Option<String>,
-    /// Whether the user kept the original name.
-    pub keep_name: bool,
+    /// The way the file is named, as the user chose or the room says.
+    pub name: NameMode,
     /// The findings the user confirmed, by ID.
     pub confirmed: Vec<u64>,
 }
@@ -116,7 +130,7 @@ impl std::fmt::Debug for AttachmentSend {
         f.debug_struct("AttachmentSend")
             .field("item", &self.item)
             .field("caption", &self.caption.is_some())
-            .field("keep_name", &self.keep_name)
+            .field("name", &self.name)
             .field("confirmed", &self.confirmed.len())
             .finish()
     }
@@ -128,12 +142,8 @@ pub struct Review {
     /// The handle a send names.
     pub item: u64,
     /// The type of the bytes to upload: sniffed from the file, or the one a
-    /// re-encode wrote. The panel asks the core's `outbound_name` and
-    /// `body_and_filename` with it.
+    /// re-encode wrote.
     pub sniffed: Sniffed,
-    /// The original name as the permit takes it: that of a re-encoded
-    /// picture says the format that is sent (`Prepared::kept_name`).
-    pub name: String,
     /// What the processing step did.
     pub done: Done,
     /// What the parse of the bytes to upload found.
@@ -156,10 +166,31 @@ pub struct Review {
     /// touched it.
     pub original_quality: bool,
     /// The room's attachment settings, read for this run: the panel starts
-    /// its keep-name toggle from `keep_filenames`.
+    /// its choice of a name from `filename_mode`.
     pub room: RoomAttachments,
+    /// The random bytes drawn for this upload, which its permit takes too;
+    /// `None` when the system gave none.
+    pub drawn: Option<Drawn>,
     /// The item itself, for sending it to several rooms.
     pub reviewed: Reviewed,
+}
+
+impl Review {
+    /// The name the item is sent under when it is named `mode`'s way: the
+    /// core's answer from what the permit takes (AT-7). `None` when that way
+    /// has no bytes, and then nothing can be sent under it.
+    #[must_use]
+    pub fn sent_name(&self, mode: NameMode) -> Option<String> {
+        let naming = self.reviewed.naming(mode, self.drawn)?;
+        Some(outbound_name(naming, self.sniffed))
+    }
+
+    /// Whether what is sent is the file as the user gave it, byte for byte,
+    /// so that its hash is that of the user's own file (Q871).
+    #[must_use]
+    pub fn unchanged(&self) -> bool {
+        self.reviewed.0.unchanged
+    }
 }
 
 impl std::fmt::Debug for Review {
@@ -195,7 +226,7 @@ pub enum PrepareError {
     #[error("the processing step stopped")]
     Stopped,
     /// The actor has stopped.
-    #[error("the account actor has stopped")]
+    #[error("the account is not connected")]
     Gone,
 }
 
@@ -211,6 +242,10 @@ pub enum NotSent {
     /// A finding was not confirmed.
     #[error("not every finding was confirmed")]
     Unconfirmed,
+    /// The file was to get a random name and the system gave no random
+    /// bytes.
+    #[error("the system gave no random bytes to name the file with")]
+    NoName,
 }
 
 impl From<NotClean> for NotSent {
@@ -223,14 +258,47 @@ impl From<NotClean> for NotSent {
     }
 }
 
-/// A processed item, with its original name as [`Review::name`] gives it. It
-/// shows neither its bytes nor the name, and is no permit: each upload of it
-/// needs one of its own.
+/// Random bytes a file is named by: drawn anew for each upload, since two
+/// uploads under one name could be told to be of one file (D583).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Drawn([u8; 8]);
+
+impl std::fmt::Debug for Drawn {
+    /// Without the bytes, which are the name.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Drawn").finish_non_exhaustive()
+    }
+}
+
+impl Drawn {
+    /// Bytes from the operating system's random number generator, or `None`
+    /// when it gives none.
+    #[must_use]
+    pub fn draw() -> Option<Self> {
+        random_seed().ok().map(|bytes| Self(bytes.to_le_bytes()))
+    }
+}
+
+/// The SHA-256 of `bytes`.
+pub(super) fn hash_of(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
+}
+
+/// A processed item, with the names it can be sent under. It shows neither
+/// its bytes nor a name, and is no permit: each upload of it needs one of
+/// its own.
 #[derive(Clone)]
 pub struct Reviewed(Arc<Kept>);
 
 struct Kept {
+    /// The original name as the permit takes it: that of a re-encoded
+    /// picture says the format that is sent (`Prepared::kept_name`).
     name: String,
+    /// The SHA-256 of the bytes that are uploaded, before the SDK encrypts
+    /// them.
+    hash: [u8; 32],
+    /// Whether those are the bytes the user gave.
+    unchanged: bool,
     prepared: Prepared,
 }
 
@@ -241,11 +309,18 @@ impl std::fmt::Debug for Reviewed {
 }
 
 impl Reviewed {
-    /// `prepared`, which only the processing step makes, and the name of the
-    /// file it was made from.
+    /// `prepared`, which only the processing step makes, with the name of the
+    /// file it was made from and the SHA-256 of that file. Reads all of
+    /// `prepared`'s bytes.
     #[must_use]
-    pub fn new(name: String, prepared: Prepared) -> Self {
-        Self(Arc::new(Kept { name, prepared }))
+    pub fn new(name: &str, given: [u8; 32], prepared: Prepared) -> Self {
+        let hash = hash_of(prepared.bytes());
+        Self(Arc::new(Kept {
+            name: prepared.kept_name(name),
+            hash,
+            unchanged: hash == given,
+            prepared,
+        }))
     }
 
     /// The item to upload.
@@ -254,17 +329,32 @@ impl Reviewed {
         &self.0.prepared
     }
 
+    /// The core's answer to what the item is named by, `mode`'s way.
+    fn naming(&self, mode: NameMode, drawn: Option<Drawn>) -> Option<Naming<'_>> {
+        naming(
+            mode,
+            NameSources {
+                drawn: drawn.map(|Drawn(bytes)| bytes),
+                hash: Some(self.0.hash),
+                original: &self.0.name,
+            },
+        )
+    }
+
     /// The core's permit to send the item from `acct` to `room`, under
-    /// `policy`, the room's `privacy.attachments.unstrippable`.
+    /// `policy`, the room's `privacy.attachments.unstrippable`. `drawn` is
+    /// this upload's own.
     pub(super) fn permit(
         &self,
-        acct: AcctId,
-        room: RoomKey,
+        (acct, room): (AcctId, RoomKey),
         caption: Option<&str>,
-        keep_name: bool,
+        (mode, drawn): (NameMode, Option<Drawn>),
         confirmed: &[u64],
         policy: Unstrippable,
     ) -> Result<AttachmentPermit, SendError> {
+        let naming = self
+            .naming(mode, drawn)
+            .ok_or(SendError::NotSent(NotSent::NoName))?;
         let item = self.item();
         let upload = Upload {
             acct: core_acct(acct),
@@ -272,8 +362,7 @@ impl Reviewed {
             item: item.item(),
             sniffed: item.sniffed(),
             caption,
-            keep_name,
-            original: &self.0.name,
+            naming,
         };
         attachment_permit(&upload, item.inventory(), confirmed, policy)
             .map_err(|reason| SendError::NotSent(reason.into()))
@@ -285,8 +374,9 @@ impl Reviewed {
 pub struct ReviewedFile {
     /// The item.
     pub item: Reviewed,
-    /// Whether the user kept the original name.
-    pub keep_name: bool,
+    /// The way the file is named. Each room's upload draws its own random
+    /// bytes.
+    pub name: NameMode,
     /// The findings the user confirmed, by ID.
     pub confirmed: Vec<u64>,
 }
@@ -294,6 +384,8 @@ pub struct ReviewedFile {
 /// One prepared item, kept until it is sent or discarded.
 struct Held {
     room: RoomKey,
+    /// What the review panel showed a random name of.
+    drawn: Option<Drawn>,
     item: Reviewed,
 }
 
@@ -305,12 +397,21 @@ pub(super) struct Items(Arc<Mutex<HashMap<u64, Held>>>);
 
 impl Items {
     /// Keeps `item` for `room` under its handle.
-    fn keep(&self, room: RoomKey, item: Reviewed) {
+    fn keep(&self, room: RoomKey, drawn: Option<Drawn>, item: Reviewed) {
         let mut items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        items.insert(item.item().item(), Held { room, item });
+        items.insert(item.item().item(), Held { room, drawn, item });
+    }
+
+    /// The item with this handle, while it is kept.
+    pub(super) fn reviewed(&self, item: u64) -> Option<Reviewed> {
+        let items = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        items.get(&item).map(|held| held.item.clone())
     }
 
     /// Forgets an item.
@@ -323,8 +424,9 @@ impl Items {
     }
 
     /// The core's permit for the item `send` names in `room`, under
-    /// `policy`, with the item taken out when it is issued. A refusal keeps
-    /// the item, so the user can confirm and send again.
+    /// `policy`, and the item. The item is kept, so that the user can confirm,
+    /// shorten the caption or try again: once it is queued, the caller
+    /// discards it.
     pub(super) fn permit(
         &self,
         acct: AcctId,
@@ -332,7 +434,7 @@ impl Items {
         send: &AttachmentSend,
         policy: Unstrippable,
     ) -> Result<(AttachmentPermit, Reviewed), SendError> {
-        let mut items = self
+        let items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -341,17 +443,13 @@ impl Items {
             .filter(|held| held.room == room)
             .ok_or(SendError::NoSuchAttachment)?;
         let permit = held.item.permit(
-            acct,
-            room,
+            (acct, room),
             send.caption.as_deref(),
-            send.keep_name,
+            (send.name, held.drawn),
             &send.confirmed,
             policy,
         )?;
-        let held = items
-            .remove(&send.item)
-            .ok_or(SendError::NoSuchAttachment)?;
-        Ok((permit, held.item))
+        Ok((permit, held.item.clone()))
     }
 }
 
@@ -365,8 +463,8 @@ pub const STRIP: &str = "privacy.attachments.strip";
 /// `privacy.attachments.original_quality`: whether an image keeps its
 /// encoding.
 pub const ORIGINAL_QUALITY: &str = "privacy.attachments.original_quality";
-/// `privacy.attachments.keep_filenames`: whether the original name is sent.
-pub const KEEP_FILENAMES: &str = "privacy.attachments.keep_filenames";
+/// `privacy.attachments.filename_mode`: how a sent file is named (D583).
+pub const FILENAME_MODE: &str = "privacy.attachments.filename_mode";
 /// The setting that says what happens to an item that is not clean.
 pub const UNSTRIPPABLE: &str = "privacy.attachments.unstrippable";
 /// `privacy.attachments.review`: when the review panel appears.
@@ -381,7 +479,7 @@ pub const JPEG_QUALITY: &str = "privacy.attachments.jpeg_quality";
 const KEYS: [&str; 7] = [
     STRIP,
     ORIGINAL_QUALITY,
-    KEEP_FILENAMES,
+    FILENAME_MODE,
     UNSTRIPPABLE,
     REVIEW,
     MAX_DIMENSION,
@@ -412,8 +510,8 @@ pub struct RoomAttachments {
     pub strip: bool,
     /// `privacy.attachments.original_quality`.
     pub original_quality: bool,
-    /// `privacy.attachments.keep_filenames`.
-    pub keep_filenames: bool,
+    /// `privacy.attachments.filename_mode`.
+    pub filename_mode: NameMode,
     /// `privacy.attachments.unstrippable`.
     pub unstrippable: Unstrippable,
     /// `privacy.attachments.review`.
@@ -426,12 +524,12 @@ pub struct RoomAttachments {
 
 impl RoomAttachments {
     /// The registered defaults (configuration.md): the strip on, original
-    /// quality and kept names off, `ask`, the review for every file, and
+    /// quality off, neutral names, `ask`, the review for every file, and
     /// pictures of at most 2048 pixels a side at quality 85.
     pub const DEFAULTS: Self = Self {
         strip: true,
         original_quality: false,
-        keep_filenames: false,
+        filename_mode: NameMode::Neutral,
         unstrippable: Unstrippable::Ask,
         review: ReviewWhen::Always,
         max_dimension: 2048,
@@ -445,7 +543,7 @@ impl RoomAttachments {
         let [
             strip,
             original_quality,
-            keep_filenames,
+            filename_mode,
             unstrippable,
             review,
             max_dimension,
@@ -467,7 +565,13 @@ impl RoomAttachments {
         Some(Self {
             strip: flag(strip)?,
             original_quality: flag(original_quality)?,
-            keep_filenames: flag(keep_filenames)?,
+            filename_mode: match word(filename_mode)?.as_str() {
+                "neutral" => NameMode::Neutral,
+                "random" => NameMode::Random,
+                "hash" => NameMode::Hash,
+                "original" => NameMode::Original,
+                _ => return None,
+            },
             unstrippable: match word(unstrippable)?.as_str() {
                 "ask" => Unstrippable::Ask,
                 "refuse" => Unstrippable::Refuse,
@@ -512,18 +616,14 @@ pub(super) async fn room_attachments(
 
 /// The settings the processing step takes beside an item: the room's, with
 /// original quality as the review panel's toggle says or, before the user
-/// touched it, as the room's setting says, and no ffmpeg.
-///
-/// ffmpeg is held back although `kyubi-media` can run it: nothing reads
-/// `privacy.attachments.ffmpeg_path` or asks the user about a program found
-/// on `PATH` yet, and a video whose `moov` box follows its media cannot be
-/// read from a pipe ([Q300](../../../docs/open-questions.md#for-the-user);
-/// TODO.md, "HEIC and AVIF through the user's ffmpeg").
+/// touched it, as the room's setting says. The account's network policy
+/// decides nothing here since D855, whose steps need no program that could
+/// reach a network; TODO.md, "Take the policy out of the steps for a file".
 #[must_use]
 pub fn settings(
     room: RoomAttachments,
     original_quality: Option<bool>,
-    policy: NetworkPolicy,
+    _policy: NetworkPolicy,
 ) -> Settings {
     Settings {
         strip: room.strip,
@@ -531,8 +631,6 @@ pub fn settings(
         unstrippable: room.unstrippable,
         max_dimension: room.max_dimension,
         jpeg_quality: room.jpeg_quality,
-        ffmpeg: None,
-        policy,
     }
 }
 
@@ -549,28 +647,36 @@ pub(super) async fn prepare(
     attachment: Attachment,
     settings: Settings,
     resolved: RoomAttachments,
+    pictures: &Pictures,
 ) -> Result<Review, PrepareError> {
     let Attachment { bytes, name } = attachment;
     let original_quality = settings.original_quality;
+    let own = pictures.turn_to_send().await.ok_or(PrepareError::Stopped)?;
+    let (bytes, pixels) = if settings.strip {
+        decoded_apart(pictures, bytes).await
+    } else {
+        (bytes, None)
+    };
     let turn = STEP
         .acquire()
         .await
         .map_err(|_closed| PrepareError::Stopped)?;
-    let (prepared, picture) = tokio::task::spawn_blocking(move || {
-        let _turn = turn;
-        let prepared = Prepared::new(bytes, &settings)?;
+    let (reviewed, picture) = tokio::task::spawn_blocking(move || {
+        let _turns = (own, turn);
+        let given = hash_of(&bytes);
+        let prepared = Prepared::with(bytes, &settings, pixels)?;
         let picture = picture(&prepared);
-        Ok::<_, MediaError>((prepared, picture))
+        Ok::<_, MediaError>((Reviewed::new(&name, given, prepared), picture))
     })
     .await
     .map_err(|_stopped| PrepareError::Stopped)??;
-    let name = prepared.kept_name(&name);
+    let prepared = reviewed.item();
+    let drawn = Drawn::draw();
     let review = Review {
         original_quality,
         room: resolved,
         item: prepared.item(),
         sniffed: prepared.sniffed(),
-        name: name.clone(),
         done: prepared.done(),
         findings: prepared.inventory().findings.clone(),
         parse_ok: prepared.inventory().parse_ok,
@@ -579,15 +685,32 @@ pub(super) async fn prepare(
         animated: prepared.animated(),
         picture,
         mime_type: prepared.mime_type(),
-        reviewed: Reviewed::new(name, prepared),
+        drawn,
+        reviewed: reviewed.clone(),
     };
-    items.keep(room, review.reviewed.clone());
+    items.keep(room, drawn, reviewed);
     Ok(review)
+}
+
+/// `bytes` and, of a HEIC or AVIF picture, all its pixels from the confined
+/// process (D856); none where it can't be decoded or is over 8192 pixels.
+async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<RgbaImage>) {
+    if !kyubi_media::is_decoded_apart(kyubi_media::sniff(&bytes).mime) {
+        return (bytes, None);
+    }
+    let bytes = Arc::new(bytes);
+    let pixels = pictures
+        .picture(Kind::Preview, MOST_LONGER_SIDE, Arc::clone(&bytes))
+        .await
+        .ok()
+        .map(|decoded| decoded.image);
+    (Arc::unwrap_or_clone(bytes), pixels)
 }
 
 /// A small picture made of the bytes `prepared` uploads, so the review panel
 /// shows what is sent and not the file it was made from. `None` for what
 /// kyubi does not decode, and for a picture too large to.
+#[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
 fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
     prepared.dimensions()?;
     let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;
@@ -595,6 +718,7 @@ fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
         width: image.width(),
         height: image.height(),
         rgba: image.into_raw(),
+        moves: Some(prepared.animated()),
     }))
 }
 
@@ -626,11 +750,80 @@ fn declared(item: &Prepared) -> AttachmentInfo {
     }
 }
 
+/// What a file's event says of the message it answers or of its thread: the
+/// relation, and whom that mentions.
+///
+/// It is made before [`upload`]. The SDK would make it from a [`Reply`] only
+/// after it has stored the file, which it leaves there when that fails, and
+/// it would ask the homeserver for a message that the event cache lacks, for
+/// as long as its client's requests are tried again (15 minutes).
+pub struct FileRelation {
+    relation: serde_json::Value,
+    mentions: Mentions,
+}
+
+impl FileRelation {
+    /// The answer that the text `message` gives. `None` if it answers nothing.
+    pub(super) fn of(message: &RoomMessageEventContent) -> Option<Self> {
+        let mut content = serde_json::to_value(message).ok()?;
+        Some(Self {
+            relation: content.get_mut(RELATION)?.take(),
+            mentions: message.mentions.clone().unwrap_or_default(),
+        })
+    }
+
+    /// The answer `reply` describes, to a message the timeline has loaded.
+    ///
+    /// # Errors
+    ///
+    /// What `Room::make_reply_event` fails with, and
+    /// [`ReplyError::Deserialization`] when it gives an answer to another
+    /// message.
+    pub(super) async fn to(room: &Room, reply: Reply) -> Result<Self, ReplyError> {
+        let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+        Self::of(&make_reply(room, empty, reply).await?).ok_or(ReplyError::Deserialization)
+    }
+}
+
+/// `content` as the answer `reply` says.
+///
+/// The SDK reads the message answered, from the event cache or else from the
+/// homeserver, and doesn't check which one it was given. Another one would
+/// name another person as mentioned.
+///
+/// # Errors
+///
+/// What `Room::make_reply_event` fails with, and
+/// [`ReplyError::Deserialization`] when it gives an answer to another
+/// message.
+pub(super) async fn make_reply(
+    room: &Room,
+    content: RoomMessageEventContentWithoutRelation,
+    reply: Reply,
+) -> Result<RoomMessageEventContent, ReplyError> {
+    let asked = reply.event_id.clone();
+    let made = Box::pin(room.make_reply_event(content, reply)).await?;
+    let to = FileRelation::of(&made);
+    let to = to.as_ref().and_then(|answer| {
+        let to = answer.relation.pointer("/m.in_reply_to/event_id");
+        to.and_then(serde_json::Value::as_str)
+    });
+    if to == Some(asked.as_str()) {
+        Ok(made)
+    } else {
+        Err(ReplyError::Deserialization)
+    }
+}
+
+/// The field of an event's content that says what it answers.
+const RELATION: &str = "m.relates_to";
+
 /// Queues the upload of one prepared item and its media event in `room`,
 /// under the send-as check's permit and the core's attachment permit, both
 /// taken by value (SA-7, AT-7), and gives the queued message's handle.
-/// `reply` is the thread it replies in, if any. The only call of an SDK
-/// upload or attachment method in kyubi.
+/// `answer` says which message it answers, or its thread, if any, and whom
+/// that mentions besides `mentions`. The only
+/// call of an SDK upload or attachment method in kyubi.
 ///
 /// Each call has the SDK upload the bytes anew, with a key of its own where
 /// the room is encrypted, so an item sent to several rooms has no address or
@@ -647,10 +840,11 @@ fn declared(item: &Prepared) -> AttachmentInfo {
 )]
 pub async fn upload(
     room: &Room,
-    reply: Option<Reply>,
+    answer: Option<FileRelation>,
     send: SendPermit,
     permit: AttachmentPermit,
     item: &Prepared,
+    mut mentions: Mentions,
 ) -> Result<SendHandle, SendError> {
     let bound = permit.acct().raw() == send.account().raw()
         && permit.dest() == UploadDest::Room(send.room())
@@ -662,6 +856,16 @@ pub async fn upload(
         .mime_type()
         .parse()
         .map_err(|_unparsable| SendError::PermitMismatch)?;
+    let relation = answer.map(|answer| {
+        mentions.user_ids.extend(answer.mentions.user_ids);
+        mentions.room |= answer.mentions.room;
+        answer.relation
+    });
+    // The server refuses an event past Matrix's limit, and one that waits in
+    // the queue for that holds up those after it (D670).
+    if !long_messages::file_fits(room, permit.name(), permit.body(), &mentions) {
+        return Err(SendError::TooLarge(TooLarge::File));
+    }
     let caption = permit
         .filename()
         .map(|_| TextMessageEventContent::plain(permit.body()));
@@ -669,12 +873,143 @@ pub async fn upload(
         info: Some(declared(item)),
         caption,
         // Said even of nobody, as a text message says it (D410).
-        mentions: Some(Mentions::new()),
-        reply,
+        mentions: Some(mentions),
+        extra_content: relation.map(|it| serde_json::Map::from_iter([(RELATION.to_owned(), it)])),
         ..AttachmentConfig::default()
     };
     room.send_queue()
         .send_attachment(permit.name(), mime, item.bytes().to_vec(), config)
         .await
         .map_err(|_refused| SendError::Queue(Box::new(Error::FailedSendingAttachment)))
+}
+
+/// The longest edge of a picture somebody is shown with, in pixels. It is
+/// never drawn larger than a face, and a homeserver makes the small ones
+/// from it.
+const OWN_PICTURE_SIDE: u32 = 1024;
+
+/// How long the upload of such a picture may take.
+const OWN_PICTURE_WAITS: Duration = Duration::from_secs(120);
+
+/// Why a picture the account is to be shown with was not uploaded.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PictureError {
+    /// It is no JPEG, PNG, WebP or GIF.
+    #[error("that file is not a JPEG, PNG, WebP or GIF picture")]
+    NotAPicture,
+    /// It could not be read, or is too large to.
+    #[error("the picture could not be read, or is too large")]
+    Unreadable,
+    /// Something in it could not be removed.
+    #[error("the picture holds details that could not be removed")]
+    Unclean,
+    /// The homeserver did not take it.
+    #[error("the homeserver did not take the picture")]
+    NotTaken,
+}
+
+/// Cleans a picture the account is to be shown with. Everybody can fetch it
+/// from the homeserver, without a key and for as long as the server keeps
+/// it, so it is always cleaned as an attachment is by default, whatever the
+/// settings let a file in a message keep, and nobody is asked about what
+/// stays: it does not go out then.
+pub(super) async fn own_picture(
+    bytes: Vec<u8>,
+    pictures: &Pictures,
+) -> Result<Prepared, PictureError> {
+    let rules = RoomAttachments {
+        unstrippable: Unstrippable::Refuse,
+        max_dimension: OWN_PICTURE_SIDE,
+        ..RoomAttachments::DEFAULTS
+    };
+    let settings = settings(rules, None, NetworkPolicy::Direct);
+    let own = pictures.turn_to_send().await;
+    let own = own.ok_or(PictureError::Unreadable)?;
+    let (bytes, pixels) = decoded_apart(pictures, bytes).await;
+    let turn = STEP.acquire().await;
+    let turn = turn.map_err(|_closed| PictureError::Unreadable)?;
+    tokio::task::spawn_blocking(move || {
+        let _turns = (own, turn);
+        let is_picture = |mime| ImageFormat::of(mime).is_some();
+        let given = kyubi_media::sniff(&bytes).mime;
+        if !is_picture(given) && !kyubi_media::is_decoded_apart(given) {
+            return Err(PictureError::NotAPicture);
+        }
+        Prepared::with(bytes, &settings, pixels)
+            .ok()
+            // One that couldn't be decoded is still what it was.
+            .filter(|item| is_picture(item.sniffed().mime))
+            .ok_or(PictureError::Unreadable)
+    })
+    .await
+    .map_err(|_stopped| PictureError::Unreadable)?
+}
+
+/// Uploads a cleaned picture the account is to be shown with, under the
+/// core's permit, and gives its address. It has no name there.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one upload of such a picture, under its AttachmentPermit (verification.md §17, AT-7)"
+)]
+pub(super) async fn upload_own(
+    client: &Client,
+    acct: AcctId,
+    item: Prepared,
+) -> Result<OwnedMxcUri, PictureError> {
+    let upload = Upload {
+        acct: core_acct(acct),
+        dest: UploadDest::ProfileAvatar,
+        item: item.item(),
+        sniffed: item.sniffed(),
+        caption: None,
+        naming: Naming::Neutral,
+    };
+    let permit = attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse)
+        .map_err(|_unclean| PictureError::Unclean)?;
+    if permit.item() != item.item() || permit.dest() != UploadDest::ProfileAvatar {
+        return Err(PictureError::NotTaken);
+    }
+    let mime = item.mime_type().parse();
+    let mime = mime.map_err(|_unparsable| PictureError::NotAPicture)?;
+    let once = RequestConfig::new()
+        .disable_retry()
+        .timeout(OWN_PICTURE_WAITS);
+    let answer = client
+        .media()
+        .upload(&mime, item.into_bytes(), Some(once))
+        .await;
+    answer
+        .map(|taken| taken.content_uri)
+        .map_err(|_refused| PictureError::NotTaken)
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_core::attachment::{NameMode, Unstrippable};
+    use kyubi_core::egress::NetworkPolicy;
+    use kyubi_media::Prepared;
+
+    use super::{Drawn, NotSent, Reviewed, RoomAttachments, SendError, settings};
+    use crate::account::rows::RoomKey;
+    use crate::storage::AcctId;
+
+    /// Without random bytes a file that is to have a random name gets no
+    /// permit, and no other name stands in for it (AT-46).
+    #[test]
+    fn no_other_name_stands_in_for_a_random_one() {
+        let step = settings(RoomAttachments::DEFAULTS, None, NetworkPolicy::Direct);
+        let item = Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
+        let reviewed = Reviewed::new("note.txt", [0; 32], item);
+        let place = (AcctId::new_random(), RoomKey(1));
+        let permit = |drawn| {
+            let way = (NameMode::Random, drawn);
+            reviewed.permit(place, None, way, &[], Unstrippable::Ask)
+        };
+        assert!(matches!(
+            permit(None),
+            Err(SendError::NotSent(NotSent::NoName))
+        ));
+        let permit = permit(Some(Drawn([0x0a; 8]))).expect("a permit");
+        assert_eq!(permit.name(), "0a0a0a0a0a0a0a0a.txt");
+    }
 }

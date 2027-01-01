@@ -18,6 +18,12 @@
 //! window that knows only the account's old handle. The manager sees to it
 //! that nothing starts in a profile that is left, and that what was started
 //! just before is stopped with the rest.
+//!
+//! An account the user pauses or connects takes the same way (D594): its
+//! actor ends, the registry learns what it is to hold, and the account is
+//! listed again in its place, at rest or starting. What it is then is the
+//! core's (`kyubi_core::connect_when`), asked with the state its last actor
+//! left it in.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -26,11 +32,16 @@ use std::time::Duration;
 use kyubi_core::account_edit::{
     AfterStop, RestartAnswer, RestartAsk, RestartRefusal, after_stop, may_restart,
 };
+use kyubi_core::connect_when::{self, Act, Cause};
+use kyubi_core::egress::NetworkPolicy as Policy;
 use kyubi_core::network::policy_check;
+use kyubi_core::profiles::Phase;
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, oneshot};
 
 use super::actor::{AccountHandle, ActorHandle, Command, KeyTable};
-use super::manager::{ClientSettings, Listing, Manager, Only, RestoreInputs, Seeds, restore_all};
+use super::manager::{
+    ClientSettings, Listing, Manager, Only, Opening, RestoreInputs, Seeds, restore_all,
+};
 use super::{DEFAULT_POLICY_DEFAULT, endpoint, url_parts};
 use crate::log_events;
 use crate::storage::{AcctId, NetworkPolicy, RegistryEntry};
@@ -44,6 +55,8 @@ pub enum NoRestart {
     BadAddress,
     /// The registry has no such account, or cannot be read.
     NoAccount,
+    /// A change of its connection left it stopped (AE-3).
+    Held,
 }
 
 /// The accounts that are restarted, for the one manager of the process.
@@ -265,7 +278,7 @@ impl Manager {
         let asked = ask(&entry, to.as_ref());
         // Written exactly when the core says so.
         let network = to.filter(|_| write);
-        self.again(handle, entry, Some(asked), network, inputs, seeds)
+        self.again(handle, entry, Why::Change { asked, network }, inputs, seeds)
     }
 
     /// Starts the account of `handle`, which a restart left stopped, with
@@ -282,7 +295,54 @@ impl Manager {
         seeds: Seeds,
     ) -> Result<oneshot::Receiver<Option<Listing>>, NoRestart> {
         let entry = self.entry(handle.acct()).ok_or(NoRestart::NoAccount)?;
-        self.again(handle, entry, None, None, inputs, seeds)
+        self.again(handle, entry, Why::AsBefore, inputs, seeds)
+    }
+
+    /// Pauses the account of `handle` (D594): stops its actor and waits for
+    /// its end, and lists the account again, at rest. `by_hand` says that
+    /// the user asked for it, which the registry then keeps; an account
+    /// that paused by itself is connected again when the user turns to it.
+    ///
+    /// The answer comes once nothing of the account runs. Its
+    /// [`Listed::unsaved`](super::manager::Listed::unsaved) says that the
+    /// registry could not be written: the account then rests for this run
+    /// only.
+    ///
+    /// # Errors
+    ///
+    /// When it has no entry, or is just being restarted; nothing was
+    /// stopped then.
+    pub fn pause(
+        &self,
+        handle: Arc<dyn AccountHandle>,
+        by_hand: bool,
+        inputs: RestoreInputs,
+        seeds: Seeds,
+    ) -> Result<oneshot::Receiver<Option<Listing>>, NoRestart> {
+        let entry = self.entry(handle.acct()).ok_or(NoRestart::NoAccount)?;
+        self.again(handle, entry, Why::Pause { by_hand }, inputs, seeds)
+    }
+
+    /// Connects the account of `handle`, which rests, in its place (D594,
+    /// D595): the registry holds it as enabled from then on. One that does
+    /// not rest stays what it is. Its start waits for no random delay.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::pause`], and when a change of its connection left it
+    /// stopped: that one starts through [`Self::start_stopped`] only.
+    pub fn connect(
+        &self,
+        handle: Arc<dyn AccountHandle>,
+        inputs: RestoreInputs,
+        seeds: Seeds,
+    ) -> Result<oneshot::Receiver<Option<Listing>>, NoRestart> {
+        let acct = handle.acct();
+        if self.shared.held().contains(&acct) {
+            return Err(NoRestart::Held);
+        }
+        let entry = self.entry(acct).ok_or(NoRestart::NoAccount)?;
+        self.again(handle, entry, Why::Connect, inputs, seeds)
     }
 
     /// `network.require_tor` came on for `acct`, which may be restarted just
@@ -299,8 +359,7 @@ impl Manager {
         &self,
         handle: Arc<dyn AccountHandle>,
         entry: RegistryEntry,
-        asked: Option<RestartAsk>,
-        network: Option<NetworkPolicy>,
+        why: Why,
         inputs: RestoreInputs,
         seeds: Seeds,
     ) -> Result<oneshot::Receiver<Option<Listing>>, NoRestart> {
@@ -314,8 +373,7 @@ impl Manager {
         };
         let (done, answer) = oneshot::channel();
         let again = Again {
-            asked,
-            network,
+            why,
             table: handle.table().unwrap_or_default(),
             profile: entry.profile,
             shared: self.shared.clone(),
@@ -339,12 +397,26 @@ async fn stop_unheard(listing: Listing) {
     }
 }
 
+/// What an account's actor is replaced for.
+enum Why {
+    /// Another connection or new circuits: what the core is asked with, and
+    /// what the registry is to hold, where that is something else.
+    Change {
+        asked: RestartAsk,
+        network: Option<NetworkPolicy>,
+    },
+    /// The user asked for a start with the connection it has, after a change
+    /// left it stopped.
+    AsBefore,
+    /// The user paused it, or it paused by itself.
+    Pause { by_hand: bool },
+    /// It is to be connected after a rest.
+    Connect,
+}
+
 /// A restart that was let begin.
 struct Again {
-    /// What the core is asked with; none where the user asked for a start
-    /// with the connection it has.
-    asked: Option<RestartAsk>,
-    network: Option<NetworkPolicy>,
+    why: Why,
     table: KeyTable,
     profile: String,
     shared: super::manager::Shared,
@@ -362,49 +434,58 @@ impl Again {
         let acct = handle.acct();
         stop(handle.as_ref()).await;
         drop(handle);
-        let changed = self.network.is_some();
-        let mut written = false;
-        if let Some(network) = self.network {
-            let book = Arc::clone(&self.shared.book);
-            written = tokio::task::spawn_blocking(move || book.set_network(acct, &network))
-                .await
-                .is_ok_and(|written| matches!(written, Ok(true)));
-        }
-        // Read back, whatever became of the write.
-        let holds = self.shared.book.registry().ok().and_then(|registry| {
-            let mut accounts = registry.accounts.into_iter();
-            accounts.find(|entry| entry.acct == acct)
-        });
-        let holds = holds.map(|entry| entry.network.kind());
-        let next = match (self.asked, holds) {
-            (Some(asked), holds) => after_stop(asked, written, holds),
-            (None, Some(policy)) => AfterStop::Start(policy),
-            (None, None) => AfterStop::StayStopped,
+        let last = self.shared.last_state(acct);
+        // A pause leaves one that a change held back as it is (AE-3).
+        let lets_go = !matches!(self.why, Why::Pause { .. });
+        let opening = match self.why {
+            Why::Change { asked, network } => {
+                if !change(&self.shared, acct, asked, network).await {
+                    return None;
+                }
+                Opening::Again(last)
+            }
+            Why::AsBefore => {
+                let known = connection_of(&self.shared, acct).is_some();
+                log_events::ended!(
+                    known, info | warn,
+                    name: log_events::ACCOUNT_REROUTED,
+                    changed = false,
+                    written = false,
+                    started = known
+                );
+                if !known {
+                    self.shared.held().insert(acct);
+                    return None;
+                }
+                // For one that rests this is the user's own word to connect
+                // it.
+                let mode = inputs.mode_of(acct);
+                if connect_when::connects(Phase::Active, last, false, mode, Cause::Connect) {
+                    Opening::Act(last, Act::Connected { keys: true })
+                } else {
+                    Opening::Again(last)
+                }
+            }
+            Why::Pause { by_hand: true } => Opening::Act(last, Act::PausedByHand),
+            Why::Pause { by_hand: false } => Opening::Act(last, Act::PausedByItself),
+            Why::Connect => Opening::Act(last, Act::Connected { keys: true }),
         };
+        if let Opening::Act(last, act) = opening {
+            keep_standing(&self.shared, acct, last, act).await;
+        }
         let restarts = Arc::clone(&self.running.restarts);
         let active = self
             .active
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains(&self.profile);
-        let starts = matches!(next, AfterStop::Start(_))
-            && active
-            && !restarts.state().leaving.contains(&self.profile);
-        tracing::info!(
-            name: log_events::ACCOUNT_REROUTED,
-            changed,
-            written,
-            started = starts
-        );
-        // Known here, since what lists or starts the account next may be
-        // another window, or this one after the account has moved.
-        if next == AfterStop::StayStopped {
-            self.shared.held().insert(acct);
-        }
-        if !starts {
+        // Nothing starts, nor is listed, in a profile that is being left.
+        if !active || restarts.state().leaving.contains(&self.profile) {
             return None;
         }
-        self.shared.held().remove(&acct);
+        if lets_go {
+            self.shared.held().remove(&acct);
+        }
         if restarts.state().tor_required.contains(&acct) {
             let of_profile = self.shared.profile_settings(&self.profile);
             let settings = inputs.accounts.entry(acct).or_insert(of_profile);
@@ -417,7 +498,7 @@ impl Again {
             self.profile.clone(),
             Some(Only {
                 acct,
-                again: Some(self.table.next()),
+                again: Some((self.table.next(), opening)),
             }),
             inputs,
             seeds,
@@ -437,5 +518,87 @@ impl Again {
             rows: forwarded,
             read,
         })
+    }
+}
+
+/// The connection the registry has for `acct` now.
+fn connection_of(shared: &super::manager::Shared, acct: AcctId) -> Option<Policy> {
+    let mut accounts = shared.book.registry().ok()?.accounts.into_iter();
+    accounts
+        .find(|entry| entry.acct == acct)
+        .map(|entry| entry.network.kind())
+}
+
+/// Writes the connection `network` for `acct`, whose actor has ended, and
+/// answers whether the account may go on with what the registry then holds
+/// (AE-3). One that may not is held back for as long as kyubi runs.
+async fn change(
+    shared: &super::manager::Shared,
+    acct: AcctId,
+    asked: RestartAsk,
+    network: Option<NetworkPolicy>,
+) -> bool {
+    let changed = network.is_some();
+    let mut written = false;
+    if let Some(network) = network {
+        let book = Arc::clone(&shared.book);
+        written = tokio::task::spawn_blocking(move || book.set_network(acct, &network))
+            .await
+            .is_ok_and(|written| matches!(written, Ok(true)));
+        // The address it shares with others may be another one now
+        // (D590).
+        shared.linked.touch();
+    }
+    // Read back, whatever became of the write.
+    let next = after_stop(asked, written, connection_of(shared, acct));
+    let started = matches!(next, AfterStop::Start(_));
+    log_events::ended!(
+        started && written == changed, info | warn,
+        name: log_events::ACCOUNT_REROUTED,
+        changed,
+        written,
+        started
+    );
+    // Known here, since what lists or starts the account next may be
+    // another window, or this one after the account has moved.
+    if !started {
+        shared.held().insert(acct);
+    }
+    started
+}
+
+/// Has the registry hold what `act` leaves of an account in state `last`
+/// (CW-4). Where it cannot be written, this run goes by the answer all the
+/// same.
+async fn keep_standing(
+    shared: &super::manager::Shared,
+    acct: AcctId,
+    last: super::actor::AccountState,
+    act: Act,
+) {
+    let Some(before) = shared.enabled(acct) else {
+        return;
+    };
+    let enabled = connect_when::after_act(last, before, act).enabled;
+    let book = Arc::clone(&shared.book);
+    let written = tokio::task::spawn_blocking(move || book.set_enabled(acct, enabled))
+        .await
+        .is_ok_and(|written| matches!(written, Ok(true)));
+    shared.unsaved(acct, (!written).then_some(enabled));
+    log_events::ended!(
+        written, info | warn,
+        name: log_events::ACCOUNT_RESTED,
+        act = act_name(act),
+        written
+    );
+}
+
+/// The act's name in the log.
+const fn act_name(act: Act) -> &'static str {
+    match act {
+        Act::PausedByHand => "paused_by_hand",
+        Act::PausedByItself => "paused_by_itself",
+        Act::Connected { .. } => "connected",
+        Act::SignedIn { .. } => "signed_in",
     }
 }

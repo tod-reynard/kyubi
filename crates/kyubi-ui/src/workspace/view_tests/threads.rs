@@ -16,8 +16,11 @@
 use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, ListOffset, TestAppContext, VisualTestContext, px};
+use gpui::{
+    Context, Entity, Focusable as _, ListOffset, TestAppContext, VisualTestContext, Window, px,
+};
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::send::{ReceiptKind, TypingEnd, receipt_check, typing_end};
 use kyubi_core::thread_rules::{Subscription, UnreadCounts};
 use kyubi_feature_api::host::HostRequest;
@@ -28,9 +31,12 @@ use kyubi_matrix::account::rows::{
     Person, RoomEntry, RoomKey, RootSummary, RowKey, RowPool, RowThread, TimelineRow, UserKey,
 };
 use kyubi_matrix::account::threads::{
-    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo, ThreadKey,
+    Counts, ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo,
+    ThreadKey,
 };
+use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
+use kyubi_settings::groups::KeymapPreset;
 
 use super::super::send_as::SEND_WAITS;
 use super::super::status::StatusLine;
@@ -120,6 +126,12 @@ impl AccountHandle for Recording {
                 };
                 let _answered = done.send(answer);
             }
+            Command::Unread(UnreadCommand::Receipt { done, .. }) => {
+                let _answered = done.send(ReceiptAnswer {
+                    at: ReceiptAt::Never,
+                    newest: None,
+                });
+            }
             Command::Receipts(ReceiptCommand::Permitted(permit)) => {
                 let acct = kyubi_core::key_pool::AcctId::new(self.acct.as_u128());
                 match receipt_check(permit, acct) {
@@ -169,11 +181,14 @@ fn replies(replies: &Replies) -> Vec<(String, bool, bool)> {
     replies.lock().map_or_else(|_| Vec::new(), |r| r.clone())
 }
 
-fn counts(messages: u64) -> UnreadCounts {
-    UnreadCounts {
-        messages,
-        notifications: 0,
-        mentions: 0,
+fn counts(messages: u64) -> Counts {
+    Counts {
+        unread: UnreadCounts {
+            messages,
+            notifications: 0,
+            mentions: 0,
+        },
+        everyone: 0,
     }
 }
 
@@ -230,6 +245,34 @@ fn thread_event(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, event
         cx.notify();
     });
     cx.run_until_parked();
+}
+
+/// D709: a reply that came in an hour after it was sent, in a live
+/// connection, is marked as late in a thread's panel too.
+#[gpui::test]
+fn a_reply_that_came_late_is_marked(cx: &mut TestAppContext) {
+    let (handle, _heard, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 7);
+    let values = [1, 2].map(|key| {
+        let mut row = message_row(key, false);
+        row.time = Some(1_766_000_000_000 + key);
+        row
+    });
+    let rows = ThreadEvent::Timeline {
+        room: RoomKey(1),
+        thread: ThreadKey(7),
+        diffs: vec![VectorDiff::Reset {
+            values: values.into_iter().collect(),
+        }],
+    };
+    thread_event(&workspace, cx, rows);
+    super::row_notes::an_hour_late(&workspace, cx, 2, 1_766_000_000_000);
+    let late = |cx: &mut VisualTestContext, key: u64| {
+        let selector = format!("row-{}-{key}-late", panel.raw());
+        cx.debug_bounds(selector.leak()).is_some()
+    };
+    assert!(late(cx, 2) && !late(cx, 1));
 }
 
 /// What the focused panel is.
@@ -350,6 +393,7 @@ fn the_next_unread_move_is_carried_out_when_the_list_arrives(cx: &mut TestAppCon
                 name: "random".to_owned(),
                 direct: false,
                 highlights: 0,
+                everyone: 0,
                 space: false,
                 encrypted: true,
                 topic: None,
@@ -592,6 +636,33 @@ fn a_list_asked_for_again_is_waited_for(cx: &mut TestAppContext) {
 /// dropped instead, and the notice says why.
 #[gpui::test]
 fn a_draft_typed_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
+    let (workspace, panel, cx) = waits_with(cx, |ws, panel, window, cx| {
+        let composer = ws.thread_composer(panel).expect("a composer");
+        composer.update(cx, |state, cx| state.set_value("half a reply", window, cx));
+    });
+    let draft = cx.update(|_, cx| {
+        let composer = workspace.read(cx).thread_composer(panel);
+        composer.map(|composer| composer.read(cx).value().to_string())
+    });
+    assert_eq!(draft.as_deref(), Some("half a reply"), "the draft is kept");
+}
+
+/// So does a file under review there.
+#[gpui::test]
+fn a_file_attached_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
+    let (workspace, panel, cx) = waits_with(cx, |ws, panel, window, cx| {
+        ws.open_review(panel.raw(), vec![1], "fox.jpg".to_owned(), window, cx);
+    });
+    let kept = |ws: &Workspace, _: &gpui::App| ws.review_dialogs.dialogs.contains_key(&panel.raw());
+    assert!(workspace.read_with(cx, kept));
+}
+
+/// A move to the next unread thread waits for the list while `write` leaves
+/// something unsent in the thread's panel, which then stays. Gives the panel.
+fn waits_with(
+    cx: &mut TestAppContext,
+    write: impl FnOnce(&mut Workspace, PanelId, &mut Window, &mut Context<'_, Workspace>),
+) -> (Entity<Workspace>, PanelId, &mut VisualTestContext) {
     let (handle, heard_by, _replies) = Recording::start(false, false);
     let (workspace, cx) = workspace(cx, handle);
     let panel = open_thread_panel(&workspace, cx, 2);
@@ -609,10 +680,7 @@ fn a_draft_typed_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
             update: ListUpdate::Paging(Paging::Loading),
         },
     );
-    workspace.update_in(cx, |ws, window, cx| {
-        let composer = ws.thread_composer(panel).expect("a composer");
-        composer.update(cx, |state, cx| state.set_value("half a reply", window, cx));
-    });
+    workspace.update_in(cx, |ws, window, cx| write(ws, panel, window, cx));
     cx.run_until_parked();
     for update in [
         ListUpdate::Entries(vec![VectorDiff::Reset {
@@ -638,20 +706,172 @@ fn a_draft_typed_while_waiting_keeps_the_panel(cx: &mut TestAppContext) {
         !heard(&heard_by, "open ").contains(&"open 1 4".to_owned()),
         "the unread thread is not opened"
     );
-    let (notice, waits, draft) = cx.update(|_, cx| {
+    let (notice, waits) = cx.update(|_, cx| {
         let ws = workspace.read(cx);
-        let draft = ws
-            .thread_composer(panel)
-            .map(|composer| composer.read(cx).value().to_string());
-        (
-            ws.notice.clone(),
-            ws.threads.unread_waits(panel.raw()),
-            draft,
-        )
+        (ws.notice.clone(), ws.threads.unread_waits(panel.raw()))
     });
     assert_eq!(notice.as_deref(), Some(KEPT_FOR_DRAFT));
     assert!(!waits, "the move was dropped");
-    assert_eq!(draft.as_deref(), Some("half a reply"), "the draft is kept");
+    (workspace, panel, cx)
+}
+
+/// The composer of a thread is left as a room's (D863): by `escape` for the
+/// newest message on screen, with nothing scrolled, and by `ctrl-up` for the
+/// newest there is; `g b` goes back to the one selected before.
+#[gpui::test]
+fn a_threads_composer_is_left_as_a_rooms(cx: &mut TestAppContext) {
+    let (handle, _heard, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open_thread_panel(&workspace, cx, 7);
+    let rows = ThreadEvent::Timeline {
+        room: RoomKey(1),
+        thread: ThreadKey(7),
+        diffs: vec![VectorDiff::Reset {
+            values: (1..=300).map(|k| message_row(k, false)).collect(),
+        }],
+    };
+    thread_event(&workspace, cx, rows);
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+    };
+    let selected = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).threads.selected_row(panel.raw()))
+            .map(|row| row.0)
+    };
+    let write = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, Workspace::focus_composer);
+        cx.run_until_parked();
+    };
+    let top = |cx: &mut VisualTestContext| {
+        let list = cx.update(|_, cx| workspace.read(cx).threads.list_of(panel.raw()).cloned());
+        let top = list.expect("the thread's list").logical_scroll_top();
+        (top.item_ix, top.offset_in_item)
+    };
+    let mac = crate::keymap::host_os() == gpui::OperatingSystem::Mac;
+    let up = if mac { "ctrl-alt-up" } else { "ctrl-up" };
+
+    write(cx);
+    press(cx, "escape");
+    assert_eq!(
+        selected(cx),
+        Some(300),
+        "at the end the newest is on screen"
+    );
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.host_request(HostRequest::SelectThreadRoot, panel.raw(), window, cx)
+        })
+        .expect("the root is selected");
+    cx.run_until_parked();
+    write(cx);
+    let before = top(cx);
+    press(cx, "escape");
+    let seen = selected(cx).expect("a message is selected");
+    assert!((2..100).contains(&seen), "{seen}");
+    assert_eq!(top(cx), before, "nothing scrolls");
+    press(cx, "g b");
+    assert_eq!(selected(cx), Some(1));
+    write(cx);
+    press(cx, up);
+    assert_eq!(selected(cx), Some(300));
+    press(cx, up);
+    assert_eq!(selected(cx), Some(299), "and from there by one");
+    press(cx, "g b");
+    assert_eq!(selected(cx), Some(1));
+}
+
+/// With motion a thread's messages slide where the keys lead, and follow
+/// the newest from the end of the slide on (D1040).
+#[gpui::test]
+fn a_threads_messages_are_slid_to(cx: &mut TestAppContext) {
+    let (handle, _heard, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    cx.simulate_resize(gpui::size(px(1200.), px(420.)));
+    let panel = open_thread_panel(&workspace, cx, 7);
+    let rows = ThreadEvent::Timeline {
+        room: RoomKey(1),
+        thread: ThreadKey(7),
+        diffs: vec![VectorDiff::Reset {
+            values: (1..=300).map(|k| message_row(k, false)).collect(),
+        }],
+    };
+    thread_event(&workspace, cx, rows);
+    let mac = crate::keymap::host_os() == gpui::OperatingSystem::Mac;
+    let up = if mac { "ctrl-alt-up" } else { "ctrl-up" };
+    workspace.update_in(cx, Workspace::focus_composer);
+    cx.run_until_parked();
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    let at_tail = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |ws, _| ws.threads.at_tail(panel.raw()))
+    };
+    let press = |cx: &mut VisualTestContext, key: &str| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        let on_its_way = !at_tail(cx);
+        (on_its_way, super::smooth::frames(&workspace, cx))
+    };
+    let slid: usize = (0..20).map(|_| press(cx, up).1).sum();
+    assert!(slid > 5, "the keys left the view: {slid}");
+    assert!(!at_tail(cx));
+    // From the composer the key leads to the newest message (D863).
+    workspace.update_in(cx, Workspace::focus_composer);
+    let (on_its_way, slid) = press(cx, up);
+    assert!(on_its_way && slid > 5, "{slid}");
+    assert!(at_tail(cx));
+}
+
+/// In the `vim` preset a thread's composer is the last lines of its
+/// messages, as a room's (D566): `k` leads out over its first line, and the
+/// next row after the newest is the composer, in Normal.
+#[gpui::test]
+fn a_threads_composer_is_its_last_lines(cx: &mut TestAppContext) {
+    let (handle, _heard, _replies) = Recording::start(false, false);
+    let (workspace, cx) = super::workspace_in(cx, vec![handle], KeymapPreset::Vim);
+    let panel = open_thread_panel(&workspace, cx, 7);
+    let rows = ThreadEvent::Timeline {
+        room: RoomKey(1),
+        thread: ThreadKey(7),
+        diffs: vec![VectorDiff::Reset {
+            values: (1..=5).map(|k| message_row(k, false)).collect(),
+        }],
+    };
+    thread_event(&workspace, cx, rows);
+    workspace.update_in(cx, Workspace::focus_composer);
+    cx.run_until_parked();
+    let state = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let ws = workspace.read(cx);
+            let composer = ws.thread_composer(panel).expect("a composer");
+            let writes = composer.read(cx).focus_handle(cx).is_focused(window);
+            let row = ws.threads.selected_row(panel.raw()).map(|row| row.0);
+            (writes, row)
+        })
+    };
+    let next = |cx: &mut VisualTestContext| {
+        workspace
+            .update_in(cx, |ws, window, cx| {
+                ws.host_request(HostRequest::SelectNextThread, panel.raw(), window, cx)
+            })
+            .expect("the move is taken");
+        cx.run_until_parked();
+    };
+    cx.simulate_input("one");
+    cx.simulate_keystrokes("escape 2 k");
+    cx.run_until_parked();
+    assert_eq!(state(cx), (false, Some(4)));
+    next(cx);
+    assert_eq!(state(cx), (false, Some(5)));
+    next(cx);
+    assert_eq!(state(cx), (true, Some(5)));
+    cx.simulate_input("x");
+    let draft = cx.update(|_, cx| {
+        let composer = workspace.read(cx).thread_composer(panel);
+        composer.expect("a composer").read(cx).value().to_string()
+    });
+    assert_eq!(draft, "on", "a letter is a command");
 }
 
 /// A thread panel draws its rows through a list that follows its thread's
@@ -1233,8 +1453,11 @@ fn a_click_opens_a_listed_thread_and_its_label_names_no_user_id(cx: &mut TestApp
     let mut nameless = entry(3, 0);
     nameless.root.name = "@carol:example.org".to_owned();
     nameless.root.id = None;
-    assert!(entry_label(&entry(1, 0), false).starts_with("Carol: root 1, 1 reply"));
-    let label = entry_label(&nameless, false);
+    assert!(
+        entry_label(&entry(1, 0), RoomMentions::Mention, false)
+            .starts_with("Carol: root 1, 1 reply")
+    );
+    let label = entry_label(&nameless, RoomMentions::Mention, false);
     assert!(!label.contains('@') && !label.contains("example.org"));
     let list = |threads: Vec<ThreadEntry>| ThreadEvent::List {
         room: RoomKey(1),

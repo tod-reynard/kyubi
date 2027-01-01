@@ -32,7 +32,9 @@ use futures_util::{Stream, StreamExt as _};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
 use kyubi_core::message_search::{EditSeen, standing_edit};
-use kyubi_core::replied::{Answer, Found, Input, QuoteShown, Quoted, Replied, Stage, quote_shown};
+use kyubi_core::replied::{
+    Answer, Found, Input, QuoteShown, Quoted, Replied, ReplyBell, Stage, quote_shown, reply_bell,
+};
 use kyubi_core::send_queue::switch_due;
 use kyubi_core::sync_restart::restart_due;
 use matrix_sdk::config::RequestConfig;
@@ -51,23 +53,30 @@ use matrix_sdk::ruma::events::room::message::{
     RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::{
     AnyMessageLikeEventContent, AnySyncMessageLikeEvent, AnySyncTimelineEvent,
 };
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
-use matrix_sdk::{Client, Room};
+use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_base::check_validity_of_replacement_events;
 use matrix_sdk_ui::timeline::{EmbeddedEvent, MsgLikeContent, MsgLikeKind, TimelineItemContent};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::task::JoinSet;
 use tokio::time::Sleep;
+use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, StateCell, next_change};
-use super::readers::person_in;
+use super::history_share::{ImportedKeys, keys_received};
+use super::notify::html_body;
+use super::one_line::{Lines, OneLine, Run, one_line};
+use super::readers::{MemberChanges, Members, next_members, person_in};
 use super::rows::{
     self, Keys, Person, PoolEntry, PoolMark, ReplyPreview, RoomKey, RowKey, SPOILER_TEXT,
     may_hold_spoiler, quoted_text,
 };
+use crate::fault;
 use crate::key_pool::{self, PooledContent, Seat, item_own};
 use crate::log_events;
 
@@ -84,6 +93,8 @@ const SETTLE: Duration = Duration::from_millis(300);
 pub enum QuoteText {
     /// Its text; for a poll the question, for a sticker its description.
     Said(String),
+    /// Its formatted text on one line (D696).
+    Line(Arc<[Run]>),
     /// A location was shared.
     Location,
     /// A sticker without a description.
@@ -97,6 +108,7 @@ impl std::fmt::Debug for QuoteText {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Said(_) => "Said(..)",
+            Self::Line(_) => "Line(..)",
             Self::Location => "Location",
             Self::Sticker => "Sticker",
             Self::Wordless => "Wordless",
@@ -114,25 +126,50 @@ impl QuoteText {
         }
     }
 
-    /// What a message says; one that may hold a spoiler says that alone
-    /// ([`quoted_text`]).
-    fn of_message(message: &MessageType) -> Self {
-        match message {
-            MessageType::Location(_) => Self::Location,
-            message => Self::said(quoted_text(message), Self::Wordless),
+    /// What a message says whose formatted body comes to `line`: that, or
+    /// `body` where it has nothing to draw, as the message itself does.
+    fn of_line(line: Option<OneLine>, body: impl FnOnce() -> String) -> Self {
+        match line {
+            Some(OneLine::Runs(runs)) => Self::Line(runs),
+            // The plain body would show what the line leaves out.
+            Some(OneLine::LeftOut) => Self::Wordless,
+            Some(OneLine::Body) | None => Self::said(body(), Self::Wordless),
         }
     }
 
+    /// What a message says. Its custom emoji are asked for as the message's
+    /// own are.
+    pub(super) fn of_message(keys: &Keys, message: &MessageType) -> Self {
+        match message {
+            MessageType::Location(_) => Self::Location,
+            message => {
+                let line = html_body(message).map(|html| {
+                    let lines = &keys.quotes().lines;
+                    lines.line(&html, |address| rows::picture(keys, address))
+                });
+                Self::of_line(line, || quoted_text(message))
+            }
+        }
+    }
+
+    /// What a sticker says.
+    pub(super) fn of_sticker(sticker: &StickerEventContent) -> Self {
+        Self::said(sticker.body.clone(), Self::Sticker)
+    }
+
+    /// What a poll says, given as the JSON of its event: its question.
+    pub(super) fn of_poll(keys: &Keys, json: &str) -> Self {
+        serde_json::from_str(json).map_or(Self::Wordless, |event| Self::of_event(keys, &event))
+    }
+
     /// What a loaded item says.
-    fn of_item(content: &TimelineItemContent) -> Self {
+    fn of_item(keys: &Keys, content: &TimelineItemContent) -> Self {
         let TimelineItemContent::MsgLike(MsgLikeContent { kind, .. }) = content else {
             return Self::Wordless;
         };
         match kind {
-            MsgLikeKind::Message(message) => Self::of_message(message.msgtype()),
-            MsgLikeKind::Sticker(sticker) => {
-                Self::said(sticker.content().body.clone(), Self::Sticker)
-            }
+            MsgLikeKind::Message(message) => Self::of_message(keys, message.msgtype()),
+            MsgLikeKind::Sticker(sticker) => Self::of_sticker(sticker.content()),
             MsgLikeKind::Poll(poll) => Self::said(poll.results().question, Self::Wordless),
             MsgLikeKind::LiveLocation(_) => Self::Location,
             MsgLikeKind::Redacted | MsgLikeKind::UnableToDecrypt(_) | MsgLikeKind::Other(_) => {
@@ -142,28 +179,30 @@ impl QuoteText {
     }
 
     /// What `event` says. A message that is an edit says its new text.
-    fn of_event(event: &AnySyncTimelineEvent) -> Self {
+    fn of_event(keys: &Keys, event: &AnySyncTimelineEvent) -> Self {
         let AnySyncTimelineEvent::MessageLike(event) = event else {
             return Self::Wordless;
         };
         if let AnySyncMessageLikeEvent::Sticker(sticker) = event {
-            return sticker.as_original().map_or(Self::Wordless, |sticker| {
-                Self::said(sticker.content.body.clone(), Self::Sticker)
-            });
+            return sticker
+                .as_original()
+                .map_or(Self::Wordless, |sticker| Self::of_sticker(&sticker.content));
         }
         match event.original_content() {
             Some(AnyMessageLikeEventContent::RoomMessage(message)) => match &message.relates_to {
-                Some(Relation::Replacement(edit)) => Self::of_message(&edit.new_content.msgtype),
+                Some(Relation::Replacement(edit)) => {
+                    Self::of_message(keys, &edit.new_content.msgtype)
+                }
                 // A reply from an older client begins with a quotation of
                 // the message it answers.
-                Some(Relation::Reply(_)) => match Self::of_message(&message.msgtype) {
+                Some(Relation::Reply(_)) => match Self::of_message(keys, &message.msgtype) {
                     Self::Said(text) => Self::said(
                         remove_plain_reply_fallback(&text).to_owned(),
                         Self::Wordless,
                     ),
                     other => other,
                 },
-                _ => Self::of_message(&message.msgtype),
+                _ => Self::of_message(keys, &message.msgtype),
             },
             Some(AnyMessageLikeEventContent::UnstablePollStart(poll)) => {
                 let question = match &poll {
@@ -179,17 +218,21 @@ impl QuoteText {
         }
     }
 
-    /// What another account's keys read of a message. No quote can reveal a
-    /// spoiler, so one that may hold any says that alone, as
-    /// [`quoted_text`] has it.
+    /// What another account's keys read of a message. Its row shows no
+    /// custom emoji's picture, and neither does its quote.
     fn of_pooled(content: &PooledContent) -> Self {
         match content {
-            PooledContent::Message { html, .. }
-                if html.as_deref().is_some_and(may_hold_spoiler) =>
-            {
-                Self::Said(SPOILER_TEXT.to_owned())
+            PooledContent::Message { body, html, .. } => {
+                let html = html.as_deref();
+                let plain = || {
+                    if html.is_some_and(may_hold_spoiler) {
+                        SPOILER_TEXT.to_owned()
+                    } else {
+                        body.clone()
+                    }
+                };
+                Self::of_line(html.map(|html| one_line(html, |_| None)), plain)
             }
-            PooledContent::Message { body, .. } => Self::said(body.clone(), Self::Wordless),
             PooledContent::Dispatched { text, .. } => {
                 let plain = text.text.iter().find(|(plain, _)| *plain);
                 let said = plain
@@ -242,6 +285,8 @@ pub struct DraftQuote {
     pub row: RowKey,
     /// What the composer shows of it.
     pub preview: Arc<ReplyPreview>,
+    /// Whether the account itself sent it, once it is known who did.
+    pub own: Option<bool>,
 }
 
 /// An edit of a message.
@@ -334,18 +379,40 @@ fn is_sealed(event: &Raw<AnySyncTimelineEvent>) -> bool {
 struct Related {
     event: Raw<AnySyncTimelineEvent>,
     encryption: Option<Arc<EncryptionInfo>>,
+    /// What it says, read before the quotes are locked: a stranger's HTML
+    /// can take a while.
+    says: Option<Says>,
+}
+
+/// What an event says that may be an edit.
+struct Says {
+    event: OwnedEventId,
+    time: u64,
+    text: QuoteText,
+}
+
+impl Says {
+    fn read(keys: &Keys, event: &Raw<AnySyncTimelineEvent>) -> Option<Self> {
+        let event = event.deserialize().ok()?;
+        Some(Self {
+            event: event.event_id().to_owned(),
+            time: u64::from(event.origin_server_ts().0),
+            text: QuoteText::of_event(keys, &event),
+        })
+    }
 }
 
 impl Related {
-    fn of(event: &TimelineEvent) -> Self {
+    fn of(keys: &Keys, event: &TimelineEvent) -> Self {
         Self {
+            says: Says::read(keys, event.raw()),
             event: event.raw().clone(),
             encryption: event.encryption_info().cloned(),
         }
     }
 
     /// The edit of `message` the homeserver sent along with it.
-    fn bundled(message: &TimelineEvent) -> Option<Self> {
+    fn bundled(keys: &Keys, message: &TimelineEvent) -> Option<Self> {
         #[derive(serde::Deserialize)]
         struct Unsigned {
             #[serde(rename = "m.relations")]
@@ -363,8 +430,10 @@ impl Related {
             .and_then(|map| map.get(&UnsignedEventLocation::RelationsReplace))
             .and_then(|result| result.encryption_info())
             .cloned();
+        let event = unsigned.relations?.replace?;
         Some(Self {
-            event: unsigned.relations?.replace?,
+            says: Says::read(keys, &event),
+            event,
             encryption,
         })
     }
@@ -379,11 +448,11 @@ impl Related {
             self.encryption.as_deref(),
         )
         .ok()?;
-        let event = self.event.deserialize().ok()?;
+        let says = self.says.as_ref()?;
         Some(Edit {
-            event: event.event_id().to_owned(),
-            time: u64::from(event.origin_server_ts().0),
-            text: QuoteText::of_event(&event),
+            event: says.event.clone(),
+            time: says.time,
+            text: says.text.clone(),
         })
     }
 }
@@ -422,6 +491,9 @@ fn found(event: &TimelineEvent) -> Found {
 enum Note {
     /// Look for a message on the device.
     Look(u64),
+    /// A message that only links named is needed now: the key pool is told how
+    /// it stands.
+    Needed(u64),
     /// The UI's command.
     Asked(QuoteCommand),
     /// The account came back online.
@@ -430,6 +502,10 @@ enum Note {
     Deleted(OwnedRoomId, OwnedEventId),
     /// A sync brought an edit of an event.
     Edited(OwnedRoomId, OwnedEventId),
+    /// Look for the name and the avatar of the person a message is from.
+    Name(RoomKey, OwnedUserId),
+    /// Members of a room may have others now.
+    Members(RoomKey, Members),
 }
 
 /// One message.
@@ -440,10 +516,18 @@ struct Held {
     row: RowKey,
     replied: Replied,
     holds: Option<Holds>,
-    /// Whether a draft answers it, whose composer hears of each change.
-    drafted: bool,
+    /// Whether a draft answers it or a link's tooltip shows it, so that the
+    /// window hears of each change.
+    heard: bool,
     /// Whether the key pool was told that it is undecryptable.
     reported: bool,
+    /// Whether a reply or a draft answers it.
+    answered: bool,
+    /// Whether a link that the homeserver may be asked for names it (D713).
+    /// A message that neither this nor `answered` holds for is no undecryptable
+    /// row of the account's: its key is asked for nowhere, since that would
+    /// tell which message the link names.
+    asked_by_link: bool,
     /// What of it was deleted: the message, or edits of it. A copy from
     /// before, as an answer on its way or one that a later key decrypts,
     /// does not bring it back.
@@ -451,6 +535,11 @@ struct Held {
 }
 
 impl Held {
+    /// Whether its key may be asked for as that of a row is.
+    fn needed(&self) -> bool {
+        self.answered || self.asked_by_link
+    }
+
     fn new(room: RoomKey, event: OwnedEventId, row: RowKey) -> Self {
         Self {
             room,
@@ -458,8 +547,10 @@ impl Held {
             row,
             replied: Replied::looking(),
             holds: None,
-            drafted: false,
+            heard: false,
             reported: false,
+            answered: false,
+            asked_by_link: false,
             gone: HashSet::new(),
         }
     }
@@ -473,6 +564,12 @@ struct Inner {
     held: Vec<Held>,
     ignored: HashSet<OwnedUserId>,
     seat: Option<Seat>,
+    /// The senders of the messages that replies answer, as the store has
+    /// them. The SDK fills a loaded message in once, with what it knew of
+    /// its sender then, and never again (matrix-sdk-ui 0.20.1,
+    /// `update_missing_sender_profiles`), so a quote would keep a user ID
+    /// or an old name for good (B708).
+    people: HashMap<(RoomKey, OwnedUserId), Person>,
 }
 
 impl Inner {
@@ -495,6 +592,9 @@ impl Inner {
 #[derive(Clone)]
 pub struct Quotes {
     inner: Arc<Mutex<Inner>>,
+    /// The lines the account's messages come to, apart from the rest: HTML is
+    /// parsed with nothing locked.
+    lines: Arc<Lines>,
     /// Says in which room a quote changed.
     changed: broadcast::Sender<OwnedRoomId>,
     notes: mpsc::UnboundedSender<Note>,
@@ -514,6 +614,7 @@ impl Default for Quotes {
         let (notes, unheard) = mpsc::unbounded_channel();
         Self {
             inner: Arc::default(),
+            lines: Arc::default(),
             changed: broadcast::channel(64).0,
             notes,
             unheard: Arc::new(Mutex::new(Some(unheard))),
@@ -534,7 +635,9 @@ impl Quotes {
         let (numbers, held) = {
             let inner = self.lock();
             let again = |held: &Held| Held {
-                drafted: held.drafted,
+                heard: held.heard,
+                answered: held.answered,
+                asked_by_link: held.asked_by_link,
                 gone: held.gone.clone(),
                 ..Held::new(held.room, held.event.clone(), held.row)
             };
@@ -598,9 +701,45 @@ impl Quotes {
         number
     }
 
+    /// `user` of `room`, who sent a message that is answered: as the
+    /// account's runner found them last, and until it has, as `person`.
+    fn named(&self, room: RoomKey, user: &UserId, person: Person) -> Person {
+        let place = (room, user.to_owned());
+        let mut inner = self.lock();
+        if let Some(person) = inner.people.get(&place) {
+            return person.clone();
+        }
+        inner.people.insert(place, person.clone());
+        drop(inner);
+        self.note(Note::Name(room, user.to_owned()));
+        person
+    }
+
     /// The quote of the message `event` of `room` that a row answers and
     /// its timeline has not loaded.
     pub(super) fn preview(&self, keys: &Keys, room: RoomKey, event: &EventId) -> ReplyPreview {
+        self.need(self.number(keys, room, event), |held| &mut held.answered);
+        self.shown(keys, room, event)
+    }
+
+    /// Notes with `by` that a reply, a draft or a link needs `number`.
+    fn need(&self, number: u64, by: impl FnOnce(&mut Held) -> &mut bool) {
+        let first = {
+            let mut inner = self.lock();
+            let Some(held) = inner.get_mut(number) else {
+                return;
+            };
+            let needed = held.needed();
+            *by(held) = true;
+            !needed
+        };
+        if first {
+            self.note(Note::Needed(number));
+        }
+    }
+
+    /// The message `event` of `room` as a quote shows it.
+    fn shown(&self, keys: &Keys, room: RoomKey, event: &EventId) -> ReplyPreview {
         let number = self.number(keys, room, event);
         let seat = self.lock().seat.clone();
         let pool = seat.and_then(|seat| seat.entry(event));
@@ -609,14 +748,14 @@ impl Quotes {
             return ReplyPreview::default();
         };
         let stage = held.replied.stage();
-        let sender = held.holds.as_ref().map(|holds| Sender {
-            user: &holds.sender,
-            person: holds.person.clone(),
-        });
+        let holds = held.holds.as_ref();
+        let sender = holds.map(|holds| (holds.sender.clone(), holds.person.clone()));
+        let text = holds.map(|holds| holds.says().clone());
         let ignored = sender
             .as_ref()
-            .is_some_and(|sender| inner.ignored.contains(sender.user));
-        let text = held.holds.as_ref().map(|holds| holds.says().clone());
+            .is_some_and(|(user, _)| inner.ignored.contains(user));
+        drop(inner);
+        let sender = sender.map(|(user, person)| self.named(room, &user, person));
         ReplyPreview {
             quoted: Some(Quoted { number, stage }),
             ..show(stage, ignored, pool, sender, text)
@@ -627,6 +766,7 @@ impl Quotes {
     pub(super) fn loaded(
         &self,
         keys: &Keys,
+        room: RoomKey,
         event: &EventId,
         loaded: &EmbeddedEvent,
     ) -> ReplyPreview {
@@ -644,12 +784,12 @@ impl Quotes {
         let pool = seat
             .filter(|_| stage == Stage::Undecryptable)
             .and_then(|seat| seat.entry(event));
-        let sender = Sender {
-            user: &loaded.sender,
-            person: rows::person_of(keys, &loaded.sender, &loaded.sender_profile),
-        };
-        let text = QuoteText::of_item(&loaded.content);
-        show(stage, ignored, pool, Some(sender), Some(text))
+        let person = rows::person_of(keys, &loaded.sender, &loaded.sender_profile);
+        let sender = self.named(room, &loaded.sender, person);
+        // Nothing is read of a message whose words are not shown.
+        let text = (stage == Stage::Readable && !ignored)
+            .then(|| QuoteText::of_item(keys, &loaded.content));
+        show(stage, ignored, pool, Some(sender), text)
     }
 
     /// The message a stored draft answers, whose composer hears of each
@@ -662,18 +802,43 @@ impl Quotes {
         event: &EventId,
     ) -> Option<DraftQuote> {
         keys.room_id(room)?;
-        let number = self.preview(keys, room, event).quoted?.number;
-        let row = {
-            let mut inner = self.lock();
-            let held = inner.get_mut(number)?;
-            held.drafted = true;
-            held.row
-        };
+        let row = self.hear(keys, room, event)?;
         // Read again: a change before the mark was told to no composer.
+        let preview = self.preview(keys, room, event);
+        let sender = preview.sender.and_then(|sender| keys.user_id(sender));
         Some(DraftQuote {
             row,
-            preview: Arc::new(self.preview(keys, room, event)),
+            preview: Arc::new(preview),
+            own: sender.map(|sender| keys.is_own(&sender)),
         })
+    }
+
+    /// The message a link names, for its tooltip, of whose changes the
+    /// window hears from now on as of a draft's (D713). It is looked for on
+    /// the device, and at the homeserver only in a turn the window asks for,
+    /// which it may where the link `asks`. Only then is a key asked for, too.
+    pub(super) fn linked(
+        &self,
+        keys: &Keys,
+        room: RoomKey,
+        event: &EventId,
+        asks: bool,
+    ) -> ReplyPreview {
+        let _row = self.hear(keys, room, event);
+        if asks {
+            let number = self.number(keys, room, event);
+            self.need(number, |held| &mut held.asked_by_link);
+        }
+        self.shown(keys, room, event)
+    }
+
+    /// Has the window hear of each change of `event` of `room`. Its row.
+    fn hear(&self, keys: &Keys, room: RoomKey, event: &EventId) -> Option<RowKey> {
+        let number = self.number(keys, room, event);
+        let mut inner = self.lock();
+        let held = inner.get_mut(number)?;
+        held.heard = true;
+        Some(held.row)
     }
 
     /// The message of `room` that `row` stands for, if it is one of these.
@@ -687,7 +852,7 @@ impl Quotes {
             let message = held.holds.as_ref().map(|holds| holds.message.raw().clone());
             (held.event.clone(), message)
         };
-        let shown = self.preview(keys, room, &event).shown;
+        let shown = self.shown(keys, room, &event).shown;
         Some(Answered { shown, message })
     }
 
@@ -747,6 +912,7 @@ impl Quotes {
         state: StateCell,
         seat: Option<Seat>,
         events: mpsc::UnboundedSender<AccountEvent>,
+        imported: Option<ImportedKeys>,
     ) -> Option<Runner> {
         let notes = self
             .unheard
@@ -761,11 +927,14 @@ impl Quotes {
             state,
             seat,
             events,
+            imported,
             notes,
             request: None,
             touched: HashSet::new(),
             settle: None,
             stale: HashSet::new(),
+            followed: HashSet::new(),
+            follows: JoinSet::new(),
         })
     }
 }
@@ -781,12 +950,13 @@ impl Answered {
     /// `content` as the reply to it, from what is held. It is what
     /// `Room::make_reply_event` makes of a message (matrix-sdk 0.20.1,
     /// `room/reply.rs`), which asks the homeserver for one that the event
-    /// cache lacks. `None` if nothing is held of it.
+    /// cache lacks. `notify` is the bell's choice (D695). `None` if nothing
+    /// is held of it.
     pub(super) fn reply(
         &self,
         own: Option<&UserId>,
         content: RoomMessageEventContentWithoutRelation,
-        mentions: AddMentions,
+        notify: bool,
     ) -> Option<RoomMessageEventContent> {
         let event = self.message.as_ref()?.deserialize().ok()?;
         let AnySyncTimelineEvent::MessageLike(message) = &event else {
@@ -799,20 +969,20 @@ impl Answered {
             Some(encrypted::Relation::Thread(thread)) => Some(thread),
             _ => None,
         };
-        let mentions = if own == Some(event.sender()) {
-            AddMentions::No
-        } else {
-            mentions
-        };
+        let mentions = answer_mentions(own.map(|own| own == event.sender()), notify);
         let to = ReplyMetadata::new(event.event_id(), event.sender(), thread);
         Some(content.make_reply_to(to, ForwardThread::Yes, mentions))
     }
 }
 
-/// Who sent a message.
-struct Sender<'a> {
-    user: &'a UserId,
-    person: Person,
+/// Whether an answer to a message mentions who sent it (D695): the core's
+/// answer (RP-13), which the bell shows too. `own` says whether the account
+/// itself sent the message.
+pub(super) fn answer_mentions(own: Option<bool>, notify: bool) -> AddMentions {
+    match reply_bell(own, notify) {
+        ReplyBell::Notifies => AddMentions::Yes,
+        ReplyBell::Silent | ReplyBell::Hidden => AddMentions::No,
+    }
 }
 
 /// What a quote shows (D691): the core's answer (RP-9), with what the shell
@@ -821,7 +991,7 @@ fn show(
     stage: Stage,
     ignored: bool,
     pool: Option<PoolEntry>,
-    sender: Option<Sender<'_>>,
+    sender: Option<Person>,
     text: Option<QuoteText>,
 ) -> ReplyPreview {
     let own = item_own(
@@ -848,7 +1018,7 @@ fn show(
         shown,
         QuoteShown::Own | QuoteShown::Pooled | QuoteShown::Undecryptable
     );
-    let person = sender.filter(|_| named).map(|sender| sender.person);
+    let person = sender.filter(|_| named);
     ReplyPreview {
         quoted: None,
         shown,
@@ -882,22 +1052,31 @@ struct Request {
 /// compare them (matrix-sdk 0.20.1, `room/mod.rs`).
 async fn fetch(room: Option<Room>, event: OwnedEventId) -> Fetched {
     let Some(room) = room else {
+        fault::failed_by("quote_fetch", "unknown_room");
         return Fetched::Failed;
     };
     let once = RequestConfig::new().disable_retry().timeout(ANSWER_WAITS);
     let Ok(answer) = tokio::time::timeout(ANSWER_WAITS, room.event(&event, Some(once))).await
     else {
+        fault::failed_by("quote_fetch", "timeout");
         return Fetched::Failed;
     };
     match answer {
         Ok(found) if found.event_id() == Some(&*event) && found.sender().is_some() => {
             Fetched::Event(Box::new(found))
         }
-        Ok(_) => Fetched::Failed,
-        Err(error) => match error.client_api_error_kind() {
-            Some(ErrorKind::NotFound | ErrorKind::Forbidden) => Fetched::Refused,
-            _ => Fetched::Failed,
-        },
+        Ok(_) => {
+            fault::failed_by("quote_fetch", "another_event");
+            Fetched::Failed
+        }
+        Err(error) => {
+            if let Some(ErrorKind::NotFound | ErrorKind::Forbidden) = error.client_api_error_kind()
+            {
+                return Fetched::Refused;
+            }
+            fault::failed("quote_fetch", &error);
+            Fetched::Failed
+        }
     }
 }
 
@@ -910,6 +1089,8 @@ pub(super) struct Runner {
     state: StateCell,
     seat: Option<Seat>,
     events: mpsc::UnboundedSender<AccountEvent>,
+    /// The keys of approved bundles, which the SDK's stream doesn't have.
+    imported: Option<ImportedKeys>,
     notes: mpsc::UnboundedReceiver<Note>,
     request: Option<Request>,
     /// The rooms whose messages on this device changed since they were
@@ -921,28 +1102,21 @@ pub(super) struct Runner {
     /// had a deletion that came at the same time, or edited, and the store
     /// may not have the edit yet.
     stale: HashSet<u64>,
+    /// The rooms whose changes of members are listened to, for the senders
+    /// of the messages answered there. The tasks end with this.
+    followed: HashSet<RoomKey>,
+    follows: JoinSet<()>,
 }
 
 /// The keys that came: the rooms' sessions they are for, or `None` when some
 /// were missed.
-type KeysCame = Option<Vec<(OwnedRoomId, String)>>;
+type KeysCame = super::history_share::KeysReceived;
 
 impl Runner {
     pub(super) async fn run(mut self) {
         let cache = self.client.event_cache();
         let mut updates = cache.map(EventCache::subscribe_to_room_generic_updates);
-        let encryption = self.client.encryption();
-        let mut keys = encryption
-            .room_keys_received_stream()
-            .await
-            .map(|stream| {
-                stream.map(|batch| -> KeysCame {
-                    let infos = batch.ok()?;
-                    let sessions = infos.into_iter();
-                    Some(sessions.map(|key| (key.room_id, key.session_id)).collect())
-                })
-            })
-            .map(Box::pin);
+        let mut keys = keys_received(&self.client, self.imported.as_ref()).await;
         let mut ignored = Some(self.client.subscribe_to_ignore_user_list_changes());
         self.ignore(
             ignored
@@ -997,6 +1171,12 @@ impl Runner {
     async fn take(&mut self, note: Note) {
         match note {
             Note::Look(quote) => self.look(quote).await,
+            Note::Needed(quote) => {
+                let reported = self.quotes.lock().get(quote).is_none_or(|h| h.reported);
+                if !reported {
+                    self.report(quote);
+                }
+            }
             Note::Asked(QuoteCommand::Turn { quote, done }) => {
                 if switch_due(self.state.get()) {
                     let busy = self.request.is_some();
@@ -1012,6 +1192,22 @@ impl Runner {
                 }
             }
             Note::Online => self.step_all(|_| Some(Input::Online)),
+            Note::Name(room, user) => {
+                // First, so that no change falls between.
+                self.follow(room);
+                self.name(room, vec![user]).await;
+            }
+            Note::Members(room, members) => {
+                let mut users: Vec<OwnedUserId> = {
+                    let inner = self.quotes.lock();
+                    let of_room = inner.people.keys().filter(|(of, _)| *of == room);
+                    of_room.map(|(_, user)| user.clone()).collect()
+                };
+                if let Members::Some(changed) = members {
+                    users.retain(|user| changed.contains(user));
+                }
+                self.name(room, users).await;
+            }
             Note::Deleted(room, event) => self.deleted(&room, &event),
             Note::Edited(room, event) => {
                 let place = (self.keys.room(&room), event);
@@ -1024,6 +1220,54 @@ impl Runner {
                     self.stale.insert(quote);
                 }
             }
+        }
+    }
+
+    /// Listens to the changes of `room`'s members from now on.
+    fn follow(&mut self, room: RoomKey) {
+        let sdk_room = self.keys.room_id(room);
+        let sdk_room = sdk_room.and_then(|id| self.client.get_room(&id));
+        let Some(sdk_room) = sdk_room.filter(|_| self.followed.insert(room)) else {
+            return;
+        };
+        let mut members = Some(MemberChanges::of(&sdk_room));
+        let quotes = self.quotes.notes.downgrade();
+        let follow = async move {
+            while let Some(changed) = next_members(&mut members).await {
+                let Some(quotes) = quotes.upgrade() else {
+                    return;
+                };
+                if quotes.send(Note::Members(room, changed)).is_err() {
+                    return;
+                }
+            }
+        };
+        self.follows.spawn(follow.in_current_span());
+    }
+
+    /// Reads the names and avatars of `users` in `room` from the store. One
+    /// that it does not have stays as they are drawn.
+    async fn name(&mut self, room: RoomKey, users: Vec<OwnedUserId>) {
+        let sdk_room = self.keys.room_id(room);
+        let Some(sdk_room) = sdk_room.and_then(|id| self.client.get_room(&id)) else {
+            return;
+        };
+        let mut changed = false;
+        for user in users {
+            let Ok(Some(member)) = sdk_room.get_member_no_sync(&user).await else {
+                continue;
+            };
+            let name = member.display_name().map(ToOwned::to_owned);
+            let person = Person::new(&self.keys, &user, name, member.avatar_url());
+            let mut inner = self.quotes.lock();
+            let before = inner.people.insert((room, user), person.clone());
+            changed |= before != Some(person);
+        }
+        if changed {
+            // A composer names whom its draft answers, and a tooltip whom a link names.
+            let of_room = |held: &Held| held.room == room && held.heard;
+            let heard = self.quotes.lock().held.iter().any(of_room);
+            self.say(room, heard);
         }
     }
 
@@ -1043,15 +1287,17 @@ impl Runner {
         let before = held.replied.stage();
         let turns = matches!(input, Input::Turn { .. });
         let asks = held.replied.step(input);
-        let (room, event) = (held.room, held.event.clone());
+        let (room, event, answered) = (held.room, held.event.clone(), held.answered);
         let changed = held.replied.stage() != before;
         drop(inner);
         if asks {
-            tracing::info!(name: log_events::ACCOUNT_QUOTE_ASKED, by);
+            tracing::debug!(name: log_events::ACCOUNT_QUOTE_ASKED, by);
             let sdk_room = self
                 .keys
                 .room_id(room)
-                .and_then(|id| self.client.get_room(&id));
+                .and_then(|id| self.client.get_room(&id))
+                // The account may have left the room since the link was read.
+                .filter(|room| answered || room.state() == RoomState::Joined);
             self.request = Some(Request {
                 quote,
                 done,
@@ -1092,7 +1338,11 @@ impl Runner {
                 }
             }
         };
-        tracing::info!(name: log_events::ACCOUNT_QUOTE_ANSWERED, answer);
+        log_events::ended!(
+            answer != "failed", debug | warn,
+            name: log_events::ACCOUNT_QUOTE_ANSWERED,
+            answer
+        );
         self.found(quote, input, read);
         // A key that came while the request was out was for no message that
         // was held then.
@@ -1151,8 +1401,12 @@ impl Runner {
         let room = self.client.get_room(&self.keys.room_id(room)?)?;
         let (stored, edits) = stored(&self.client, room.room_id(), &event).await;
         let message = answer.or(stored);
-        let mut related: Vec<Related> = edits.iter().map(Related::of).collect();
-        related.extend(message.as_ref().and_then(Related::bundled));
+        let mut related: Vec<Related> = edits
+            .iter()
+            .map(|edit| Related::of(&self.keys, edit))
+            .collect();
+        let bundled = message.as_ref();
+        related.extend(bundled.and_then(|event| Related::bundled(&self.keys, event)));
         let message = match message {
             Some(event) => {
                 let sender = event.sender()?;
@@ -1168,6 +1422,16 @@ impl Runner {
     /// as the stage that follows allows. Whether the stage or the text
     /// changed.
     fn found(&self, quote: u64, input: Input, read: Option<Read>) -> bool {
+        // Read before the lock, which every row with a quote waits for.
+        let says = read
+            .as_ref()
+            .and_then(|read| read.message.as_ref())
+            .map(|(event, _)| {
+                let event = event.raw().deserialize();
+                event.map_or(QuoteText::Wordless, |event| {
+                    QuoteText::of_event(&self.keys, &event)
+                })
+            });
         let mut inner = self.quotes.lock();
         let Some(held) = inner.get_mut(quote) else {
             return false;
@@ -1193,10 +1457,7 @@ impl Runner {
                 )
                 && let Some(sender) = event.sender()
             {
-                let text = event
-                    .raw()
-                    .deserialize()
-                    .map_or(QuoteText::Wordless, |event| QuoteText::of_event(&event));
+                let text = says.unwrap_or(QuoteText::Wordless);
                 let before = held.holds.take();
                 // An undecryptable one is read again and again.
                 changed |= before.as_ref().is_none_or(|holds| {
@@ -1253,7 +1514,7 @@ impl Runner {
             if let Some(event) = key_pool::read_quoted(&room, &edit).await
                 && found(&event) == Found::Readable
             {
-                related.push(Related::of(&event));
+                related.push(Related::of(&self.keys, &event));
             }
         }
         if !related.is_empty() {
@@ -1413,6 +1674,9 @@ impl Runner {
         };
         match (&held.holds, held.replied.stage()) {
             (Some(holds), Stage::Undecryptable) => {
+                if !held.needed() {
+                    return;
+                }
                 seat.report_undecryptable(&room, &holds.message);
                 held.reported = true;
             }
@@ -1447,28 +1711,28 @@ impl Runner {
     fn tell(&self, quote: u64) {
         let inner = self.quotes.lock();
         let Some(held) = inner.get(quote) else { return };
-        let (room, drafted) = (held.room, held.drafted);
+        let (room, heard) = (held.room, held.heard);
         drop(inner);
-        self.say(room, drafted);
+        self.say(room, heard);
     }
 
     /// Says that the messages `which` names changed, once a room.
     fn tell_all(&self, which: impl Fn(&Held) -> bool) {
         let mut rooms: HashMap<RoomKey, bool> = HashMap::new();
         for held in self.quotes.lock().held.iter().filter(|held| which(held)) {
-            *rooms.entry(held.room).or_default() |= held.drafted;
+            *rooms.entry(held.room).or_default() |= held.heard;
         }
-        for (room, drafted) in rooms {
-            self.say(room, drafted);
+        for (room, heard) in rooms {
+            self.say(room, heard);
         }
     }
 
-    fn say(&self, room: RoomKey, drafted: bool) {
+    fn say(&self, room: RoomKey, heard: bool) {
         if let Some(id) = self.keys.room_id(room) {
             // Nobody listens while no list is open.
             let _heard = self.quotes.changed.send(id);
         }
-        if drafted {
+        if heard {
             let _sent = self.events.send(AccountEvent::Quotes { room });
         }
     }
@@ -1562,6 +1826,26 @@ mod tests {
     use matrix_sdk::ruma::{event_id, room_id};
 
     use super::*;
+    use crate::account::rows::SentAs;
+
+    /// A message that another account's keys read shows its formatting and
+    /// not the pictures of its emoji: this account would ask its homeserver
+    /// for them, which it can't know of (D46).
+    #[test]
+    fn a_pooled_message_asks_for_no_picture() {
+        let html = r#"<b>hi</b> <img data-mx-emoticon src="mxc://hs.test/a" alt=":wave:">"#;
+        let content = PooledContent::Message {
+            body: "**hi** :wave:".to_owned(),
+            sent_as: SentAs::Text,
+            html: Some(html.into()),
+        };
+        let QuoteText::Line(runs) = QuoteText::of_pooled(&content) else {
+            panic!("not formatted");
+        };
+        let said: Vec<&str> = runs.iter().map(|run| &*run.text).collect();
+        assert_eq!(said, ["hi", " :wave:"]);
+        assert!(runs.iter().all(|run| run.picture.is_none()));
+    }
 
     /// D541: an account that starts again in place has a runner of its own
     /// for the messages the window and a draft still name, and looks for

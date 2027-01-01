@@ -17,52 +17,86 @@ mod account_state;
 mod actor_timelines;
 #[path = "../adding.rs"]
 mod adding;
+#[path = "../app_links.rs"]
+mod app_links;
+#[path = "../arrivals.rs"]
+mod arrivals;
 #[path = "../attachments.rs"]
 mod attachments;
 #[path = "../avatars.rs"]
 mod avatars;
 #[path = "../backup_refetch.rs"]
 mod backup_refetch;
+#[path = "../bot_buttons.rs"]
+mod bot_buttons;
+#[path = "../bots.rs"]
+mod bots;
 #[path = "../broadcast.rs"]
 mod broadcast;
 #[path = "../broadcast_queue.rs"]
 mod broadcast_queue;
+#[path = "../changes.rs"]
+mod changes;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
 #[path = "../custom_reactions.rs"]
 mod custom_reactions;
 #[path = "../databases.rs"]
 mod databases;
+#[path = "../deleting.rs"]
+mod deleting;
+#[path = "../device_block.rs"]
+mod device_block;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
 #[path = "../downloads.rs"]
 mod downloads;
+#[path = "../drawing_rules.rs"]
+mod drawing_rules;
 #[path = "../edit_account.rs"]
 mod edit_account;
+#[path = "../encrypted_state.rs"]
+mod encrypted_state;
 #[path = "../event_panel.rs"]
 mod event_panel;
+#[path = "../exposure.rs"]
+mod exposure;
 #[path = "../exposure_properties.rs"]
 mod exposure_properties;
 #[path = "../facts.rs"]
 mod facts;
+#[path = "../fetching.rs"]
+mod fetching;
 #[path = "../file_facts.rs"]
 mod file_facts;
+#[path = "../file_replies.rs"]
+mod file_replies;
 #[path = "../filter.rs"]
 mod filter;
 #[path = "../focused.rs"]
 mod focused;
 #[path = "../held_by.rs"]
 mod held_by;
+#[path = "../identity_reset_props.rs"]
+mod identity_reset_props;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../kept_read_rules.rs"]
+mod kept_read_rules;
+#[path = "../key_lookup.rs"]
+mod key_lookup;
 #[path = "../latest_names.rs"]
 mod latest_names;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../long_messages.rs"]
+mod long_messages;
+#[path = "../looks.rs"]
+mod looks;
 #[path = "../mark_read.rs"]
 mod mark_read;
 #[path = "../matrix_to.rs"]
@@ -71,10 +105,14 @@ mod matrix_to;
 mod matrix_uri;
 #[path = "../media.rs"]
 mod media;
+#[path = "../media_on_disk.rs"]
+mod media_on_disk;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]
 mod membership;
+#[path = "../membership_props.rs"]
+mod membership_props;
 #[path = "../message_edits.rs"]
 mod message_edits;
 #[path = "../message_search_rules.rs"]
@@ -85,16 +123,38 @@ mod message_text;
 mod mock_server;
 #[path = "../moderation.rs"]
 mod moderation;
+#[path = "../moderation_props.rs"]
+mod moderation_props;
+#[path = "../network_map.rs"]
+mod network_map;
+#[path = "../network_map_properties.rs"]
+mod network_map_properties;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../own_deleted.rs"]
+mod own_deleted;
+#[path = "../own_invites.rs"]
+mod own_invites;
+#[path = "../own_member.rs"]
+mod own_member;
+#[path = "../own_member_properties.rs"]
+mod own_member_properties;
+#[path = "../passphrase_props.rs"]
+mod passphrase_props;
+#[path = "../pausing.rs"]
+mod pausing;
 #[path = "../permalink.rs"]
 mod permalink;
 #[path = "../person.rs"]
 mod person;
+#[path = "../person_props.rs"]
+mod person_props;
+#[path = "../person_props_library.rs"]
+mod person_props_library;
 #[path = "../pins.rs"]
 mod pins;
 #[path = "../policy.rs"]
@@ -113,20 +173,24 @@ mod pool_own_answer;
 mod preview_rules;
 #[path = "../previews.rs"]
 mod previews;
+#[path = "../push_rule_reasons.rs"]
+mod push_rule_reasons;
+#[path = "../put_out.rs"]
+mod put_out;
 #[path = "../quiet.rs"]
 mod quiet;
 #[path = "../quotes.rs"]
 mod quotes;
+#[path = "../rail.rs"]
+mod rail;
 #[path = "../read_only.rs"]
 mod read_only;
 #[path = "../read_only_acts.rs"]
 mod read_only_acts;
-#[path = "../read_only_requests.rs"]
-mod read_only_requests;
-#[path = "../read_only_rig.rs"]
-mod read_only_rig;
 #[path = "../readers.rs"]
 mod readers;
+#[path = "../receipt_goes_rules.rs"]
+mod receipt_goes_rules;
 #[path = "../receipts.rs"]
 mod receipts;
 #[path = "../removal.rs"]
@@ -137,6 +201,8 @@ mod removal_effects;
 mod reporting;
 #[path = "../require_tor.rs"]
 mod require_tor;
+#[path = "../resend_state.rs"]
+mod resend_state;
 #[path = "../restore.rs"]
 mod restore;
 #[path = "../room_list.rs"]
@@ -157,14 +223,24 @@ mod send_as;
 mod send_queue;
 #[path = "../session_saving.rs"]
 mod session_saving;
+#[path = "../several_messages.rs"]
+mod several_messages;
+#[path = "../several_rooms.rs"]
+mod several_rooms;
 #[path = "../space_edits.rs"]
 mod space_edits;
 #[path = "../space_parent.rs"]
 mod space_parent;
 #[path = "../spaces.rs"]
 mod spaces;
+#[path = "../still_tried.rs"]
+mod still_tried;
 #[path = "../storage.rs"]
 mod storage;
+#[path = "../streams.rs"]
+mod streams;
+#[path = "../sweep_properties.rs"]
+mod sweep_properties;
 #[path = "../sync_restart.rs"]
 mod sync_restart;
 #[path = "../texts.rs"]
@@ -177,6 +253,8 @@ mod timeline;
 mod timeline_list;
 #[path = "../typed_name.rs"]
 mod typed_name;
+#[path = "../unread.rs"]
+mod unread;
 #[path = "../uri_differential.rs"]
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]

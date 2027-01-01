@@ -5,7 +5,7 @@
 //! D241).
 //!
 //! Component 92 of [verification.md](../../../docs/verification.md),
-//! properties PF-1 to PF-16.
+//! properties PF-1 to PF-24.
 //!
 //! - [`launch_profile`]: the profile launch activates, if any;
 //! - [`Profiles`]: the process's table of profiles, with a step for each
@@ -15,11 +15,16 @@
 //! - [`quit_schedule`]: when each active profile stops at a quit;
 //! - [`share_an_exit`]: whether two profiles reach servers from one address;
 //! - [`profile_name`]: the file name of a new profile, from its label;
+//! - [`renamed_name`]: the file name of a profile that is renamed (D243);
+//! - [`Work`], in the submodule `work`: whether a profile may be renamed or
+//!   deleted or an account moved, one at a time, and in which steps (D242,
+//!   D243, D244);
 //! - [`hide_while_switching`]: whether the window is hidden from capture
 //!   while it goes from one profile to another.
 //!
 //! A profile is a [`ProfileRef`], a number the shell interns from the
-//! profile's name; no name is an input or an answer but in [`profile_name`].
+//! profile's name; no name is an input or an answer but in [`profile_name`]
+//! and [`renamed_name`].
 //! The core reads no clock and draws nothing: the shell draws each seed from
 //! the operating system's random source, a fresh one for every delay.
 use crate::layout::ProfileRef;
@@ -31,6 +36,14 @@ use crate::timing::{
 };
 use vstd::prelude::*;
 use vstd::slice::slice_subrange;
+
+mod work;
+
+pub use work::{
+    AccountFate, DeletionFacts, DeletionRun, Job, LeavingAccount, RenameFacts, RenameRun,
+    RenameStart, StepEnd, Ticket, Work, WorkAnswer, WorkEnd, WorkEvent, WorkHalt, WorkNext,
+    WorkRefusal, WorkRun, WorkState, WorkStep, WorkTicket,
+};
 
 verus! {
 
@@ -465,6 +478,33 @@ pub closed spec fn spec_first_free(stem: Seq<u8>, taken: Seq<Vec<u8>>, n: int) -
 /// PF-13, PF-14. The name of a new profile.
 pub closed spec fn spec_profile_name(label: Seq<char>, taken: Seq<Vec<u8>>) -> Option<Seq<u8>> {
     spec_first_free(spec_stem(label), taken, 1)
+}
+
+/// PF-17. The name `default`.
+pub open spec fn spec_is_default(name: Seq<u8>) -> bool {
+    name =~= seq![b'd', b'e', b'f', b'a', b'u', b'l', b't']
+}
+
+/// PF-17. Whether a label could have given a profile this name: it is one of
+/// the names tried for the label, numbered or not, taken or reserved or not.
+pub closed spec fn spec_could_give(label: Seq<char>, name: Seq<u8>) -> bool {
+    exists|n: int|
+        1 <= n <= PROFILE_NAME_TRIES && #[trigger] spec_candidate(spec_stem(label), n) == name
+}
+
+/// PF-17. The name of a profile after a rename: `default` keeps its own, any
+/// other keeps one its new label could have given it, and gets what a new
+/// profile of that label would where it could not.
+pub closed spec fn spec_renamed_name(
+    present: Seq<u8>,
+    label: Seq<char>,
+    taken: Seq<Vec<u8>>,
+) -> Option<Seq<u8>> {
+    if spec_is_default(present) || spec_could_give(label, present) {
+        Some(present)
+    } else {
+        spec_profile_name(label, taken)
+    }
 }
 
 /// PF-15. Whether the window is hidden from capture during a switch.
@@ -918,6 +958,7 @@ impl Profiles {
         }
         proof {
             lemma_reversed(self.active@);
+            assert(list@ =~= self.active@.reverse());
         }
         list
     }
@@ -1449,6 +1490,81 @@ pub fn profile_name(label: &[char], taken: &[Vec<u8>]) -> (r: Option<Vec<u8>>)
     None
 }
 
+/// Whether a name is that of the profile `default`.
+#[expect(clippy::byte_char_slices, reason = "Verus gives a byte string no value")]
+fn is_default(name: &[u8]) -> (r: bool)
+    ensures
+        r == spec_is_default(name@),
+{
+    same_text(name, &[b'd', b'e', b'f', b'a', b'u', b'l', b't'])
+}
+
+/// PF-17. Decides the file name of a profile once it is called `label`, from
+/// the name it has, `present`, and the names already taken, which may hold
+/// `present` too.
+///
+/// `default` keeps its name. Any other profile keeps the name it has where
+/// the label could have given it that name: the label's stem, or the stem
+/// with a number that [`profile_name`] tries, also where that name is
+/// reserved for new profiles or a lower number has become free. Otherwise it
+/// gets the name [`profile_name`] gives a new profile of that label. None
+/// when no name is free.
+pub fn renamed_name(present: &[u8], label: &[char], taken: &[Vec<u8>]) -> (r: Option<Vec<u8>>)
+    ensures
+        match r {
+            Some(name) => spec_renamed_name(present@, label@, taken@) == Some(name@),
+            None => spec_renamed_name(present@, label@, taken@) is None,
+        },
+        // `default` keeps its name, and nothing else gets it.
+        spec_is_default(present@) ==> r is Some,
+        r matches Some(name) ==> (spec_is_default(name@) <==> spec_is_default(present@)),
+        // What the label gives stays, with a number and without.
+        present@ == spec_stem(label@) ==> (r matches Some(name) && name@ == present@),
+        forall|n: int|
+            2 <= n <= 999 && present@ == #[trigger] spec_candidate(spec_stem(label@), n) ==> (
+            r matches Some(name) && name@ == present@),
+        // Another name than the present one is valid and free.
+        r matches Some(name) ==> name@ == present@ || {
+            &&& spec_valid_name(name@)
+            &&& !spec_reserved(name@)
+            &&& forall|i: int| 0 <= i < taken@.len() ==> (#[trigger] taken@[i])@ != name@
+        },
+        // Kept only where it is `default`'s or the label's stem comes first in
+        // it.
+        r matches Some(name) ==> name@ == present@ ==> spec_is_default(present@) || spec_stem(
+            label@,
+        ).is_prefix_of(present@),
+        // None only when every name is taken, by others.
+        r is None ==> forall|n: int|
+            2 <= n <= 999 ==> spec_taken(#[trigger] spec_candidate(spec_stem(label@), n), taken@)
+                && spec_candidate(spec_stem(label@), n) != present@,
+{
+    let stem = stem_of(label);
+    let mut keeps = is_default(present);
+    let mut n = 1;
+    while !keeps && n <= PROFILE_NAME_TRIES
+        invariant
+            1 <= n <= PROFILE_NAME_TRIES + 1,
+            stem@ == spec_stem(label@),
+            keeps ==> spec_is_default(present@) || spec_could_give(label@, present@),
+            !keeps ==> !spec_is_default(present@) && forall|m: int|
+                1 <= m < n ==> #[trigger] spec_candidate(stem@, m) != present@,
+        decreases PROFILE_NAME_TRIES + 1 - n,
+    {
+        keeps = same_text(present, &candidate(&stem, n));
+        n += 1;
+    }
+    if !keeps {
+        proof {
+            lemma_the_first_free_is_tried(stem@, taken@, 1);
+        }
+        return profile_name(label, taken);
+    }
+    let mut name: Vec<u8> = Vec::new();
+    name.extend_from_slice(present);
+    Some(name)
+}
+
 /// PF-15. Decides whether the window is hidden from screen capture while it
 /// goes from one profile to another, until the entered profile's first frame
 /// has been drawn (D240). Each argument is whether the profile is excluded
@@ -1613,6 +1729,90 @@ proof fn lemma_unload(t: Table, p: ProfileRef)
 {
     lemma_without(t.active, p);
     lemma_first_place(t.active, p);
+}
+
+/// PF-3 to PF-5, told by which profiles are active and which are stopping:
+/// for `connect_when::apart`, to which the specification functions here are
+/// closed.
+pub(crate) proof fn lemma_the_steps_by_what_they_hold(t: Table, p: ProfileRef)
+    requires
+        t.wf(),
+    ensures
+        ({
+            let shown = spec_show(t, p);
+            let left = spec_unload(t, p);
+            let ended = spec_stopped(t, p);
+            &&& shown.wf() && left.wf() && ended.wf()
+            &&& t.stopping.contains(p) || t.active.len() > 0 && t.active.last() == p ==> shown == t
+            &&& !t.stopping.contains(p) ==> {
+                &&& shown.stopping == t.stopping
+                &&& shown.active.len() > 0 && shown.active.last() == p
+                &&& forall|q: ProfileRef| #[trigger]
+                    shown.active.contains(q) <==> t.active.contains(q) || q == p
+            }
+            &&& !t.stopping.contains(p) && !t.active.contains(p) ==> shown.active == t.active.push(
+                p,
+            )
+            &&& !t.active.contains(p) ==> left == t
+            &&& t.active.contains(p) ==> left.stopping == t.stopping.insert(p)
+            &&& forall|q: ProfileRef| #[trigger]
+                left.active.contains(q) <==> t.active.contains(q) && q != p
+            &&& ended == (Table { active: t.active, stopping: t.stopping.remove(p) })
+        }),
+{
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
+    lemma_show(t, p);
+    lemma_unload(t, p);
+    lemma_without(t.active, p);
+}
+
+/// PF-2 to PF-4. A profile's phase, the one shown, and the answers to a wish
+/// to show or to disconnect one, told like the steps.
+pub(crate) proof fn lemma_the_answers_by_what_they_hold(t: Table, p: ProfileRef)
+    ensures
+        spec_phase(t, p) == (if t.active.contains(p) {
+            Phase::Active
+        } else if t.stopping.contains(p) {
+            Phase::Stopping
+        } else {
+            Phase::Inactive
+        }),
+        spec_shown(t) == (if t.active.len() == 0 {
+            None
+        } else {
+            Some(t.active.last())
+        }),
+        t.active.contains(p) ==> spec_show_step(t, p) == (if t.active.last() == p {
+            ShowStep::Already
+        } else {
+            ShowStep::Switched
+        }),
+        !t.active.contains(p) ==> spec_show_step(t, p) == (if t.stopping.contains(p) {
+            ShowStep::Refused
+        } else {
+            ShowStep::Started
+        }),
+        spec_unload_step(t, p) is Refused <==> !t.active.contains(p),
+{
+}
+
+/// PF-3 and PF-4. An active profile that is shown or disconnected leaves its
+/// place in the order.
+pub(crate) proof fn lemma_an_active_one_leaves_its_place(t: Table, p: ProfileRef, at: int)
+    requires
+        t.wf(),
+        0 <= at < t.active.len(),
+        t.active[at] == p,
+    ensures
+        spec_show(t, p) == (Table { active: t.active.remove(at).push(p), stopping: t.stopping }),
+        spec_unload(t, p) == (Table {
+            active: t.active.remove(at),
+            stopping: t.stopping.insert(p),
+        }),
+{
+    lemma_without_at(t.active, p, at);
+    assert(t.active.contains(p));
 }
 
 /// A list of profiles that each stand once, from its end.
@@ -2033,6 +2233,18 @@ proof fn lemma_first_free_is(stem: Seq<u8>, taken: Seq<Vec<u8>>, from: int, n: i
 {
     if from < n {
         lemma_first_free_is(stem, taken, from + 1, n);
+    }
+}
+
+/// The first free name is one of those tried.
+proof fn lemma_the_first_free_is_tried(stem: Seq<u8>, taken: Seq<Vec<u8>>, from: int)
+    ensures
+        spec_first_free(stem, taken, from) matches Some(name) ==> exists|n: int|
+            from <= n <= PROFILE_NAME_TRIES && #[trigger] spec_candidate(stem, n) == name,
+    decreases PROFILE_NAME_TRIES + 1 - from,
+{
+    if from <= PROFILE_NAME_TRIES {
+        lemma_the_first_free_is_tried(stem, taken, from + 1);
     }
 }
 
@@ -2564,6 +2776,121 @@ pub proof fn lemma_pf14_letters_and_digits_stay(label: Seq<char>)
                 == label[k] as int,
 {
     lemma_dashed_kept(label);
+}
+
+/// PF-17. The same label moves nothing: a profile that got its name from this
+/// label, when it was made or by a rename, keeps it whenever it is called so
+/// again, whatever is taken by then.
+pub proof fn lemma_pf17_the_same_label_moves_nothing(
+    present: Seq<u8>,
+    label: Seq<char>,
+    taken: Seq<Vec<u8>>,
+    later: Seq<Vec<u8>>,
+    name: Seq<u8>,
+)
+    requires
+        spec_profile_name(label, taken) == Some(name) || spec_renamed_name(present, label, taken)
+            == Some(name),
+    ensures
+        spec_renamed_name(name, label, later) == Some(name),
+{
+    lemma_the_first_free_is_tried(spec_stem(label), taken, 1);
+}
+
+/// PF-17. Renames in values: of `work`, of `work-3`, of a `con` from before
+/// it was reserved, and of `default`.
+pub proof fn lemma_pf17_renames_in_values(
+    work: Vec<u8>,
+    third: Vec<u8>,
+    ops: Vec<u8>,
+    con: Vec<u8>,
+    default: Vec<u8>,
+)
+    requires
+        work@ == seq![b'w', b'o', b'r', b'k'],
+        third@ == seq![b'w', b'o', b'r', b'k', b'-', b'3'],
+        ops@ == seq![b'o', b'p', b's'],
+        con@ == seq![b'c', b'o', b'n'],
+        default@ == seq![b'd', b'e', b'f', b'a', b'u', b'l', b't'],
+    ensures
+// Capitals and a character no name holds.
+
+        spec_renamed_name(work@, seq!['W', 'O', 'R', 'K'], seq![work]) == Some(work@),
+        spec_renamed_name(work@, seq!['W', 'o', 'r', 'k', '!'], seq![work]) == Some(work@),
+        // Another name, free and taken by another profile.
+        spec_renamed_name(work@, seq!['O', 'p', 's'], seq![work]) == Some(ops@),
+        spec_renamed_name(work@, seq!['O', 'p', 's'], seq![ops, work]) == Some(
+            seq![b'o', b'p', b's', b'-', b'2'],
+        ),
+        // `work-3` stays `work-3` when it is called "Work" again, though
+        // `work` and `work-2` are free, and also when `work` is another's.
+        spec_renamed_name(third@, seq!['W', 'o', 'r', 'k'], seq![third]) == Some(third@),
+        spec_renamed_name(third@, seq!['W', 'o', 'r', 'k'], seq![work, third]) == Some(third@),
+        // `work` called "Work 3" is another name, and the number is no more
+        // than a part of the label then.
+        spec_renamed_name(work@, seq!['W', 'o', 'r', 'k', ' ', '3'], seq![work]) == Some(third@),
+        // A reserved name is kept by the label that gives it and no other, and
+        // got by none.
+        spec_renamed_name(con@, seq!['C', 'o', 'n'], seq![con]) == Some(con@),
+        spec_renamed_name(con@, seq!['O', 'p', 's'], seq![con]) == Some(ops@),
+        spec_renamed_name(work@, seq!['C', 'o', 'n'], seq![work]) == Some(
+            seq![b'c', b'o', b'n', b'-', b'2'],
+        ),
+        // `default` stays, whatever it is called.
+        spec_renamed_name(default@, seq!['O', 'p', 's'], seq![default]) == Some(default@),
+        spec_renamed_name(default@, seq![], seq![]) == Some(default@),
+{
+    broadcast use lemma_dashed_push;
+
+    let capitals = seq!['W', 'O', 'R', 'K'];
+    assert(capitals =~= Seq::empty().push('W').push('O').push('R').push('K'));
+    let mark = seq!['W', 'o', 'r', 'k', '!'];
+    assert(mark =~= Seq::empty().push('W').push('o').push('r').push('k').push('!'));
+    lemma_stem_is(mark, 0, 5, 4);
+    let other = seq!['O', 'p', 's'];
+    assert(other =~= Seq::empty().push('O').push('p').push('s'));
+    lemma_first_free_is(ops@, seq![ops, work], 1, 2);
+    let label = seq!['W', 'o', 'r', 'k'];
+    assert(label =~= Seq::empty().push('W').push('o').push('r').push('k'));
+    assert(spec_candidate(work@, 3) =~= third@);
+    let number = seq!['W', 'o', 'r', 'k', ' ', '3'];
+    assert(number =~= Seq::empty().push('W').push('o').push('r').push('k').push(' ').push('3'));
+    let device = seq!['C', 'o', 'n'];
+    assert(device =~= Seq::empty().push('C').push('o').push('n'));
+    lemma_first_free_is(con@, seq![work], 1, 2);
+}
+
+/// PF-18. What a rename of an active profile leaves behind, with nothing else
+/// done meanwhile. The one shown is disconnected, reported stopped and shown
+/// again: the table is as it was. One in the background is shown again and
+/// after it the one shown before: that one is shown, the renamed one is
+/// active, and what else is active or stopping is as it was.
+pub proof fn lemma_pf18_a_rename_brings_the_profile_back(t: Table, p: ProfileRef)
+    requires
+        t.wf(),
+        t.active.contains(p),
+    ensures
+        ({
+            let again = spec_show(spec_stopped(spec_unload(t, p), p), p);
+            &&& spec_shown(t) == Some(p) ==> again == t
+            &&& spec_shown(t) matches Some(shown) ==> (shown != p ==> {
+                let back = spec_show(again, shown);
+                &&& spec_shown(back) == Some(shown)
+                &&& spec_phase(back, p) is Active
+                &&& forall|q: ProfileRef| #[trigger] spec_phase(back, q) == spec_phase(t, q)
+            })
+        }),
+{
+    let gone = spec_unload(t, p);
+    let rested = spec_stopped(gone, p);
+    let again = spec_show(rested, p);
+    lemma_without(t.active, p);
+    lemma_first_place(t.active, p);
+    lemma_show(rested, p);
+    let shown = t.active.last();
+    if shown != p {
+        lemma_show(again, shown);
+    }
 }
 
 } // verus!

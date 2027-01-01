@@ -447,3 +447,56 @@ fn a_thread_panel_asks_too(cx: &mut TestAppContext) {
     let asked: Vec<u64> = w.taken(0).iter().map(|(number, ..)| *number).collect();
     assert_eq!(asked, [5]);
 }
+
+/// D693: what a message replies to stands over its head on a line of its
+/// own, with a curve from the middle of the replier's avatar up to it. The
+/// avatar keeps its place beside the head, and the message's buttons keep
+/// clear of the quote. A long name leaves room for the words.
+#[gpui::test]
+fn a_quote_stands_over_the_head_with_a_curve_from_the_avatar(cx: &mut TestAppContext) {
+    let mut w = Window::empty(cx, 1);
+    let long = ReplyPreview {
+        sender_name: "Dave of the very long name ".repeat(20),
+        ..found(3)
+    };
+    let rows = [
+        message_row(1, false),
+        answering(2, found(2)),
+        answering(3, long),
+    ];
+    w.feed(
+        0,
+        vec![VectorDiff::Reset {
+            values: rows.into_iter().collect(),
+        }],
+    );
+    let panel = w.panels[0].raw();
+    w.workspace.update(w.cx, |ws, cx| {
+        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(2));
+        cx.notify();
+    });
+    w.draw();
+    let find = |cx: &mut VisualTestContext, name: String| cx.debug_bounds(name.leak());
+    let mut part = |name: String| find(w.cx, name).expect("it is drawn");
+    let near = |a: gpui::Pixels, b: gpui::Pixels| (a - b).abs() <= px(1.);
+    for row in [2, 3] {
+        let quote = part(format!("quote-{panel}-{row}"));
+        let curve = part(format!("quote-{panel}-{row}-curve"));
+        let avatar = part(format!("row-{panel}-{row}-avatar"));
+        let head = part(format!("row-{panel}-{row}-head"));
+        assert!(quote.bottom() <= head.top(), "{quote:?} over {head:?}");
+        assert!(near(quote.left(), head.left()));
+        assert!(near(avatar.top(), head.top()), "{avatar:?} by {head:?}");
+        assert!(near(curve.left(), avatar.center().x), "{curve:?}");
+        assert!(near(curve.top(), quote.center().y), "{curve:?}");
+        assert!(near(curve.bottom(), avatar.top()), "{curve:?}");
+        assert!(curve.right() < quote.left() && curve.right() > avatar.right());
+        let words = part(format!("quote-{panel}-{row}-words"));
+        assert!(words.size.width > quote.size.width * 0.4, "{words:?}");
+        assert!(words.right() <= quote.right());
+    }
+    let buttons = part(format!("row-buttons-{panel}-2"));
+    let quote = part(format!("quote-{panel}-2"));
+    assert!(buttons.top() >= quote.bottom(), "{buttons:?}, {quote:?}");
+    assert_eq!(find(w.cx, format!("quote-{panel}-1-curve")), None);
+}

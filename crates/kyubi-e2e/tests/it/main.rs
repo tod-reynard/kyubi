@@ -19,6 +19,8 @@ mod gui;
 mod inventory;
 #[path = "../keyring.rs"]
 mod keyring;
+#[path = "../knocking.rs"]
+mod knocking;
 #[path = "../leak.rs"]
 mod leak;
 #[path = "../membership.rs"]
@@ -37,6 +39,8 @@ mod real;
 mod receipts;
 #[path = "../reporting.rs"]
 mod reporting;
+#[path = "../room_preview.rs"]
+mod room_preview;
 #[path = "../room_settings.rs"]
 mod room_settings;
 #[path = "../scenarios.rs"]
