@@ -3005,13 +3005,14 @@ rooms are a tree.
   selects it. Focus does not move. Of several rows of the room it
   selects the one nearest to the selection.
 - **Always show the open room** (`navigator.follow_open_room`, off by
-  default; D453, built 2026-12-25) does the same by itself, once, when
-  the focus goes to a panel of another room. It keeps the tree it shows
-  where that has the room, waits while there is text in the filter or
-  the form that creates or joins is open, and scrolls after the room
-  when new messages move its row. A right click on the button that shows
-  the open room turns it on and off, and the button looks pressed while
-  it is on.
+  default; D453, built 2026-12-25; D1321, built 2027-01-01) does the
+  same by itself whenever the focus comes to a panel of a room, also
+  from the navigator. Who browses in the navigator is left alone until
+  then. It keeps the tree it shows where that has the room, waits while
+  there is text in the filter or the form that creates or joins is open,
+  and scrolls after the room when new messages move its row. The button
+  with the crosshair turns it on and off and looks pressed while it is
+  on. A right click on it also shows the open room once.
 - **The selection stays on its room** when the list changes, and goes to
   the row that takes its place when the room leaves the list (D824,
   built 2026-12-25).

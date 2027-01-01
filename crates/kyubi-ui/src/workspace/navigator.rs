@@ -161,6 +161,8 @@ pub(super) struct NavUi {
     pub(super) strayed: bool,
     /// The room the navigator was last taken to because it was open (D453).
     shown: Option<nav_rules::OpenRoom>,
+    /// The panel that had the focus when this was last asked (D1321).
+    looked_from: Option<PanelId>,
     /// The rows the last frame drew.
     pub(super) drawn: std::ops::Range<usize>,
     /// The ticked rooms and spaces (`nav_ticks.rs`).
@@ -824,24 +826,28 @@ impl Workspace {
     }
 
     /// Shows the open room in the navigator when the setting asks for it and
-    /// another room was opened, or keeps it in sight after the list changed:
-    /// what to do is the core's answer (D453, NV-10 to NV-13). Focus and
-    /// what the status bar says stay as they are.
+    /// another room was opened or the focus came back to it, or keeps it in
+    /// sight after the list changed: what to do is the core's answer (D453,
+    /// D1321, NV-10 to NV-14). Focus and what the status bar says stay as
+    /// they are.
     pub(super) fn follow_open_room(&mut self, before: Option<Before>, cx: &mut Context<'_, Self>) {
         let on = self.nav_style().follow_open_room;
         let shown = self.navigator.shown;
+        let focused = self.layout.focused_panel();
+        let came_from = self.navigator.looked_from.replace(focused);
         if !on && shown.is_none() {
             return;
         }
         // From the navigator the open room is the one last looked at. Another
         // view without a room has none: the room beside it is not what the
         // user went to.
-        let focused = self.layout.focused_panel();
-        let in_view = if self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator) {
+        let browsing = self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator);
+        let in_view = if browsing {
             self.room_in_view()
         } else {
             self.panel_room(focused)
         };
+        let again = nav_rules::came_back(browsing, came_from.map(PanelId::raw), focused.raw());
         let open = in_view.map(open_room);
         let held = shown.is_some()
             && self
@@ -853,10 +859,10 @@ impl Workspace {
         // The rows are read only where the answer can turn on them (NV-12).
         let row = in_view
             .filter(|(account, _)| {
-                *account == self.nav.account && (open != shown || before.is_some())
+                *account == self.nav.account && (open != shown || again || before.is_some())
             })
             .and_then(|(_, room)| self.tree_row_of(room));
-        let (step, shown) = nav_rules::follow(on, free, shown, held, open, row, before);
+        let (step, shown) = nav_rules::follow(on, free, shown, held, open, again, row, before);
         self.navigator.shown = shown;
         match (step, in_view) {
             (Follow::Select(at), _) => self.select_nav_row(at, cx),

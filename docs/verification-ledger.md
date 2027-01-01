@@ -89277,3 +89277,43 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, The open room shown again when the focus comes back (NV-14), verified
+
+- **Component and properties**:
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves),
+  NV-14, new, for [D1321](architecture.md#decision-records); NV-11 and
+  NV-12 changed to leave room for it. `follow` in
+  `kyubi-core::navigator` takes one more argument, which `came_back`
+  answers, new. Specified and proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, a cloud
+  container), at a reasoning-effort setting of 8, in the session that
+  wrote D1321 and the shell. The roles of D71 were not split.
+- **Size**: about 40 lines, most of them clauses and worked examples.
+- **Effort**: `navigator` alone in a file, 31 verified, 0 errors, at the
+  first run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: the literal clauses of `follow` and five more
+  lines of `lemma_nv10_to_nv14_worked_examples`.
+- **Mutants**: two slips in the body (`again` left out, or taken as
+  always so) and three misreadings in the body and the specification
+  function together (`again` left out; the room not owed behind a
+  filter; the room forgotten where a view without a room is in front).
+  Verus rejected all five.
+- **Second check**: `kyubi-ui`'s
+  `back_in_the_room_the_navigator_shows_it_again` and
+  `the_navigator_goes_to_the_room_that_is_opened`.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: `verus-auditor` (Claude Opus 5.6), 2027-01-01, before
+  `came_back` was there. It found nothing wrong. It asked that the
+  navigator itself never counts as coming back be proved and tested,
+  since a shell that forgot it would have verified: `came_back` and one
+  more step of the view test answer that. Two sentences that still said
+  that closing the settings moves nothing were put right, and two
+  readings written into D1321. `came_back` was not audited again.
+- **Left unverified**: that the shell passes the focused panel and the
+  one of the last call.

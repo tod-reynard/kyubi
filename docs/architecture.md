@@ -10869,7 +10869,7 @@ other sender.
 Reason: the owner's request. In a room of many, a message without its
 sender says little.
 
-### D453. The navigator can always show the open room (accepted; the choices listed as proposed are proposed)
+### D453. The navigator can always show the open room (accepted; the choices listed as proposed are proposed; the button and going to a room only once superseded by D1321)
 
 The owner asked on 2026-12-25 for an option to have the navigator always
 show the active room. `navigator::RevealFocused` did so once, on a
@@ -22018,3 +22018,39 @@ with the next start.
 Reason: on 2026-12-26 the owner saw "Image could not be loaded. Try
 again" for a picture that nothing was wrong with (B1300). Only the log
 could have said why.
+
+### D1321. The button of the navigator is a switch, and the room is shown again when the focus comes back to it (accepted)
+
+On 2027-01-01 the owner asked that the button "Show the open room here"
+be a switch and not act once, and that the navigator, while it is on,
+always show the open and focused room. [D453](#decision-records) had the
+option behind a right click on that button, and went to a room only when
+another one was opened.
+
+- **A press of the button turns `navigator.follow_open_room` on or off**,
+  as `navigator::ToggleFollow` (`space n a`, the palette) does. Turned
+  on, the navigator goes to the open room at once. The button is called
+  "Always show the open room", looks pressed while it is on, and tells a
+  screen reader the same. The option stays off by default.
+- **Back in the room, the navigator shows it again.** Whenever the focus
+  comes to a panel with a room from another panel, also from the
+  navigator, the settings or the inbox, the navigator shows that room,
+  wherever the user had browsed meanwhile.
+- **While the navigator has the focus it is left alone**, since nobody
+  could go to another space otherwise. The same holds for a tab shown by
+  key from within the room, until the focus moves. A room that waited
+  for the filter to be emptied (D453) is shown then, also in the
+  navigator. From a room to its thread or member list the focus moves
+  too.
+- **Showing it once stays possible**: `navigator::RevealFocused`
+  (`space n r`, the palette, a right click on the button, the place in
+  the status bar).
+- **The core decides** (`kyubi_core::navigator::follow` and `came_back`,
+  NV-14,
+  [verification.md §22](verification.md#22-account-markers-and-selection-moves)).
+
+Considered and not taken: drawing the navigator back as soon as it shows
+another tab, which would make the other tabs useless while the option is
+on.
+
+Reason: the owner's request.

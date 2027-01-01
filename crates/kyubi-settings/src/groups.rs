@@ -1593,10 +1593,10 @@ pub struct Navigator {
     #[setting(max_scope = "space", unlisted, identifies = false, keywords = ["space", "order", "rail"])]
     pub space_place: String,
     /// # Always show the open room
-    /// When you open another room or go to it, the list goes to that room
-    /// too: it shows a space that has it, selects it and scrolls to it. You
-    /// can still look at other spaces meanwhile. A right click on the
-    /// button that shows the open room changes this too.
+    /// The list goes to the room you are in: it shows a space that has it,
+    /// selects it and scrolls to it. You can still look at other spaces, and
+    /// the list comes back when you go back to the room. The button with
+    /// the crosshair over the list changes this too.
     #[setting(max_scope = "profile", keywords = ["active", "current", "focus", "follow", "reveal", "scroll", "sync", "rooms"])]
     pub follow_open_room: bool,
 }
