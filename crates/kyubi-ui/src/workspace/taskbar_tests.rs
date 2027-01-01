@@ -324,6 +324,30 @@ fn the_settings_choose_the_badge_and_the_profiles(cx: &mut TestAppContext) {
     assert_eq!(two.total(), 1);
 }
 
+/// With `notifications.badge_unread` a room with unread messages of which none
+/// notifies puts a dot on an icon without a number, and nothing in the title;
+/// a number wins over it, and a muted room has neither (D1243).
+#[gpui::test]
+fn other_unread_messages_have_a_dot_where_asked_for(cx: &mut TestAppContext) {
+    let mut two = Two::new(Delivery::Withheld, cx);
+    let (default, work) = (two.default.clone(), two.work.clone());
+    let plain = |entry: &mut RoomEntry| entry.messages = 4;
+    two.rooms(&default, 0, &[plain]);
+    assert_eq!((two.total(), two.icon().badge), (0, "none"));
+    two.settings(r#"{ "notifications.badge_unread": true }"#);
+    assert_eq!((two.total(), two.icon().badge), (0, "dot"));
+    two.rooms(&work, 0, &[three]);
+    assert_eq!((two.total(), two.icon().badge), (2, "number"));
+    two.rooms(&work, 0, &[|_| {}]);
+    assert_eq!(two.icon().badge, "dot");
+    let muted = Mutes {
+        account: None,
+        rooms: vec![(ROOM, Mute::Always)],
+    };
+    two.event(&default, 0, AccountEvent::Mutes(muted));
+    assert_eq!((two.total(), two.icon().badge), (0, "none"));
+}
+
 /// A room muted for a time counts nothing for the account that muted it.
 #[gpui::test]
 fn a_timed_mute_takes_a_room_off_the_icon(cx: &mut TestAppContext) {

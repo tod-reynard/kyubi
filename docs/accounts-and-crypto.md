@@ -1073,10 +1073,10 @@ core returns.
   accounts run or, with `notifications.badge_profiles` at `shown`, the
   one the window shows ([D830](architecture.md#decision-records)). A
   room that several accounts of a profile are in counts once. The
-  profile switcher shows each profile's mentions, those of muted rooms
+  profile switcher shows the same total for each profile, muted rooms
   and accounts left out; a room with a louder level of its own counts in
-  a muted account too (D504). Opening the account manager breaks the
-  total down by account (not built).
+  a muted account too (D504, D1240). Opening the account manager breaks
+  the total down by account (not built).
 - **The icon** shows the total as a number or a dot, or nothing
   (`notifications.badge`), and flashes when a notification is shown
   while no window of kyubi is active (`notifications.flash`,

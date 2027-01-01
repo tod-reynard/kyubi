@@ -89277,3 +89277,65 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-01, A room's number, and the sums made of it, verified
+
+- **Component and properties**:
+  [205. A room's number](verification.md#205-a-rooms-number), HN-1 to
+  HN-4, new.
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-6, changed: a message that notifies at no level is not counted;
+  NL-8 and NL-9, changed: a space's own marks come in as it shows them.
+  [152. The taskbar's icon](verification.md#152-the-taskbars-icon), TB-1
+  and TB-3, changed, and TB-8, new: the sums are of the rooms' numbers,
+  and the dot for other unread messages. For D1240, D1242 and D1243.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, a cloud thread, one session. The
+  roles of D71 were not split.
+
+- **Size**: `inbox/number.rs` is about 440 lines, comments included;
+  about 150 changed lines in `levels.rs` and `taskbar.rs`.
+
+- **Effort**: one session. While iterating, each module was verified
+  alone in a copy of the few modules it needs, which takes seconds to a
+  minute where the crate takes five. `other_unread` failed once, since
+  its loop forgot what was asked for, and the values of HN-2 once, since
+  two cases of NL-4 were not stated outside `levels`.
+
+- **Exec bugs a failed proof exposed**: none. A property test found that
+  HN-2 itself was too weak, after it had verified: see the next point.
+
+- **Second statements**: the literal clauses of `heard`, `room_number`,
+  `notifying`, `space_row`, `profile_total`, `other_unread` and `badge`;
+  the values of HN-2, NL-6, NL-4, TB-1 and TB-4; the relations HN-3 and
+  HN-4.
+
+- **Mutants**: none run.
+
+- **Second check**: `every_number_agrees_with_the_inbox` in `kyubi-ui`,
+  by the same author, which works each number out from the messages
+  themselves. It failed on the first HN-2, which took the larger of what
+  is counted and of all that was heard: a counted mention and a heard
+  keyword are two messages, and it said one. No second statement had
+  such a room; `lemma_hn2_numbers_in_values` has one now.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not audited yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell counts and hears, and that both
+  lists get the same events.
+
+- **Notes**: none.

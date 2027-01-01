@@ -298,7 +298,7 @@ attempt, successful or not, is recorded in
 | 114 | The command language | `kyubi-core::command` | CL-1 to CL-22, but for CL-19, retired | What stands behind a slash command's name is read by one reader and the command's own table of flags and arguments, and the first mistake refuses the whole command, as does what is missing; no flag becomes part of a reason or of another flag's value, whatever dash or white space it is typed with, and a mention is one word whatever its name holds and no part of a flag; any text can be given as a value and comes back as it was; what completes at the caret is what running takes the word for; a word is told for a whole ID, a pattern or a bare name, and a pattern that names everybody is found however it is written; `*` alone, as the first person, is one, and behind somebody it is text ([D460, D461, D462, D466](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23, one lemma of CL-8 only for tables whose flags' names hold none of the white space it lists |
 | 115 | Moderation | `kyubi-core::moderation` | MO-1 to MO-24 | A person is invited, removed, banned, unbanned or given a power level only as the authorization rules of room version 12 allow it, never by an account outside the room, and a creator is never acted on but by an invitation; a removal, a ban, many acts, a list from a pattern and what the account could not take back ask first, `--yes` answers all of them but the last ([D466](architecture.md#decision-records)), and what became lasting after the user agreed is asked again; an agreement to an act answers only for the room, person, act and membership it was given for, and one to opened permissions or shut out servers only for its room; an act, an edit of a setting, of the permissions and of the server access list each take a permit that holds what may be sent; encryption, a room opened to anyone or read by anyone, a permission for everyone, a fall of the account's own level and servers shut out are each asked about, exactly; no permit exists for a server access list that does not let the account's own server in; an entry has a fault exactly when nothing written like a server's name could match it; an answer to a request to join lets in nobody who does not ask any more ([D470](architecture.md#decision-records), [D471](architecture.md#decision-records), [D472](architecture.md#decision-records), [D473](architecture.md#decision-records), [D1080](architecture.md#decision-records)); specified and proved 2026-12-22; MO-24 added on 2026-12-26, specified with its proof, verified, not audited |
 | 116 | Names of saved layouts | `kyubi-core::saved_layouts` | SV-1 to SV-6 | A layout is saved or renamed only under a name of 1 to 40 characters, with single spaces and none at the ends, that is neither a preset's nor `previous`; a name that is taken is asked about before its layout is replaced, and a rename never takes another layout's name; a profile that keeps 100 layouts gets no new one; what was saved opens by its name ([D480](architecture.md#decision-records)); specified 2026-12-22, proved 2026-12-23 |
-| 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-14 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a muted account is silent but for rooms with a louder level of their own or of their space, and muting it makes no room louder; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts the messages that notify at its level, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms; a message to everyone in the room alone is a mention or an ordinary message, as the setting says, and the number leaves it out in the second case; the room list shows an icon for a level set for the room alone, and for silence whatever it comes from; of a reply the push rules are asked about its own text and not the lines it quotes, unless it answers the account itself ([D500 to D502, D504, D506, D507 and D509](architecture.md#decision-records)); NL-1 to NL-7 verified 2026-12-23, NL-8 and NL-9 ([D454](architecture.md#decision-records)) verified 2026-12-26, NL-10 and NL-11 verified 2026-12-26, NL-12 verified 2026-12-26, NL-13 and NL-14 verified 2026-12-26 |
+| 117 | Notification levels | `kyubi-core::levels` | NL-1 to NL-14 | A room's own level applies before a push rule another client set for it, that before the default for direct messages, and that before what the scopes outside the room give; a muted account is silent but for rooms with a louder level of their own or of their space, and muting it makes no room louder; a message the push rules leave out never passes, an ordinary one passes at `all` alone or as a thread's reply, a mention or keyword at every level but `mute`; a room's number counts the messages that notify at its level, its dot is gone at `quiet` and every mark at `mute`; a space sums its rooms; a message to everyone in the room alone is a mention or an ordinary message, as the setting says, and the number leaves it out in the second case; the room list shows an icon for a level set for the room alone, and for silence whatever it comes from; of a reply the push rules are asked about its own text and not the lines it quotes, unless it answers the account itself ([D500 to D502, D504, D506, D507 and D509](architecture.md#decision-records)); NL-1 to NL-7 verified 2026-12-23, NL-8 and NL-9 ([D454](architecture.md#decision-records)) verified 2026-12-26, NL-10 and NL-11 verified 2026-12-26, NL-12 verified 2026-12-26, NL-13 and NL-14 verified 2026-12-26; NL-6, NL-8 and NL-9 changed on 2027-01-01 for [D1240 and D1242](architecture.md#decision-records) and verified, not audited |
 | 120 | The operating system in `when` | `kyubi-core::keys` | KW-1 to KW-6 | What is left of a key binding's condition once the system is known holds at every depth of every stack exactly where GPUI's matcher finds the condition to hold, and has no term about the system; an entry is bound without a condition, or not at all, exactly when the system alone decides it; a side of `>` that some system alone makes hold refuses the entry on every system alike; a single `=` is read as `==` and nothing else of the text changes ([D531](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 124 | Text files | `kyubi-core::text_file` | TF-1 to TF-21 | A file claims to be text, or Markdown, by the extension of its name or by one of five whole names, and only where the name says nothing by its declared type; one that does not, or whose bytes were read and are no text, is never fetched to be shown. Its preview is fetched unasked only when its size is known and at most 256 KiB, and the viewer fetches at most 4 MiB; a body over the limit of its purpose is refused and not fetched again for it. The byte order mark names the encoding, and a NUL makes the characters no text. Controls, characters that turn the direction of the text and those that cannot be seen are named and not drawn, ZWNJ, ZWJ and the variation selectors wherever they do not stand one at a time after a character they can belong to ([Q861](open-questions.md#for-the-user)). The rows of a window hold every character but the line ends exactly once and in order, fit its width but for a space at their end or hold one character, break after the last space, and know their line; the card has the first ten lines. A Markdown file over a bound of size, depth or raw HTML is not rendered, and a long line and what follows the first MiB is not highlighted. The limits are proposed ([Q860](open-questions.md#for-the-user); [D570](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 118 | Image packs | `kyubi-core::image_packs` | IP-1 to IP-7 | Every image pack that was seen is listed once, the nearest first, in the content of the specification's event where there is one; an image is for what it says, or what its pack says, or both uses; a custom emoji is called by its title, or else its alt, without colons and white space at the ends; a room's packs are asked for again only after ten minutes ([D510, D511](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -329,7 +329,7 @@ attempt, successful or not, is recorded in
 | 147 | What a library says again | `kyubi-core::log_repeat` | LP-1 to LP-4 | The first of the same records of a library is written at once, always; the ones after it are held back for at least ten seconds and at most an hour, and then their number is said, whole; over any run no record is lost: each was written, is in a number that was said, or is still held back |
 | 149 | The move of the data folder | `kyubi-core::data_move` | DM-1 to DM-9 | On Windows the data folder leaves the folder that roams: nothing is ever moved or copied over data, what was set aside is deleted only once the new folder holds its data, kyubi opens the new folder only when it holds the data or when there is none anywhere, and the old one where it is only when it could not be moved and the others hold nothing; wherever a step stops, and whatever an older version does in between, data that was complete in one of the places is complete in one of them, and a start that nothing interrupts has at most four steps to do ([D792](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 151 | The badge of the log's button | `kyubi-core::log_badge` | LU-1 to LU-5 | Over any run of records and looks, the badge says exactly how many warnings and errors the log stored since it was last on screen in any window, or since the start of the run, also those the full log has dropped; records of other levels count nothing; a window that shows the log has no badge, and none has one where nothing is unseen; it is loud exactly when an error is among the unseen ([D814](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
-| 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-8 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23; TB-1 and TB-3 changed and TB-8 added on 2027-01-01 for the numbers of component 205 and the dot of [D1243](architecture.md#decision-records), verified, not audited |
 | 153 | The decoding process | `kyubi-core::decoding`, `kyubi-core::stills` | DC-1 to DC-18 | A request to decode a received file, or to clean a font file that a theme brings, is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a cleaned font is asked for only of a file of at most 32 MiB, and one of at least a byte and at most the bound asked for, itself at most 64 MiB, is taken; no picture answers a request for a file, nor a file one for a picture; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file, and after it nothing but which frame of that file is wanted and how large; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds; a HEIC or AVIF file is drawn only where its main picture, its tiles and what says how much can be seen through are what the program knows, and what is done to them is what the program does, in its order ([D841, D850, D856, D888](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25; DC-11 to DC-13 and the clauses of DC-3 that they touch specified, audited and proved 2026-12-26, DC-10 reworded for animations the same day; DC-14 to DC-18 specified and proved 2026-12-27 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 155 | Changed identities | `kyubi-core::identity_change` | CK-1 to CK-10 | A person whose identity the user should look at again is told apart as reset, broken or lapsed, by five facts of matrix-sdk's store and what kyubi wrote down of a verification that is owed; a room known not to be encrypted says nothing, any other names its first broken member, else all that lapsed, else all that were reset; while a member is broken, nothing encrypted goes out into the room, and under `cross-signed-devices` neither while one has lapsed, and whatever is held back the room says why; an answer to a notice does something only while the key and the standing are the ones that were shown, and then settles it, or, where a new verification is asked for, leaves the person standing as they did until they are verified; the key of a verified person is remembered at the first reading of a run and when they were verified again; and the alert about the account's own identity stands while it is replaced and no reset runs here ([D870 to D873](architecture.md#decision-records)); specified and proved 2026-12-25 |
@@ -367,6 +367,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
+| 205 | A room's number | `kyubi-core::inbox::number` | HN-1 to HN-4 | What an account has heard in a room and not read is counted once each, outside of threads and in them, as a mention, another loud message or an ordinary one; a room's number is what its account counts at the level, never less than what was heard there, with the replies in threads and the messages that only a rule of the user's own names on top; so a room with an unread message in the inbox has a number, and a muted one has none; and one message more or less heard changes it by one at most, the right way ([D1240](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -764,6 +765,7 @@ existing one:
 | Whether a library's record that says the same again is written or counted, when the number is said, and when the record is new again | [147. What a library says again](#147-what-a-library-says-again) | [D774](architecture.md#decision-records) |
 | Which log records count for the badge of the log's button, how many of them nobody has seen, what counts as seen, and whether the badge is loud | [151. The badge of the log's button](#151-the-badge-of-the-logs-button) | [D814](architecture.md#decision-records) |
 | Which part of a tab gets the keys when the user goes to it from another | [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown) | [D964](architecture.md#decision-records) |
+| How many unread messages a room shows, given what its account counts and what it has heard | [205. A room's number](#205-a-rooms-number) | [D1240](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040, D1041](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
@@ -38846,7 +38848,7 @@ pub fn why_rule(level: Level, rule: Option<RuleFacts>, predefined: bool, in_thre
 pub fn room_push(level: Level, all_off: Option<bool>) -> (push: RoomPush);
 pub fn level_marks(level: Level, badge: RoomBadge) -> (shown: RoomBadge);
 pub fn total_marks(rooms: &[(u64, RoomBadge)]) -> (shown: RoomBadge);
-pub fn notifying(level: Level, messages: u64, mentions: u64) -> (count: u64);
+pub fn notifying(level: Level, messages: u64, silent: u64, mentions: u64) -> (count: u64);
 
 // kyubi-core::levels::everyone (D506, 2026-12-26)
 pub enum RoomMentions { Mention, Ordinary }
@@ -38978,10 +38980,11 @@ quote off the count before the room reports it.
   Second statements: the clauses of `total_marks`, and
   `lemma_nl5_a_space_in_values`.
 - NL-6. How many of a room's unread messages notify at its level, thread
-  replies left out: all, the mentions, or none. Second statements: the
-  clauses of `notifying`, of which the last says when it is 0, and
-  `lemma_nl6_what_notifies` (added with component 152, which needs the
-  count in literal terms).
+  replies left out: all but the silent ones, the mentions, or none.
+  Silent are those that the push rules leave out at every level (NL-2),
+  as a notice ([D1242](architecture.md#decision-records), changed
+  2027-01-01). Second statements: the clauses of `notifying`, of which
+  the last says when it is 0, and `lemma_nl6_what_notifies`, in values.
 - NL-7. What "Does this notify?" names. For a message: the rule that
   turns everything off, then a mute of the room, then that only mentions
   notify there for an ordinary message the level leaves out, and else
@@ -38991,17 +38994,16 @@ quote off the count before the room reports it.
   `room_push`.
 - NL-8. The marks of a space's row in the navigator (added 2026-12-26
   with NL-9, [D454](architecture.md#decision-records)). Folded, those of
-  the messages in the space itself, at the space's own level (NL-4), and
-  of the rooms and subspaces under it together, as NL-5 counts them, and
-  so also on the space's tab; unfolded, those of the space itself alone,
-  since what is under it has rows of its own. Second statements: the
-  literal clauses of `space_row` and
+  the messages in the space itself, as a room shows them (HN-2, changed
+  2027-01-01), and of the rooms and subspaces under it together, as NL-5
+  counts them, and so also on the space's tab; unfolded, those of the
+  space itself alone, since what is under it has rows of its own. Second
+  statements: the literal clauses of `space_row` and
   `lemma_nl8_a_folded_space_in_values`.
 - NL-9. The words after a space's name. Its latest message stands there
   exactly while the rows show messages, the space itself shows as unread
-  and the message is one that somebody wrote; so never without a mark,
-  never at `mute`, and at `quiet` only with a mention. Second
-  statements: the last three clauses of `space_row`.
+  and the message is one that somebody wrote; so never without a mark.
+  Second statements: the last clauses of `space_row`.
 - NL-10. What a message to everyone in the room counts as (D506). Any
   other message, and every message while `@room` is a mention, is what
   the push rules say. Where `@room` is an ordinary message, a message to
@@ -39050,8 +39052,8 @@ All sixteen functions are total: none has a precondition or panics.
    space's level.
 2. **A rule of the user's own** counts as loud, whatever its kind. One
    that does not highlight is not in matrix-sdk's count of mentions, so
-   it brings a notification and a dot, not a number, and `notifying`
-   does not count it.
+   `notifying` does not count it. A room's number has it where the
+   account heard it (HN-2).
 3. **A room whose badge has mentions and is not unread** cannot come
    from `room_badge`; `level_marks` shows it as unread.
 4. **`notifying` holds the larger** of the two counts at `all`, since
@@ -47359,7 +47361,7 @@ shown while no window of Kyubi is active
 the icon shows of it and when a flash starts and stops are choices over
 plain data, so under D15 the core makes them: `kyubi-core::taskbar`,
 specified and proved on 2026-12-23. The count of one room is component
-117's (NL-6) and whether anything reaches the operating system component
+205's (HN-2) and whether anything reaches the operating system component
 10's (`notify::delivery_of`).
 
 *Sketch (as frozen):*
@@ -47368,9 +47370,8 @@ specified and proved on 2026-12-23. The count of one room is component
 pub enum BadgeStyle { Number, Dot, Off }
 pub enum BadgeProfiles { Active, Shown }
 pub enum FlashStyle { Brief, UntilOpened, Off }
-pub struct RoomUnread { pub room: u64, pub level: Level, pub messages: u64, pub mentions: u64,
-    pub muted: bool }
-pub struct ProfileUnread { pub shown: bool, pub total: u64 }
+pub struct RoomUnread { pub room: u64, pub count: u64, pub muted: bool }
+pub struct ProfileUnread { pub shown: bool, pub total: u64, pub unread: bool }
 pub enum Badge { Nothing, Dot, Count(u64) }
 pub enum Overlay { Nothing, Dot, Digit(u8), OverNine }
 pub struct Attention { /* asked, total */ }
@@ -47379,7 +47380,8 @@ pub enum FlashEvent { Notified { is_new: bool, window_active: bool, style: Flash
 pub enum FlashAct { Nothing, Brief, UntilOpened, Stop }
 pub fn profile_total(rooms: &[RoomUnread]) -> (total: u64);
 pub fn taskbar_total(profiles: &[ProfileUnread], which: BadgeProfiles) -> (total: u64);
-pub fn badge(style: BadgeStyle, total: u64) -> (shown: Badge);
+pub fn other_unread(profiles: &[ProfileUnread], which: BadgeProfiles, wanted: bool) -> (other: bool);
+pub fn badge(style: BadgeStyle, total: u64, other: bool) -> (shown: Badge);
 pub fn overlay(badge: Badge) -> (picture: Overlay);
 pub fn Attention::unasked() -> (state: Attention);
 pub fn attention_step(state: Attention, event: FlashEvent) -> (answer: (Attention, FlashAct));
@@ -47397,10 +47399,10 @@ gives `attention_step` a `Notified` when it posts a notification.
   for all of its accounts, as in NT-4's `SharedEvent`. It is not
   `RoomKey`, which each account interns by itself.
 - The entries are the joined rooms of the accounts that run, spaces and
-  invitations left out, one for each account and room. `messages` and
-  `mentions` are matrix-sdk's counts of a room without its threads.
-- Before an account has told a room's level, the caller gives
-  `mentions`, as the room's marks have it (D501, D504).
+  invitations left out, one for each account and room. `count` is the
+  number the room shows for the account (HN-2).
+- `unread` of a profile says that a room there has a dot and no number,
+  for an account that runs and that no timed mute holds for.
 - `muted` is `quiet`'s `mute_holds` for the room or its account. It ends
   by the clock and not by an event, so the caller asks again when one
   ends.
@@ -47421,21 +47423,20 @@ gives `attention_step` a `Notified` when it posts a notification.
 **Properties.**
 
 - TB-1. A profile's total. Each room counts once, by the largest number
-  of messages that notify (NL-6) among the profile's accounts in it; an
-  account for which a timed mute holds counts none there. The sum is
-  held at the largest a `u64` has. Second statements: the literal
-  clauses of `profile_total` (no mention is lost, and no message of a
-  room at `all`; when it is 0); `lemma_tb1_a_profile_in_values`;
-  `lemma_tb1_two_entries`, for any two; and two relations,
-  `lemma_tb1_one_room_counts_once` and
+  that it shows (HN-2, changed 2027-01-01) among the profile's accounts
+  in it; an account for which a timed mute holds counts none there. The
+  sum is held at the largest a `u64` has. Second statements: the literal
+  clauses of `profile_total` (no room's number is lost; when it is 0);
+  `lemma_tb1_a_profile_in_values`; `lemma_tb1_two_entries`, for any two;
+  and two relations, `lemma_tb1_one_room_counts_once` and
   `lemma_tb1_what_counts_nothing_adds_nothing`.
 - TB-2. The total: the sum over the active profiles, or over the shown
   ones, held alike. A room that two profiles are in counts in both.
   Second statements: the clauses of `taskbar_total`, and
   `lemma_tb2_two_profiles_in_values`.
-- TB-3. The badge: nothing exactly at 0 or when it is off, else the
-  number or a dot. Second statements: the clauses of `badge`, and
-  `lemma_tb4_the_badge_in_values`.
+- TB-3. The badge: nothing when it is off, and at 0 but for TB-8's dot;
+  else the number or a dot. Second statements: the clauses of `badge`,
+  and `lemma_tb4_the_badge_in_values`.
 - TB-4. Windows' picture: a number up to 9 as its digit, a larger one as
   "9+". Second statements: the clauses of `overlay`, and the same lemma.
 - TB-5. A flash starts exactly for a notification of a message that had
@@ -47453,8 +47454,14 @@ gives `attention_step` a `Notified` when it posts a notification.
   and a stop is only answered where that was so. This is a relation over
   runs, `lemma_tb7_what_is_remembered_is_what_was_told`, and has the
   literal clauses of `attention_step` for its second statement.
+- TB-8. The dot for other unread messages
+  ([D1243](architecture.md#decision-records), added 2027-01-01): at a
+  total of 0, where the setting asks for it, the badge is not off and
+  one of the profiles it is over has such a message. Second statements:
+  the clauses of `other_unread` and `badge`, and
+  `lemma_tb4_the_badge_in_values`.
 
-All six functions are total: none has a precondition or panics.
+All seven functions are total: none has a precondition or panics.
 
 **Cost.** `profile_total` looks through a room's other entries only for
 an entry that counts something, so n entries of which k count cost about
@@ -47467,8 +47474,9 @@ filter, and may leave out an entry without unread messages, which
 
 1. **A mute is one account's.** Where one account muted a room for a
    time and another in it did not, the other's messages count.
-2. **At `all` the larger** of a room's messages and mentions counts, as
-   NL-6 has it.
+2. **A dot of a room that also has a number in another account** does
+   not count as other unread messages where the total is above 0: the
+   number wins (TB-8).
 3. **`shown` counts every profile a window shows**, since two windows
    may show two.
 4. **The window's title** takes `taskbar_total` also when the badge is
@@ -47486,13 +47494,12 @@ filter, and may leave out an entry without unread messages, which
 **Not proved.** What is assumed, above. If the last older message is
 read on another device in the moment between a notification and the rise
 of the count, the total falls to 0 and the flash stops, although the new
-message is unread; its badge appears all the same. A thread's reply that
-notifies is not counted (D830), so only an opened window ends its flash.
-That the shell carries out what `attention_step` answers, and gives it
-every event: tests of the shell check both. What a Linux desktop is told
-for `dot`: the launcher signal has no dot, so the shell sends the total
-itself while `badge` is not `Nothing`, and 0 otherwise, so that a badge
-that is off tells the bus nothing (D832).
+message is unread; its badge appears all the same. That the shell
+carries out what `attention_step` answers, and gives it every event:
+tests of the shell check both. What a Linux desktop is told for `dot`:
+the launcher signal has no dot, so the shell sends the total itself
+while `badge` is not `Nothing`, and 0 otherwise, so that a badge that is
+off tells the bus nothing (D832).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -57186,6 +57193,78 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
 
 **Effort.** The ledger entry gives it.
 
+### 205. A room's number
+
+**Purpose.** A room's number comes from two sources that overlap: what
+matrix-sdk counts for the account, and what the account has heard since
+the start, which the inbox lists. They must not disagree
+([D1240](architecture.md#decision-records)), and how they are put
+together is a choice over plain data, so under D15 the core makes it:
+`kyubi-core::inbox::number`, specified and proved on 2027-01-01.
+
+*Sketch:*
+
+```rust
+pub struct Waits { pub mentions: u64, pub named: u64, pub ordinary: u64 }
+pub struct Heard { pub main: Waits, pub threads: Waits }
+pub fn heard(notes: &[Note], room: u64) -> (h: Heard);
+pub fn room_number(level: Option<Level>, badge: RoomBadge, heard: Heard) -> (shown: RoomBadge);
+```
+
+**The callers.** `kyubi-ui`'s `heard.rs` keeps one list for each
+account, by the calls of component 110 that the inbox's own list goes
+through, and asks `heard` after each change. `workspace/labels.rs` asks
+`room_number` for every room that is drawn or summed.
+
+**What the specification assumes**, and does not check:
+
+- `notes` is what this one account has heard, as `note_added`,
+  `note_removed` and `receipt_seen` keep it.
+- `badge` is component 27's, made of NL-6's count and NL-11's mentions.
+  It leaves thread replies out exactly where the client keeps threads
+  apart, which is where a note has its `thread`.
+- The mentions among the notes and those of `badge` are the same
+  messages, but for the ones that only one of the two has yet. Messages
+  that are loud and no mention are not among the mentions of `badge`:
+  matrix-sdk 0.20.1 counts as a mention what its rule highlights.
+
+**Properties.**
+
+- HN-1. What was heard: each message of the room that is not read and no
+  entry that stands (IB-37), once, outside of threads or in them, and as
+  a mention, as another loud one, or as an ordinary one. Second
+  statements: that none that waits is passed over, and that nothing is
+  counted where none does, as clauses of `heard`.
+- HN-2. The number. At `all` the larger of what is counted and what was
+  heard outside of threads, and the replies heard in threads on top. At
+  `mentions` and `quiet` the larger number of mentions, and on top what
+  else is loud, in threads and not. At `mute` nothing. While the level
+  is not known, the mentions counted and all that was heard. How many of
+  it are mentions goes with it, and the dot is there beside every number
+  and wherever NL-4 has it. Second statements: the literal clauses of
+  `room_number`, of which one says that with nothing heard it is NL-4's,
+  and `lemma_hn2_numbers_in_values`.
+- HN-3. A room with an unread message in the inbox (IB-4) has a number,
+  whatever is counted: `lemma_hn3_an_entry_has_a_number`. A muted room
+  has none.
+- HN-4. One message more that is heard changes the number by 0 or 1, and
+  never lowers it, so reading one never raises it:
+  `lemma_hn4_the_number_follows_what_waits`.
+
+Both functions are total: neither has a precondition or panics.
+
+**Readings chosen**:
+
+1. **The larger of two counts, not their sum**, for the same messages:
+   an account counts a message some moments before or after it is heard.
+2. **Where each has a message the other lacks**, the number is one too
+   small for that moment. Nothing tells the two messages apart.
+
+**Not proved.** What is assumed, above; and that the account's list and
+the inbox's get the same events. The shell's property test checks it.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -57456,6 +57535,7 @@ island lands.
 | How a sum is spelled | `kyubi-ui` | Built 2026-12-26 in `tests/core/sums.rs`, by the session that built the two commands and neither Verus role ([D77](architecture.md#decision-records)), from D464, D465 and the prose of section 164: a reader over a list of tokens, not of bytes, against `spelled` and `asked` for every text of three pieces out of 41 (numbers, units, brackets, operators, `%`, quotation marks, spaces, letters outside ASCII, `in`, `to`, `as`, `per`, `fl` and `oz`), with and without spaces between, and for random texts of up to thirteen; every prefix of each text for `asked`; numbers of three groups by the length of each; every offset at the start of a character; and any bytes at all. Sums of section 164 go through `fend-core` itself, with the edits written in, in the tests of `workspace/sums.rs` |
 | Deleting many messages | `kyubi-matrix` | Built 2026-12-26 (`tests/sweep_properties.rs`), by the session that built `/delete`, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 27 wrong bodies of `sweep`, at least two for each of its functions, each failed a test. It checks, from D467, D468 and the prose of section 176. `span_ms` over every text of up to five characters out of the five units, a few digits, a space, a sign and a capital, and over random longer ones, against a reader written with `char::to_digit` and a table of units; `range` over every combination of the three flags with good and bad values; random rooms of messages, edits, reactions and settings by several people, with times around the span, some dated back, read with a random `--last` and without, against a plain filter over the list that takes the first ones; a run of 199, 200 and 201 old events, broken by one in the span; an edit dated before the span, of a message in it and of one that is not; `listed` over random finds, with edits before and behind their messages, of nothing, of each other and of what was left, against a filter and a stable sort; and `delete_step` over all 32 combinations of its flags, each without an agreement and with one to lists of one place less, as many and one more, against a table |
 | The account's own name and picture in one room | `kyubi-matrix` | Built 2026-12-26 (`tests/own_member_properties.rs`, and `tests/own_member.rs` for what is sent), by the session that built the two commands, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 10 wrong bodies of `own_member` each failed a test. It checks, from D469 and the prose of section 182. `step` over every membership and none, built through a `match` with no wildcard, times the field missing, empty, equal and other, times a text that is empty, blank, equal, other and equal but for case or a space at the end, and the account's own value missing, empty, blank, equal and other; `carries` over the fields that the Matrix specification has for `m.room.member` and some that it does not have; and against the mock homeserver the content that is sent: of an event with every field, for either command, and nothing sent for an account that is invited, left or banned |
+| A room's number | `kyubi-ui` | Built 2027-01-01, `view_tests/inbox/numbers.rs`, by the author of the specification, so only partly independent: 40 random worlds of two accounts in six rooms each, with levels told and not, timed mutes, threads, spaces, messages that the counts have and the account has not heard, and receipts; after which each room's number is worked out from the messages themselves, an unread entry in the inbox goes with a number, and the spaces, the accounts, the switcher and the taskbar are the sums |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | The move of the data folder | `kyubi` | Built 2026-12-23 by the shell's implementer, by neither Verus role ([D77](architecture.md#decision-records)), from D792 and the prose of DM-1 to DM-7 and DM-9, without reading the bodies of the specification functions: `data_move/tests.rs`. `next_step` over all 125 inputs, the list checked by a `match` with no wildcard arm, against a table written by hand; with real folders, a move on one volume and one made to go through ASIDE, each stopped before or in the middle of every change, twice in a row, after which a start finds every file as it was; an older version's new OLD; a move that fails because OLD is in use, after which OLD is used and the next start moves it; a copy that fails; a NEW that is not ASIDE's copy; and a key file, a sealed file and an encrypted database that open after the move |
 | Smooth scrolling | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of smooth scrolling"), by neither Verus role ([D77](architecture.md#decision-records)), from D1040 and D1041 without reading the specification functions |

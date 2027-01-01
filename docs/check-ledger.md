@@ -11734,3 +11734,34 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, the first rule for a room's number was one short in a random world, slip
+
+- **Check**: `every_number_agrees_with_the_inbox`, a new property test
+  of `kyubi-ui`, in a cloud thread.
+- **Change under test**: one rule for a room's number (D1240).
+- **What failed**: world 4. A room set to mentions had a mention that
+  was counted and not heard, and a message with a keyword that was heard
+  and is in no count of mentions. The number was 1 in place of 2, and 2
+  in place of 3 with one in a thread.
+- **Cause**: the core took the larger of what is counted and of all that
+  was heard, as if both held the same messages. Verus had proved that.
+- **Bug**: none, since it never landed.
+- **Follow-up**: mentions are compared with mentions, and what no count
+  holds comes on top (HN-2). The values of `lemma_hn2` have such a room.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, five tests held the old numbers, slip
+
+- **Check**: the tests of `kyubi-ui` that touch the inbox, the marks,
+  quiet hours and the taskbar, 338 of them, in a cloud thread.
+- **Change under test**: the same.
+- **What failed**: `a_mute_ends_by_itself`, three tests of the taskbar's
+  icon and `what_waited_before_the_start_is_looked_for`. Each had
+  messages arrive that no count held, and expected the count alone; one
+  took a room for read whose count fell to 0 without a receipt.
+- **Cause**: the change itself.
+- **Bug**: none.
+- **Follow-up**: the tests expect the messages that arrived too, and
+  give the receipt that the homeserver would send.
+- **Model**: Claude Opus 5.6.
