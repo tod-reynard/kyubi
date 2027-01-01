@@ -15103,7 +15103,7 @@ Reason: hours may lie between the two, in which a room, the user's role
 or their mind has changed. A ban that goes out at a start, unasked, is
 worse than one that has to be asked for again.
 
-### D683. Fetching old messages is one task for each account, and goes on by itself (accepted as a feature; the choices listed as proposed are proposed)
+### D683. Fetching old messages is one task for each account, and goes on by itself (accepted as a feature; the choices listed as proposed are proposed; its turns replaced by D1361 on 2027-01-01)
 
 The owner decided on 2026-12-25 that the search of all past messages
 (D890) asks once for each profile how far back to fetch, and that the
@@ -15152,6 +15152,94 @@ palette and the settings say "Tasks", which D680 titled "Background
 tasks". Identifiers stay as they are, the key context `BackgroundTasks`
 and the name of component 138 among them. The palette still finds the
 view by "background" and "jobs".
+
+### D1360. Tasks is the system that whatever may take time runs through (accepted)
+
+The owner asked on 2027-01-01 that Tasks be a part of Kyubi in its own
+right and not a view: whatever may take time uses it, it carries the
+work out, and it decides what is shown. The
+[plan](plans/tasks-system.md) has the parts and the order. D680 to D684
+stand where this record and D1361 to D1363 don't say otherwise.
+
+- **The system has the job, the feature has the step.** A feature says
+  what its job does, for which account, with which steps, and how one is
+  carried out. The system starts it, gives it its turns, pauses, cancels
+  and cuts it off, notes what became of each step and lists it. A job
+  whose code ends is over, whatever way it ended.
+- **Special rules stay with their feature**, in how it carries a step
+  out: a ban looks at the room again after a pause, messages keep the
+  order of their send queue, and a command that was cut off asks before
+  it goes on.
+- **Not in it**: what ends at once because it asks nobody, and what the
+  user waits for with their eyes on it, which D1361 lets go first.
+
+Reason: a feature had to report its own work, each with a loop of its
+own, and nothing noticed one that did not. Uploads, the removal of an
+account and the start of Tor never did.
+
+### D1361. Each account has a line of its own, and what the user waits for never stands in it (accepted; the choices listed as proposed are proposed)
+
+2027-01-01, part of what the owner agreed to with D1360. It replaces
+what D681 and D683 say of taking turns where they differ.
+
+- **One line for each account**, which shares nothing with another's. A
+  line for all accounts would have the requests of one wait for those of
+  another, and a homeserver could tell from it that they belong together
+  (D134).
+- **Three ranks.** What is *awaited* on screen, such as opening a room
+  or sending a message, goes at once and never stands in the line. What
+  was *asked* for, a command on many, goes one request at a time, and
+  two such commands take turns step by step. What Kyubi does *behind*
+  the user's back, such as fetching old messages, goes only while
+  neither of the two is under way, stands in the line, or was so within
+  the last half second (**proposed**: the half second, and that a fetch
+  waits for a whole command and not for one step of it).
+- **A pause the homeserver asks for** holds for what was asked and what
+  goes on behind, as D681 has it, and not for what is awaited.
+- **A paused job is not in the line** and holds up nobody.
+- **Files have a line of their own**, three at once (**proposed**), so
+  that a large one neither holds up a command nor waits for it.
+
+Reason: a single line for everything would have the user wait behind
+their own bulk work, and none at all has each fetch slow down the
+command beside it.
+
+### D1362. When a task is listed is a setting (accepted; the choices listed as proposed are proposed)
+
+2027-01-01, the owner's idea. The limits that D680 and D1082 fixed
+become settings of a profile, with the same values as defaults: after
+how many seconds a job comes on the list, from how many people, rooms,
+settings or messages a command is listed at once, from how many rooms
+marking them read is, from what size a file is listed at all, and how
+many jobs that ended stay.
+
+- **A failure is listed whatever they say** (**proposed**): a command on
+  several things that ended with something not done, or was cut off,
+  comes on the list even where it would not have been.
+- **They decide what is seen and nothing else.** What is kept over a
+  restart (D682), what can be paused and the order of the requests don't
+  depend on them.
+
+Reason: how much one wants to see of what goes on by itself is a matter
+of taste.
+
+### D1363. A command says how it waits, and only Tasks hands out what steers a job (accepted)
+
+2027-01-01. Two checks keep slow work from going past the system
+(D1360). Both read the code, so neither raises a false alarm.
+
+- **`Command::pace` names one of four** for each command of an account:
+  answered on this computer, awaited, loaded for what is on screen, or a
+  job. It is a `match` without a catch-all, so a new command does not
+  compile until somebody has said which.
+- **A job's command takes a `Stop`**, and only Tasks makes its other
+  half, the `Stopper`. Clippy refuses it elsewhere, and the inventory
+  test lists the exceptions.
+
+Considered and not taken as a check: a limit on how long a command may
+take, which a slow homeserver or Tor would trip.
+
+Reason: D1360 holds only as long as nobody forgets it.
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
