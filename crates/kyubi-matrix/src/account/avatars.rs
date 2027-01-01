@@ -17,14 +17,19 @@
 //! made a small PNG here (`kyubi_media::avatar_png`), so the interface's
 //! decoder never reads a server's bytes.
 //!
+//! Which one is fetched next, and which no longer wait where too many do, is
+//! `kyubi_core::avatar_queue`'s to say (D1155): what the last frame drew goes
+//! first. Each load holds a [`Place`] in the account's [`Line`].
+//!
 //! No `mxc://` URI, user ID or room ID crosses to the UI or into a log.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read as _};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use kyubi_core::avatar_queue::{Ask, Queue, Run, Want};
 use kyubi_core::egress::MediaKind;
 use kyubi_core::timing::delay_in;
 use kyubi_decoder::{Kind, NotDecoded};
@@ -38,7 +43,7 @@ use matrix_sdk::ruma::api::client::authenticated_media::{get_content, get_conten
 use matrix_sdk::ruma::events::room::{EncryptedFile, MediaSource};
 use matrix_sdk::ruma::{MxcUri, uint};
 use matrix_sdk_base::crypto::AttachmentDecryptor;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
@@ -61,8 +66,6 @@ const SIDE: u32 = 96;
 /// decoded. The SDK reads an answer's whole body first, as it does every
 /// answer's.
 const MAX_BYTES: usize = 8 * 1024 * 1024;
-/// How many avatars one account fetches at a time.
-const AT_A_TIME: usize = 4;
 /// How long one avatar's request may take. The SDK gives media none.
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long fetching an encrypted file may take: an image's preview (D190),
@@ -156,6 +159,168 @@ pub struct AvatarWant {
     /// Whether the homeserver may be asked for one that the account's media
     /// store lacks. Not for every link that names somebody (D713).
     pub asks: bool,
+}
+
+/// What the UI says of an avatar that a frame draws and that it has no image
+/// of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AvatarAsk {
+    /// The avatar.
+    pub want: AvatarWant,
+    /// Whether it is asked for: for the first time, or again since a setting
+    /// or the account's state changed. Otherwise an earlier frame asked, and
+    /// this one draws it too.
+    pub anew: bool,
+}
+
+impl AvatarWant {
+    /// The want as the core knows it.
+    const fn to_core(self) -> Want {
+        Want {
+            avatar: self.avatar.0,
+            room: match self.room {
+                Some(room) => Some(room.0),
+                None => None,
+            },
+            asks: self.asks,
+        }
+    }
+
+    /// The want the core names.
+    fn from_core(want: Want) -> Self {
+        Self {
+            avatar: AvatarKey(want.avatar),
+            room: want.room.map(RoomKey),
+            asks: want.asks,
+        }
+    }
+}
+
+/// The loads of one account that wait or ask the homeserver.
+#[derive(Clone, Default)]
+struct Line(Arc<Mutex<Lined>>);
+
+#[derive(Default)]
+struct Lined {
+    queue: Queue,
+    /// What tells each load that waits that its turn has come. One that is
+    /// dropped says that the load was put off.
+    turns: HashMap<(AvatarWant, u64), oneshot::Sender<()>>,
+}
+
+impl Lined {
+    /// Tells every load whose turn it is.
+    fn go_on(&mut self) {
+        while let Some(run) = self.queue.next() {
+            if let Some(turn) = self.turns.remove(&key(run)) {
+                // One that is ending gives its place up by itself.
+                let _ending = turn.send(());
+            }
+        }
+    }
+}
+
+/// What names a load among the turns.
+fn key(run: Run) -> (AvatarWant, u64) {
+    (AvatarWant::from_core(run.want), run.number)
+}
+
+impl Line {
+    fn lined(&self) -> MutexGuard<'_, Lined> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes what one frame drew: the places of the loads to begin, and the
+    /// wants that no longer wait.
+    fn ask(&self, asks: &[AvatarAsk]) -> (Vec<Place>, Vec<AvatarWant>) {
+        let asks: Vec<Ask> = asks
+            .iter()
+            .map(|ask| Ask {
+                want: ask.want.to_core(),
+                anew: ask.anew,
+            })
+            .collect();
+        let mut lined = self.lined();
+        let asked = lined.queue.ask(&asks);
+        let put_off: Vec<AvatarWant> = asked
+            .put_off
+            .into_iter()
+            .map(AvatarWant::from_core)
+            .collect();
+        if !put_off.is_empty() {
+            // A want has one load at most in the queue, and this is before
+            // the new ones are added.
+            let gone: HashSet<AvatarWant> = put_off.iter().copied().collect();
+            lined.turns.retain(|(want, _), _| !gone.contains(want));
+        }
+        let begin = asked
+            .begin
+            .into_iter()
+            .map(|run| {
+                let (tell, turn) = oneshot::channel();
+                lined.turns.insert(key(run), tell);
+                Place {
+                    line: self.clone(),
+                    run,
+                    turn,
+                    ended: None,
+                }
+            })
+            .collect();
+        (begin, put_off)
+    }
+
+    fn ended(&self, run: Run, came: bool) -> bool {
+        let mut lined = self.lined();
+        lined.turns.remove(&key(run));
+        let once_more = lined.queue.ended(run, came);
+        lined.go_on();
+        once_more
+    }
+}
+
+/// One load's place in its account's line. It is given up when this is
+/// dropped, so a load that is stopped or panics holds up no other.
+struct Place {
+    line: Line,
+    run: Run,
+    turn: oneshot::Receiver<()>,
+    /// Whether to ask once more, once the place was given up.
+    ended: Option<bool>,
+}
+
+impl Place {
+    fn want(&self) -> AvatarWant {
+        AvatarWant::from_core(self.run.want)
+    }
+
+    /// Waits until this load may ask the homeserver. It may not once it was
+    /// put off.
+    async fn turn(&mut self) -> bool {
+        let waits = {
+            let mut lined = self.line.lined();
+            let waits = lined.queue.ready(self.run);
+            lined.go_on();
+            waits
+        };
+        waits && (&mut self.turn).await.is_ok()
+    }
+
+    /// Gives the place up; `came` says whether the image did. Says whether to
+    /// ask for it once more. Only the first call counts.
+    fn end(&mut self, came: bool) -> bool {
+        match self.ended {
+            Some(once_more) => once_more,
+            None => *self.ended.insert(self.line.ended(self.run, came)),
+        }
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        // Nobody is left to ask once more.
+        let _unasked = self.end(true);
+    }
 }
 
 /// Fetches media from the authenticated endpoints and from no other: a
@@ -316,6 +481,7 @@ enum Outcome {
     Held,
     Failed,
     Refused,
+    PutOff,
 }
 
 impl Outcome {
@@ -325,6 +491,7 @@ impl Outcome {
             Self::Held => "held",
             Self::Failed => "failed",
             Self::Refused => "refused",
+            Self::PutOff => "put-off",
         }
     }
 }
@@ -356,7 +523,7 @@ impl Avatars {
                 client,
                 keys,
                 events,
-                slots: Arc::new(Semaphore::new(AT_A_TIME)),
+                line: Line::default(),
                 own: Arc::default(),
                 pictures,
             },
@@ -372,21 +539,21 @@ impl Avatars {
         self
     }
 
-    /// Starts loading `wants`. The rules are read once for each room, and
-    /// again before each request.
-    pub fn load(&mut self, wants: Vec<AvatarWant>) {
+    /// Takes what one frame drew and lacks, and starts the loads it asks for.
+    /// The rules are read once for each room, and again before each request.
+    pub fn load(&mut self, asks: &[AvatarAsk]) {
         while self.tasks.try_join_next().is_some() {}
-        let mut places: HashMap<(Option<RoomKey>, bool), Vec<AvatarKey>> = HashMap::new();
-        for want in wants {
-            places
-                .entry((want.room, want.asks))
-                .or_default()
-                .push(want.avatar);
+        let (begin, put_off) = self.loader.line.ask(asks);
+        self.loader.tell_put_off(put_off);
+        let mut rooms: HashMap<(Option<RoomKey>, bool), Vec<Place>> = HashMap::new();
+        for place in begin {
+            let want = place.want();
+            rooms.entry((want.room, want.asks)).or_default().push(place);
         }
-        for ((room, asks), avatars) in places {
+        for ((room, _), places) in rooms {
             let loader = self.loader.clone();
             self.tasks.spawn(
-                async move { loader.load_for((room, asks), avatars).await }
+                async move { loader.load_for(room, places).await }
                     .instrument(tracing::Span::current()),
             );
         }
@@ -412,7 +579,7 @@ struct Loader {
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     gate: MediaGate,
-    slots: Arc<Semaphore>,
+    line: Line,
     /// The account's own avatar, the one that may be asked for without a
     /// room.
     own: Arc<Mutex<Option<AvatarKey>>>,
@@ -424,32 +591,58 @@ struct Loader {
 
 impl Loader {
     /// Loads the avatars shown for one room, or the account's own.
-    async fn load_for(&self, (room, asks): (Option<RoomKey>, bool), avatars: Vec<AvatarKey>) {
-        let Some(rules) = self.gate.rules(room).await else {
-            return;
-        };
-        let rules = &rules;
-        futures_util::future::join_all(avatars.into_iter().map(async |avatar| {
-            let outcome = self.load_one((room, asks), avatar, rules).await;
-            tracing::debug!(name: log_events::ACCOUNT_AVATAR, outcome = outcome.name());
-        }))
+    async fn load_for(&self, room: Option<RoomKey>, places: Vec<Place>) {
+        let rules = self.gate.rules(room).await;
+        let rules = rules.as_ref();
+        futures_util::future::join_all(
+            places
+                .into_iter()
+                .map(async |place| self.load_until_told(place, rules).await),
+        )
         .await;
+    }
+
+    /// Loads one avatar, and once more where it was asked for anew after the
+    /// rules were read and did not come.
+    async fn load_until_told(&self, mut place: Place, rules: Option<&Rules>) {
+        let want = place.want();
+        let mut outcome = self.load_one(&mut place, rules).await;
+        loop {
+            tracing::debug!(name: log_events::ACCOUNT_AVATAR, outcome = outcome.name());
+            if !place.end(outcome == Outcome::Loaded) {
+                return;
+            }
+            let (mut begin, put_off) = self.line.ask(&[AvatarAsk { want, anew: true }]);
+            self.tell_put_off(put_off);
+            let Some(next) = begin.pop() else {
+                return;
+            };
+            place = next;
+            let rules = self.gate.rules(want.room).await;
+            outcome = self.load_one(&mut place, rules.as_ref()).await;
+        }
+    }
+
+    /// Tells the UI which wants no longer wait.
+    fn tell_put_off(&self, wants: Vec<AvatarWant>) {
+        if !wants.is_empty() {
+            let _gone = self.events.send(AccountEvent::AvatarsPutOff { wants });
+        }
     }
 
     /// Loads one avatar and tells the UI: from the account's media cache,
     /// or else from its homeserver.
     ///
-    /// A request waits first, for a time of its own and then for a free
-    /// slot. The time is drawn for each, so the accounts that show one room
-    /// do not ask for its avatars together or in one order (D11). The rules
-    /// are read again after the wait: a setting, the membership or the
+    /// A request waits first, for a time of its own and then for its turn.
+    /// The time is drawn for each, so the accounts that show one room do not
+    /// ask for the avatars on the screen together or in one order (D11). The
+    /// rules are read again after the wait: a setting, the membership or the
     /// homeserver's setting may have changed meanwhile.
-    async fn load_one(
-        &self,
-        (room, asks): (Option<RoomKey>, bool),
-        avatar: AvatarKey,
-        rules: &Rules,
-    ) -> Outcome {
+    async fn load_one(&self, place: &mut Place, rules: Option<&Rules>) -> Outcome {
+        let AvatarWant { avatar, room, asks } = place.want();
+        let Some(rules) = rules else {
+            return Outcome::Held;
+        };
         let Some(uri) = self.keys.avatar_uri(avatar) else {
             return Outcome::Failed;
         };
@@ -468,9 +661,9 @@ impl Loader {
         }
         let wait = random_seed().map_or(SPREAD_MS, |seed| delay_in(seed, 0, SPREAD_MS));
         tokio::time::sleep(Duration::from_millis(wait.into())).await;
-        let Ok(slot) = self.slots.acquire().await else {
-            return Outcome::Failed;
-        };
+        if !place.turn().await {
+            return Outcome::PutOff;
+        }
         let Some(rules) = self.gate.rules(room).await else {
             return Outcome::Held;
         };
@@ -485,7 +678,7 @@ impl Loader {
         };
         // Decoding may wait for another account's pictures, and no request
         // of this one may (D134).
-        drop(slot);
+        place.end(true);
         let body = Body::fetched(self.acct, &request, Arc::new(bytes));
         keep(&self.client, &body).await;
         self.show(avatar, Arc::clone(body.bytes())).await

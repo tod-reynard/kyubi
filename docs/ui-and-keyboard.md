@@ -9174,8 +9174,9 @@ name's initials stand in its place, on the person's, room's or space's
 D106).
 
 - **Where it comes from.** The view knows an avatar by an interned key.
-  Drawing one that is not here asks the actor of the account that shows
-  it, once; the actor asks the core's `media_loads` whether it may load
+  Each frame tells the actor of the account that shows them which ones
+  it draws and has no image of, where that changed since the frame
+  before; the actor asks the core's `media_loads` whether each may load
   ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)),
   fetches a thumbnail through the account's own client from the
   authenticated endpoints alone, a few at a time, and answers with a PNG
@@ -9187,12 +9188,21 @@ D106).
   time drawn for each, so two accounts that show one room do not ask for
   its avatars together or in one order
   ([D11](architecture.md#decision-records), proposed).
+- **What is on the screen comes first** (since 2027-01-01,
+  [D1155](architecture.md#decision-records)). What the last frame named
+  goes before what an earlier one did, so after a quick scroll the faces
+  in view don't wait for those that passed by. At most 256 wait for each
+  account. Those drawn longest ago are put off beyond that, and are
+  asked for again when they are drawn.
 - **Just before a request goes out** the core is asked again: a setting
   or the membership may have changed while it waited. Requests that wait
   or run end when the account stops, before its data is deleted.
 - **What did not come** is asked for again when a setting changes or the
-  account itself syncs again, and not before. An image that came stays
-  for the run, also when a setting would hold it back by then.
+  account itself syncs again, and not before. An image that came stays,
+  also when a setting would hold it back by then. A window keeps 1,024
+  of them (D1155): beyond that the one drawn longest ago goes, never one
+  that is on the screen, and it comes back from the account's own store
+  when it is drawn.
 - **Limits.** A thumbnail over 8 MiB is neither kept nor decoded, and
   decoding stops at 4096 pixels a side and 64 MiB. The SDK reads an
   answer's whole body into memory before kyubi can measure it, for media
