@@ -8795,10 +8795,14 @@ window under a light native title bar.
   draws the minimize, maximize and close buttons in it itself
   (`workspace/window_buttons.rs`), so that they follow the interface
   zoom; macOS draws its own, at one size.
-- On Linux, kyubi requests client-side decorations
-  (`WindowDecorations::Client`) and falls back to server-side
-  decorations, which follow the desktop theme, where the compositor does
-  not support them.
+- On Linux, every window of kyubi's asks for client-side decorations
+  (`WindowDecorations::Client`, built 2027-01-01, B1581; GPUI asks for
+  the system's where a window says nothing). Kyubi then draws the bar,
+  its buttons, the shadow and the edges that resize the window. GPUI
+  keeps the system's frame on an X11 desktop without a compositor, or
+  whose window manager doesn't know `_GTK_FRAME_EXTENTS`: there the
+  system's title bar stays above kyubi's bar, which has no window
+  buttons then.
 
 ### Interface zoom
 
