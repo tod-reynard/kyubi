@@ -332,11 +332,11 @@ mod tests {
             let fold = |inner: String, _| format!("system(accent, {inner})");
             (0..deep).fold("#fff".to_owned(), fold)
         };
-        assert!(read(&nested(MOST_DEEP)).is_ok());
+        read(&nested(MOST_DEEP)).expect("as deep as it may be");
         assert_eq!(read(&nested(MOST_DEEP + 1)), Err(RecipeError::Deep));
         let deep: Recipe = nested(MOST_DEEP).parse().expect("as deep as it may be");
         let named = |name: &str| (name == "deep").then(|| deep.clone());
-        assert!(Recipe::read("deep", &named).is_ok());
+        Recipe::read("deep", &named).expect("no deeper by its name");
         let more = Recipe::read("system(text, deep)", &named);
         assert_eq!(more, Err(RecipeError::Deep));
     }

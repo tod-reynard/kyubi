@@ -1034,16 +1034,25 @@ pub fn window_effect(
                 Drawn::Solid
             }
         },
-        Effect::Mica if can.mica => Drawn::Mica,
-        Effect::Vibrancy if can.mica => Drawn::Mica,
-        Effect::LiquidGlass if can.mica => Drawn::Mica,
-        Effect::MicaAlt if can.mica => Drawn::MicaAlt,
-        Effect::Mica
-        | Effect::MicaAlt
-        | Effect::Acrylic
-        | Effect::Vibrancy
-        | Effect::LiquidGlass
-        | Effect::Blur => {
+        Effect::Mica | Effect::Vibrancy | Effect::LiquidGlass => {
+            if can.mica {
+                Drawn::Mica
+            } else if can.blur {
+                Drawn::Blur
+            } else {
+                Drawn::Solid
+            }
+        },
+        Effect::MicaAlt => {
+            if can.mica {
+                Drawn::MicaAlt
+            } else if can.blur {
+                Drawn::Blur
+            } else {
+                Drawn::Solid
+            }
+        },
+        Effect::Acrylic | Effect::Blur => {
             if can.blur {
                 Drawn::Blur
             } else {

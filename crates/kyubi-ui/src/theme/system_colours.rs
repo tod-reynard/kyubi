@@ -133,7 +133,7 @@ pub(super) fn made(
 /// `colours`, each token's from where `origins` says, so that all that is
 /// read can be, or `plain` where that can't be.
 pub(super) fn settled(
-    colours: Colours,
+    colours: &Colours,
     origins: &[Origin],
     look: Look,
     plain: impl FnOnce() -> Colours,
@@ -142,7 +142,7 @@ pub(super) fn settled(
         let at = Token::ALL.iter().position(|t| *t == token);
         at.and_then(|at| origins.get(at)).copied()
     };
-    readable_ones(&colours, &|token| of(token).unwrap_or(Origin::Theme), look).unwrap_or_else(plain)
+    readable_ones(colours, &|token| of(token).unwrap_or(Origin::Theme), look).unwrap_or_else(plain)
 }
 
 /// The grounds a panel, a card or a sheet has, on which everything is read.
@@ -347,12 +347,15 @@ mod tests {
                         }
                         let origins: Vec<Origin> = Token::ALL
                             .iter()
-                            .map(|token| match tokens.contains(token) {
-                                true => Origin::System,
-                                false => Origin::Theme,
+                            .map(|token| {
+                                if tokens.contains(token) {
+                                    Origin::System
+                                } else {
+                                    Origin::Theme
+                                }
                             })
                             .collect();
-                        let settled = settled(colours, &origins, LIGHT, || kyubis.clone());
+                        let settled = settled(&colours, &origins, LIGHT, || kyubis.clone());
                         let drawn = Tokens::of(&settled, LIGHT, false);
                         let found = contrast_findings(&drawn.contrast_colours());
                         // What is unavailable needs no contrast.
@@ -378,10 +381,10 @@ mod tests {
                 _ => Origin::Theme,
             };
             let origins: Vec<Origin> = Token::ALL.iter().map(of).collect();
-            let settled = settled(colours, &origins, STRONG, || {
+            let settled = settled(&colours, &origins, STRONG, || {
                 unreachable!("all can be read")
             });
-            assert!(settled.of(Token::Text) == YELLOW);
+            assert_eq!(settled.of(Token::Text), YELLOW);
         }
     }
 }

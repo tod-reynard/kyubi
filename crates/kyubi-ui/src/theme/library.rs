@@ -393,7 +393,7 @@ impl Library {
                 self.drawn(&themes, [draft, custom], kind, look.mode, None)
                     .0
             };
-            drawn.0 = system_colours::settled(drawn.0, &drawn.1, look, plain);
+            drawn.0 = system_colours::settled(&drawn.0, &drawn.1, look, plain);
         }
         (drawn.0, self.faults(wish.theme, from, &order))
     }

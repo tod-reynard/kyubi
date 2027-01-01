@@ -661,7 +661,7 @@ fn a_theme_is_drawn_in_the_systems_colours(cx: &mut TestAppContext) {
         assert!(meets(to_rgb(t.accent), to_rgb(ground), Need::NonText));
     }
     assert!(meets(to_rgb(t.on_accent), to_rgb(t.accent), Need::Text));
-    assert!(to_rgb(t.accent) != yellow);
+    assert_ne!(to_rgb(t.accent), yellow);
 
     let off = format!(r#"{light}, "appearance.system_colours": "off""#);
     let (_config, ws, cx) = themed(theme, &off, system(), cx);

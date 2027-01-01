@@ -70,10 +70,12 @@ impl Default for SystemWindow {
 
 /// The desktop that Kyubi runs on, for what a theme has of its own there
 /// (D1221).
-#[cfg(not(test))]
 pub fn desktop() -> Desktop {
-    static DESKTOP: std::sync::OnceLock<Desktop> = std::sync::OnceLock::new();
-    *DESKTOP.get_or_init(|| {
+    static FOUND: std::sync::OnceLock<Desktop> = std::sync::OnceLock::new();
+    if let Some(pretended) = PRETENDED.get() {
+        return pretended;
+    }
+    *FOUND.get_or_init(|| {
         if cfg!(windows) {
             Desktop::Windows
         } else if cfg!(target_os = "macos") {
@@ -84,21 +86,17 @@ pub fn desktop() -> Desktop {
     })
 }
 
-#[cfg(test)]
 thread_local! {
-    static DESKTOP: std::cell::Cell<Desktop> = const { std::cell::Cell::new(Desktop::Linux) };
+    /// The desktop of a test, which is the same wherever it runs.
+    static PRETENDED: std::cell::Cell<Option<Desktop>> = const {
+        std::cell::Cell::new(if cfg!(test) { Some(Desktop::Linux) } else { None })
+    };
 }
 
-/// The desktop of a test, which is the same wherever it runs.
-#[cfg(test)]
-pub fn desktop() -> Desktop {
-    DESKTOP.get()
-}
-
-/// Has a test run on `desktop`. The themes read before keep the one they had.
+/// Runs a test on `desktop` from now on.
 #[cfg(test)]
 pub(crate) fn pretend_desktop(desktop: Desktop) {
-    DESKTOP.set(desktop);
+    PRETENDED.set(Some(desktop));
 }
 
 /// The desktop that `XDG_CURRENT_DESKTOP` names, which is a list of names

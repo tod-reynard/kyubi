@@ -391,8 +391,8 @@ mod desktop {
         #[test]
         fn a_colour_of_kde_is_three_numbers() {
             let rgb = |red, green, blue| Some(Rgb { red, green, blue });
-            assert!(kde_colour("35,38,41") == rgb(35, 38, 41));
-            assert!(kde_colour("61, 174, 233, 255") == rgb(61, 174, 233));
+            assert_eq!(kde_colour("35,38,41"), rgb(35, 38, 41));
+            assert_eq!(kde_colour("61, 174, 233, 255"), rgb(61, 174, 233));
             for none in ["", "1,2", "1,2,3,4", "256,0,0", "#232629"] {
                 assert!(kde_colour(none).is_none(), "{none}");
             }

@@ -529,14 +529,12 @@ impl Reader<'_> {
 
     /// A colour that is the same on every system.
     fn colour(&mut self, node: &Node, key: &str) -> Option<Colour> {
-        match self.recipe(node, key)? {
-            Recipe::Colour(colour) => Some(colour),
-            _ => {
-                let message = format!("{key} can't be a colour of the system's");
-                self.error(node.span.clone(), "colour", &message);
-                None
-            }
+        if let Recipe::Colour(colour) = self.recipe(node, key)? {
+            return Some(colour);
         }
+        let message = format!("{key} can't be a colour of the system's");
+        self.error(node.span.clone(), "colour", &message);
+        None
     }
 
     fn scheme(&mut self, node: &Node, name: &str) -> Scheme {
