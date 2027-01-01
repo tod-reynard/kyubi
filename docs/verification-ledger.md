@@ -89349,8 +89349,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   outline. The readings are listed in the section. One is a gap of the
   record: where the person `m.direct` names left and somebody else is in
   the room, the room is drawn as the one who left, unless the caller
-  counts both. Not audited (D89). Not on the high-stakes list. Not
-  reviewed by a person.
+  counts both. Audited by the verus-auditor (D89; the model its
+  definition names) the same day: nothing wrong and nothing weak, and
+  two doubts about what the caller gives. Whose picture `theirs` is was
+  said in three ways: D1380, the function's comment and the section now
+  say that it is the one other member's, and that the caller counts both
+  where that member is not known. And what counts at the edges: only
+  user IDs, only service members that are in the room, and no empty URI.
+  No clause changed. Not on the high-stakes list. Not reviewed by a
+  person.
 
 - **Upgrade breakage**: none yet.
 

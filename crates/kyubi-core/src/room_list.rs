@@ -686,9 +686,9 @@ pub fn room_facts(room: u64, membership: Membership, is_space: bool, direct: boo
 /// for, and `others` how many members it has besides the account and the
 /// service members it declares, joined or invited; if all of them have left,
 /// as many of those who left as its summary names. `own` is the room's own
-/// picture and `theirs` that of the person the chat is with, where the
-/// account knows it, as interned keys that are equal exactly when the `mxc://`
-/// URIs are.
+/// picture and `theirs` that of the one other member, or of who left where
+/// nobody is there, if the account knows it, as interned keys that are equal
+/// exactly when the `mxc://` URIs are.
 ///
 /// RL-25: the room has a person's outline exactly when `m.direct` names it for
 /// one user ID, it has at most one other member, and it has no picture of its

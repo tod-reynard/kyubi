@@ -13660,8 +13660,12 @@ the first two as proposed:
 read 2027-01-01): `direct_with` from `Room::direct_targets`, which is
 `m.direct`'s and not an invitation's `is_direct` flag, as for RL-23. It
 goes on naming people who left, as its documentation says, and its type
-also holds email addresses and phone numbers, which are no user IDs.
-`others` without the account and without the declared service members:
+also holds email addresses and phone numbers, which are no user IDs and
+are not counted. `theirs` is the picture of the one other member,
+whoever `m.direct` names. Where that member is not known and the person
+named is not in the room though somebody is, both count as `others`, so
+the room is drawn as one. An empty URI is no picture. `others` without
+the account and without the declared service members:
 `active_members_count` counts both. matrix-sdk tells how many of the
 service members are in the room only once it has counted them
 (`active_service_members_count` is none until then, and again when the
@@ -13728,9 +13732,10 @@ and what the two homeservers accept, which the core's answer does not
 decide. The two events are not one transaction: the first may be
 accepted and the second refused, which the actor reports and the core
 does not model. For RL-25 and RL-26: that the caller gives what is said
-above, that `theirs` is the picture of the person `m.direct` names and
-of nobody else, that every view draws the outline and the picture it is
-given, and that the initials and the colour are the room's.
+above, that `theirs` is the picture of the one other member, or of who
+left where nobody is there, and of nobody else, that every view draws
+the outline and the picture it is given, and that the initials and the
+colour are the room's.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
