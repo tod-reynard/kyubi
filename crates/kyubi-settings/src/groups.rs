@@ -2449,7 +2449,7 @@ impl Default for AtRest {
 }
 
 /// # Log files
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "privacy.logs", order = 650)]
 pub struct Logs {
     /// # Write log files
@@ -2459,6 +2459,23 @@ pub struct Logs {
     /// memory and gone when Kyubi quits.
     #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
     pub to_file: bool,
+    /// # Keep reports of freezes and crashes
+    /// When the window stops answering for 5 seconds, or a part of Kyubi
+    /// fails, keep an encrypted report on this computer: how long it was,
+    /// which functions it was in, and the names of the last log events. It
+    /// holds no messages, names, rooms or addresses, and is never sent. The
+    /// newest ten are kept. The log view shows them.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "freeze", "hang", "crash", "disk"])]
+    pub reports: bool,
+}
+
+impl Default for Logs {
+    fn default() -> Self {
+        Self {
+            to_file: false,
+            reports: true,
+        }
+    }
 }
 
 /// When media and avatars load without a click. Variants are listed from the

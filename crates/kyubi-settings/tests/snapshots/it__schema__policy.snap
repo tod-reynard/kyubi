@@ -3475,6 +3475,22 @@ expression: s
         "safe": false
       }
     },
+    "privacy.logs.reports": {
+      "type": "boolean",
+      "title": "Keep reports of freezes and crashes",
+      "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+      "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "privacy.media.autoload": {
       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "type": "string",
@@ -9284,6 +9300,22 @@ expression: s
             "safe": false
           }
         },
+        "logs.reports": {
+          "type": "boolean",
+          "title": "Keep reports of freezes and crashes",
+          "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+          "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "media.autoload": {
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
@@ -9879,6 +9911,22 @@ expression: s
               "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
               "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
               "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "reports": {
+              "type": "boolean",
+              "title": "Keep reports of freezes and crashes",
+              "description": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+              "markdownDescription": "When the window stops answering for 5 seconds, or a part of Kyubi\nfails, keep an encrypted report on this computer: how long it was,\nwhich functions it was in, and the names of the last log events. It\nholds no messages, names, rooms or addresses, and is never sent. The\nnewest ten are kept. The log view shows them.",
+              "default": true,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",

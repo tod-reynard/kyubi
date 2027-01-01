@@ -19,6 +19,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use kyubi_core::dirs::RootSource;
 use kyubi_core::log_file::{
     LogEnd, LogFileKind, LogFileStep, file_is_full, files_to_delete, log_file_step,
 };
@@ -28,7 +29,7 @@ use kyubi_matrix::storage::log_stream::{self, LogKey, LogWriter};
 use kyubi_ui::logs::{LogRing, outline_json, to_json};
 
 use crate::logs::repeats::Saying;
-use crate::{authenticate, build_kind, choose_dirs, read_harness, refuse};
+use crate::{Dirs, authenticate, build_kind, choose_dirs, read_harness, refuse};
 
 /// The log files' folder in `<cache>`.
 const FOLDER: &str = "logs";
@@ -188,8 +189,8 @@ impl Run {
                 log_file_step(to_file, key.is_some(), self.open.is_some(), ending),
                 key,
             ) {
-                (LogFileStep::Begin, Some(key)) => match self.begin(key) {
-                    Ok(writer) => self.open = Some(writer),
+                (LogFileStep::Begin, Some(key)) => match begin(&self.folder, key, "") {
+                    Ok((writer, _)) => self.open = Some(writer),
                     Err(e) => self.fail(&e),
                 },
                 (LogFileStep::Write, _) => {
@@ -227,41 +228,6 @@ impl Run {
         }
     }
 
-    /// Begins a file named by the time, and deletes the oldest ones over the
-    /// number that is kept.
-    fn begin(&self, key: &LogKey) -> io::Result<LogWriter> {
-        // `<cache>` is closed to others; this closes what an older or moved
-        // one is not.
-        kyubi_platform::make_private_dir(&self.folder)?;
-        let now = jiff::Timestamp::now()
-            .strftime("%Y%m%dT%H%M%SZ")
-            .to_string();
-        let mut made = Err(io::Error::from(io::ErrorKind::AlreadyExists));
-        let mut own = OsString::new();
-        for n in 0..10 {
-            // After the plain name in the order of names, too.
-            let name = if n == 0 {
-                format!("{now}.{EXTENSION}")
-            } else {
-                format!("{now}_{n}.{EXTENSION}")
-            };
-            made = LogWriter::begin(&self.folder.join(&name), key);
-            own = name.into();
-            match &made {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                _ => break,
-            }
-        }
-        let made = made?;
-        let all = list(&self.folder)?;
-        // The new one is not the last by name where the clock went back.
-        let others = all.iter().filter(|name| **name != own);
-        for old in others.take(files_to_delete(all.len())) {
-            fs::remove_file(self.folder.join(old))?;
-        }
-        Ok(made)
-    }
-
     /// No more files until the setting is turned on again; the log view says
     /// so.
     fn fail(&mut self, e: &io::Error) {
@@ -273,8 +239,43 @@ impl Run {
     }
 }
 
+/// Begins a file in `folder` named by the time and `mark`, and deletes the
+/// oldest ones over the number that is kept. Returns its path, too.
+pub(crate) fn begin(folder: &Path, key: &LogKey, mark: &str) -> io::Result<(LogWriter, PathBuf)> {
+    // `<cache>` is closed to others; this closes what an older or moved one
+    // is not.
+    kyubi_platform::make_private_dir(folder)?;
+    let now = jiff::Timestamp::now()
+        .strftime("%Y%m%dT%H%M%SZ")
+        .to_string();
+    let mut made = Err(io::Error::from(io::ErrorKind::AlreadyExists));
+    let mut own = OsString::new();
+    for n in 0..10 {
+        // After the plain name in the order of names, too.
+        let name = if n == 0 {
+            format!("{now}{mark}.{EXTENSION}")
+        } else {
+            format!("{now}_{n}{mark}.{EXTENSION}")
+        };
+        made = LogWriter::begin(&folder.join(&name), key);
+        own = name.into();
+        match &made {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            _ => break,
+        }
+    }
+    let made = made?;
+    let all = list(folder)?;
+    // The new one is not the last by name where the clock went back.
+    let others = all.iter().filter(|name| **name != own);
+    for old in others.take(files_to_delete(all.len())) {
+        fs::remove_file(folder.join(old))?;
+    }
+    Ok((made, folder.join(own)))
+}
+
 /// The names of the log files in `folder`, oldest first.
-fn list(folder: &Path) -> io::Result<Vec<OsString>> {
+pub(crate) fn list(folder: &Path) -> io::Result<Vec<OsString>> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -339,28 +340,50 @@ pub(crate) fn run(command: Command) -> ExitCode {
     }
 }
 
+/// Prints the name and size of each file in `folder`.
+pub(crate) fn print_names(folder: &Path, out: &mut impl io::Write) -> io::Result<()> {
+    for name in list(folder)? {
+        let size = fs::metadata(folder.join(&name)).map_or(0, |about| about.len());
+        // A reader that has seen enough closes the pipe.
+        if writeln!(out, "{}\t{size}", name.display()).is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The file the user named: one from the list of `folder`, or a path.
+pub(crate) fn chosen(folder: &Path, file: PathBuf) -> PathBuf {
+    let listed = folder.join(&file);
+    if file.components().count() == 1 && listed.is_file() {
+        listed
+    } else {
+        file
+    }
+}
+
+/// The log files' key, for a command that reads one.
+pub(crate) fn key(
+    source: RootSource,
+    dirs: &Dirs,
+    from: &authenticate::KeySource,
+) -> Result<LogKey, String> {
+    let harness = dirs.root.as_deref().map(read_harness).transpose()?;
+    let store = authenticate::open(source, dirs, harness.flatten().as_deref(), from)?;
+    let state = StateKey::read(store.as_ref())
+        .map_err(|e| format!("the key was not read: {e}"))?
+        .ok_or("there are no keys here yet; start Kyubi first")?;
+    Ok(LogKey::of(&state))
+}
+
 /// What one `kyubi logs` prints, on `out`.
 fn print(command: Command, out: &mut impl io::Write) -> Result<(), String> {
     let (source, dirs) = choose_dirs(build_kind(), command.data_root)?;
     let folder = dirs.cache.join(FOLDER);
     let Some(file) = command.file else {
-        let names = list(&folder).map_err(|e| format!("the log files were not read: {e}"))?;
-        for name in names {
-            let size = fs::metadata(folder.join(&name)).map_or(0, |about| about.len());
-            // A reader that has seen enough closes the pipe.
-            if writeln!(out, "{}\t{size}", name.display()).is_err() {
-                break;
-            }
-        }
-        return Ok(());
+        return print_names(&folder, out).map_err(|e| format!("the log files were not read: {e}"));
     };
-    // A name from the list, or a path.
-    let listed = folder.join(&file);
-    let file = if file.components().count() == 1 && listed.is_file() {
-        listed
-    } else {
-        file
-    };
+    let file = chosen(&folder, file);
     let failed = |e: io::Error| format!("the log file could not be read: {e}");
     let mut wrote = Ok(());
     let mut bad = false;
@@ -386,13 +409,8 @@ fn print(command: Command, out: &mut impl io::Write) -> Result<(), String> {
             return Err("the log file is of another version of Kyubi, or damaged".to_owned());
         }
         LogFileKind::Known => {
-            let harness = dirs.root.as_deref().map(read_harness).transpose()?;
-            let harness = harness.flatten();
-            let store = authenticate::open(source, &dirs, harness.as_deref(), &command.from)?;
-            let state = StateKey::read(store.as_ref())
-                .map_err(|e| format!("the key was not read: {e}"))?
-                .ok_or("there are no keys here yet; start Kyubi first")?;
-            log_stream::read(&file, &LogKey::of(&state), &mut outline).map_err(|e| e.to_string())?
+            let key = key(source, &dirs, &command.from)?;
+            log_stream::read(&file, &key, &mut outline).map_err(|e| e.to_string())?
         }
     };
     if bad {
