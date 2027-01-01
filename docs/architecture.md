@@ -22012,6 +22012,10 @@ which does not fit a window that the user divides themselves.
 - **`appearance.page_width`** says how wide a page gets for whoever
   wants a narrower column, one number for all of them, from 320 to 4000
   design pixels. Its default, `auto`, is the panel's width.
+- **A setting's control stays near its words.** In "Manage room" the
+  words take a column of at most 320 design pixels (480 for a server's
+  name) and the controls begin after it, so that a wide panel does not
+  put them at its far side.
 - **What keeps a width of its own**: dialogs, menus and tooltips, which
   lie over a panel and are as wide as what they hold; an invitation or a
   form in the middle of its panel; and a text file opened to be read,
