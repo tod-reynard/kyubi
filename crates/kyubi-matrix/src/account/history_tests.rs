@@ -7,6 +7,7 @@
 
 use eyeball::SharedObservable;
 use kyubi_core::message_search::Stretch;
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, RoomId, event_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::event_factory::EventFactory;
@@ -212,21 +213,40 @@ async fn it_looks_again_after_it_stood_in_line() {
     assert!(account.asked().await > 0);
 }
 
-/// A space that the store did not name may be the one whose setting keeps a
-/// room's messages: no answer counts that was asked for without it.
-#[tokio::test]
-async fn nothing_goes_by_settings_asked_without_every_space() {
-    let mut account = Account::new(State::Offline).await;
+fn home() -> &'static RoomId {
+    room_id!("!home:hs.test")
+}
+
+fn milk() -> &'static RoomId {
+    room_id!("!milk:hs.test")
+}
+
+/// An account with two rooms and a space, and its task, which has not begun;
+/// what the task says goes to the receiver.
+async fn with_a_space() -> (Account, Fetcher, mpsc::UnboundedReceiver<AccountEvent>) {
+    let mut account = Account::new(State::Running).await;
     account.history.stop().await;
-    let (events, _heard) = mpsc::unbounded_channel();
-    let (_choice, chosen) = watch::channel("everything");
-    let (mut fetcher, _controls) = Fetcher::new(Parts {
+    let create = json!({
+        "type": "m.room.create",
+        "state_key": "",
+        "event_id": "$create:hs.test",
+        "sender": "@hana:hs.test",
+        "origin_server_ts": 1,
+        "content": { "room_version": "11", "type": "m.space" },
+    });
+    let space = JoinedRoomBuilder::new(home())
+        .add_state_event(Raw::new(&create).expect("JSON").cast_unchecked());
+    account.server.sync_room(&account.client, space).await;
+    let other = JoinedRoomBuilder::new(milk());
+    account.server.sync_room(&account.client, other).await;
+    let (events, heard) = mpsc::unbounded_channel();
+    let (fetcher, controls) = Fetcher::new(Parts {
         client: account.client.clone(),
         acct: AcctId::new_random(),
         keys: Keys::default(),
         events,
         index: account.index.clone(),
-        lookups: Some(settings(chosen)),
+        lookups: Some(settings(account.chosen.subscribe())),
         indexes: None,
         turns: Turns::default(),
         loads: Loads::default(),
@@ -234,13 +254,98 @@ async fn nothing_goes_by_settings_asked_without_every_space() {
         answers: account.answers.subscribe(),
         times: Some(TIMES),
     });
-    let mut lost = ManyInputs::read(&account.client).await;
-    lost.lose_lists();
-    fetcher.inputs = Some(lost);
+    // The task of the account is over, so its controls are free.
+    account.history.controls = controls;
+    (account, fetcher, heard)
+}
+
+/// The rooms of an account whose store did not give the lists of `lost`.
+async fn lists_without(client: &Client, lost: &RoomId) -> ManyInputs {
+    let mut inputs = ManyInputs::read(client).await;
+    assert!(inputs.whole());
+    inputs.lose_lists(lost);
+    assert!(!inputs.whole());
+    inputs
+}
+
+/// A space that the store did not name may be the one whose setting keeps a
+/// room's messages: of a room that may be in it nothing is deleted or fetched,
+/// while everything else goes by its settings.
+#[tokio::test]
+async fn nothing_goes_by_settings_asked_without_every_space() {
+    let (account, mut fetcher, _heard) = with_a_space().await;
+    let cut = async || {
+        let (rooms, _space) = account.index.cuts().await.expect("read");
+        let mut rooms = rooms.into_iter();
+        let (_, cut_ms) = rooms.find(|(room, _)| room == tea()).expect("followed");
+        cut_ms
+    };
+    for (lost, other) in [(home(), false), (tea(), true)] {
+        fetcher.inputs = Some(lists_without(&account.client, lost).await);
+        fetcher.stale = true;
+        fetcher.read_settings().await;
+        assert!(!fetcher.stale && fetcher.unread.is_some());
+        assert_eq!(fetcher.account, Some(Depth::Everything));
+        assert_eq!(fetcher.limit, Some(1_000_000_000));
+        assert_eq!(fetcher.depths[tea()], None);
+        assert!(!fetcher.days.contains_key(tea()));
+        assert_eq!(fetcher.depths[milk()].is_some(), other);
+        assert_eq!(fetcher.days.contains_key(milk()), other);
+        fetcher.look(true).await.expect("looked");
+        assert_eq!(cut().await, 0, "nothing is to be deleted");
+    }
+    fetcher.look_anew();
     fetcher.read_settings().await;
-    assert!(fetcher.days.is_empty() && fetcher.stale);
-    fetcher.read_settings().await;
-    assert!(fetcher.days.contains_key(tea()) && !fetcher.stale);
+    assert!(!fetcher.stale && fetcher.unread.is_none());
+    assert_eq!(fetcher.depths[tea()], Some(Depth::Everything));
+    fetcher.look(true).await.expect("looked");
+    assert!(cut().await > 0, "what is older than 30 days");
+}
+
+/// What a room, or a policy, sets itself holds whatever its spaces say.
+#[tokio::test]
+async fn a_rooms_own_setting_needs_no_space() {
+    let (account, _fetcher, _heard) = with_a_space().await;
+    let answer = |own, locked| {
+        Some(RoomsOwn {
+            value: json!("off"),
+            own,
+            locked,
+        })
+    };
+    for lost in [home(), milk()] {
+        let inputs = lists_without(&account.client, lost).await;
+        let first = inputs.rooms().next().map(|(room, _)| room.to_owned());
+        assert_eq!(first.as_deref(), Some(milk()));
+        for (own, locked) in [(true, false), (false, true), (false, false)] {
+            let sure = inputs.sure(vec![answer(own, locked), None]);
+            assert_eq!(sure, [answer(own, locked).filter(|_| own || locked), None]);
+        }
+    }
+}
+
+/// What the store could not give is read again by itself.
+#[tokio::test]
+async fn lists_that_were_lost_are_read_again() {
+    let (account, mut fetcher, mut heard) = with_a_space().await;
+    fetcher.inputs = Some(lists_without(&account.client, home()).await);
+    let before = account.asked().await;
+    let task = tokio::spawn(fetcher.run());
+    let mut stood = Vec::new();
+    let fetches = async {
+        while stood.last() != Some(&HistoryStands::Fetches) {
+            if let Some(AccountEvent::History(now)) = heard.recv().await {
+                stood.push(now.stands);
+            }
+        }
+        while account.asked().await == before {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let fetched = tokio::time::timeout(Duration::from_secs(20), fetches).await;
+    fetched.expect("in time");
+    assert_eq!(stood, [HistoryStands::Done, HistoryStands::Fetches]);
+    task.abort();
 }
 
 /// Where nothing is kept for the whole account, nothing stays of a room that

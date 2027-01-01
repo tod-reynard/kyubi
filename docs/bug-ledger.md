@@ -16493,20 +16493,26 @@ found is answered under I or V, which would have come before it.
 
 - **Found by**: an agent reading the settings' code anew when the
   fetching of old messages was put on the change that tells a list which
-  was read from one that was not (D237). The fetching landed without
-  this repair.
+  was read from one that was not (D237). The fetching landed without the
+  repair.
 - **Where**: `kyubi-matrix`'s `account/history.rs`, unverified shell.
 - **What goes wrong**: a store that fails to give a space's list of
   rooms gives an empty one. A room whose space keeps its messages for
   longer than the profile does is then asked about without that space,
-  and its old messages are deleted from the search.
+  and its old messages are deleted from the search. Or more of it is
+  fetched than the space allows.
 - **Since**: the fetching of old messages (D893).
 - **Would have caught it first**: a failure in place of each answer that
   something is deleted by.
 - **Regression test**:
-  `nothing_goes_by_settings_asked_without_every_space`.
-- **Fixed by**: this entry's commit, 2027-01-01: what was read before
-  stands until every list could be read.
+  `nothing_goes_by_settings_asked_without_every_space`,
+  `lists_that_were_lost_are_read_again`.
+- **Fixed by**: this entry's commit, 2027-01-01: a room that may be in a
+  space whose list is missing has no answer, so nothing of it is deleted
+  or fetched, and a minute later the lists are read again. What the room
+  sets itself holds, and so do the settings of the other rooms. The
+  `shell-reviewer` found that the first repair, which held back every
+  setting, went on fetching by an old one.
 
 ### B1342. 2026-12-27, what was missing before "only what arrives" was chosen is fetched
 
@@ -18759,3 +18765,27 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none in kyubi; fixed upstream in `zbus` 5.19.3
   and 6.12.0 and in `zgvariant` 2.1.0.
 - **Fixed by**: this entry's commit: the releases above.
+
+### B1440. 2027-01-01, a space that holds a room counts for nothing when its power levels could not be read
+
+- **Found by**: the `shell-reviewer`, in the review of the repair of
+  B1341.
+- **Where**: `kyubi-matrix`'s `account/room_settings.rs`, unverified
+  shell.
+- **What goes wrong**: a room can name its space without the space
+  listing it. That counts only if whoever said so may add rooms to the
+  space, by its power levels. A store that failed to give them gave the
+  default ones, by which nobody but an admin may. The room was then
+  asked about without the space, as in B1341: its old messages could be
+  deleted from the search, and a message to several rooms could reach a
+  room that the space keeps out of them.
+- **Since**: for the messages to several rooms, D237; for the deletion,
+  D894.
+- **Would have caught it first**: a failure in place of each answer of
+  the store that a setting is worked out from.
+- **Regression test**:
+  `levels_that_the_store_failed_to_give_are_not_read`, for how a failure
+  is told from a space without levels. That it then counts as a list
+  that is missing has no test of its own.
+- **Fixed by**: this entry's commit: levels that could not be read count
+  as a list that is missing.

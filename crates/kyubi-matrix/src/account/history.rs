@@ -100,6 +100,10 @@ const LONGEST_SLEEP: Duration = Duration::from_secs(300);
 /// How long the task waits before it looks again whether there is space.
 const SPACE_AGAIN: u64 = 60_000;
 
+/// How long after a read of the rooms of which the store failed to give
+/// something the next one is.
+const READ_AGAIN: u64 = 60_000;
+
 /// How long after a look at what is to be deleted the next one is.
 const LOOK_AGAIN: u64 = 3_600_000;
 
@@ -474,6 +478,9 @@ struct Fetcher {
     inputs: Option<ManyInputs>,
     /// Those the settings were read for.
     asked: Option<ManyInputs>,
+    /// When the store last failed to give something that the settings of a
+    /// room may depend on; none where it gave all.
+    unread: Option<tokio::time::Instant>,
     /// How far back each room is fetched; `None` for never chosen.
     depths: HashMap<OwnedRoomId, Option<Depth>>,
     /// The rooms whose setting was asked for because they are new, and did
@@ -691,6 +698,7 @@ impl Fetcher {
             _ignoring: ignoring,
             inputs: None,
             asked: None,
+            unread: None,
             depths: HashMap::new(),
             unknown: BTreeSet::new(),
             account: None,
@@ -739,6 +747,9 @@ impl Fetcher {
         loop {
             gaps.mark_unchanged();
             said.mark_unchanged();
+            if self.unread_for() == Some(0) {
+                self.look_anew();
+            }
             if self.stale {
                 self.read_settings().await;
             }
@@ -768,6 +779,10 @@ impl Fetcher {
                 Step::Wait(ms) => self.clock.sleep(ms).min(LONGEST_SLEEP),
                 Step::Rest => LONGEST_SLEEP,
             };
+            let sleep = match self.unread_for() {
+                Some(ms) => sleep.min(self.clock.sleep(ms)),
+                None => sleep,
+            };
             tokio::select! {
                 command = self.commanded.recv() => match command {
                     Some(command) => self.command(command).await,
@@ -795,9 +810,17 @@ impl Fetcher {
         }
     }
 
+    /// How long it is until the rooms are read again because the store failed
+    /// to give something of them.
+    fn unread_for(&self) -> Option<u64> {
+        let passed_ms = self.clock.passed_ms(self.unread?);
+        Some(READ_AGAIN.saturating_sub(passed_ms))
+    }
+
     /// Reads the rooms again, and the settings for them.
     fn look_anew(&mut self) {
         self.inputs = None;
+        self.unread = None;
         self.stale = true;
     }
 
@@ -872,12 +895,6 @@ impl Fetcher {
             Some(inputs) => inputs,
             None => ManyInputs::read(&self.parts.client).await,
         };
-        // A list of spaces that was not read may have held the space whose
-        // setting keeps a room's messages: what was read before stands, and
-        // the rooms are read again.
-        if !inputs.whole() {
-            return;
-        }
         let inputs = self.inputs.insert(inputs);
         let keys = [HISTORY, MAX_DISK, DELETE_AFTER].map(ToOwned::to_owned);
         let (own, rooms, kept_for) = tokio::join!(
@@ -892,19 +909,25 @@ impl Fetcher {
         };
         // What it still holds of rooms that the account is no longer in goes
         // by their own settings too.
-        let held = self.parts.index.held().await.unwrap_or_default();
+        let held = self.parts.index.held().await;
+        let mut unread = held.is_err() || !inputs.whole();
+        let held = held.unwrap_or_default();
         let left = held
             .iter()
             .filter(|room| !inputs.rooms().any(|(joined, _)| joined == *room))
             .filter_map(|room| self.parts.client.get_room(room))
             .collect();
         let left = ManyInputs::read_of(&self.parts.client, left).await;
-        if !left.whole() {
-            return;
-        }
+        unread |= !left.whole();
         let Some(left_for) = lookups.ask_rooms(&account, &left, DELETE_AFTER).await else {
             return;
         };
+        // A space that the store did not name may be the one whose setting
+        // keeps a room's messages, or has none of it fetched: a room that may
+        // be in it has no answer, until the store gives all.
+        let (rooms, kept_for) = (inputs.sure(rooms), inputs.sure(kept_for));
+        let left_for = left.sure(left_for);
+        self.unread = unread.then(tokio::time::Instant::now);
         self.stale = false;
         let own_value = own.first().and_then(Option::as_ref);
         let limit = own.get(1).and_then(Option::as_ref).and_then(Value::as_u64);
