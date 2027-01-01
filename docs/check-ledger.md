@@ -11734,3 +11734,28 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none yet. If it comes back, look at what the second
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, `a_cold_store_answers_once_its_room_list_is_complete`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, in a cloud thread's own
+  container while two other builds ran, twice in a row.
+- **Change under test**: the servers that links name (D1320), which the
+  test doesn't reach.
+- **What failed**: "asked before any answer", 1 where 0 was expected.
+- **Cause**: the test's server counts a request when it arrives, and
+  holds the answer back for half a second. On a busy machine the first
+  request arrives before the test asks its question.
+- **Bug**: none.
+- **Follow-up**: this entry's commit lets one request have arrived.
+- **Model**: not known for the test.
+
+### 2027-01-01, `each_account_keeps_to_ipv4_by_its_own_setting`, environment
+
+- **Check**: integration test of `kyubi-matrix`, in the same run.
+- **Change under test**: the same, which the test doesn't reach.
+- **What failed**: "the loopback address is there", address family not
+  supported.
+- **Cause**: the cloud container has no IPv6.
+- **Bug**: none.
+- **Follow-up**: none; CI runs the test.
+- **Model**: not known for the test.

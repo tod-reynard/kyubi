@@ -847,7 +847,7 @@ impl Workspace {
         } else {
             self.panel_room(focused)
         };
-        let again = nav_rules::came_back(browsing, came_from.map(PanelId::raw), focused.raw());
+        let again = nav_rules::came_back(browsing, came_from.map(|p| p.raw()), focused.raw());
         let open = in_view.map(open_room);
         let held = shown.is_some()
             && self

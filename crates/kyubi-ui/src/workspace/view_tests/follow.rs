@@ -5,13 +5,13 @@
 //! selection that stays on its room when the list changes (D824).
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, ScrollStrategy, TestAppContext, VisualTestContext};
-use kyubi_core::layout::{OpenKind, PanelKind, ViewKind};
+use gpui::{Entity, ScrollStrategy, TestAppContext, VisualTestContext, point};
+use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, Tab};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 use kyubi_matrix::storage::AcctId;
 
-use super::super::Workspace;
+use super::super::{PanelKind, ViewKind, Workspace, node_name};
 use super::navigator::{Said, browsing, entry, fill, hearing, settings, take, tree};
 use crate::accounts::navigator as nav;
 use crate::settings::SettingsGlobal;
@@ -111,16 +111,20 @@ fn back_in_the_room_the_navigator_shows_it_again(cx: &mut TestAppContext) {
         let navigator = of(PanelKind::View(ViewKind::Navigator)).expect("a navigator");
         (navigator.raw(), ws.layout.focused_panel().raw())
     });
-    let pressed = |at: u64| {
-        if at == navigator {
-            "region-left"
-        } else {
-            "region-centre"
-        }
-    };
     let go = |cx: &mut VisualTestContext, panel: u64, mouse: bool| {
         if mouse {
-            press(cx, pressed(panel));
+            let group = cx.update(|_, cx| {
+                let layout = &ws.read(cx).layout;
+                let of = layout.panels().into_iter().find(|p| p.raw() == panel);
+                of.and_then(|p| layout.group_of(p))
+                    .expect("it is in a group")
+            });
+            let name: &'static str = format!("group-{}", node_name(group)).leak();
+            let bounds = cx.debug_bounds(name).expect("it is drawn");
+            // Under the rows, where a press does nothing but take the focus.
+            let at = bounds.origin + point(bounds.size.width * 0.9, bounds.size.height * 0.8);
+            cx.simulate_click(at, gpui::Modifiers::none());
+            cx.run_until_parked();
         } else {
             ws.update_in(cx, |ws, window, cx| ws.activate_panel(panel, window, cx));
             cx.run_until_parked();

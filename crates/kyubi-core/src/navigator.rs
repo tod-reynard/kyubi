@@ -907,6 +907,11 @@ pub fn came_back(browsing: bool, from: Option<u64>, focused: u64) -> (r: bool)
 /// of the list, and `None` when the list did not change.
 ///
 /// NV-10 to NV-14, as `spec_follow` states them. No precondition, no panic.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    clippy::too_many_arguments,
+    reason = "each is one plain fact of the navigator or of the focus"
+)]
 pub fn follow(
     on: bool,
     free: bool,
