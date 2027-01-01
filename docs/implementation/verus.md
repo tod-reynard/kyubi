@@ -362,11 +362,11 @@ From
   which account keeps a shared room (component 192).
 - **`TF-`** is the prefix of text files (component 124).
 - **`RA-`** is the prefix of how the rails are arranged (component 162).
+- **`SU-`** is the prefix of how a sum is spelled (component 164).
+- **`DL-`** is the prefix of deleting many messages (component 176).
 - **`WD-`** is the prefix of how far the wheel scrolls (component 219),
   and **`ZW-`** of where a zoom is saved (component 220, in
   `appearance`).
-- **`SU-`** is the prefix of how a sum is spelled (component 164).
-- **`DL-`** is the prefix of deleting many messages (component 176).
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
