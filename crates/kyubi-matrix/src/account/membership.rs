@@ -30,7 +30,7 @@ use kyubi_core::membership::{
 };
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::{RoomMember, RoomMemberRole};
-use matrix_sdk::ruma::api::client::membership::{forget_room, leave_room};
+use matrix_sdk::ruma::api::client::membership::leave_room;
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
@@ -487,33 +487,45 @@ async fn leave(
     let sdk_room =
         room_of(client, keys, RoomKey(permit.room())).ok_or(MembershipError::UnknownRoom)?;
     let invited = sdk_room.state() == RoomState::Invited;
-    let way = permit.way();
-    let as_the_sdk = matches!(way, LeaveWay::WithTheSdk) && reason.is_none();
-    // Not for an invitation: what matrix-sdk 0.20.1 does after declining one
-    // breaks the account's sync when the room is heard of again (B753). Its
-    // own requests are sent below instead.
-    if as_the_sdk && !invited {
-        let left = sdk_room.leave().await;
-        return left.map_err(|e| MembershipError::logged("leave", &e));
+    if matches!(permit.way(), LeaveWay::WithTheSdk) && reason.is_none() {
+        let leaving = async {
+            let left = sdk_room.leave().await;
+            left.map_err(|e| MembershipError::logged("leave", &e))
+        };
+        if !invited {
+            return leaving.await;
+        }
+        // The SDK has the homeserver forget a declined room before it
+        // answers, and tries that for many minutes. By then the account is
+        // out of the room, so that is the answer.
+        tokio::select! {
+            left = leaving => left?,
+            () = forgotten_late(&sdk_room) => {}
+        }
+        // The SDK takes the room off the direct chats only once the
+        // homeserver has forgotten it, and then drops the room.
+        if client.get_room(sdk_room.room_id()).is_some() && sdk_room.direct_targets_length() != 0 {
+            let _marked = tokio::time::timeout(FORGET_WAITS, sdk_room.set_is_direct(false)).await;
+        }
+        return Ok(());
     }
     send_leave(client, &sdk_room, reason).await?;
     // The account is out of the room by now, whatever fails below. The next
     // sync takes the room off the list where the store did not, if the
     // homeserver tells of it (B752).
-    let noted = note_state(&sdk_room, |now| !out(now), RoomState::Left).await;
-    if as_the_sdk {
-        // Only a room the store has as left: B753 is what follows when the
-        // homeserver forgets one that it does not.
-        if noted.is_ok() && out(sdk_room.state()) {
-            let request = forget_room::v3::Request::new(sdk_room.room_id().to_owned());
-            let config = RequestConfig::new().disable_retry().timeout(FORGET_WAITS);
-            let _kept = client.send(request).with_request_config(config).await;
-        }
-        if sdk_room.direct_targets_length() != 0 {
-            let _marked = sdk_room.set_is_direct(false).await;
+    let _noted = note_state(&sdk_room, |now| !out(now), RoomState::Left).await;
+    Ok(())
+}
+
+/// Ends [`FORGET_WAITS`] after the store has the account out of `room`.
+async fn forgotten_late(room: &Room) {
+    let mut infos = room.subscribe_info();
+    while !out(room.state()) {
+        if infos.next().await.is_none() {
+            return std::future::pending().await;
         }
     }
-    Ok(())
+    tokio::time::sleep(FORGET_WAITS).await;
 }
 
 /// Whether an account in `state` is out of the room.
@@ -521,7 +533,8 @@ const fn out(state: RoomState) -> bool {
     matches!(state, RoomState::Left | RoomState::Banned)
 }
 
-/// How long the homeserver has to forget a room. Nothing depends on it.
+/// How long the homeserver has to forget a room, after which nobody waits
+/// for it. Nothing depends on it.
 const FORGET_WAITS: Duration = Duration::from_secs(10);
 
 /// Notes in the client's store that `state` is what the account is in

@@ -11762,6 +11762,34 @@ Backfilled on 2026-12-19 (issue 2).
   `Root` takes too.
 - **Model**: Claude Opus 5.6 in a Claude cloud thread.
 
+### 2027-01-01, the test of the HTTP/2 pings did not compile, slip
+
+- **Check**: type check of the tests of `kyubi-net`, run in a cloud
+  thread.
+- **Change under test**: the pings of D1170.
+- **What failed**: "no method named `start_paused` found for struct
+  `tokio::runtime::Builder`".
+- **Cause**: `start_paused` needs tokio's feature `test-util`, which
+  `kyubi-net` did not ask for. `kyubi-matrix` has it through matrix-sdk.
+- **Bug**: none.
+- **Follow-up**: the feature, for the tests alone.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, the tests of the HTTP/2 pings built clients of their own, slip
+
+- **Check**: `clippy` and the inventory test of `check.yml`, run
+  53207147761, and the `mock` tier in a cloud thread.
+- **Change under test**: the pings of D1170.
+- **What failed**: `constructors_appear_only_at_sanctioned_sites` and
+  clippy's `disallowed_methods` named `kyubi-net`'s `pings.rs`.
+- **Cause**: the tests called `reqwest::Client::builder` there.
+- **Bug**: none; no shipped code did.
+- **Follow-up**: the tests take their builder from `lib.rs`, the one
+  file that may name it. The function is listed as a site of the tests;
+  the first repair forgot that, and
+  `every_lint_exception_is_a_sanctioned_site` failed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, opening an inbox entry whose message has no line, bug
 
 - **Check**: the view test

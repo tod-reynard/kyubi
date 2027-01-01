@@ -622,6 +622,11 @@ the choice is the core's. The cases:
   D775), and which of its spans names a room. Not proved: that the texts
   are the libraries'; tests hold them as the locked versions write them,
   each beside a real failure that must stay a warning.
+- how long a connection waits for the answer to an HTTP/2 ping: one
+  literal for Tor and one for the other routes (`kyubi-net`'s
+  `pings.rs`, [D1170](architecture.md#decision-records), 2027-01-01).
+  Not proved: that hyper sends the pings and ends the connection; a test
+  holds both against a small server.
 
 Code under an exception is kept as thin as the library allows. Its
 output is converted into core types, and any decision over that output
@@ -32003,12 +32008,14 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   knocked. It takes a "forbidden" answer as left and sets the room's
   state to left at once. For a room that was an invitation it also sends
   `/forget`, and, when the client counts the room as a direct chat,
-  writes `m.direct` without it (`Room::forget`). In 0.20.1 that
-  `/forget` is followed by a fault in the event cache (B753), so for an
-  invitation the actor sends the same requests itself, for that one
-  room: `WithTheSdk` is allowed only where the SDK would leave no other
-  room either. A request the actor sends for `ThisRoomOnly`, or with a
-  reason (D463), is no `/forget`, and the room stays in `m.direct`.
+  writes `m.direct` without it (`Room::forget`). The actor waits for
+  that `/forget` no longer than ten seconds after the store has the
+  account out of the room: by then it has left. Where the homeserver did
+  not forget the room, the actor writes `m.direct` itself. (With 0.20.1
+  a fault in the event cache followed the `/forget`, B753, and the actor
+  sent these requests itself.) A request the actor sends for
+  `ThisRoomOnly`, or with a reason (D463), is no `/forget`, and the room
+  stays in `m.direct`.
 - After a request of its own the actor sets the room's state to left in
   the client's store, as the SDK does (`note_state`). Where that fails,
   the room stays as it is until the next sync, and that the sync brings

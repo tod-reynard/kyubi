@@ -393,7 +393,7 @@ may be vendored with their notices. Kyubi's own licence is undecided
 (Q2). Choosing GPL-3.0 would not remove this rule until the licence is
 actually chosen.
 
-### D4. matrix-sdk 0.20 with matrix-sdk-ui, one `Client` per account (accepted)
+### D4. matrix-sdk 0.20 with matrix-sdk-ui, one `Client` per account (accepted; the version superseded by D1172 on 2027-01-01)
 
 Every account is a separate `matrix_sdk::Client` with its own store
 directory, store key, HTTP client and sync service. matrix-sdk has no
@@ -20237,6 +20237,82 @@ such threads alone.
   environment's setup script can have git put the guard in every clone.
 - **What it can't do**: the machine is Linux with about 4 cores, 16 GB
   of memory and 30 GB of disk, and may be deleted when idle.
+
+### D1170. Kyubi's connections send the HTTP/2 pings matrix-sdk 0.21 sends, and wait longer for the answer (accepted)
+
+2027-01-01. matrix-sdk 0.21.0's own HTTP client sends an HTTP/2 ping
+once nothing was read on a connection for 10 s, also while no request is
+open, and drops the connection when the answer takes longer than 5 s
+(`src/http_client/native.rs`). Kyubi builds its client itself
+([one constructor](#shape-of-the-system)), so without this record it
+would send none.
+
+- **The same pings on every route.** A homeserver sees them, and a
+  client without them would stand out among those on 0.21 (D23). They
+  also end the wait of minutes on a connection that died with a network
+  change.
+- **The answer may take 30 s, and 60 s over Tor.** The SDK's 5 s cut an
+  upload on a slow line: a ping waits behind what was sent before it,
+  which is up to what the homeserver takes ahead (1 MiB for hyper's own
+  server), and hyper counts nothing else that comes during an upload as
+  a sign of life. `a_slow_upload_is_not_cut` in `kyubi-net` shows it at
+  100 kB a second. Each new try would fail the same way, and takes the
+  sync on the same connection along. 30 s is enough from about 35 kB a
+  second on, 60 s from about 18. Over Tor that is a guess about its
+  speed, not a measurement.
+- **What it costs:** a dead connection is noticed after 40 s, over Tor
+  after 70 s, where the SDK takes 15. And a homeserver that leaves a
+  ping unanswered on purpose can tell Kyubi from a plain SDK client by
+  the time until it hangs up. Nothing shows by itself.
+- **They keep no circuit in use that would otherwise rest.** A ping is
+  no use of a connection for the client's pool, which closes one 90 s
+  after its last request, seen at the next look up to 90 s later (read
+  in hyper-util 0.1.21). While a sync waits for its answer, the
+  connection is open with or without them.
+- **Open:** whether the pings of several accounts go out at one moment
+  when the computer wakes (D134,
+  [Q1370](open-questions.md#settled-by-a-test-or-prototype)).
+- **No setting.** Turned off or changed, the pings would single an
+  account out.
+- The wait is one literal for each route, so it stays in the shell
+  (D88): `kyubi-net`'s `pings.rs`. Its tests hold the times against
+  small HTTP/2 servers, and a test of `kyubi-e2e` compares the interval
+  and the options with the SDK's source.
+
+### D1171. Databases from before matrix-sdk 0.21 stay as they are, and don't shrink (accepted)
+
+2027-01-01. matrix-sdk-sqlite 0.21 makes new databases so that they give
+the space of what is deleted back to the disk. An older one would do so
+only after
+`SqliteStoreConfig::convert_to_incremental_auto_vacuum(true)`, which
+copies each database at a start and puts the copy in its place. Kyubi
+leaves that off.
+
+- **It can lose a database** (read in `src/vacuum.rs`, not seen). The
+  copying goes on when the start that asked for it is given up, and
+  takes no lock. Where an account is stopped meanwhile and started
+  again, two of them use one file name, and an empty file can take the
+  database's place. In the key store that is the device's identity and
+  its room keys.
+- **It is not checked as D630 asks.** Kyubi's own move replaces a
+  database only with the core's permit, after the copy was read whole,
+  compared and found sound. The SDK's compares nothing.
+- **A database that Kyubi could not encrypt** would be copied in the
+  clear at every start, without success.
+- **What is given up:** a file made before keeps its largest size. Its
+  free space is used again for what comes later. [TODO.md](../TODO.md)
+  has the way to change that: through Kyubi's own move.
+
+### D1172. matrix-sdk 0.21 in place of 0.20 (accepted)
+
+2027-01-01. This supersedes the version D4 names, and nothing else of
+it. [The plan](plans/matrix-sdk-0.21.md) says what the move changed. Two
+workarounds went: the requests of its own that Kyubi sent to decline an
+invitation (B753), and the second source of a room's member changes. A
+login with a code from another device can be built now (Q64). The
+patched copies of `matrix-sdk-base` (D1095), `matrix-sdk-crypto` (D444)
+and `libsqlite3-sys` (D630) stay, since 0.21.0 has nothing in their
+place.
 
 ### D1175. Features share a CI run for good (accepted)
 

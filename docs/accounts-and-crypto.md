@@ -1472,13 +1472,16 @@ this device cannot read stay unreadable for good once the old backup is
 gone, the user's other devices have to be verified again, and everyone
 who verified the user sees that their identity changed.
 
-**The order.** matrix-sdk's `Recovery::reset_identity()` deletes the key
-backup on the server and switches secret storage off *before* it asks
-the server to take the new keys (0.20.1, `encryption/recovery/mod.rs`
-L435–462 *[source]*). A user who then cancels, mistypes the password or
-loses the connection has lost the backup and still has the old identity.
-Kyubi does not call it. It makes the same calls in another order, so
-that nothing is deleted until the server holds the new identity:
+**The order.** Nothing is deleted until the server holds the new
+identity. Up to 0.20, matrix-sdk's `Recovery::reset_identity()` deleted
+the key backup and switched secret storage off *before* it asked the
+server to take the new keys, so a user who then cancelled, mistyped the
+password or lost the connection had lost the backup and still had the
+old identity. 0.21.0 has Kyubi's order (`encryption/recovery/mod.rs`
+L440–482 *[source]*). Kyubi still does not call it, since it makes all
+its calls in one go: here the core decides each, a run can be stopped
+while the server waits for the user, and a step that failed is tried
+again by itself. The steps:
 
 1. `Encryption::reset_cross_signing()` makes new keys and offers them to
    the server. The keys are written to the store only once the server

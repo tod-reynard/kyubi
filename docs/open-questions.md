@@ -7832,6 +7832,16 @@ document in brackets at the end of an entry is the one that raised it.
   focused window's profile. [ui-and-keyboard.md,
   plans/settings-scopes.md]
 
+- **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
+  passed during sleep goes out at once on waking
+  ([D1170](architecture.md#decision-records)). Where the clock counts
+  the sleep, as Windows' may, every account with an open connection
+  sends one at the same moment, which D134 wants spread for whatever
+  moves several accounts by itself. Does that happen on Windows, and
+  does a connection live long enough through a sleep for it to matter?
+  Inferred 2027-01-01, not seen. If so: end the connections on sleep, or
+  have the core's schedule open them again. [privacy-and-security.md]
+
 ## Waiting on upstream
 
 - **Q6. arti in process.** arti 0.49.0 of 2026-12-01 takes `rusqlite`
@@ -7876,9 +7886,11 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q64. Device authorization grant.** matrix-sdk 0.20 has no public API
   to log in with the OAuth device authorization grant (MSC4341, spec
   v1.18); `request_device_authorization` is private and used only by QR
-  login. matrix-sdk 0.21.0 of 2026-12-17 has one,
-  `OAuth::login_with_device_code` (read 2026-12-23), so this waits only
-  for the bump (upstream wait `sdk-device-code`). [features-and-mscs.md]
+  login. *Answered 2027-01-01:* matrix-sdk 0.21.0, which kyubi is on
+  since ([D1172](architecture.md#decision-records)), has
+  `OAuth::login_with_device_code`. Building the login is an item of
+  [TODO.md](../TODO.md), "Log in with a code on another device".
+  [features-and-mscs.md]
 
 - **Q65. MatrixRTC event types in ruma.** ruma-events 0.36 has only
   `m.rtc.notification` and `m.rtc.decline`, so a calls module defines
