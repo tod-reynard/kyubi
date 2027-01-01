@@ -72,6 +72,7 @@ fn room(key: u64, name: &str, address: &str) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         space: false,
         encrypted: true,
         topic: None,
@@ -250,8 +251,7 @@ fn rooms_stand_by_fit_and_then_by_the_last_message(cx: &mut TestAppContext) {
                 at,
                 silenced: false,
             };
-            ws.inbox
-                .heard_activity(account, vec![(RoomKey(key), activity)]);
+            ws.heard_activity(account, vec![(RoomKey(key), activity)]);
         }
     });
     press(cx, "secondary-k");

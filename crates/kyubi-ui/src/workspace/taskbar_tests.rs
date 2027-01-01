@@ -17,7 +17,7 @@ use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::notify::{ContentLevel, NotifySettings, SharedEvent};
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
-use kyubi_matrix::account::notify::NotifyFacts;
+use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::quiet::Mutes;
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
 use kyubi_matrix::storage::AcctId;
@@ -97,6 +97,7 @@ impl<'a> Two<'a> {
                         messages: 0,
                         highlights: 0,
                         everyone: 0,
+                        silent: 0,
                         ..first.clone()
                     };
                     change(&mut entry);
@@ -286,7 +287,7 @@ fn the_icon_is_bare_once_the_window_is_gone(cx: &mut TestAppContext) {
     two.cx.deactivate_window();
     two.rooms(&default, 0, &[three]);
     two.arrives(&default, 0, 1);
-    assert_eq!((two.total(), two.flash()), (2, (true, 1)));
+    assert_eq!((two.total(), two.flash()), (3, (true, 1)));
     two.cx.update(|window, _| window.remove_window());
     two.cx.run_until_parked();
     let bare = |icon: IconSnap| (icon.badge, icon.total, icon.flashing, icon.flashes);
@@ -391,6 +392,16 @@ fn the_icon_flashes_for_a_notification_until_kyubi_is_opened(cx: &mut TestAppCon
     two.rooms(&work, 0, &[three]);
     assert_eq!(two.flash(), (true, 3));
     two.rooms(&work, 0, &[|_| {}]);
+    let read = || AccountEvent::ReadUpTo {
+        room: ROOM,
+        part: ReadPart::Main,
+        at: 1,
+    };
+    two.event(&work, 0, read());
+    assert_eq!(two.flash(), (true, 3), "the other profile's still wait");
+    for account in [0, 1] {
+        two.event(&default, account, read());
+    }
     assert_eq!(two.flash(), (false, 3), "read on another device");
 
     two.settings(r#"{ "notifications.flash": "off" }"#);
@@ -425,9 +436,9 @@ fn the_desktop_is_told_unless_the_session_withholds_it(cx: &mut TestAppContext) 
     two.rooms(&work, 0, &[three]);
     assert_eq!(told.take(), [(2, false)]);
     two.arrives(&work, 0, 1);
-    assert_eq!(told.take(), [(2, true)]);
+    assert_eq!(told.take(), [(3, true)]);
     two.settings(r#"{ "notifications.badge": "dot" }"#);
-    assert_eq!(told.take(), [(2, true)]);
+    assert_eq!(told.take(), [(3, true)]);
     two.settings(r#"{ "notifications.badge": "off" }"#);
     assert_eq!(told.take(), [(0, true)]);
     two.activate();

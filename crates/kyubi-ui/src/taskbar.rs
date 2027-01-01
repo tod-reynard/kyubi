@@ -111,9 +111,17 @@ impl Default for Taskbar {
     }
 }
 
-/// The settings of the icon, as the core reads them: the defaults where they
-/// cannot be read.
-fn settings(cx: &App) -> (BadgeStyle, BadgeProfiles, FlashStyle) {
+/// The settings of the icon, as the core reads them.
+struct IconSettings {
+    style: BadgeStyle,
+    which: BadgeProfiles,
+    flash: FlashStyle,
+    /// Whether other unread messages have a dot.
+    unread: bool,
+}
+
+/// Reads them: the defaults where they cannot be read.
+fn settings(cx: &App) -> IconSettings {
     let group = cx
         .try_global::<SettingsGlobal>()
         .and_then(|settings| {
@@ -127,30 +135,32 @@ fn settings(cx: &App) -> (BadgeStyle, BadgeProfiles, FlashStyle) {
                 .ok()
         })
         .unwrap_or_default();
-    (
-        match group.badge {
+    IconSettings {
+        style: match group.badge {
             IconBadge::Number => BadgeStyle::Number,
             IconBadge::Dot => BadgeStyle::Dot,
             IconBadge::Off => BadgeStyle::Off,
         },
-        match group.badge_profiles {
+        which: match group.badge_profiles {
             IconBadgeProfiles::Active => BadgeProfiles::Active,
             IconBadgeProfiles::Shown => BadgeProfiles::Shown,
         },
-        match group.flash {
+        flash: match group.flash {
             IconFlash::Brief => FlashStyle::Brief,
             IconFlash::UntilOpened => FlashStyle::UntilOpened,
             IconFlash::Off => FlashStyle::Off,
         },
-    )
+        unread: group.badge_unread,
+    }
 }
 
 /// Takes what each profile whose accounts run counts now, and answers the
 /// total for the window's title (TB-2).
 pub(crate) fn count(profiles: &[ProfileUnread], window: &Window, cx: &mut App) -> u64 {
-    let (style, which, _) = settings(cx);
-    let total = core::taskbar_total(profiles, which);
-    let badge = core::badge(style, total);
+    let icon = settings(cx);
+    let total = core::taskbar_total(profiles, icon.which);
+    let other = core::other_unread(profiles, icon.which, icon.unread);
+    let badge = core::badge(icon.style, total, other);
     let icon = Icon {
         badge,
         number: if badge == Badge::Nothing { 0 } else { total },
@@ -204,7 +214,7 @@ pub(crate) fn notified(is_new: bool, cx: &mut App) {
     if !cx.default_global::<Taskbar>().open {
         return;
     }
-    let (_, _, style) = settings(cx);
+    let style = settings(cx).flash;
     let window_active = cx.default_global::<Taskbar>().active;
     let event = FlashEvent::Notified {
         is_new,

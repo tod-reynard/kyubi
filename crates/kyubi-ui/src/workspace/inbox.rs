@@ -50,8 +50,8 @@ use kyubi_core::inbox::{
     Turn as Turned, View, Waiting,
 };
 use kyubi_core::layout::{AcctRef, Axis, OpenKind, Side};
+use kyubi_core::levels::Level;
 use kyubi_core::levels::everyone::RoomMentions;
-use kyubi_core::levels::{Level, notifying};
 use kyubi_core::moderation::Act;
 use kyubi_core::navigator::Step;
 use kyubi_core::notify::{EventFacts, SharedEvent};
@@ -72,7 +72,7 @@ use super::own_deleted::Standing;
 use super::people::{UNNAMED_PERSON, label_of, plain_name};
 use super::read_rooms::UNDER_WAY;
 use super::status::StatusLine;
-use super::{Workspace, landing, put_out};
+use super::{Workspace, labels, landing, put_out};
 use crate::accounts::room_label;
 use crate::notify::actions::{self, FilterArg, RowArg, Select, SplitArg, TabArg};
 use crate::views::ViewKind;
@@ -796,15 +796,19 @@ impl InboxUi {
         self.stale = true;
     }
 
-    /// The account's own receipt moved: the messages it covers are read.
-    pub(super) fn read_up_to(&mut self, account: usize, room: RoomKey, part: ReadPart, at: u64) {
-        let Some(acct) = acct_ref(account) else {
-            return;
-        };
-        let receipt = match part {
+    /// A receipt for `part` of a room, as the core names it.
+    fn receipt(&mut self, part: ReadPart) -> Receipt {
+        match part {
             ReadPart::Whole => Receipt::Whole,
             ReadPart::Main => Receipt::Main,
             ReadPart::Thread(root) => Receipt::Thread(self.numbers.number(root)),
+        }
+    }
+
+    /// The account's own receipt moved: the messages it covers are read.
+    fn read_up_to(&mut self, account: usize, room: RoomKey, receipt: Receipt, at: u64) {
+        let Some(acct) = acct_ref(account) else {
+            return;
         };
         self.further.retain(|place, from| {
             *place != (account, room) || further_after(true, *from, receipt, at)
@@ -812,9 +816,8 @@ impl InboxUi {
         self.change(|notes| inbox::receipt_seen(notes, acct, room.0, receipt, at));
     }
 
-    /// An event was deleted.
-    pub(super) fn deleted(&mut self, event: SharedEvent) {
-        let event = self.numbers.number(event);
+    /// The event of number `event` was deleted.
+    fn deleted(&mut self, event: u64) {
         if !self.deleted.contains(&event) {
             self.deleted.push_front(event);
             self.deleted.truncate(MAX_NOTES);
@@ -830,7 +833,7 @@ impl InboxUi {
     }
 
     /// What an account said of its rooms beside their entries.
-    pub(super) fn heard_activity(&mut self, account: usize, rooms: Vec<(RoomKey, RoomActivity)>) {
+    fn heard_activity(&mut self, account: usize, rooms: Vec<(RoomKey, RoomActivity)>) {
         for (room, activity) in rooms {
             self.activity.insert((account, room), activity);
         }
@@ -899,8 +902,41 @@ impl InboxUi {
 }
 
 impl Workspace {
+    /// Account `account`'s own receipt moved: what it covers is read, in the
+    /// inbox and in the room's number.
+    pub(super) fn read_up_to(&mut self, account: usize, room: RoomKey, part: ReadPart, at: u64) {
+        let receipt = self.inbox.receipt(part);
+        self.inbox.read_up_to(account, room, receipt, at);
+        if let (Some(acct), Some(model)) = (acct_ref(account), self.accounts.get_mut(account)) {
+            model.heard.read(acct, room, receipt, at);
+        }
+    }
+
+    /// An event was deleted, for every account that heard it.
+    pub(super) fn note_deleted(&mut self, event: SharedEvent) {
+        let event = self.inbox.numbers.number(event);
+        self.inbox.deleted(event);
+        for model in &mut self.accounts {
+            model.heard.forget(event);
+        }
+    }
+
+    /// What account `account` said of its rooms beside their entries.
+    pub(super) fn heard_activity(&mut self, account: usize, rooms: Vec<(RoomKey, RoomActivity)>) {
+        if let Some(model) = self.accounts.get_mut(account) {
+            for (room, activity) in &rooms {
+                if activity.silenced {
+                    model.silenced.insert(*room);
+                } else {
+                    model.silenced.remove(room);
+                }
+            }
+        }
+        self.inbox.heard_activity(account, rooms);
+    }
+
     /// An account's push rules flagged an event: the inbox holds it where
-    /// the core lists it (IB-1).
+    /// the core lists it (IB-1), and the account where it heard it (HN-1).
     pub(super) fn note_arrived(&mut self, account: usize, facts: &NotifyFacts) {
         let Some(acct) = acct_ref(account) else {
             return;
@@ -926,6 +962,9 @@ impl Workspace {
                 self.inbox
                     .change(|notes| inbox::note_removed(notes, number));
             }
+            if let Some(model) = self.accounts.get_mut(account) {
+                model.heard.forget(number);
+            }
             return;
         }
         self.make_room_in_inbox();
@@ -945,10 +984,15 @@ impl Workspace {
             done: facts.read,
             stands: false,
         };
-        if facts.everyone {
-            // A reply in a thread the user follows is loud by that alone.
-            let ordinary = facts.loud && (!facts.push_highlight || facts.thread.is_some());
+        // A reply in a thread the user follows is loud by that alone.
+        let to_everyone = facts
+            .everyone
+            .then_some(facts.loud && (!facts.push_highlight || facts.thread.is_some()));
+        if let Some(ordinary) = to_everyone {
             inbox.to_everyone.insert((acct.raw(), number), ordinary);
+        }
+        if let Some(model) = self.accounts.get_mut(account) {
+            model.heard.hear(note, to_everyone);
         }
         let text = super::rich_rows::spoiler_free(facts.html.as_deref(), &facts.body);
         let said = NoteText {
@@ -974,9 +1018,15 @@ impl Workspace {
     /// Has the messages to everyone that account `account` heard count as its
     /// settings say now (D506).
     pub(super) fn everyone_counts_again(&mut self, account: usize) {
-        let (Some(acct), Some(model)) = (acct_ref(account), self.accounts.get(account)) else {
+        let Some(acct) = acct_ref(account) else {
             return;
         };
+        let Some(model) = self.accounts.get_mut(account) else {
+            return;
+        };
+        let mut heard = std::mem::take(&mut model.heard);
+        heard.everyone_counts(|room| model.room_mentions(room));
+        model.heard = heard;
         let inbox = &mut self.inbox;
         for note in inbox.notes.iter_mut().filter(|note| note.account == acct) {
             if let Some(ordinary) = inbox.to_everyone.get(&(acct.raw(), note.event)) {
@@ -1004,7 +1054,7 @@ impl Workspace {
             let at = out.removal.at;
             // What waited in the room is out of reach.
             if !before.iter().any(|held| held.event == out.event) {
-                self.inbox.read_up_to(account, room, ReadPart::Whole, at);
+                self.read_up_to(account, room, ReadPart::Whole, at);
             }
             self.make_room_in_inbox();
             let number = self.inbox.numbers.number(out.event);
@@ -1074,9 +1124,9 @@ impl Workspace {
                     Membership::Joined if !entry.space => false,
                     _ => return None,
                 };
-                // Before the account has told a room's level, what its push
-                // rules say stands in for it (D500).
-                let level = model.levels.get(&entry.room).map(|known| known.level);
+                // While it is not known, all that the account has heard is
+                // listed, as it is counted (HN-2).
+                let level = model.level(entry.room);
                 // An invitation has no level that the account's could reach.
                 let muted = muted || invited && model.muted_by_level;
                 let activity = self
@@ -1091,15 +1141,12 @@ impl Workspace {
                     direct: entry.direct,
                     invited,
                     muted,
-                    silenced: level.map_or(activity.silenced, |level| level == Level::Mute)
-                        || self.room_is_muted(index, entry.room),
+                    silenced: level == Some(Level::Mute) || self.room_is_muted(index, entry.room),
                     mentions_only: matches!(level, Some(Level::Mentions | Level::Quiet)),
                     whole: self.inbox.whole.contains(&(index, entry.room)),
                     further: self.inbox.further.contains_key(&(index, entry.room)),
                     unread: entry.messages,
-                    notifying: level.map_or(entry.notifications, |level| {
-                        notifying(level, entry.messages, model.mentions_in(entry))
-                    }),
+                    notifying: labels::notifies(model, entry),
                     mentions: model.mentions_in(entry),
                     at: activity.at,
                 })
@@ -1812,7 +1859,7 @@ impl Workspace {
                 self.inbox.unmarked.insert(place);
             }
             for (part, at) in marked.read.iter().flatten() {
-                self.inbox.read_up_to(account, marked.room, *part, *at);
+                self.read_up_to(account, marked.room, *part, *at);
             }
         }
         self.data_revision += 1;

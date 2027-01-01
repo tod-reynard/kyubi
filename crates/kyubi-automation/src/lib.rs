@@ -1649,6 +1649,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     label: shown(&r.label, clear),
                     tag: r.tag.as_deref().map(|tag| shown(tag, clear)),
                     selected: r.selected,
+                    count: r.count,
+                    unread: r.unread,
                 })
                 .collect(),
             tabs: tabs

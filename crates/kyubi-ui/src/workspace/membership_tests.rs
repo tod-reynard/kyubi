@@ -103,6 +103,7 @@ fn entry(room: RoomKey, membership: Membership) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         membership,
         space: false,
         encrypted: membership == Membership::Joined,

@@ -562,9 +562,11 @@ impl Stage {
             .active()
             .into_iter()
             .filter_map(|p| {
+                let (total, unread) = self.seats.get(&p.raw())?.read(cx).unread_in_all();
                 Some(ProfileUnread {
                     shown: shown == Some(p),
-                    total: self.seats.get(&p.raw())?.read(cx).unread_total(),
+                    total,
+                    unread,
                 })
             })
             .collect();

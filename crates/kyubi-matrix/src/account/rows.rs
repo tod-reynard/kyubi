@@ -113,6 +113,10 @@ pub struct RoomEntry {
     /// The room's unread messages, counted the same way
     /// (`num_unread_messages`).
     pub messages: u64,
+    /// How many of `messages` are known to notify at no level (D1242): the
+    /// push rules leave them out, as they do notices and the messages of
+    /// somebody whom a rule mutes.
+    pub silent: u64,
     /// The room's unread notifying messages, counted the same way
     /// (`num_unread_notifications`).
     pub notifications: u64,
@@ -1618,6 +1622,7 @@ fn entry(
         highlights: less_quoted(unread.mentions, not_own.quoted),
         everyone: not_own.everyone,
         messages: unread.messages,
+        silent: not_own.silent,
         notifications: unread.notifications,
         membership,
         space: facts.is_space,

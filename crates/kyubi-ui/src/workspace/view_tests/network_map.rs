@@ -580,6 +580,7 @@ fn window_change_isolates_stale_counts_and_fallback_skips_invited(cx: &mut TestA
             direct: false,
             highlights: 0,
             everyone: 0,
+            silent: 0,
             messages: 0,
             notifications: 0,
             membership,

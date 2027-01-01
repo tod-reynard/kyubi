@@ -55,7 +55,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Global, SharedString, Subscription, SystemNotification, Task, Window};
 use kyubi_core::layout::AcctRef;
-use kyubi_core::notify::{AccountCounts, DoNotDisturb, badge_total, dnd_holds};
+use kyubi_core::notify::{AccountCounts, DoNotDisturb, dnd_holds};
 use kyubi_core::notify::{
     AccountNames, EventFacts, SharedEvent, Shown, TitleReader, handed_over, posted_text,
 };
@@ -581,16 +581,6 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
-    }
-
-    /// The core's `badge_total` over the window's accounts: each account's
-    /// number, as its room list counts it, without its muted rooms
-    /// (D1145), and whether it is muted for a while (D340).
-    pub(super) fn badge(&self) -> u64 {
-        let counts: Vec<AccountCounts> = (0..self.accounts.len())
-            .map(|account| self.quiet_counts(account))
-            .collect();
-        badge_total(&counts)
     }
 
     /// After a settings write: where `notifications.enabled` now reads off
