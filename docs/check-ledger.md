@@ -11802,3 +11802,14 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the type is `Copy`, as it only borrows.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, a core method that returns its own type, slip
+
+- **Check**: clippy of `kyubi-core` in `just check`.
+- **Change under test**: one run at a time, component 211 (D1274).
+- **What failed**: `return_self_not_must_use`, on `Reruns::closed`.
+- **Cause**: the module was proved on its own and the tests of
+  `kyubi-ui` ran, but clippy had not.
+- **Bug**: none.
+- **Follow-up**: the attribute.
+- **Model**: Claude Opus 5.6 in Claude Code.

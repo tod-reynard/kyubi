@@ -97,8 +97,9 @@ of component 49) is `broadcast_spaces`'s. What a file gives away
 The account's own name and picture in one room (component 182) are
 `own_member`'s. The profile network map (component 183) is
 `network_map`'s. The redacted source (component 188) is `source_copy`'s.
-The message index (component 157) is `message_index`'s. Beyond the two
-crates, [D18](../architecture.md#decision-records) has agents also try
+One run at a time (component 211) is `reruns`'s. The message index
+(component 157) is `message_index`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -367,6 +368,8 @@ From
 - **`NM-`** is the prefix of the profile network map (component 183,
   module `network_map`).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`RU-`** is the prefix of one run at a time (component 211, module
+  `reruns`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
