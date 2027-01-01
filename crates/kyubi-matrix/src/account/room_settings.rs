@@ -813,6 +813,28 @@ impl RoomSettingsLookups {
         answer.await.ok()
     }
 
+    /// Those `answers` of [`Self::ask_rooms`] about `inputs` and `key` that hold
+    /// although the store failed to give some list: all of them where no space
+    /// sets anything, and else what [`ManyInputs::sure`] leaves.
+    pub(crate) async fn sure(
+        &self,
+        client: &Client,
+        (account, key): (&str, &str),
+        inputs: &ManyInputs,
+        answers: Vec<Option<RoomsOwn>>,
+    ) -> Vec<Option<RoomsOwn>> {
+        if inputs.whole() {
+            return answers;
+        }
+        let spaces = read_space_inputs(client).await;
+        let says = self.ask_spaces(account, &spaces, key).await;
+        let silent = |says: Vec<SpaceSetting>| says.iter().all(|s| *s == SpaceSetting::default());
+        if says.is_some_and(silent) {
+            return answers;
+        }
+        inputs.sure(answers)
+    }
+
     /// Gives the store an account's room settings, and waits until it has
     /// taken them. The answer is a text to seal in their place, if there is
     /// one; `None` when nothing serves the route any more.

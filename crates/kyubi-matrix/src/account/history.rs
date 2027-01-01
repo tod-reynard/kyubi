@@ -481,8 +481,15 @@ struct Fetcher {
     /// When the store last failed to give something that the settings of a
     /// room may depend on; none where it gave all.
     unread: Option<tokio::time::Instant>,
+    /// What was known before of the rooms of which nothing is since then. The
+    /// other accounts are told that for a minute: they would begin to fetch
+    /// what this one may go on with at the next read.
+    stood: HashMap<OwnedRoomId, (Option<Depth>, Kept)>,
     /// How far back each room is fetched; `None` for never chosen.
     depths: HashMap<OwnedRoomId, Option<Depth>>,
+    /// The rooms of them whose setting is not known, since something that it
+    /// may depend on could not be read.
+    unsure: BTreeSet<OwnedRoomId>,
     /// The rooms whose setting was asked for because they are new, and did
     /// not come: they are asked about again at the next look, not at once.
     unknown: BTreeSet<OwnedRoomId>,
@@ -699,7 +706,9 @@ impl Fetcher {
             inputs: None,
             asked: None,
             unread: None,
+            stood: HashMap::new(),
             depths: HashMap::new(),
+            unsure: BTreeSet::new(),
             unknown: BTreeSet::new(),
             account: None,
             own: None,
@@ -813,6 +822,9 @@ impl Fetcher {
     /// How long it is until the rooms are read again because the store failed
     /// to give something of them.
     fn unread_for(&self) -> Option<u64> {
+        if self.stale {
+            return None;
+        }
         let passed_ms = self.clock.passed_ms(self.unread?);
         Some(READ_AGAIN.saturating_sub(passed_ms))
     }
@@ -820,7 +832,6 @@ impl Fetcher {
     /// Reads the rooms again, and the settings for them.
     fn look_anew(&mut self) {
         self.inputs = None;
-        self.unread = None;
         self.stale = true;
     }
 
@@ -925,8 +936,13 @@ impl Fetcher {
         // A space that the store did not name may be the one whose setting
         // keeps a room's messages, or has none of it fetched: a room that may
         // be in it has no answer, until the store gives all.
-        let (rooms, kept_for) = (inputs.sure(rooms), inputs.sure(kept_for));
-        let left_for = left.sure(left_for);
+        let client = &self.parts.client;
+        let (rooms, kept_for, left_for) = tokio::join!(
+            lookups.sure(client, (&account, HISTORY), inputs, rooms),
+            lookups.sure(client, (&account, DELETE_AFTER), inputs, kept_for),
+            lookups.sure(client, (&account, DELETE_AFTER), &left, left_for),
+        );
+        let first_time = unread && self.unread.is_none();
         self.unread = unread.then(tokio::time::Instant::now);
         self.stale = false;
         let own_value = own.first().and_then(Option::as_ref);
@@ -936,6 +952,7 @@ impl Fetcher {
         self.account = own_value.and_then(depth);
         self.limit = limit.map(|limit| limit.saturating_mul(1_000_000));
         self.account_days = own.get(2).and_then(Option::as_ref).map(Kept::read);
+        let days = std::mem::take(&mut self.days);
         self.days = inputs
             .rooms()
             .zip(kept_for)
@@ -944,6 +961,7 @@ impl Fetcher {
             .collect();
         self.look_at_ms = 0;
         let mut wishes = Vec::new();
+        self.unsure.clear();
         for ((room, _direct), read) in inputs.rooms().zip(rooms) {
             let depth = read.as_ref().and_then(|read| depth(&read.value));
             // Of a room without an answer nothing is fetched or deleted.
@@ -955,7 +973,19 @@ impl Fetcher {
                 });
             }
             self.depths.insert(room.to_owned(), depth);
+            if read.is_none() {
+                self.unsure.insert(room.to_owned());
+            }
         }
+        self.stood = self
+            .unsure
+            .iter()
+            .filter(|_| first_time)
+            .filter_map(|room| {
+                let depth = before.1.get(room).copied()?;
+                Some((room.clone(), (depth, *days.get(room)?)))
+            })
+            .collect();
         self.asked = Some(inputs.clone());
         // A room the account is no longer in has no setting of its own that
         // could be asked for.
@@ -1165,6 +1195,10 @@ impl Fetcher {
 
     /// The setting of a room, after what the user cancelled.
     fn depth_of(&self, room: &OwnedRoomId) -> Option<Depth> {
+        // Not one that was never chosen, of which a cancel leaves what arrives.
+        if self.unsure.contains(room) {
+            return None;
+        }
         let depth = self.depths.get(room).copied().flatten();
         after_cancel(depth, self.account, self.wanted.cancelled_ms > 0)
     }
@@ -1299,10 +1333,15 @@ impl Fetcher {
             let Some(room) = self.parts.client.get_room(&of_room.room) else {
                 continue;
             };
-            let kept = self.days.get(&of_room.room).copied();
-            let Some(kept) = kept.filter(|_| room.state() == RoomState::Joined) else {
-                continue;
+            let of_days = self.days.get(&of_room.room).copied();
+            let (known, kept) = match (of_days, self.stood.get(&of_room.room)) {
+                (Some(kept), _) => (self.depth_of(&of_room.room), kept),
+                (None, Some((depth, kept))) => (*depth, *kept),
+                (None, None) => continue,
             };
+            if room.state() != RoomState::Joined {
+                continue;
+            }
             let (encrypted, open) = stands(&room);
             if room.history_visibility().is_some() && !open && !of_room.closed {
                 // Not on record, it holds for as long as the state says so.
@@ -1312,7 +1351,7 @@ impl Fetcher {
             // still says.
             let depth = match self.wanted.resting {
                 Some(_) => Some(Depth::Arriving),
-                None => self.depth_of(&of_room.room),
+                None => known,
             };
             let run = self.runs.get(&of_room.room);
             let gaps: Vec<GapAt> = of_room.gaps.iter().map(|gap| gap.at).collect();
