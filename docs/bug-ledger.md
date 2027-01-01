@@ -18740,3 +18740,80 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none in kyubi; fixed upstream in `zbus` 5.19.3
   and 6.12.0 and in `zgvariant` 2.1.0.
 - **Fixed by**: this entry's commit: the releases above.
+
+### B1570. 2026-12-26, a theme saved by Kyubi fails Kyubi's own schema
+
+- **Found by**: the owner, in an editor that checks theme files.
+- **Where**: `kyubi_settings::theme` (`parts.rs`, `schema.rs`),
+  unverified shell.
+- **What goes wrong**: `focus_border` in a theme's `shape` was renamed
+  to `focus_mark`. The setting of that name kept its former one as an
+  alias, but the theme's key did not: a theme saved before says
+  something that the schema does not have and the reader drops with a
+  warning.
+- **Since**: the rename of `appearance.focus_border` (D414).
+- **Would have caught it first**: files that each release's editor
+  wrote, kept as samples, read by the newest reader and judged by the
+  newest schema: no warning, and no value lost (family
+  [F](#checks-the-entries-call-for), round trips). It does not exist; a
+  test now holds that whatever this version can save passes its own
+  schema.
+- **Regression test**: `theme::a_former_name_is_still_read` and
+  `theme::whatever_is_saved_passes_the_schema`.
+- **Fixed by**: this entry's commit: the key has an alias, which the
+  schema marks as deprecated and a save replaces.
+
+### B1571. 2026-12-26, the theme editor's sliders move while they are dragged
+
+- **Found by**: the owner, using the theme editor.
+- **Where**: `kyubi_ui::workspace::theme_editor_view`, unverified shell.
+- **What goes wrong**: "changed" and "Reset" are drawn beside a value
+  once it is changed, which makes its slider shorter or puts it on
+  another line, and "Save" and its neighbours come into the foot, which
+  makes the list above it lower. So the slider leaves the pointer on the
+  first step of a drag, and again when its value is put back.
+- **Since**: the theme editor (D889).
+- **Would have caught it first**: a rule of the workspace walk (family
+  [W](#checks-the-entries-call-for)) that a step which only changes a
+  value leaves every control that is drawn before and after it where it
+  was. It does not exist.
+- **Regression test**: `theme_editor_tests::a_change_moves_no_slider`.
+- **Fixed by**: this entry's commit.
+
+### B1572. 2026-12-16, a profile with an empty dock lacks that dock's button
+
+- **Found by**: the owner, in a second profile.
+- **Where**: `kyubi_ui::workspace::chrome` (`render_window_bar`),
+  unverified shell.
+- **What goes wrong**: the window bar draws a dock's button only while
+  the dock has a panel. A new profile has none at the right, so the
+  button the user knows from another profile is not there, and nothing
+  says how to open one.
+- **Since**: the docks' buttons.
+- **Would have caught it first**: nothing that Kyubi runs: it was so by
+  design. A look at each profile with the mouse alone, which D200 asks
+  for, would have.
+- **Regression test**:
+  `theme_editor_tests::every_profile_has_every_docks_button`.
+- **Fixed by**: this entry's commit (D1211).
+
+### B1573. 2026-12-22, the window bar's field covers a button in a window 800 pixels wide
+
+- **Found by**: the repair of B1572, by
+  `zoom_tests::the_bars_field_covers_nothing_in_a_narrow_window`
+  ([check ledger](check-ledger.md), 2027-01-01).
+- **Where**: `kyubi_ui::workspace::chrome` (`render_window_bar`),
+  unverified shell.
+- **What goes wrong**: while the field is centred, 240 pixels stay free
+  at each end. With a panel in every dock and the window's own buttons
+  drawn by Kyubi the right end takes 263, so in some widths the field
+  lies over the privacy button and takes its presses.
+- **Since**: the privacy button and the map's came into the bar.
+- **Would have caught it first**: the paint order check (family
+  [Z](#checks-the-entries-call-for)) in the workspace walk, if it judged
+  what takes a press too: no two controls that are not one inside the
+  other share a pixel. The test that found it had docks without panels.
+- **Regression test**: the test above, in which every dock has its
+  button now.
+- **Fixed by**: this entry's commit: what stays free is what the fuller
+  end takes.

@@ -685,7 +685,7 @@ cannot do yet"):
 | Where | Shown | Hints |
 |---|---|---|
 | The centre with nothing open | the **start panel**: "No room open", or "Welcome to Kyubi" with no account, where to click, and buttons to find a room in the [quick switcher](#quick-switcher), create or join one, and open the settings, the accounts and all commands; with no account the first adds one, and none needs a room (D205) | the key of each button's action, beside it |
-| A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m l` or `space m j` moves the focused panel there |
+| A dock with no panels | nothing of it is drawn, but its button stays in the window bar: a press opens the view that belongs there ([D1211](architecture.md#decision-records)), the inbox below and the theme editor at the right; the left dock's is faint and says that the dock is empty, as `space d h/l/j` do | `space m l` or `space m j` moves the focused panel there |
 | The navigator with no account | its empty account strip with the `+`, the space rail, the filter field, and "No accounts yet" with an "Add an account" button | the `+` and the button open the account manager's form (`account_manager::Add`) |
 | The account manager with no account | the form for a new account; once it is closed, "No accounts" and an "Add an account" button | `a` opens the form again |
 | A list whose filter matches nothing | "Nothing matches" and the active filters | `escape` clears the text filter, `space l c` clears links |
@@ -2392,11 +2392,13 @@ right dock beside what it changes. "Edit the theme" in the palette and
 beside the theme in the settings, the new-tab panel and, with Vim keys,
 `space o shift-t` open it.
 
-- **The head** has every theme with four of its colours, "Light", "Dark"
-  and "High contrast", and "Point at a colour". Choosing there is saved
-  at once.
-- **Four tabs** hold the values: Colours, Shape, Text and Icons. The
-  first line of each says which theme the part comes from.
+- **The head** is one line: the theme in use with four of its colours,
+  and buttons for light, dark, high contrast and "Point at a colour",
+  whose tooltips name them. A press on the theme, or `t`, opens the list
+  of all themes, each with its colours, where one is found by typing.
+  Choosing there is saved at once.
+- **Five tabs** hold the values: Colours, Shape, Text, Icons and Window.
+  The first line of each says which theme the part comes from.
 - **A colour** opens into three sliders, for lightness, colourfulness
   and hue, and a field for its text. Below stands its lowest contrast
   and the one it needs. "Fix it" makes it readable with the least change
@@ -2404,11 +2406,16 @@ beside the theme in the settings, the new-tab panel and, with Vim keys,
 - **Every change is drawn at once** and is in no file. The foot counts
   the changes and says where saving puts them: in a copy of the user's
   own for a theme that comes with Kyubi. "Undo all" drops them.
+- **Nothing moves when a value changes.** The button at a value's end
+  that takes its change back has its place there before it is drawn, and
+  the foot's buttons are faint while there is nothing to save, never
+  gone. A slider that moved under the pointer would take another value
+  (B1571).
 - **Point at a colour** frames what the pointer is on and names its
   colour. A click selects that colour and does nothing else. `escape` or
   the button ends it.
-- **"Put your copy aside"** goes back to the theme that comes with Kyubi
-  and keeps the files in `themes/.aside`.
+- **"Put aside"** goes back to the theme that comes with Kyubi and keeps
+  the files in `themes/.aside`.
 
 *Built (2026-12-26)* in `workspace/theme_editor.rs`,
 `theme_editor_view.rs` and `pointing.rs`; what is written is
@@ -3724,6 +3731,7 @@ The theme editor ([The theme editor](#the-theme-editor), D889).
 | `s` / `shift-s`, `shift-down` / `shift-up` | the next or previous slider of the colour (`theme_editor::NextSlider`, `PrevSlider`) |
 | `]` / `[`, `pagedown` / `pageup` | the next or previous tab (`theme_editor::NextTab`, `PrevTab`; `theme_editor::ShowTab {tab}`) |
 | `enter`, `e` | type the value, or choose it from its list; in the field or list, `enter` takes it and `escape` doesn't (`theme_editor::Edit`, `Apply`, `Cancel`; `theme_editor::Set {row, value}`) |
+| `t` | open the list of themes, where `enter` takes one (`theme_editor::ChooseTheme`) |
 | `f` | make the colour readable (`theme_editor::Fix`) |
 | `x`, `delete` | take back the change of the value (`theme_editor::Reset`) |
 | `u` | take back every change that is not saved (`theme_editor::UndoAll`) |

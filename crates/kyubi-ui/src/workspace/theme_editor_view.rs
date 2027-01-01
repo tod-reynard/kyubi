@@ -25,11 +25,12 @@ use kyubi_settings::theme::{Colour, NO_PICTURE, PICTURE, Token};
 use serde_json::Value;
 
 use super::badges::Badged as _;
+use super::chrome::NOWHERE;
 use super::key_tip::Words;
 use super::pointing::Shows as _;
 use super::theme_editor::actions::{
-    Apply, Cancel, Edit, Fix, PointAt, PutAside, Reset, Save, SaveAsNew, Select, Set, ShowTab,
-    Slide, SliderArg, TabArg, UndoAll,
+    Apply, Cancel, ChooseTheme, Edit, Fix, PointAt, PutAside, Reset, Save, SaveAsNew, Select, Set,
+    ShowTab, Slide, SliderArg, TabArg, UndoAll,
 };
 use super::theme_editor::{Line, Open, SLIDERS, SettingNow, TABS, lines, number_of};
 use super::{PanelKind, Workspace};
@@ -55,6 +56,10 @@ const WIDTH: f32 = 620.;
 const PATCHES: u16 = 96;
 /// How wide a slider's thumb is.
 const THUMB: f32 = 8.;
+/// How high a box that opens a list and a button with an icon are.
+const LINE: f32 = 27.;
+/// How high a line of what the foot says is. It has two.
+const STATE: f32 = 17.;
 
 /// The numbers of a slider.
 #[derive(Clone, Copy)]
@@ -168,18 +173,17 @@ impl Workspace {
     }
 
     /// A button of the editor, in its own colours, `on` where it is pressed
-    /// in.
-    fn theme_button(
+    /// in. What it shows is its caller's.
+    fn theme_press(
         &self,
         p: u64,
         name: &str,
-        label: impl Into<SharedString>,
+        label: SharedString,
         on: Option<bool>,
         actions: Vec<Box<dyn Action>>,
         t: &Tokens,
     ) -> Stateful<Div> {
         let id = format!("kyubi.panel.theme_editor.{p}.{name}");
-        let label = label.into();
         let named = actions.last().map(|action| action.boxed_clone());
         let places = self.focus_handles.get(&p).cloned().into_iter().collect();
         let tip = self.badge_tip_in(Words::OnButton(label.clone()), places, move |_| {
@@ -189,7 +193,7 @@ impl Workspace {
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::Button)
-            .aria_label(label.clone())
+            .aria_label(label)
             .when_some(on, |d, on| {
                 d.aria_toggled(if on { Toggled::True } else { Toggled::False })
             })
@@ -197,8 +201,6 @@ impl Workspace {
             .key_tipped(tip)
             .cursor_pointer()
             .flex_none()
-            .px(scaled(9.))
-            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
             .border(OUTLINE)
             .stands_out(on == Some(true))
@@ -210,78 +212,173 @@ impl Workspace {
             })
             .text_color(t.text)
             .hover(move |d| d.border_color(hover))
+    }
+
+    /// A button that says what it does.
+    fn theme_button(
+        &self,
+        p: u64,
+        name: &str,
+        label: impl Into<SharedString>,
+        on: Option<bool>,
+        actions: Vec<Box<dyn Action>>,
+        t: &Tokens,
+    ) -> Stateful<Div> {
+        let label = label.into();
+        self.theme_press(p, name, label.clone(), on, actions, t)
+            .px(scaled(9.))
+            .py(spaced(3.))
             .text_size(scaled(12.))
             .child(label)
     }
 
-    /// The themes, light and dark, and the tabs.
-    fn render_theme_head(&self, p: u64, t: &Tokens, cx: &App) -> Div {
+    /// A button that shows an icon, and says what it does when the pointer
+    /// rests on it.
+    fn theme_icon_button(
+        &self,
+        p: u64,
+        (name, which, label): (&str, Icon, &'static str),
+        on: Option<bool>,
+        actions: Vec<Box<dyn Action>>,
+        t: &Tokens,
+    ) -> Stateful<Div> {
+        self.theme_press(p, name, label.into(), on, actions, t)
+            .size(scaled(LINE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icon(which, 14.).text_color(t.text))
+    }
+
+    /// The place at the end of a value for the button that takes its change
+    /// back. It is there without the button too, so that nothing beside it
+    /// moves when a value changes, or while it is dragged (B1571).
+    fn theme_reset(&self, p: u64, line: Line, changed: bool, t: &Tokens) -> Div {
+        let name = format!("reset.{}", line.name());
+        let button = || {
+            let select = Select {
+                row: line.name().to_owned(),
+            };
+            self.theme_icon_button(
+                p,
+                (&name, Icon::Reset, "Take back the change"),
+                None,
+                vec![Box::new(select), Box::new(Reset)],
+                t,
+            )
+        };
+        div()
+            .flex_none()
+            .size(scaled(LINE))
+            .children(changed.then(button))
+    }
+
+    /// Four of the colours of the theme `id`, as it is without the user's
+    /// own over it.
+    fn theme_swatches(&self, id: &str) -> Div {
+        let (colours, _) = library::library().colours(&Wish::only(id), self.look());
+        let shown = [
+            Token::Background,
+            Token::Surface,
+            Token::Accent,
+            Token::Link,
+        ];
+        div()
+            .flex_none()
+            .w(scaled(56.))
+            .h(scaled(14.))
+            .flex()
+            .flex_row()
+            .rounded(Corner::Small(3.))
+            .overflow_hidden()
+            .children(shown.map(|token| div().flex_1().bg(crate::theme::drawn(colours.of(token)))))
+    }
+
+    /// The box that says which theme is chosen, and the list of all of them
+    /// while it is open.
+    fn render_theme_chooser(&self, p: u64, t: &Tokens, cx: &App) -> AnyElement {
         let editor = &self.theme_editor;
         let wanted = Wanted::of(self.window_profile(), cx);
         let chosen = wanted.appearance.theme.as_str();
         let library = library::library();
         let name = library.named(chosen).map_or(chosen, |t| t.name.as_str());
-        let themes = library.listed().into_iter().map(|theme| {
-            let on = theme.id == chosen;
-            let (colours, _) = library.colours(&Wish::only(&theme.id), self.look());
-            let id = format!("kyubi.panel.theme_editor.{p}.theme.{}", theme.id);
-            let swatches = [
-                Token::Background,
-                Token::Surface,
-                Token::Accent,
-                Token::Link,
-            ]
-            .map(|token| div().flex_1().bg(crate::theme::drawn(colours.of(token))));
-            let hover = t.border;
-            div()
-                .id(SharedString::from(id.clone()))
-                .role(Role::Button)
-                .aria_label(format!("Use the theme {}", theme.name))
-                .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .pressable(
-                    id,
-                    press(
-                        p,
-                        vec![Box::new(SelectTheme {
-                            theme: theme.id.clone(),
-                        })],
-                    ),
-                )
-                .cursor_pointer()
-                .w(scaled(92.))
-                .p(scaled(4.))
-                .rounded(RADIUS_CONTROL)
-                .border(OUTLINE)
-                .border_color(if on { t.link } else { t.divider })
-                .bg(if on { t.selection } else { t.surface_raised })
-                .hover(move |d| d.border_color(hover))
-                .child(
-                    div()
-                        .h(scaled(16.))
-                        .flex()
-                        .flex_row()
-                        .rounded(Corner::Small(3.))
-                        .overflow_hidden()
-                        .children(swatches),
-                )
-                .child(
-                    div()
-                        .pt(spaced(3.))
-                        .truncate()
-                        .text_size(scaled(11.5))
-                        .child(crate::emoji::text(theme.name.clone())),
-                )
-        });
-        let mode = |label: &'static str, mode, on| {
-            let name = format!("mode.{}", label.to_lowercase());
-            self.theme_button(
-                p,
-                &name,
-                label,
-                Some(on),
-                vec![Box::new(SetMode { mode })],
-                t,
+        let open = match editor.open {
+            Open::Themes(at) => Some(at),
+            _ => None,
+        };
+        let base = format!("kyubi.panel.theme_editor.{p}");
+        let id = format!("{base}.themes");
+        let hover = t.text_muted;
+        let shown = div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::ComboBox)
+            .aria_label("Theme")
+            .aria_value(name.to_owned())
+            .aria_expanded(open.is_some())
+            .pressable(id, press(p, vec![Box::new(ChooseTheme)]))
+            .cursor_pointer()
+            .w_full()
+            .h(scaled(LINE))
+            .px(scaled(8.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(8.))
+            .rounded(RADIUS_CONTROL)
+            .border(OUTLINE)
+            .stands_out(false)
+            .border_color(t.border)
+            .bg(t.background)
+            .text_size(scaled(13.))
+            .hover(move |d| d.border_color(hover))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(crate::emoji::text(name.to_owned())),
             )
+            .child(self.theme_swatches(chosen))
+            .child(icon(Icon::ChevronDown, 12.).text_color(t.text_muted));
+        let list = open.map(|at| {
+            let choices = self.theme_choices(cx);
+            let fits = fitting(&choices, &editor.sought);
+            ChoiceList {
+                panel: p,
+                base: base.clone(),
+                title: "Theme",
+                current: chosen,
+                fits: fits.iter().filter_map(|i| choices.get(*i)).collect(),
+                at,
+                field: editor
+                    .input()
+                    .filter(|_| choices.len() > SHORT)
+                    .map(|input| ("ThemeFind", input)),
+                mark: Some(&|choice| self.theme_swatches(&choice.value).into_any_element()),
+                pick: &|choice| {
+                    Box::new(SelectTheme {
+                        theme: choice.value.clone(),
+                    })
+                },
+                cancel: &|| Box::new(Cancel),
+            }
+            .render(t, editor.window)
+        });
+        div()
+            .relative()
+            .flex_1()
+            .min_w(scaled(150.))
+            .child(shown)
+            .children(list)
+            .into_any_element()
+    }
+
+    /// The theme, light and dark, and the tabs.
+    fn render_theme_head(&self, p: u64, t: &Tokens, cx: &App) -> Div {
+        let mode = |name, which, label, mode, on| {
+            let action = Box::new(SetMode { mode });
+            self.theme_icon_button(p, (name, which, label), Some(on), vec![action], t)
         };
         let high = self.tokens.high_contrast;
         let contrast = if high {
@@ -296,7 +393,7 @@ impl Workspace {
             .pt(spaced(8.))
             .flex()
             .flex_col()
-            .gap(scaled(8.))
+            .gap(scaled(4.))
             .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
@@ -305,52 +402,34 @@ impl Workspace {
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap(scaled(8.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(scaled(13.5))
-                            .child(crate::emoji::text(name.to_owned())),
-                    )
-                    .child(self.theme_button(
-                        p,
-                        "point_at",
-                        "Point at a colour",
-                        Some(editor.pointing.is_some()),
-                        vec![Box::new(PointAt)],
-                        t,
-                    )),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("theme-{p}-themes")))
-                    .role(Role::Group)
-                    .aria_label("Themes")
-                    .max_h(scaled(112.))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
                     .gap(scaled(6.))
-                    .children(themes),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(scaled(6.))
-                    .child(mode("Light", Mode::Light, self.mode == ThemeMode::Light))
-                    .child(mode("Dark", Mode::Dark, self.mode == ThemeMode::Dark))
-                    .child(self.theme_button(
+                    .child(self.render_theme_chooser(p, t, cx))
+                    .child(mode(
+                        "mode.light",
+                        Icon::Sun,
+                        "Light",
+                        Mode::Light,
+                        self.mode == ThemeMode::Light,
+                    ))
+                    .child(mode(
+                        "mode.dark",
+                        Icon::Moon,
+                        "Dark",
+                        Mode::Dark,
+                        self.mode == ThemeMode::Dark,
+                    ))
+                    .child(self.theme_icon_button(
                         p,
-                        "contrast",
-                        "High contrast",
+                        ("contrast", Icon::Contrast, "High contrast"),
                         Some(high),
                         vec![Box::new(SetContrast { contrast })],
+                        t,
+                    ))
+                    .child(self.theme_icon_button(
+                        p,
+                        ("point_at", Icon::Pipette, "Point at a colour"),
+                        Some(self.theme_editor.pointing.is_some()),
+                        vec![Box::new(PointAt)],
                         t,
                     )),
             )
@@ -597,11 +676,9 @@ impl Workspace {
                     .child(said)
             }))
             .child(hex)
+            .child(self.theme_reset(p, self.theme_editor.selected(), changed, t))
             .when(verdict.is_bad(), |d| {
                 d.child(self.theme_button(p, "fix", "Fix it", None, vec![Box::new(Fix)], t))
-            })
-            .when(changed, |d| {
-                d.child(self.theme_button(p, "reset", "Reset", None, vec![Box::new(Reset)], t))
             })
             .into_any_element()
     }
@@ -788,15 +865,7 @@ impl Workspace {
             .min_w(scaled(150.))
             .min_h(scaled(30.))
             .px(scaled(7.))
-            .child(div().min_w_0().text_size(scaled(13.)).child(title))
-            .when(now.changed, |d| {
-                d.child(
-                    div()
-                        .text_size(scaled(11.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("changed"),
-                )
-            });
+            .child(div().min_w_0().text_size(scaled(13.)).child(title));
         let typing = selected && self.theme_editor.open == Open::Field;
         let control = match (now.held, &now.shape) {
             (Some(holder), _) => div()
@@ -851,7 +920,11 @@ impl Workspace {
                             ],
                             t,
                         )
-                        .min_w(scaled(38.))
+                        // As wide for `auto` as for a digit, or the track
+                        // would change its length as it is dragged.
+                        .w(scaled(54.))
+                        .flex()
+                        .justify_center()
                         .font_family(fonts::code()),
                     )
                     .into_any_element()
@@ -861,8 +934,6 @@ impl Workspace {
                 None => div().child(text).into_any_element(),
             },
         };
-        let reset = (selected && now.changed)
-            .then(|| self.theme_button(p, "reset", "Reset", None, vec![Box::new(Reset)], t));
         self.theme_line(line, t)
             .flex()
             .flex_row()
@@ -872,8 +943,16 @@ impl Workspace {
             .pr(scaled(7.))
             .py(spaced(2.))
             .child(option)
-            .child(control)
-            .children(reset)
+            .child(
+                // Together, so that a narrow panel puts both on the next line.
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(scaled(6.))
+                    .child(control)
+                    .child(self.theme_reset(p, line, now.changed, t)),
+            )
             .into_any_element()
     }
 
@@ -1034,6 +1113,7 @@ impl Workspace {
                     .input()
                     .filter(|_| many)
                     .map(|input| ("ThemeFind", input)),
+                mark: None,
                 pick: &|choice| {
                     Box::new(Set {
                         row: row.to_owned(),
@@ -1190,9 +1270,14 @@ impl Workspace {
             n => said = format!("{said} {n} colours are hard to read."),
         }
         let own = shown.is_some_and(|theme| theme.own);
-        let button = |name: &str, label: &'static str, action: Box<dyn Action>| {
+        // One that would do nothing now is faint, and a press says why. All
+        // of them are always there, so that the values above stay where they
+        // are when one is changed or put back (B1571).
+        let button = |name: &str, label: &'static str, action: Box<dyn Action>, can: bool| {
             self.theme_button(p, name, label, None, vec![action], t)
+                .when(!can, |d| d.opacity(t.fade(NOWHERE)))
         };
+        let some = unsaved > 0;
         div()
             .flex_none()
             .px(scaled(12.))
@@ -1207,6 +1292,8 @@ impl Workspace {
                     .id(SharedString::from(format!("theme-{p}-state")))
                     .role(Role::Status)
                     .aria_label(said.clone())
+                    .min_h(scaled(2. * STATE))
+                    .line_height(scaled(STATE))
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(crate::emoji::text(said)),
@@ -1217,34 +1304,26 @@ impl Workspace {
                     .flex_row()
                     .flex_wrap()
                     .gap(scaled(6.))
-                    .when(unsaved > 0, |d| {
-                        d.child(
-                            button("save", "Save", Box::new(Save))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .border_color(t.accent),
-                        )
-                        .child(button(
-                            "save_as_new",
-                            "Save as a new theme",
-                            Box::new(SaveAsNew),
-                        ))
-                        .child(button(
-                            "undo_all",
-                            "Undo all",
-                            Box::new(UndoAll),
-                        ))
-                    })
-                    .when(unsaved == 0 && own, |d| {
-                        d.child(button(
-                            "put_aside",
-                            "Put your copy aside",
-                            Box::new(PutAside),
-                        ))
+                    .child(
+                        button("save", "Save", Box::new(Save), some)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .border_color(t.accent),
+                    )
+                    .child(button(
+                        "save_as_new",
+                        "Save as new",
+                        Box::new(SaveAsNew),
+                        some,
+                    ))
+                    .child(button("undo_all", "Undo all", Box::new(UndoAll), some))
+                    .when(own, |d| {
+                        d.child(button("put_aside", "Put aside", Box::new(PutAside), !some))
                     })
                     .child(button(
                         "folder",
-                        "Open the folder",
+                        "Open folder",
                         Box::new(OpenThemesFolder),
+                        true,
                     )),
             )
             .into_any_element()

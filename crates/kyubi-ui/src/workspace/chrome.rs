@@ -47,8 +47,8 @@ use kyubi_settings::theme::Token;
 
 /// The height of the window bar.
 pub(super) const WINDOW_BAR: f32 = 36.;
-/// What the window bar keeps free at each end for its mark and buttons, on
-/// both sides alike so that the field between stays centred.
+/// The least the window bar keeps free at each end for its mark and buttons,
+/// on both sides alike so that the field between stays centred.
 const BAR_ENDS: f32 = 240.;
 /// The width of the window bar's field, where the window has room for it.
 const BAR_FIELD: f32 = 360.;
@@ -70,17 +70,12 @@ const BAR_JUMPS: f32 = 63.;
 /// The width below which the profile's button has little room for its name.
 const BAR_PROFILE_ROOMY: f32 = 480.;
 
-/// Whether the window bar is too narrow to centre its field: `room` wide,
-/// with a `profile` to switch and `jumps`, the buttons that go back and
-/// forward, at its left, `buttons` icon buttons at its right, and the
-/// window's own buttons at its `left` or its `right`. The field then stands
-/// between the ends, which it would cover, and the name gives way to it.
-fn bar_is_crowded(
-    room: f32,
-    (profile, jumps): (bool, bool),
-    buttons: usize,
-    (left, right): (bool, bool),
-) -> bool {
+/// What the fuller end of the window bar takes, and so what stays
+/// free at both while its field is centred: with a `profile` to switch and
+/// `jumps`, the buttons that go back and forward, at its left, `buttons`
+/// icon buttons at its right, and the window's own buttons at its `left` or
+/// its `right`.
+fn bar_end((profile, jumps): (bool, bool), buttons: usize, (left, right): (bool, bool)) -> f32 {
     let own = |there: bool| if there { BAR_WINDOW_BUTTONS } else { 0. };
     // The system's own buttons stand at the left on macOS.
     let system = if cfg!(target_os = "macos") { 80. } else { 0. };
@@ -89,14 +84,22 @@ fn bar_is_crowded(
     let jumps = if jumps { BAR_JUMPS } else { 0. };
     let start = BAR_NAME + profile + jumps + system + own(left);
     let end = 16. + f32::from(buttons) * 29. + own(right);
-    room < BAR_FIELD_LEAST + 2. * start.max(end)
+    start.max(end)
+}
+
+/// Whether a window bar `room` wide is too narrow to centre its field
+/// between ends that take `end`. The field then stands between them, which
+/// it would cover, and the name gives way to it.
+fn bar_is_crowded(room: f32, end: f32) -> bool {
+    room < BAR_FIELD_LEAST + 2. * end
 }
 /// The height of a tab bar.
 pub(super) const TAB_BAR: f32 = 32.;
 /// How much of a group `appearance.focus_mark` dims is its veil (D493).
 const VEIL: f32 = 0.35;
-/// How opaque the button of a jump that leads nowhere is (D494).
-const NOWHERE: f32 = 0.4;
+/// How opaque a button that would do nothing now is, such as that of a jump
+/// that leads nowhere (D494).
+pub(super) const NOWHERE: f32 = 0.4;
 
 /// A dot that says a profile in the background has unread mentions. An
 /// element of its own, because it reads the other workspaces, which it can
@@ -289,9 +292,11 @@ impl Workspace {
                 return None;
             }
             let shown = self.dock_is_drawn(region);
-            let has_panels = self.layout.root(region).is_some();
-            has_panels.then(|| {
-                self.bar_button(
+            // In every profile, whatever its docks hold (D1211): an empty one
+            // gets the view that belongs there.
+            let leads = self.layout.root(region).is_some() || ViewKind::first_in(region).is_some();
+            let button = self
+                .bar_button(
                     format!("kyubi.bar.dock.{}", region_name(region)),
                     which,
                     label,
@@ -300,7 +305,8 @@ impl Workspace {
                 )
                 .aria_toggled(shown.into())
                 .menu_of(Subject::Dock { side })
-            })
+                .when(!leads, |d| d.opacity(t.fade(NOWHERE)));
+            Some(button)
         };
         // One field in two halves: where to go, and what to do. In a window
         // with no room for its keys beside the bar's ends the halves keep
@@ -309,7 +315,6 @@ impl Workspace {
         let shadow = gpui_component::window_paddings(window);
         let room = window.viewport_size().width - shadow.left - shadow.right;
         let room = room / window.rem_size() * 16.;
-        let roomy = room >= BAR_ENDS * 2. + BAR_FIELD * 0.9;
         let settings = (!resting).then(|| {
             self.bar_button(
                 "kyubi.bar.settings".to_owned(),
@@ -340,23 +345,21 @@ impl Workspace {
             window_buttons(End::Right, window, cx),
         );
         let chip = self.profile_chip(room >= BAR_PROFILE_ROOMY, cx);
-        if !resting
-            && !bar_is_crowded(
-                room,
+        let end_of = |buttons| {
+            bar_end(
                 (chip.is_some(), !resting),
-                buttons.len().max(2) + 1,
+                buttons,
                 (own_left.is_some(), own_right.is_some()),
             )
-        {
+        };
+        if !resting && !bar_is_crowded(room, end_of(buttons.len().max(2) + 1)) {
             buttons.insert(0, self.render_network_map_button());
         }
-        let crowded = bar_is_crowded(
-            room,
-            (chip.is_some(), !resting),
-            // The settings', and the dashboard's, which may hold a number.
-            buttons.len().max(2),
-            (own_left.is_some(), own_right.is_some()),
-        );
+        // The settings', and the dashboard's, which may hold a number.
+        let end = end_of(buttons.len().max(2));
+        let crowded = bar_is_crowded(room, end);
+        let end = end.max(BAR_ENDS);
+        let roomy = room >= end * 2. + BAR_FIELD * 0.9;
         // At the window's own corner the last button is what a pointer thrown
         // there means, so the space beside it is the button's too.
         let beside = scaled(8.);
@@ -538,9 +541,9 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .justify_center()
-                    .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.))
+                    .child(div().w(scaled(end)).flex_shrink(1.))
                     .child(search)
-                    .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.))
+                    .child(div().w(scaled(end)).flex_shrink(1.))
             }))
             .into_any_element()
     }
@@ -1563,11 +1566,14 @@ impl Workspace {
             DockPress::Hide | DockPress::Show => {
                 self.edit(window, cx, |l| l.toggle_dock(region));
             }
-            // A dock with no panel cannot be focused, and that refusal says
-            // so.
-            DockPress::Focus | DockPress::Refuse => {
-                self.edit(window, cx, |l| l.focus_dock(region));
-            }
+            DockPress::Focus => self.edit(window, cx, |l| l.focus_dock(region)),
+            // A dock with no panel gets the view that belongs in it (D1211).
+            DockPress::Refuse => match ViewKind::first_in(region) {
+                Some(ViewKind::ThemeEditor) => self.open_theme_editor(window, cx),
+                Some(view) => self.open_in_bottom_dock(view, window, cx),
+                // Such a dock cannot be focused, and that refusal says so.
+                None => self.edit(window, cx, |l| l.focus_dock(region)),
+            },
             DockPress::Leave => self.edit(window, cx, Layout::toggle_dock_focus),
         }
     }
