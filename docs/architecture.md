@@ -20842,8 +20842,8 @@ is its first phase.
 - **Less transparency goes further when it is asked for here.** The
   system's own setting gives way to an effect that the user chose in
   Kyubi (D1008). `reduce_transparency = on` does not: nothing shows
-  through then. `off` draws what a theme asks for although the system
-  says no.
+  through then, and there is no picture behind the window either. `off`
+  draws what a theme asks for although the system says no.
 - **The system's text size multiplies the zoom** of Kyubi (D170), and
   the result stays from 50 to 300 percent. Everything grows, not the
   text alone, since Kyubi sizes everything by its text.
