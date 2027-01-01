@@ -185,6 +185,8 @@ mod quotes;
 mod rail;
 #[path = "../read_only.rs"]
 mod read_only;
+#[path = "../read_only_acts.rs"]
+mod read_only_acts;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipt_goes_rules.rs"]

@@ -835,7 +835,7 @@ fn deliver(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, admin: Roo
     cx.run_until_parked();
 }
 
-fn open_manage(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, own: i64) {
+pub(super) fn open_manage(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, own: i64) {
     cx.dispatch_action(manage::Open);
     cx.run_until_parked();
     deliver(workspace, cx, room(own));

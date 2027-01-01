@@ -365,6 +365,7 @@ impl Workspace {
                 .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
                 .child(self.render_not_joined(p, account, room))
                 .children(self.render_knock(p, "timeline"))
+                .children(self.render_paste_ask("timeline", panel))
                 .into_any_element();
         }
         self.ready_quick_reactions((account, room), None, cx);

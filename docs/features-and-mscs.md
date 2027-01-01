@@ -951,15 +951,20 @@ module sends each room resolution, and its drop, to the account's actor,
 whose notification task asks the core's `thread_rules_apply` with it
 (NT-13).
 
-The hooks run on the main thread. `on_ready` fires after session
-restore, the first gate resolution and the first sync response.
-`on_removed` fires after logout or removal. A module deletes its own
-files under `accounts/<acct-id>/` there
-([On-disk layout](architecture.md#on-disk-layout)). Async work goes
-through `AccountHandle` commands or a background service. A hook never
-blocks. The `AccountHandle` trait is the UI's only view of an account
-([Runtimes and threads](architecture.md#runtimes-and-threads)), so the
-hooks run against the same fake in view tests. Status: **proposed**.
+The hooks run on the main thread. `on_ready` fires once, when the
+session is restored, the gate has resolved for the first time and the
+account's sync is running (GT-12). The sync's first answer may still be
+on its way then, and until it is here a module sees the rooms that were
+stored. (Until 2026-12-23 this text promised the first answer, which
+matrix-sdk-ui's sync service does not report: it calls itself running as
+soon as its tasks are started.) `on_removed` fires after logout or
+removal. A module deletes its own files under `accounts/<acct-id>/`
+there ([On-disk layout](architecture.md#on-disk-layout)). Async work
+goes through `AccountHandle` commands or a background service. A hook
+never blocks. The `AccountHandle` trait is the UI's only view of an
+account ([Runtimes and threads](architecture.md#runtimes-and-threads)),
+so the hooks run against the same fake in view tests. Status:
+**proposed**.
 
 ### Background services
 
