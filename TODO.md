@@ -997,19 +997,15 @@ What M6 built is under Done. What is left of the rules in
       in the row. Done when it fails on the frozen spec's stub bodies
       and passes on the proved ones.
 
-- [ ] The wrong-account guards' independent test (WA-1 to WA-7,
-      component 102;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::wrong_account`'s specification functions (D77),
-      written from
-      [D350 and D351](docs/architecture.md#decision-records) and
-      exhaustive: every act under every read of `composer.read_only` in
-      `kyubi-matrix`, and every paste between three accounts of two
-      profiles under every read of `composer.paste_check` in `kyubi-ui`.
-      Done when it passes on the proved bodies, fails on the frozen
-      spec's stubs, and the row "Wrong-account guards" of that table
-      says so.
+- [ ] Every command of the window against D350 (component 102; D77). The
+      independent test of the wrong-account guards asks about every act
+      and every paste. Its third part, written on 2026-12-23, sends the
+      actor every `Command`, classed through a `match` with no wildcard,
+      with a room, a space, a thread or an account read-only, and looks
+      at what the SDK's mock homeserver gets. It found nothing. It waits
+      because each feature that adds or changes a command has to change
+      it too, and many land at once until 25 December 2026. Done when
+      `read_only_requests` is in `kyubi-matrix`'s tests.
 
 - [ ] The status bar's independent test (BA-1 to BA-8, BA-10 and BA-11,
       component 109;
@@ -1973,13 +1969,15 @@ What M6 built is under Done. What is left of the rules in
     from.
   - R-4: nothing warns of a non-compliant user ID; `compliant()` has no
     caller (R-9, in Q334, first).
-  - C-4: an event panel does not move its selection when the selected
-    row goes. C-5: GPUI's scroll event gives the range before the
-    scroll, so paging can come one event late.
+  - C-4, fixed 2026-12-23 (B479): an event panel did not move its
+    selection when the selected row went, nor did a thread panel. C-5,
+    gone by 2026-12-23: no list reads the scroll event's range any more,
+    and the layout that follows a scroll steps the watch.
   - KT-4: the palette does not rank recently run actions first. KT-10:
     which-key ignores `keyboard.which_key_delay`.
-  - P-5: on Windows, two equal announcements in a row are spoken once.
-    P-8: a polite announcement can replace a failure before it is read.
+  - P-5, fixed 2026-12-22 (B340): on Windows, two equal announcements in
+    a row were spoken once. P-8, fixed 2026-12-23 (B680): a polite
+    announcement could replace a failure before it was read.
   - G-3: `on_ready` can run before the first sync response. G-4 and
     G-10: the declaration check accepts a default, a merge kind or a
     switch that the design rules out.
@@ -6273,6 +6271,15 @@ to a verified rule begins with the verus-specifier.
       letters. Evidence: `kyubi-ui`'s
       `palette_tests::a_word_lists_only_the_commands_that_have_it` and
       `command_search_tests`, 4,000 random lists against a model.
+
+- [x] The wrong-account guards' independent test (WA-1 to WA-7,
+      component 102, D77). *Done 2026-12-23*: `read_only_acts` in
+      `kyubi-matrix`, `wrong_account_pastes` in `kyubi-ui`
+      ([verification.md](docs/verification.md#property-tests-in-the-shell),
+      the row "Wrong-account guards"). They pass on the proved bodies
+      and fail with a wrong answer planted in each; the spec's stubs
+      were not run again. They found B476 to B478, fixed in the same
+      commit.
 
 - [x] The second check of AG-8
       ([D77](docs/architecture.md#decision-records)), the last of the

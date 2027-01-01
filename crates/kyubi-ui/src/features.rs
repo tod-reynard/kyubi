@@ -993,8 +993,8 @@ impl FeatureState {
         }
     }
 
-    /// Runs every module's `on_ready` once, when the account has both its
-    /// first account-level resolution and a first sync response.
+    /// Runs every module's `on_ready` once, when the account has its first
+    /// account-level resolution and its sync runs.
     fn maybe_ready(
         &mut self,
         index: usize,

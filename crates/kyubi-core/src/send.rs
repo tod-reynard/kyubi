@@ -626,8 +626,11 @@ pub struct SendFacts {
     pub account: AcctId,
     /// The room the command sends to.
     pub room: u64,
-    /// For a reply, quote, edit or reaction, the context of its target
-    /// event; `None` for a command without a relation.
+    /// For a reply, quote, edit or reaction, the context its target event was
+    /// looked up in; `None` for a command without a relation. The shell looks
+    /// a target up by its row in the command's own account and room, so there
+    /// SA-5 holds by that lookup, and the check refuses only a caller that
+    /// takes the target from elsewhere.
     pub relation: Option<SendContext>,
     /// The account the user's confirmation named, when the command carries
     /// one.
