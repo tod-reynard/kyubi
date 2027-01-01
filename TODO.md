@@ -3252,6 +3252,28 @@ What M6 built is under Done. What is left of the rules in
       server, in `kyubi-matrix`. Done when they fail on the frozen
       spec's stubs and pass on the proved bodies, and that test passes.
 
+- [ ] Prove an account's line
+      ([verification.md §229](docs/verification.md#229-an-accounts-line),
+      TQ-1 to TQ-10; [D1361](docs/architecture.md#decision-records)).
+      `kyubi-core::task_line` is specified, and its seven functions have
+      stub bodies that fail their contracts. First the audit (D89), then
+      the bodies. Done when the gate passes on the whole crate with
+      `--no-cheating`, the planned mutants of the ledger entry "An
+      account's line, not verified" are rejected or answered by an agent
+      of neither role (D84), and `account/steer.rs` asks the line.
+
+- [ ] The property test of an account's line
+      ([verification.md §229](docs/verification.md#229-an-accounts-line)),
+      by neither Verus role and by an agent that has not read
+      `task_line`'s specification functions (D77). What it covers is in
+      verification.md, *Property tests in the shell*, "An account's
+      line". Beside it, tests against a mock server of what no proof
+      says: that two accounts have two lines, that a dropped or failed
+      step gives its place back, and that what is awaited goes out while
+      a command is paused by the homeserver. Done when they stand in
+      `kyubi-matrix`, fail on the frozen spec's stubs and pass on the
+      proved bodies.
+
 - [ ] The property test of image packs
       ([verification.md](docs/verification.md#118-image-packs)), by
       neither Verus role and by an agent that has not read
