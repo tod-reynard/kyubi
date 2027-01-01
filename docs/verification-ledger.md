@@ -89345,3 +89345,66 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: what section 180 lists under *Not proved*.
+
+### 2027-01-01, Which avatars load and are kept, verified
+
+- **Component and properties**:
+  [180. Which avatars load, and which are kept](verification.md#180-which-avatars-load-and-which-are-kept),
+  AV-1 to AV-10, in `kyubi-core::avatar_queue`, as frozen. The bodies
+  and proofs are new, and no contract changed. Added beside them: a
+  `Default` that is an empty queue, with its contract.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, by the session that wrote the
+  specification and writes the shell (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8. The roles of D71 were
+  split only for the audit.
+
+- **Size**: 1,557 lines with specification and comments, of which the
+  bodies and proofs are some 1,000.
+
+- **Effort**: one session, the wall-clock time not measured. Each run
+  was of the module by itself, with `--no-cheating`. The first with
+  bodies had 2 errors, in the lemma of the cut line, which lacked a
+  precondition, and in the values; the second 1, in the values; the
+  third none, 37 verified in 17 s. Then an edit of one assertion
+  elsewhere in the module made two lemmas run out of their resource
+  limit. The larger of them, one named want, proved seven things at
+  once. It is six lemmas now, no limit was raised, and the module has 43
+  verified in 9 s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: in section 180, beside each property.
+
+- **Mutants**: the nine planned ones and a tenth, that a load is known
+  by its batch's number and not its own, each run against the proved
+  module. Verus rejected all ten with failed assertions or contracts,
+  none by a resource limit. The author ran them, so the independent pass
+  of D84 is open.
+
+- **Second check**: missing; a `TODO.md` item, "The test of the avatars'
+  queue". Tests of both shells use the queue:
+  `the_newest_avatars_are_fetched_first`,
+  `avatars_beyond_the_limit_are_put_off_and_named`,
+  `an_avatar_asked_for_anew_is_tried_once_more`,
+  `a_frame_names_all_the_avatars_it_lacks` and
+  `the_avatar_drawn_longest_ago_is_dropped`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none beyond the entry above.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: see the entry above.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 180 lists under *Not proved*.
+
+- **Notes**: hints were not trimmed one by one.
