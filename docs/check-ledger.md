@@ -11672,3 +11672,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, cargo deny on zbus 5.19.2, 6.10.0 and zgvariant 2.0.0, upstream
+
+- **Check**: `cargo deny` in the `clippy` job 164604770990 of a landing.
+- **Change under test**: the colour of unread counts (D1146), which
+  changes no manifest.
+- **What failed**: RUSTSEC-2026-0751 and RUSTSEC-2026-0752, both of
+  2026-12-31.
+- **Cause**: the advisory database gained both after master's last run;
+  the defects are upstream.
+- **Bug**: B1433 in the [bug ledger](bug-ledger.md).
+- **Follow-up**: `zbus` to 5.19.3 and 6.12.0 and `zgvariant` to 2.1.0,
+  with what they need, by
+  `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` on these three updates
+  alone. Entries that the resolver re-pointed for other reasons were put
+  back.
+- **Model**: Claude Opus 5.6 in T3 Code.

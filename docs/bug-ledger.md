@@ -18719,3 +18719,24 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `a_shared_notification_does_not_tie_two_user_ids`.
 - **Fixed by**: this entry's commit (D1145).
+
+### B1433. 2027-01-01, `zbus` can deadlock a service, and `zgvariant` can be made to use up memory or panic
+
+- **Found by**: upstream (RUSTSEC-2026-0751 and RUSTSEC-2026-0752,
+  published 2026-12-31), seen in kyubi by `cargo deny` (check ledger,
+  2027-01-01, "cargo deny on zbus 5.19.2, 6.10.0 and zgvariant 2.0.0").
+- **Where**: `zbus` 5.19.2 and 6.10.0 and `zgvariant` 2.0.0
+  (dependencies), in the build for Linux and FreeBSD. `zgvariant` comes
+  with `oo7`, which `gpui_platform` uses.
+- **What goes wrong**: a program that offers objects on the bus can wait
+  for itself forever where it adds or removes one while it answers a
+  call. And 10 kB of nested data can take 200 MB in `zgvariant`, and
+  some data makes it panic. Whether kyubi's own use reaches either was
+  not looked into.
+- **Since**: these versions in `Cargo.lock`.
+- **Would have caught it first**: no check kyubi runs would have come
+  before upstream's. `cargo deny` caught it once it was published, as
+  designed.
+- **Regression test**: none in kyubi; fixed upstream in `zbus` 5.19.3
+  and 6.12.0 and in `zgvariant` 2.1.0.
+- **Fixed by**: this entry's commit: the releases above.
